@@ -1,0 +1,11 @@
+# STATEMENT: a nested blueprint's parameter, said by the nested instance's own `params` (sentence 4; invented).
+blueprints:
+  pod:
+    params: {leaf.count: 4}
+    nodes: {leaf: {count: required}, spine: {count: 2}}
+  site:
+    nodes: {p: {blueprint: pod}}
+network:
+  nodes:
+    east: {blueprint: site, nodes: {p: {params: {leaf.count: 6}}}}
+    west: {blueprint: site}

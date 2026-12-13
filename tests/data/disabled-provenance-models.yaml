@@ -1,0 +1,198 @@
+- id: holder-distance-1
+  model:
+    network:
+      nodes:
+        a: {}
+        b: {}
+      links:
+        backbone:
+          ends:
+          - a
+          - b
+          disabled: true
+          links:
+            bundle:
+              capacity: 10
+- id: holder-distance-2
+  model:
+    network:
+      nodes:
+        a: {}
+        b: {}
+      links:
+        backbone:
+          ends:
+          - a
+          - b
+          disabled: true
+          links:
+            bundle:
+              links:
+                strand:
+                  capacity: 10
+- id: holder-distance-3
+  model:
+    network:
+      nodes:
+        a: {}
+        b: {}
+      links:
+        backbone:
+          ends:
+          - a
+          - b
+          disabled: true
+          links:
+            bundle:
+              links:
+                strand:
+                  links:
+                    lane:
+                      capacity: 10
+- id: holder-distance-4
+  model:
+    network:
+      nodes:
+        a: {}
+        b: {}
+      links:
+        backbone:
+          ends:
+          - a
+          - b
+          disabled: true
+          links:
+            bundle:
+              links:
+                strand:
+                  links:
+                    lane:
+                      links:
+                        channel:
+                          capacity: 10
+- id: endpoint-distance-2
+  model:
+    network:
+      nodes:
+        other: {}
+        site:
+          disabled: true
+          nodes:
+            hall:
+              nodes:
+                rack: {}
+      links:
+        port:
+          capacity: 10
+          ends:
+          - site/hall/rack
+          - other
+- id: endpoint-distance-3
+  model:
+    network:
+      nodes:
+        other: {}
+        site:
+          disabled: true
+          nodes:
+            hall:
+              nodes:
+                rack:
+                  nodes:
+                    router: {}
+      links:
+        port:
+          capacity: 10
+          ends:
+          - site/hall/rack/router
+          - other
+- id: node-record-control
+  model:
+    network:
+      nodes:
+        site:
+          disabled: true
+          nodes:
+            r:
+              disabled: true
+        other: {}
+      links:
+        port:
+          capacity: 10
+          ends:
+          - site/r
+          - other
+- id: node-after-unrelated-rule
+  model:
+    network:
+      nodes:
+        site:
+          disabled: true
+          nodes:
+            r:
+              disabled: true
+        other: {}
+      links:
+        port:
+          capacity: 10
+          ends:
+          - site/r
+          - other
+    rules:
+    - nodes: other
+      set:
+        disabled: false
+- id: same-node-through-link
+  model:
+    network:
+      nodes:
+        site:
+          disabled: true
+          nodes:
+            r:
+              disabled: true
+        other: {}
+      links:
+        port:
+          capacity: 10
+          ends:
+          - site/r
+          - other
+    rules:
+    - nodes: other
+      set:
+        disabled: false
+- id: wire-source-1
+  model:
+    network:
+      nodes:
+        x:
+          count: 2
+        y: {}
+      links:
+        h:
+          ends:
+          - x
+          - y
+          metric: 8
+          disabled: true
+          links:
+            p:
+              capacity: 10
+- id: wire-source-2
+  model:
+    network:
+      nodes:
+        x:
+          count: 2
+        y: {}
+      links:
+        h:
+          ends:
+          - x
+          - y
+          metric: 8
+          disabled: true
+          links:
+            p:
+              capacity: 10

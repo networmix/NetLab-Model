@@ -1,0 +1,73 @@
+# STATEMENT: depth/d-sites.yaml with depth/d-year2.yaml, in the statement's form: a path holds its routes and its rails,
+# numbered in the path as the owner numbers them, each rail's course its route (`segments`), named from the holder, a
+# root thing with `/`; the demands name DC1's edge devices (leaves), their `mode` said on each; sorts are tags; a
+# condition is a match. Invented sizes.
+network:
+  nodes:
+    DC1:  {location: DC1, nodes: {edge: {count: 2}}}
+    DC2:  {location: DC2}
+    DC3:  {location: DC3}
+    PoP1: {location: PoP1}
+    PoP2: {location: PoP2}
+  links:
+    dc1-dc2:   {ends: [DC1/edge, DC2], capacity: 200, metric: 1}
+    dc1-pop1:  {ends: [DC1/edge, PoP1], capacity: 150, metric: 5}
+    dc2-dc3:   {ends: [DC2, DC3], capacity: 300, metric: 2}
+    dc2-pop1:  {ends: [DC2, PoP1], capacity: 300, metric: 5}
+    dc2-pop2:  {ends: [DC2, PoP2], capacity: 200, metric: 5}
+    dc3-pop2:  {ends: [DC3, PoP2], capacity: 300, metric: 5}
+    pop1-pop2: {ends: [PoP1, PoP2], capacity: 600, metric: 10}
+physical:
+  DC1:  {attrs.kind: site, physical: {building: {attrs.kind: building, count: 2}}}
+  DC2:  {attrs.kind: site}
+  DC3:  {attrs.kind: site}
+  PoP1: {attrs.kind: site}
+  PoP2: {attrs.kind: site}
+  Ja:   {attrs.kind: junction}
+  Jb:   {attrs.kind: junction}
+  lateral-a1: {attrs.kind: segment, ends: ['DC1/building[1]', Ja], length: 3}
+  lateral-a2: {attrs.kind: segment, ends: ['DC1/building[2]', Ja], length: 4}
+  trunk-a:    {attrs.kind: segment, ends: [Ja, PoP1], length: 30}
+  lateral-b1: {attrs.kind: segment, ends: ['DC1/building[1]', Jb], length: 5}
+  lateral-b2: {attrs.kind: segment, ends: ['DC1/building[2]', Jb], length: 2}
+  trunk-b:    {attrs.kind: segment, ends: [Jb, PoP1], length: 41}
+  path-a:
+    attrs.kind: path
+    ends: [DC1, PoP1]
+    physical:
+      route-1:      {attrs.kind: route, ends: ['/DC1/building[1]', /PoP1], segments: [/lateral-a1, /trunk-a]}
+      route-2:      {attrs.kind: route, ends: ['/DC1/building[2]', /PoP1], segments: [/lateral-a2, /trunk-a]}
+      rail:         {attrs.kind: rail, count: 4}
+      'rail[1..2]': {segments: [route-1]}
+      'rail[3..4]': {segments: [route-2]}
+  path-b:
+    attrs.kind: path
+    ends: [DC1, PoP1]
+    physical:
+      route-1:      {attrs.kind: route, ends: ['/DC1/building[1]', /PoP1], segments: [/lateral-b1, /trunk-b]}
+      route-2:      {attrs.kind: route, ends: ['/DC1/building[2]', /PoP1], segments: [/lateral-b2, /trunk-b]}
+      rail:         {attrs.kind: rail, count: 4}
+      'rail[1..2]': {segments: [route-1]}
+      'rail[3..4]': {segments: [route-2]}
+  path-c: {attrs.kind: path, ends: [DC1, DC2]}
+rules:
+  - {nodes: 'DC1/edge[1]', set: {location: 'DC1/building[1]'}}
+  - {nodes: 'DC1/edge[2]', set: {location: 'DC1/building[2]'}}
+  - {links: '**', match: {ends: ['DC1/edge[1]', PoP1]}, set: {capacity: 150, via: {'path-a/rail[1]': 2, 'path-b/rail[1]': 1}}}
+  - {links: '**', match: {ends: ['DC1/edge[2]', PoP1]}, set: {capacity: 150, via: {'path-a/rail[3]': 1, 'path-b/rail[3]': 2}}}
+  - {links: dc1-dc2, set: {via: path-c}}
+demands:
+  base:
+    demands:
+      dc1-pop1: {source: DC1/edge, destination: PoP1, rate: 200, mode: pairwise}
+      dc1-dc3:  {source: DC1/edge, destination: DC3, rate: 150, mode: pairwise}
+      dc2-dc3:  {source: DC2, destination: DC3, rate: 100}
+questions:
+  fit: {type: placement, demands: base}
+failures:
+  any-path:      {physical: '**', match: {attrs.kind: path}, any: 1}
+  any-two-paths: {physical: '**', match: {attrs.kind: path}, any: 2}
+  lateral-cut:   {physical: lateral-a1}
+  trunk-cut:     {physical: trunk-a}
+  rails-of-a:    {physical: path-a/rail, any: 1}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}

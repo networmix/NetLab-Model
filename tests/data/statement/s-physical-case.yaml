@@ -1,0 +1,60 @@
+# STATEMENT: a physical fact and a table's case (section 6, the view and a case; invented): p runs via path-a, q via
+# path-b; path-a's course is duct-1, path-b's duct-2; the failure duct-cut fails duct-1, so p. Two tables, healthy and
+# cut (p down); 8 offered at q = 1. The run moves path-a's and path-b's courses, the network and domains untouched.
+units: {resolution: 1}
+network:
+  nodes: {s: {location: S}, t: {location: T}}
+  links:
+    p: {ends: [s, t], capacity: 6, via: path-a}
+    q: {ends: [s, t], capacity: 4, via: path-b}
+physical:
+  S: {}
+  T: {}
+  duct-1: {ends: [S, T]}
+  duct-2: {ends: [S, T]}
+  path-a: {segments: [duct-1]}
+  path-b: {segments: [duct-2]}
+domains:
+  one: {nodes: [s, t], transit: false, forwarding: {routing: shortest_paths}}
+failures:
+  duct-cut: {physical: duct-1}
+demands:
+  eight: {source: s, destination: t, rate: 8}
+results:
+  healthy:
+    model:
+      digest: sha256:c89068c0e7fce17fbc3838544ec5b161a9fe0eb9cb3f524f7745431baec79afb
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: one
+      destination: t
+      next_hops:
+      - link: p
+      - link: q
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+  cut:
+    model:
+      digest: sha256:c89068c0e7fce17fbc3838544ec5b161a9fe0eb9cb3f524f7745431baec79afb
+      producer: local fixture
+    case:
+      down:
+      - p
+    forwarding:
+    - node: s
+      domain: one
+      destination: t
+      next_hops:
+      - link: q
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+questions:
+  study:    {type: placement, demands: eight, failures: [duct-cut], forwarding: {table: [healthy, cut]}}
+  cut-only: {type: placement, demands: eight, forwarding: {table: cut}}

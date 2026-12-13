@@ -1,0 +1,14 @@
+
+# planes of four devices, six grids of eight leaves and a top each, six gateways.
+network:
+  nodes:
+    F:
+      nodes:
+        plane: {count: 12, nodes: {dev: {count: 4}}}
+        grid:  {count: 6, nodes: {leaf: {count: 8}, top: {}}}
+        gw:    {count: 6}
+      links:
+        down:  {ends: ['grid[group $q of size 3]/leaf[position $j in cycles of 4]', 'plane[group $q of size 6]/dev[$j]'], capacity: 10}
+        up:    {count: 2, ends: ['grid[position $j in cycles of 4]/top', 'plane/dev[$j]'], capacity: 10}
+        to-gw: {ends: ['plane[group $r of size 2]/dev[1]', 'gw[$r]'], capacity: 10}
+        first: {ends: ['plane[group 2 of size 6]/dev[4]', 'gw[1]'], capacity: 10}

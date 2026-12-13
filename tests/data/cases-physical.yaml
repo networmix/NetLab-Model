@@ -1,0 +1,4857 @@
+cases:
+- id: C01-a-rule-over-the-first-group-of-two
+  use: ordinary
+  rules: [s4-018, s4-021, s8-023]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[group 1 of size 2]', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: 'row[1]', column: attrs.t, value: x, state: stated, place: '1:rules/[0]/set/attrs/t'}
+    - cell: {table: nodes, address: 'row[2]', column: attrs.t, value: x}
+    - cell: {table: nodes, address: 'row[3]', column: attrs.t, state: absent}
+    - cell: {table: nodes, address: 'row[4]', column: attrs.t, state: absent}
+    - write: {reread: equal}
+- id: C01-twin-the-second-group
+  use: ordinary
+  rules: [s4-018]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[group 2 of size 2]', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: 'row[1]', column: attrs.t, state: absent}
+    - cell: {table: nodes, address: 'row[3]', column: attrs.t, value: x}
+    - cell: {table: nodes, address: 'row[4]', column: attrs.t, value: x}
+- id: C02-a-size-that-does-not-divide-the-count
+  use: ordinary
+  rules: [s4-019]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[group 1 of size 3]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: invalid-index, at: ['1:rules/[0]/nodes']}]}
+- id: C02-twin-a-keyed-record-by-a-group
+  use: ordinary
+  rules: [s4-018, s1-239]
+  docs:
+    - "network: {nodes: {row: {count: 4}, 'row[group 2 of size 2]': {attrs.t: x}}}"
+  expect:
+    - cell: {table: nodes, address: 'row[2]', column: attrs.t, state: absent}
+    - cell: {table: nodes, address: 'row[3]', column: attrs.t, value: x, state: stated, place: '1:network/nodes/row[group 2 of size 2]/attrs/t'}
+    - cell: {table: nodes, address: 'row[4]', column: attrs.t, value: x}
+    - write: {reread: equal}
+- id: C03-a-position-in-cycles-the-last-cycle-short
+  use: ordinary
+  rules: [s4-020, s8-024]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[position 2 in cycles of 3]', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: 'row[2]', column: attrs.t, value: x}
+    - cell: {table: nodes, address: 'row[1]', column: attrs.t, state: absent}
+    - cell: {table: nodes, address: 'row[4]', column: attrs.t, state: absent}
+- id: C03-twin-position-one
+  use: ordinary
+  rules: [s4-020]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[position 1 in cycles of 3]', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: 'row[1]', column: attrs.t, value: x}
+    - cell: {table: nodes, address: 'row[4]', column: attrs.t, value: x}
+    - cell: {table: nodes, address: 'row[2]', column: attrs.t, state: absent}
+- id: C04-a-group-that-does-not-occur
+  use: ordinary
+  rules: [s4-022]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[group 3 of size 2]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:rules/[0]/nodes']}]}
+- id: C04-twin-the-last-group
+  use: ordinary
+  rules: [s4-022]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[group 2 of size 2]', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: 'row[4]', column: attrs.t, value: x}
+- id: C05-planes-placed-four-to-a-room-by-a-keyed-group
+  use: ordinary
+  rules: [s4-065, s4-023, s8-036]
+  docs:
+    - "physical: {room: {count: 2}}\nnetwork: {nodes: {plane: {count: 8}, 'plane[group $g of size 4]': {location: 'room[$g]'}}}"
+  expect:
+    - cell: {table: nodes, address: 'plane[1]', column: location, value: 'room[1]'}
+    - cell: {table: nodes, address: 'plane[4]', column: location, value: 'room[1]'}
+    - cell: {table: nodes, address: 'plane[5]', column: location, value: 'room[2]'}
+    - cell: {table: nodes, address: 'plane[8]', column: location, value: 'room[2]'}
+    - write: {reread: equal}
+- id: C05-twin-by-a-rule
+  use: ordinary
+  rules: [s4-065, s4-023]
+  docs:
+    - "physical: {room: {count: 2}}\nnetwork: {nodes: {plane: {count: 8}}}\nrules: [{nodes: 'plane[group $g of size 4]', set: {location: 'room[$g]'}}]"
+  expect:
+    - cell: {table: nodes, address: 'plane[1]', column: location, value: 'room[1]'}
+    - cell: {table: nodes, address: 'plane[8]', column: location, value: 'room[2]'}
+    - write: {reread: equal}
+- id: C06-parity-wiring-by-position
+  use: ordinary
+  rules: [s4-068, s4-020, s4-023]
+  docs:
+    - "network: {nodes: {rack: {count: 4}, spine: {count: 2}}, links: {p: {ends: ['rack[position $p in cycles of 2]', 'spine[position $p in cycles of 2]'], capacity: 50}}}"
+  expect:
+    - links: {member: p, ends: [['rack[1]', 'spine[1]'], ['rack[3]', 'spine[1]'], ['rack[2]', 'spine[2]'], ['rack[4]', 'spine[2]']]}
+    - write: {reread: equal}
+- id: C06-twin-halves-by-group
+  use: ordinary
+  rules: [s4-018, s4-023, s4-067]
+  docs:
+    - "network: {nodes: {rack: {count: 4}, spine: {count: 2}}, links: {p: {ends: ['rack[group $q of size 2]', 'spine[$q]'], capacity: 50}}}"
+  expect:
+    - links: {member: p, ends: [['rack[1]', 'spine[1]'], ['rack[2]', 'spine[1]'], ['rack[3]', 'spine[2]'], ['rack[4]', 'spine[2]']]}
+    - write: {reread: equal}
+- id: C06-twin-a-group-with-no-partner
+  use: ordinary
+  rules: [s4-068, s2-013]
+  docs:
+    - "network: {nodes: {r: {count: 4}, s: {count: 1}}, links: {l: {ends: ['r[group $q of size 2]', 's[$q]'], capacity: 1}}}"
+  expect:
+    - links: {member: l, ends: [['r[1]', 's[1]'], ['r[2]', 's[1]']]}
+- id: B01-a-bound-name-with-an-index
+  use: ordinary
+  rules: [s1-078, s4-006, s8-087]
+  docs:
+    - "network: {nodes: {north-in: {count: 2}, south-in: {count: 2}, hub: {}}, links: {l: {capacity: 10, expand: {mode: zip, vars: [{x: [north-in, south-in]}, {b: [1, 2]}]}, ends: ['$x[$b]', hub]}}}"
+  expect:
+    - rows: {table: links, addresses: ['l[north-in][1]', 'l[south-in][2]']}
+    - links: {member: 'l[north-in][1]', ends: [['north-in[1]', hub]]}
+    - links: {member: 'l[south-in][2]', ends: [['south-in[2]', hub]]}
+    - write: {reread: equal}
+- id: B01-twin-an-index-the-family-lacks
+  use: ordinary
+  rules: [s1-083, s1-085, s8-088]
+  docs:
+    - "network: {nodes: {north-in: {count: 2}, south-in: {count: 1}, hub: {}}, links: {l: {expand: {mode: zip, vars: [{x: [north-in, south-in]}, {b: [1, 2]}]}, ends: ['$x[$b]', hub]}}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:network/links/l/ends/[0]']}]}
+- id: B02-a-bound-name-as-a-whole-step
+  use: ordinary
+  rules: [s1-074, s8-062]
+  docs:
+    - "network: {nodes: {a: {}, b: {}, hub: {}}, links: {l: {capacity: 10, expand: {vars: [{s: [a, b]}]}, ends: ['$s', hub]}}}"
+  expect:
+    - links: {member: 'l[a]', ends: [[a, hub]]}
+    - links: {member: 'l[b]', ends: [[b, hub]]}
+    - write: {reread: equal}
+- id: B02-twin-a-whole-step-that-does-not-resolve
+  use: ordinary
+  rules: [s1-075]
+  docs:
+    - "network: {nodes: {a: {}, hub: {}}, links: {l: {expand: {vars: [{s: [a, c]}]}, ends: ['$s', hub]}}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:network/links/l/ends/[0]']}]}
+- id: H01-a-holder-making-two-links-each-holding-ten
+  use: ordinary
+  rules:
+  - s2-027
+  - s2-029
+  - s2-030
+  - s1-232
+  docs:
+  - "network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], links: {p: {\n          ends: [a, z], capacity:\
+    \ 10}, q: {ends: [b, z], capacity: 10}}}}}\n"
+  expect:
+  - links:
+      member: h
+      ends:
+      - - a
+        - z
+      - - b
+        - z
+  - links:
+      member: h/p
+      ends:
+      - - a
+        - z
+  - links:
+      member: h/q
+      ends:
+      - - b
+        - z
+  - cell:
+      table: links
+      address: h
+      column: forwards
+      ends:
+      - a
+      - z
+      value: false
+  - cell:
+      table: links
+      address: h/p
+      column: forwards
+      value: true
+  - write:
+      reread: equal
+- id: H01-twin-stating-twenty
+  use: ordinary
+  rules: [s2-030]
+  docs:
+    - "network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], capacity: 20, links: {p: {ends: [a, z], capacity: 10}, q: {ends: [b, z], capacity: 10}}}}}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:network/links/h/capacity']}, {rule: rule-refused, at: ['1:network/links/h/capacity']}]}
+- id: H02-a-held-link-takes-its-holders-ends-and-metric
+  use: ordinary
+  rules:
+  - s2-031
+  - s1-104
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], metric: 3, links: {p: {\n          capacity: 10}}}}}\n"
+  expect:
+  - links:
+      member: h/p
+      ends:
+      - - a
+        - z
+  - effective:
+      table: links
+      address: h/p
+      field: metric
+      value: 3
+      source: h
+      places:
+      - 1:network/links/h/metric
+  - write:
+      reread: equal
+- id: H02-twin-no-metric-anywhere
+  use: ordinary
+  rules:
+  - s2-031
+  docs:
+  - 'network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], links: {p: {capacity: 10}}}}}
+
+    '
+  expect:
+  - effective:
+      table: links
+      address: h/p
+      field: metric
+      value: 1
+      source: none
+      places: []
+- id: H03-a-holder-of-a-counted-held-record
+  use: ordinary
+  rules:
+  - s2-027
+  - s1-104
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {lag: {ends: [a, z], links: {m: {count: 2,\n          capacity: 10}}}}}\n"
+  expect:
+  - links:
+      member: lag/m[1]
+      ends:
+      - - a
+        - z
+  - links:
+      member: lag/m[2]
+      ends:
+      - - a
+        - z
+  - write:
+      reread: equal
+- id: H03-twin-the-counted-members-sum-wrong
+  use: ordinary
+  rules: [s2-030]
+  docs:
+    - "network: {nodes: {a: {}, z: {}}, links: {lag: {ends: [a, z], capacity: 25, links: {m: {count: 2, capacity: 10}}}}}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:network/links/lag/capacity']}]}
+- id: H04-a-held-link-that-writes-no-capacity-refused
+  use: ordinary
+  rules:
+  - s2-034
+  - s9-015
+  - s1-072
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 60},\n        q: {}}}}}\n"
+  expect:
+  - read:
+      refused:
+      - rule: presence
+        at:
+        - 1:network/links/big/links/q
+- id: H04-twin-the-held-link-writes-what-it-carries
+  use: ordinary
+  rules:
+  - s2-034
+  - s9-015
+  - s1-072
+  docs:
+  - "network:\n  nodes:\n    a: {}\n    z: {}\n  links:\n    big:\n      ends:\n      - a\n      - z\n      links:\n        p:\n          capacity: 60\n        q:\n          capacity: 40"
+  expect:
+  - cell:
+      table: links
+      address: big/q
+      column: capacity
+      value: 40
+      state: stated
+  - effective:
+      table: links
+      address: big
+      field: capacity
+      value: 100
+      source: none
+  - write:
+      reread: equal
+- id: H04-twin-the-stated-ones-exceed
+  use: ordinary
+  rules:
+  - s2-033
+  docs:
+  - 'network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], capacity: 100, links: {p: {capacity: 110}, q: {capacity:
+    0}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:network/links/big/capacity
+        say: sum of what it holds
+- id: H05-a-held-link-inside-no-link-of-its-holder
+  use: ordinary
+  rules: [s2-028]
+  docs:
+    - "network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [a, z], capacity: 10, links: {p: {ends: [b, z], capacity: 10}}}}}"
+  expect:
+    - read: {refused: [{rule: end-outside-holder, at: ['1:network/links/h/links/p/ends']}]}
+- id: H05-twin-inside-its-holder
+  use: ordinary
+  rules:
+  - s2-027
+  docs:
+  - "network: {nodes: {a: {nodes: {x: {}}}, z: {}}, links: {h: {ends: [a, z], links: {\n        p: {ends: [a/x, z], capacity:\
+    \ 10}}}}}\n"
+  expect:
+  - links:
+      member: h/p
+      ends:
+      - - a/x
+        - z
+  - read: ok
+- id: H06-a-rule-names-held-links-by-their-path
+  use: ordinary
+  rules:
+  - s2-207
+  docs:
+  - 'network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], links: {p: {capacity: 10}}}}}
+
+    rules: [{links: h/p, set: {metric: 5}}]
+
+    '
+  expect:
+  - cell:
+      table: links
+      address: h/p
+      column: metric
+      value: 5
+      state: stated
+      place: 1:rules/[0]/set/metric
+  - write:
+      reread: equal
+- id: H06-twin-a-match-only-the-held-links-meet
+  use: ordinary
+  rules: [s2-208]
+  docs:
+    - "network: {nodes: {a: {nodes: {x: {}}}, z: {}}, links: {h: {ends: [a, z], capacity: 10, links: {p: {ends: [a/x, z], capacity: 10}}}}}\nrules: [{links: h, match: {ends: [a/x, z]}, set: {metric: 5}}]"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ['1:rules/[0]/links']}]}
+- id: H07-a-holders-link-that-holds-nothing
+  use: ordinary
+  rules:
+  - s2-030
+  docs:
+  - 'network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], capacity: 10, links: {p: {ends:
+    [a, z], capacity: 10}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:network/links/h/capacity
+        say: sum of what it holds
+        elements:
+        - h (a, z)
+      - rule: rule-refused
+        at:
+        - 1:network/links/h/capacity
+        say: sum of what it holds
+        elements:
+        - h (b, z)
+- id: H07-twin-without-the-holders-capacity
+  use: ordinary
+  rules: [s2-030, s2-007]
+  docs:
+    - "network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], links: {p: {ends: [a, z], capacity: 10}}}}}"
+  expect:
+    - links: {member: h, ends: [[a, z], [b, z]]}
+    - read: ok
+- id: P01-a-path-of-two-segments-and-its-length
+  use: ordinary
+  rules: [s3-020, s3-024, s3-204]
+  docs:
+    - "physical: {r1: {}, j: {}, r2: {}, s1: {ends: [r1, j], length: 5}, s2: {ends: [j, r2], length: 7}, path: {ends: [r1, r2], segments: [s1, s2]}}"
+  expect:
+    - relation: {table: physical, address: path, name: segments, targets: [s1, s2]}
+    - effective: {table: physical, address: path, field: length, value: 12, source: none, places: ['1:physical/s1/length', '1:physical/s2/length']}
+    - write: {reread: equal}
+- id: P01-twin-a-segment-with-no-length
+  use: ordinary
+  rules: [s3-024, s1-072, s1-146]
+  docs:
+    - "physical: {r1: {}, j: {}, r2: {}, s1: {ends: [r1, j]}, s2: {ends: [j, r2], length: 7}, path: {ends: [r1, r2], segments: [s1, s2]}}"
+  expect:
+    - cell: {table: physical, address: path, column: length, state: absent}
+    - effective: {table: physical, address: path, field: length, state: absent}
+    - read: ok
+- id: P02-a-chain-with-a-gap
+  use: ordinary
+  rules: [s3-022]
+  docs:
+    - "physical: {r1: {}, j: {}, k: {}, r2: {}, s1: {ends: [r1, j]}, s2: {ends: [k, r2]}, path: {ends: [r1, r2], segments: [s1, s2]}}"
+  expect:
+    - read: {refused: [{rule: broken-chain, at: ['1:physical/path/segments']}]}
+- id: P02-twin-a-chain-that-misses-its-elements-ends
+  use: ordinary
+  rules: [s3-021]
+  docs:
+    - "physical: {r1: {}, j: {}, r2: {}, r3: {}, s1: {ends: [r1, j]}, s2: {ends: [j, r2]}, path: {ends: [r1, r3], segments: [s1, s2]}}"
+  expect:
+    - read: {refused: [{rule: broken-chain, at: ['1:physical/path/segments']}]}
+- id: P03-a-held-route-takes-its-chains-ends
+  use: ordinary
+  rules: [s3-013, s1-242, s3-055]
+  docs:
+    - "physical: {r1: {}, j: {}, r2: {}, s1: {ends: [r1, j]}, s2: {ends: [j, r2]}, path: {ends: [r1, r2], physical: {route: {segments: [/s1, /s2]}}}}"
+  expect:
+    - effective: {table: physical, address: path/route, field: ends, value: [r1, r2], source: none, places: ['1:physical/s1/ends', '1:physical/s2/ends']}
+    - write: {reread: equal}
+- id: P03-twin-a-held-element-outside-its-holders-ends
+  use: ordinary
+  rules: [s3-011]
+  docs:
+    - "physical: {r1: {}, r2: {}, r3: {}, path: {ends: [r1, r2], physical: {rail: {ends: [/r1, /r3]}}}}"
+  expect:
+    - read: {refused: [{rule: end-outside-holder, at: ['1:physical/path/physical/rail/ends']}]}
+- id: P03-twin-a-held-element-takes-its-holders-ends
+  use: ordinary
+  rules: [s4-080, s3-013]
+  docs:
+    - "physical: {P: {}, Q: {}, x: {ends: [P, Q], physical: {lane: {count: 2}}}}"
+  expect:
+    - effective: {table: physical, address: 'x/lane[1]', field: ends, value: [P, Q]}
+    - effective: {table: physical, address: 'x/lane[2]', field: ends, value: [P, Q]}
+- id: P04-a-link-over-a-fibre
+  use: ordinary
+  rules: [s3-026, s3-029, s3-206, s1-243]
+  docs:
+    - "physical: {r1: {}, r2: {}, r3: {}, f: {ends: [r1, r2], length: 12}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: f, capacity: 10}}}"
+  expect:
+    - relation: {table: links, address: l, name: runs_over, targets: [f]}
+    - write: {reread: equal}
+- id: P04-twin-an-end-not-where-the-carrier-ends
+  use: ordinary
+  rules: [s3-030]
+  docs:
+    - "physical: {r1: {}, r2: {}, r3: {}, f: {ends: [r1, r2], length: 12}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r3}}, links: {l: {ends: [a, b], via: f, capacity: 10}}}"
+  expect:
+    - read: {refused: [{rule: end-outside-carrier, at: ['1:network/links/l/via']}]}
+- id: P05-three-circuits-of-twenty-five
+  use: ordinary
+  rules: [s3-027, s3-205]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], capacity: 75, via: {f: 3}}}}"
+  expect:
+    - effective: {table: links, address: l, field: capacity, value: 75, source: l, places: ['1:network/links/l/capacity']}
+    - write: {reread: equal}
+- id: P05-twin-two-counts-for-one-carrier
+  use: ordinary
+  rules: [s3-034]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], capacity: 75, via: {f: 3}}}}\nrules: [{links: l, set: {via.f: 2}}]"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:network/links/l/via/f', '1:rules/[0]/set/via/f']}]}
+- id: P05-twin-two-equal-counts-agree
+  use: ordinary
+  rules: [s3-034]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {count: 1, ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], capacity: 75, via: {'f[1]': 3}}}}\nrules: [{links: l, set: {via: {'f[01]': 3}}}]"
+  expect:
+    - effective: {table: links, address: l, field: capacity, value: 75, source: l}
+- id: H24-a-held-links-circuits-in-its-holders-sum
+  use: ordinary
+  rules: [s3-205, s1-241, s2-030]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {h: {ends: [a, b], capacity: 70, links: {p: {capacity: 75, via: {f: 3}}}}}}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:network/links/h/capacity']}]}
+- id: H24-twin-three-circuits-of-0.2-against-0.6
+  use: ordinary
+  rules:
+  - s3-205
+  - s9-033
+  docs:
+  - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {h:\
+    \ {ends: [a, b],\n      links: {p: {capacity: 0.6, via: {f: 3}}}}}}\n"
+  expect:
+  - effective:
+      table: links
+      address: h/p
+      field: capacity
+      value: 0.6
+      source: h/p
+- id: H24-twin-a-circuits-sibling-beside-a-link-with-no-capacity-refused
+  use: ordinary
+  rules:
+  - s2-034
+  - s3-205
+  docs:
+  - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {big:\
+    \ {ends: [a, b],\n      links: {p: {capacity: 60, via: {f: 2}}, q: {}}}}}\n"
+  expect:
+  - read:
+      refused:
+      - rule: presence
+        at:
+        - 1:network/links/big/links/q
+- id: H24-twin-the-sibling-writes-the-rest
+  use: ordinary
+  rules:
+  - s2-034
+  - s3-205
+  docs:
+  - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {big:\
+    \ {ends: [a, b],\n      links: {p: {capacity: 60, via: {f: 2}}, q: {capacity: 40}}}}}\n"
+  expect:
+  - effective:
+      table: links
+      address: big/q
+      field: capacity
+      value: 40
+      source: big/q
+- id: P29-a-link-stating-capacity-and-circuits-that-disagree
+  use: ordinary
+  rules:
+  - s3-205
+  - s4-002
+  docs:
+  - 'physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}
+
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], capacity: 7, circuits: {capacity: 3, via: {f: 2}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/circuits
+        say: "undeclared field 'circuits'"
+- id: P29-twin-they-agree
+  use: ordinary
+  rules:
+  - s3-205
+  docs:
+  - 'physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}
+
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], capacity: 6, circuits: {capacity: 3, via: {f: 2}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/circuits
+        say: "undeclared field 'circuits'"
+- id: P06-a-location-in-a-room-of-a-building
+  use: ordinary
+  rules: [s3-003, s3-017]
+  docs:
+    - "physical: {b1: {physical: {room: {}}}}\nnetwork: {nodes: {a: {location: b1/room}}}"
+  expect:
+    - cell: {table: nodes, address: a, column: location, value: b1/room}
+    - write: {reread: equal}
+- id: P06-twin-a-location-naming-an-element-with-ends
+  use: ordinary
+  rules: [s3-008]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: f}}}"
+  expect:
+    - read: {refused: [{rule: wrong-kind, at: ['1:network/nodes/a/location']}]}
+- id: U01-a-link-that-writes-no-capacity-refused
+  use: ordinary
+  rules: [s2-007, s8-212, s1-146]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b]}}}
+  expect:
+  - read:
+      refused:
+      - {rule: presence, at: ['1:network/links/l']}
+- id: U01-twin-the-capacity-written
+  use: ordinary
+  rules: [s2-007, s8-212, s1-146]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}
+  expect:
+  - cell: {table: links, address: l, column: capacity, value: 10, state: stated}
+  - write: {reread: equal}
+- id: U01-twin-a-stated-capacity
+  use: ordinary
+  rules: [s2-007]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}"
+  expect:
+    - cell: {table: links, address: l, column: capacity, value: 1, state: stated}
+- id: U03-a-family-member-no-statement-reaches-refused
+  use: ordinary
+  rules: [s1-146, s2-034]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {f: {count: 2, ends: [a, b]}}}
+    rules: [{links: 'f[1]', set: {capacity: 3}}]
+  expect:
+  - read:
+      refused:
+      - rule: presence
+        at: ['1:network/links/f']
+- id: U03-twin-a-rule-reaches-every-member
+  use: ordinary
+  rules: [s1-146, s2-034]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {f: {count: 2, ends: [a, b]}}}
+    rules: [{links: 'f[1]', set: {capacity: 3}}, {links: 'f[2]', set: {capacity: 4}}]
+  expect:
+  - effective: {table: links, address: 'f[2]', field: capacity, value: 4, source: 'f[2]'}
+- id: U03-twin-a-stated-capacity-has-no-bound
+  use: ordinary
+  rules: [s1-146]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 13}}}"
+  expect:
+    - effective: {table: links, address: l, field: capacity, value: 13, source: l}
+- id: C07-a-counted-link-record-with-no-variable-of-its-own
+  use: ordinary
+  rules:
+  - s2-022
+  docs:
+  - 'network: {nodes: {grid: {count: 8}, plane: {count: 4}}, links: {up: {count: 2, ends: [''grid[position $j in cycles of 4]'', ''plane[$j]''], capacity: 1}}}'
+  expect:
+  - links:
+      member: up[1]
+      ends:
+      - - grid[1]
+        - plane[1]
+      - - grid[5]
+        - plane[1]
+      - - grid[2]
+        - plane[2]
+      - - grid[6]
+        - plane[2]
+      - - grid[3]
+        - plane[3]
+      - - grid[7]
+        - plane[3]
+      - - grid[4]
+        - plane[4]
+      - - grid[8]
+        - plane[4]
+  - links:
+      member: up[2]
+      ends:
+      - - grid[1]
+        - plane[1]
+      - - grid[5]
+        - plane[1]
+      - - grid[2]
+        - plane[2]
+      - - grid[6]
+        - plane[2]
+      - - grid[3]
+        - plane[3]
+      - - grid[7]
+        - plane[3]
+      - - grid[4]
+        - plane[4]
+      - - grid[8]
+        - plane[4]
+  - write:
+      reread: equal
+- id: C07-twin-counted-once
+  use: ordinary
+  rules: [s2-022]
+  docs:
+    - "network: {nodes: {grid: {count: 8}, plane: {count: 4}}, links: {up: {ends: ['grid[position $j in cycles of 4]', 'plane[$j]'], capacity: 1}}}"
+  expect:
+    - links: {member: up, ends: [['grid[1]', 'plane[1]'], ['grid[5]', 'plane[1]'], ['grid[2]', 'plane[2]'], ['grid[6]', 'plane[2]'], ['grid[3]', 'plane[3]'], ['grid[7]', 'plane[3]'], ['grid[4]', 'plane[4]'], ['grid[8]', 'plane[4]']]}
+- id: C08-a-groups-variable-in-a-rules-selection-alone
+  use: ordinary
+  rules: [s1-103, s4-065]
+  docs:
+    - "network: {nodes: {rack: {count: 4}}}\nrules: [{nodes: 'rack[group $g of size 2]', set: {attrs.audit: true}}]"
+  expect:
+    - read: {refused: [{rule: unbound-variable, at: ['1:rules/[0]/nodes']}]}
+- id: C08-twin-the-variable-used-in-set
+  use: ordinary
+  rules: [s4-065]
+  docs:
+    - "physical: {room: {count: 2}}\nnetwork: {nodes: {rack: {count: 4}}}\nrules: [{nodes: 'rack[group $g of size 2]', set: {location: 'room[$g]'}}]"
+  expect:
+    - cell: {table: nodes, address: 'rack[3]', column: location, value: 'room[2]'}
+- id: C09-a-group-over-a-count-the-instance-gives
+  use: ordinary
+  rules: [s4-019, s1-030]
+  docs:
+    - "network: {nodes: {n: {blueprint: B, params: {rack.count: 3}}}}"
+  libraries: ['blueprints: {B: {nodes: {rack: {count: required}, ''rack[group 2 of size 2]'': {attrs.zone: e}}, params: {rack.count: required}}}']
+  expect:
+    - read: {refused: [{rule: invalid-index, at: ['lib1:blueprints/B/nodes/rack[group 2 of size 2]', '1:network/nodes/n/params/rack.count']}]}
+- id: C09-twin-a-count-that-divides
+  use: ordinary
+  rules: [s4-018, s1-030]
+  docs:
+    - "network: {nodes: {n: {blueprint: B, params: {rack.count: 4}}}}"
+  libraries: ['blueprints: {B: {nodes: {rack: {count: required}, ''rack[group 2 of size 2]'': {attrs.zone: e}}, params: {rack.count: required}}}']
+  expect:
+    - cell: {table: nodes, address: 'n/rack[3]', column: attrs.zone, value: e}
+    - cell: {table: nodes, address: 'n/rack[2]', column: attrs.zone, state: absent}
+- id: C10-a-childs-group-variable-against-its-parents-number
+  use: ordinary
+  rules:
+  - s1-099
+  - s4-065
+  docs:
+  - 'physical: {room: {count: 4}}
+
+    network: {nodes: {h: {expand: {vars: [{k: [1, 2]}]}, location: ''room[$k]'', nodes: {r: {count: 4}, ''r[group $k of size 2]'': {location: ''room[$k]''}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: binding-conflict
+        at:
+        - 1:network/nodes/h/expand/vars/[0]/k
+        - 1:network/nodes/h/nodes/r[group $k of size 2]
+        elements:
+        - $k
+- id: C10-twin-the-parents-key-written
+  use: ordinary
+  rules: [s1-099]
+  docs:
+    - "physical: {room: {count: 4}}\nnetwork: {nodes: {h: {count: 2}, 'h[$k]': {location: 'room[$k]', nodes: {r: {count: 4}, 'r[group $k of size 2]': {location: 'room[$k]'}}}}}"
+  expect:
+    - read: {refused: [{rule: binding-conflict, at: ['1:network/nodes/h[$k]/nodes/r[group $k of size 2]'], elements: ['h[1]/r[3]']}, {rule: binding-conflict, at: ['1:network/nodes/h[$k]/nodes/r[group $k of size 2]'], elements: ['h[1]/r[4]']}, {rule: binding-conflict, at: ['1:network/nodes/h[$k]/nodes/r[group $k of size 2]'], elements: ['h[2]/r[1]']}, {rule: binding-conflict, at: ['1:network/nodes/h[$k]/nodes/r[group $k of size 2]'], elements: ['h[2]/r[2]']}]}
+- id: C10-twin-another-name
+  use: ordinary
+  rules: [s4-065]
+  docs:
+    - "physical: {room: {count: 2}}\nnetwork: {nodes: {h: {expand: {vars: [{k: [1, 2]}]}, location: 'room[$k]', nodes: {r: {count: 4}, x: {count: 2}}, links: {w: {ends: ['r[group $g of size 2]', 'x[$g]'], capacity: 1}}}}}"
+  expect:
+    - links: {member: 'h[1]/w', ends: [['h[1]/r[1]', 'h[1]/x[1]'], ['h[1]/r[2]', 'h[1]/x[1]'], ['h[1]/r[3]', 'h[1]/x[2]'], ['h[1]/r[4]', 'h[1]/x[2]']]}
+    - effective: {table: nodes, address: 'h[2]/r[3]', field: location, value: 'room[2]', source: 'h[2]'}
+- id: C11-a-width-another-blueprint-gives
+  use: ordinary
+  rules: [s4-022, s1-027]
+  docs:
+    - "blueprints: {Width: {count: 2}, B: {nodes: {r: {blueprint: Width}, 'r[group 2 of size 2]': {attrs.tag: x}}}}\nnetwork: {nodes: {s: {blueprint: B}}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:blueprints/B/nodes/r[group 2 of size 2]']}]}
+- id: C11-twin-a-width-of-four-used
+  use: ordinary
+  rules: [s4-018, s1-027]
+  docs:
+    - "blueprints: {Width: {count: 4}, B: {nodes: {r: {blueprint: Width}, 'r[group 2 of size 2]': {attrs.tag: x}}}}\nnetwork: {nodes: {s: {blueprint: B}}}"
+  expect:
+    - cell: {table: nodes, address: 's/r[3]', column: attrs.tag, value: x}
+    - cell: {table: nodes, address: 's/r[2]', column: attrs.tag, state: absent}
+- id: C12-a-group-over-a-parameters-default-count
+  use: ordinary
+  rules: [s4-018, s1-030]
+  docs:
+    - "network: {nodes: {s: {blueprint: B}}}"
+  libraries: ['blueprints: {B: {nodes: {r: {}, ''r[group 2 of size 2]'': {attrs.tag: 3}}, params: {r.count: 4}}}']
+  expect:
+    - cell: {table: nodes, address: 's/r[3]', column: attrs.tag, value: 3}
+    - cell: {table: nodes, address: 's/r[2]', column: attrs.tag, state: absent}
+- id: C12-twin-an-override-that-does-not-divide
+  use: ordinary
+  rules: [s4-019, s1-030]
+  docs:
+    - "network: {nodes: {s: {blueprint: B, params: {r.count: 3}}}}"
+  libraries: ['blueprints: {B: {nodes: {r: {}, ''r[group 2 of size 2]'': {attrs.tag: 3}}, params: {r.count: 4}}}']
+  expect:
+    - read: {refused: [{rule: invalid-index, at: ['lib1:blueprints/B/nodes/r[group 2 of size 2]', '1:network/nodes/s/params/r.count']}]}
+- id: C13-a-parameter-path-no-member-it-reaches-holds
+  use: ordinary
+  rules: [s4-063, s1-032]
+  docs:
+    - "blueprints: {B: {nodes: {r: {count: 4}, 'r[position 2 in cycles of 3]': {nodes: {sw: {}}}}, params: {'r[position 1 in cycles of 2].sw.attrs.tag': hit}}}\nnetwork: {nodes: {s: {blueprint: B}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['1:blueprints/B/params/r[position 1 in cycles of 2].sw.attrs.tag']}]}
+- id: C13-twin-a-path-one-member-holds
+  use: ordinary
+  rules: [s4-063]
+  docs:
+    - "blueprints: {B: {nodes: {r: {count: 4}, 'r[position 2 in cycles of 3]': {nodes: {sw: {}}}}, params: {'r[position 2 in cycles of 2].sw.attrs.tag': hit}}}\nnetwork: {nodes: {s: {blueprint: B}}}"
+  expect:
+    - cell: {table: nodes, address: 's/r[2]/sw', column: attrs.tag, value: hit}
+- id: C14-a-counting-form-over-a-family-with-a-column-and-a-count
+  use: ordinary
+  rules: [s9-037, s1-249]
+  docs:
+    - "network: {nodes: {rail: {expand: {vars: [{s: [n, s]}]}, count: 2}}}\nrules: [{nodes: 'rail[*][group 1 of size 1]', set: {attrs.t: 1}}]"
+  expect:
+    - read: {refused: [{rule: missing-rule, at: ['1:rules/[0]/nodes']}]}
+- id: C14-twin-a-counted-family-alone
+  use: ordinary
+  rules: [s4-018]
+  docs:
+    - "network: {nodes: {r: {count: 2}}}\nrules: [{nodes: 'r[group 1 of size 1]', set: {attrs.t: 1}}]"
+  expect:
+    - cell: {table: nodes, address: 'r[1]', column: attrs.t, value: 1}
+    - cell: {table: nodes, address: 'r[2]', column: attrs.t, state: absent}
+- id: B03-a-bare-bound-name-names-a-whole-family
+  use: ordinary
+  rules: [s1-088, s4-058]
+  docs:
+    - "network: {nodes: {north-in: {count: 2}, hub: {}}, links: {l: {expand: {vars: [{x: [north-in]}]}, ends: ['$x', hub], capacity: 1}}}"
+  expect:
+    - links: {member: 'l[north-in]', ends: [['north-in[1]', hub], ['north-in[2]', hub]]}
+    - write: {reread: equal}
+- id: B04-a-path-as-a-whole-step
+  use: ordinary
+  rules: [s1-076, s4-007]
+  docs:
+    - "network: {nodes: {a: {nodes: {b: {}}}, x: {count: 2}, hub: {}}, links: {l: {expand: {vars: [{s: ['a/b']}]}, ends: ['$s', hub]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: invalid-expand
+        at:
+        - 1:network/links/l/expand/vars/[0]/s/[0]
+- id: B04-twin-a-number-as-a-whole-step
+  use: ordinary
+  rules: [s1-077, s4-007]
+  docs:
+    - "network: {nodes: {a: {nodes: {b: {}}}, x: {count: 2}, hub: {}}, links: {l: {expand: {vars: [{s: [1]}]}, ends: ['$s', hub]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: binding-not-allowed
+        at:
+        - 1:network/links/l/expand/vars/[0]/s/[0]
+- id: B05-an-indexed-address-at-the-name-position
+  use: ordinary
+  rules: [s1-080, s4-007]
+  docs:
+    - "network: {nodes: {north-in: {count: 2}, south-in: {count: 2}, hub: {}}, links: {l: {expand: {mode: zip, vars: [{x: ['north-in[1]', south-in]}, {b: [1, 2]}]}, ends: ['$x[$b]', hub]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: invalid-expand
+        at:
+        - 1:network/links/l/expand/vars/[0]/x/[0]
+- id: B05-twin-a-path-at-the-name-position
+  use: ordinary
+  rules: [s1-081]
+  docs:
+    - "network: {nodes: {north-in: {count: 2}, south-in: {count: 2}, hub: {}}, links: {l: {expand: {mode: zip, vars: [{x: ['hub/x', south-in]}, {b: [1, 2]}]}, ends: ['$x[$b]', hub]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: invalid-expand
+        at:
+        - 1:network/links/l/expand/vars/[0]/x/[0]
+- id: B06-a-value-naming-no-family
+  use: ordinary
+  rules: [s1-082]
+  docs:
+    - "network: {nodes: {north-in: {count: 2}, south-in: {count: 2}, hub: {}}, links: {l: {expand: {mode: zip, vars: [{x: [west-in, south-in]}, {b: [1, 2]}]}, ends: ['$x[$b]', hub]}}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:network/links/l/ends/[0]']}]}
+- id: B07-another-number-of-indices
+  use: ordinary
+  rules: [s1-084]
+  docs:
+    - "network: {nodes: {north-in: {count: 2}, south-in: {count: 2}, hub: {}}, links: {l: {expand: {mode: zip, vars: [{x: [north-in, south-in]}, {b: [1, 2]}]}, ends: ['$x[$b][1]', hub]}}}"
+  expect:
+    - read: {refused: [{rule: index-arity, at: ['1:network/links/l/ends/[0]']}]}
+- id: B07-twin-one-row-of-two-fails
+  use: ordinary
+  rules: [s1-084]
+  docs:
+    - "network: {nodes: {north-in: {count: 2}, south-in: {count: 2, expand: {vars: [{c: [p]}]}}, hub: {}}, links: {l: {expand: {mode: zip, vars: [{x: [north-in, south-in]}, {b: [1, p]}]}, ends: ['$x[$b][1]', hub]}}}"
+  expect:
+    - read: {refused: [{rule: index-arity, at: ['1:network/links/l/ends/[0]']}]}
+- id: B08-fixed-values-no-member-has-together
+  use: ordinary
+  rules: [s1-086]
+  docs:
+    - "network: {nodes: {long: {expand: {mode: zip, vars: [{a: [north, south]}, {b: [p, q]}]}}, hub: {}}, links: {l: {expand: {vars: [{x: [long]}]}, ends: ['$x[north][q]', hub]}}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ['1:network/links/l/ends/[0]']}]}
+- id: B10-a-grouped-columns-number-at-the-name-position
+  use: ordinary
+  rules: [s1-079, s1-043]
+  docs:
+    - "network: {nodes: {seed: {count: 2, attrs: {site: 7}}}}\nphysical: {f: {count: 2}}\nrules: [{expand: {vars: [{x: {nodes: seed, group_by: attrs.site}}]}, physical: '$x[1]', set: {attrs.t: 1}}]"
+  expect:
+  - read:
+      refused:
+      - rule: binding-not-allowed
+        at:
+        - 1:rules/[0]/expand/vars/[0]/x
+- id: B10-twin-a-grouped-columns-name
+  use: ordinary
+  rules: [s1-078, s1-043]
+  docs:
+    - "network: {nodes: {seed: {count: 2, attrs: {site: f}}}}\nphysical: {f: {count: 2}}\nrules: [{expand: {vars: [{x: {nodes: seed, group_by: attrs.site}}]}, physical: '$x[1]', set: {attrs.t: 1}}]"
+  expect:
+    - cell: {table: physical, address: 'f[1]', column: attrs.t, value: 1}
+    - cell: {table: physical, address: 'f[2]', column: attrs.t, state: absent}
+- id: B11-wiring-rows-over-sites-of-different-width
+  use: ordinary
+  rules: [s1-078, s4-018]
+  docs:
+    - "network: {nodes: {a: {nodes: {r: {count: 2}}}, b: {nodes: {r: {count: 4}}}, z: {}}, links: {l: {capacity: 10, expand: {mode: zip, vars: [{h: [a, b]}, {i: [1, 2]}]}, ends: ['$h/r[group $i of size 2]', z]}}}"
+  expect:
+    - links: {member: 'l[a][1]', ends: [['a/r[1]', z], ['a/r[2]', z]]}
+    - links: {member: 'l[b][2]', ends: [['b/r[3]', z], ['b/r[4]', z]]}
+- id: B11-twin-a-group-one-site-lacks
+  use: ordinary
+  rules: [s1-083, s4-022]
+  docs:
+    - "network: {nodes: {a: {nodes: {r: {count: 2}}}, b: {nodes: {r: {count: 4}}}, z: {}}, links: {l: {expand: {mode: zip, vars: [{h: [a, b]}, {i: [2, 2]}]}, ends: ['$h/r[group $i of size 2]', z]}}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:network/links/l/ends/[0]']}]}
+- id: B12-a-bound-name-through-a-blueprints-location-parameter
+  use: ordinary
+  rules: [s1-078, s1-030]
+  docs:
+    - "physical: {a: {count: 2}, b: {count: 2}}\nnetwork: {nodes: {c: {blueprint: B}}}"
+  libraries: ["blueprints: {B: {expand: {mode: zip, vars: [{x: [a, b]}, {y: [2, 1]}]}, params: {location: '$x[$y]'}}}"]
+  expect:
+    - cell: {table: nodes, address: 'c[a][2]', column: location, value: 'a[2]'}
+    - cell: {table: nodes, address: 'c[b][1]', column: location, value: 'b[1]'}
+- id: B12-twin-the-field-written-directly
+  use: ordinary
+  rules: [s1-078]
+  docs:
+    - "physical: {a: {count: 2}, b: {count: 2}}\nnetwork: {nodes: {c: {expand: {mode: zip, vars: [{x: [a, b]}, {y: [2, 1]}]}, location: '$x[$y]'}}}"
+  expect:
+    - cell: {table: nodes, address: 'c[a][2]', column: location, value: 'a[2]'}
+    - cell: {table: nodes, address: 'c[b][1]', column: location, value: 'b[1]'}
+- id: B13-a-bound-slice-empty-in-one-row
+  use: ordinary
+  rules: [s1-086, s4-007]
+  docs:
+    - "network: {nodes: {one: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [y, x]}]}}, two: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [x, y]}]}}, z: {}}, links: {l: {expand: {vars: [{fam: [one, two]}]}, ends: ['$fam[p][y]', z]}}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ['1:network/links/l/ends/[0]']}]}
+- id: B13-twin-a-failure-sets-any-all-reads
+  use: ordinary
+  rules:
+  - s1-086
+  - s6-041
+  docs:
+  - 'network: {nodes: {one: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [y, x]}]}}, two: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [x, y]}]}}}}
+
+    failures: {f: {expand: {vars: [{fam: [one, two]}]}, nodes: ''$fam[p][y]'', any: all}}'
+  expect:
+  - read:
+      refused:
+      - rule: selection-finds-nothing
+        at:
+        - 1:failures/f/nodes
+- id: H08-a-link-blueprint-holding-links
+  use: ordinary
+  rules:
+  - s1-015
+  - s8-016
+  docs:
+  - "blueprints:\n  Bundle:\n    links:\n      m:\n        count: 2\n        capacity: 10\nnetwork:\n  nodes:\n    a: {}\n    z: {}\n  links:\n    lag:\n      ends:\n      - a\n      - z\n      blueprint: Bundle"
+  expect:
+  - links:
+      member: lag/m[1]
+      ends:
+      - - a
+        - z
+  - links:
+      member: lag/m[2]
+      ends:
+      - - a
+        - z
+  - write:
+      reread: equal
+- id: H08-twin-the-blueprint-from-a-library
+  use: ordinary
+  rules:
+  - s1-015
+  docs:
+  - "network:\n  nodes:\n    a: {}\n    z: {}\n  links:\n    lag:\n      ends:\n      - a\n      - z\n      blueprint: Bundle"
+  libraries:
+  - 'blueprints: {Bundle: {links: {m: {count: 2, capacity: 10}}}}'
+  expect:
+  - links:
+      member: lag/m[1]
+      ends:
+      - - a
+        - z
+  - links:
+      member: lag/m[2]
+      ends:
+      - - a
+        - z
+- id: H09-a-node-taking-a-blueprint-that-holds-physical
+  use: ordinary
+  rules: [s1-016, s1-152, s3-002]
+  docs:
+    - "blueprints: {B: {physical: {r: {}}}}\nnetwork: {nodes: {a: {blueprint: B}}}"
+  expect:
+    - read: {refused: [{rule: invalid-holder, at: ['1:network/nodes/a/blueprint']}]}
+- id: H09-twin-a-node-holding-physical
+  use: ordinary
+  rules: [s3-002]
+  docs:
+    - "network: {nodes: {a: {physical: {r: {}}}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['1:network/nodes/a/physical']}]}
+- id: H10-held-records-addressed-through-their-holder
+  use: ordinary
+  rules: [s1-017]
+  docs:
+    - "network: {nodes: {DC2: {nodes: {hall: {count: 2, nodes: {rack: {count: 2}}}}}}}\nrules: [{nodes: 'DC2/hall[1]/rack[2]', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: 'DC2/hall[1]/rack[2]', column: attrs.t, value: x}
+    - cell: {table: nodes, address: 'DC2/hall[2]/rack[2]', column: attrs.t, state: absent}
+    - write: {reread: equal}
+- id: H11-a-held-links-end-outside-its-node
+  use: ordinary
+  rules: [s1-018]
+  docs:
+    - "network: {nodes: {site: {nodes: {a: {}}, links: {l: {ends: [a, /z], capacity: 1}}}, z: {}}}"
+  expect:
+    - read: {refused: [{rule: end-outside-holder, at: ['1:network/nodes/site/links/l/ends/[1]']}]}
+- id: H12-a-held-records-place-outside-its-holders
+  use: ordinary
+  rules: [s1-105]
+  docs:
+    - "physical: {b1: {physical: {room: {}}}, b2: {}}\nnetwork: {nodes: {site: {location: b1, nodes: {a: {location: b2}}}}}"
+  expect:
+    - read: {refused: [{rule: end-outside-holder, at: ['1:network/nodes/site/nodes/a/location']}]}
+- id: H12-twin-a-finer-place
+  use: ordinary
+  rules: [s1-105, s3-017]
+  docs:
+    - "physical: {b1: {physical: {room: {}}}, b2: {}}\nnetwork: {nodes: {site: {location: b1, nodes: {a: {location: b1/room}}}}}"
+  expect:
+    - cell: {table: nodes, address: site/a, column: location, value: b1/room}
+    - write: {reread: equal}
+- id: H13-holders-forward-nothing
+  use: ordinary
+  rules: [s2-001, s1-142, s1-236, s2-201, s1-144]
+  docs:
+    - "network: {nodes: {site: {nodes: {a: {}, b: {}}, links: {ab: {ends: [a, b], capacity: 1}}}}}"
+  expect:
+    - cell: {table: nodes, address: site, column: forwards, value: false}
+    - cell: {table: nodes, address: site/a, column: forwards, value: true}
+    - cell: {table: links, address: site/ab, column: forwards, value: true}
+- id: H23-a-held-link-that-holds-links
+  use: ordinary
+  rules:
+  - s2-027
+  - s1-236
+  - s1-143
+  docs:
+  - "network: {nodes: {site: {nodes: {x: {}}}, z: {}}, links: {h: {ends: [site, z], links: {\n        m: {links: {p: {ends:\
+    \ [site/x, z], capacity: 10}}}}}}}\n"
+  expect:
+  - cell:
+      table: links
+      address: h/m
+      column: forwards
+      value: false
+  - cell:
+      table: links
+      address: h/m/p
+      column: forwards
+      value: true
+  - links:
+      member: h/m/p
+      ends:
+      - - site/x
+        - z
+- id: H23-twin-its-ends-are-leaves
+  use: ordinary
+  rules:
+  - s2-027
+  - s1-236
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], links: {m: {links: {p: {\n              capacity: 10}}}}}}}\n"
+  expect:
+  - cell:
+      table: links
+      address: h/m
+      column: forwards
+      value: false
+  - cell:
+      table: links
+      address: h/m/p
+      column: forwards
+      value: true
+- id: H25-a-held-link-without-ends-under-a-patterned-holder
+  use: ordinary
+  rules:
+  - s2-031
+  - s2-017
+  docs:
+  - "network:\n  nodes: {p: {count: 2, attrs.live: true}, q: {count: 2, attrs.live: true}}\n  links:\n    bundle:\n      ends: [{nodes: p, match: {attrs.live: true}}, {nodes: q, match: {attrs.live: true}}]\n      pattern: one_to_one\n      capacity: 5\n      links: {fibre: {capacity: 5}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/bundle/pattern
+        say: "undeclared field 'pattern'"
+- id: H25-twin-its-own-pattern
+  use: ordinary
+  rules:
+  - s2-031
+  - s2-017
+  docs:
+  - "network:\n  nodes: {p: {count: 2, attrs.live: true}, q: {count: 2, attrs.live: true}}\n  links:\n    bundle:\n      ends: [{nodes: p, match: {attrs.live: true}}, {nodes: q, match: {attrs.live: true}}]\n      pattern: one_to_one\n      capacity: 5\n      links: {fibre: {capacity: 5, pattern: one_to_one}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/bundle/pattern
+        say: "undeclared field 'pattern'"
+      - rule: unknown-key
+        at:
+        - 1:network/links/bundle/links/fibre/pattern
+        say: "undeclared field 'pattern'"
+- id: H26-a-holder-in-a-holder-with-an-inferred-capacity
+  use: ordinary
+  rules: [s2-034, s2-035, s2-027]
+  docs:
+    - "network:\n  nodes: {a: {}, z: {}}\n  links:\n    outer:\n      ends: [a, z]\n      capacity: 10\n      links:\n        sibling: {capacity: 10}\n        inner:\n          links:\n            wire: {capacity: 1}"
+  expect:
+    # an unstated held holder has the sum of what it holds (1); beside 10 that exceeds its holder's 10
+    - read: {refused: [{rule: rule-refused, at: ['1:network/links/outer/capacity']}]}
+- id: H26-twin-the-inner-capacity-stated-zero
+  use: ordinary
+  rules:
+  - s2-030
+  - s2-027
+  docs:
+  - |-
+    network:
+      nodes: {a: {}, z: {}}
+      links:
+        outer:
+          ends: [a, z]
+          links:
+            sibling: {capacity: 10}
+            inner:
+              capacity: 0
+              links:
+                wire: {capacity: 1}
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:network/links/outer/links/inner/capacity
+        say: sum of what it holds
+- id: H26-twin-the-inner-content-within-its-bound
+  use: ordinary
+  rules:
+  - s2-034
+  - s2-035
+  - s2-027
+  docs:
+  - "network:\n  nodes: {a: {}, z: {}}\n  links:\n    outer:\n      ends: [a, z]\n      links:\n        sibling: {capacity:\
+    \ 9}\n        inner:\n          links:\n            wire: {capacity: 1}\n"
+  expect:
+  - read: ok
+  - effective:
+      table: links
+      address: outer/inner
+      field: capacity
+      value: 1
+      places:
+      - 1:network/links/outer/links/inner/links/wire/capacity
+  - effective:
+      table: links
+      address: outer
+      field: capacity
+      value: 10
+  - effective:
+      table: links
+      address: outer/inner/wire
+      field: capacity
+      value: 1
+- id: H27-a-holders-column-in-a-counted-held-links-ends
+  use: ordinary
+  rules: [s1-101, s2-027]
+  docs:
+    - "network:\n  nodes:\n    east: {nodes: {port: {count: 2}}}\n    west: {nodes: {port: {count: 2}}}\n    z: {}\n  links:\n    trunk:\n      expand: {vars: [{site: [east, west]}]}\n      ends: ['$site', z]\n      links:\n        fibre: {capacity: 10, count: 2}\n        'fibre[$i]': {ends: ['$site/port[$i]', z]}"
+  expect:
+    - links: {member: 'trunk[east]/fibre[1]', ends: [['east/port[1]', z]]}
+    - links: {member: 'trunk[east]/fibre[2]', ends: [['east/port[2]', z]]}
+    - links: {member: 'trunk[west]/fibre[1]', ends: [['west/port[1]', z]]}
+    - links: {member: 'trunk[west]/fibre[2]', ends: [['west/port[2]', z]]}
+    - read: ok
+- id: H27-twin-no-keyed-overlay
+  use: ordinary
+  rules: [s1-101, s2-027]
+  docs:
+    - "network:\n  nodes:\n    east: {nodes: {port: {count: 2}}}\n    west: {nodes: {port: {count: 2}}}\n    z: {}\n  links:\n    trunk:\n      expand: {vars: [{site: [east, west]}]}\n      ends: ['$site', z]\n      links:\n        fibre: {capacity: 10, count: 2, ends: ['$site/port', z]}"
+  expect:
+    - links: {member: 'trunk[east]/fibre[1]', ends: [['east/port[1]', z], ['east/port[2]', z]]}
+    - links: {member: 'trunk[east]/fibre[2]', ends: [['east/port[1]', z], ['east/port[2]', z]]}
+    - links: {member: 'trunk[west]/fibre[1]', ends: [['west/port[1]', z], ['west/port[2]', z]]}
+    - links: {member: 'trunk[west]/fibre[2]', ends: [['west/port[1]', z], ['west/port[2]', z]]}
+- id: H28-a-match-on-a-holders-stated-capacity-beside-a-rule-feeding-its-sum
+  use: ordinary
+  rules:
+  - s2-034
+  - s1-241
+  - s4-089
+  docs:
+  - "network:\n  nodes: {a: {}, z: {}}\n  links:\n    agg: {ends: [a, z], capacity: 12, links: {used: {}, free: {capacity:\
+    \ 0}}}\nrules:\n  - {links: agg, match: {capacity: 12}, set: {metric: 9}}\n  - {links: agg/used, match: {metric: 9}, set:\
+    \ {capacity: 12}}"
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:network/links/agg/capacity
+        say: sum of what it holds
+- id: H28-twin-the-rule-feeding-the-sum-exceeds-it
+  use: ordinary
+  rules:
+  - s2-034
+  - s1-241
+  docs:
+  - "network:\n  nodes: {a: {}, z: {}}\n  links:\n    agg: {ends: [a, z], capacity: 12, links: {used: {}, free: {capacity:\
+    \ 0}}}\nrules:\n  - {links: agg, match: {capacity: 12}, set: {metric: 9}}\n  - {links: agg/used, match: {metric: 9}, set:\
+    \ {capacity: 13}}"
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:network/links/agg/capacity
+        say: sum of what it holds
+- id: H28-twin-a-match-on-an-unstated-holders-sum-waits-for-the-rule-feeding-it
+  use: ordinary
+  rules: [s2-034, s1-241, s4-089]
+  docs:
+  - |-
+    network:
+      nodes: {a: {}, z: {}}
+      links:
+        agg: {ends: [a, z], links: {used: {}, free: {capacity: 0}}}
+    rules:
+      - {links: agg, match: {capacity: 12}, set: {metric: 9}}
+      - {links: agg/used, set: {capacity: 12}}
+  expect:
+  - {read: ok}
+  - cell: {table: links, address: agg, column: metric, value: 9, state: stated, place: '1:rules/[0]/set/metric'}
+  - effective: {table: links, address: agg, field: capacity, value: 12, places: ['1:rules/[1]/set/capacity', '1:network/links/agg/links/free/capacity']}
+- id: H29-a-bundle-of-unstated-capacity-holding-more-than-remains
+  use: ordinary
+  rules: [s2-033, s2-034, s2-027]
+  docs:
+    - "network:\n  nodes: {A: {}, B: {}}\n  links:\n    site:\n      ends: [A, B]\n      capacity: 400\n      links:\n        bundle-a: {links: {m: {count: 4, capacity: 100}}}\n        bundle-b: {capacity: 100}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:network/links/site/capacity']}]}
+- id: H29-twin-two-unstated-bundles-that-fit-alone-and-not-together
+  use: ordinary
+  rules: [s2-033, s2-034, s2-027]
+  docs:
+    - "network:\n  nodes: {A: {}, B: {}}\n  links:\n    site:\n      ends: [A, B]\n      capacity: 400\n      links:\n        bundle-a: {links: {m: {count: 2, capacity: 100}}}\n        bundle-c: {links: {n: {capacity: 150}}}\n        bundle-b: {capacity: 100}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:network/links/site/capacity']}]}
+- id: H29-twin-the-content-two-levels-down
+  use: ordinary
+  rules: [s2-033, s2-034, s2-027]
+  docs:
+    - "network:\n  nodes: {a: {}, z: {}}\n  links:\n    outer:\n      ends: [a, z]\n      capacity: 10\n      links:\n        sibling: {capacity: 10}\n        inner:\n          links:\n            mid:\n              links:\n                wire: {capacity: 1}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:network/links/outer/capacity']}]}
+- id: H30-a-holder-and-the-one-link-it-holds-at-one-capacity
+  use: ordinary
+  rules:
+  - s1-009
+  - s2-031
+  docs:
+  - 'network: {nodes: {A: {}, B: {}}, links: {lag: {ends: [A, B], links: {m: {capacity: 100}}}}}
+
+    '
+  expect:
+  - read: ok
+- id: H30-twin-a-forwarding-link-beside-the-held-one-no-report
+  use: ordinary
+  rules:
+  - s1-009
+  - s2-031
+  docs:
+  - "network: {nodes: {A: {}, B: {}}, links: {lag: {ends: [A, B], links: {m: {capacity: 100}}},\n    l2: {ends: [A, B], capacity:\
+    \ 100}}}\n"
+  expect:
+  - effective:
+      table: links
+      address: lag/m
+      field: capacity
+      value: 100
+      source: lag/m
+      places:
+      - 1:network/links/lag/links/m/capacity
+  - effective:
+      table: links
+      address: l2
+      field: capacity
+      value: 100
+      source: l2
+      places:
+      - 1:network/links/l2/capacity
+- id: H31-a-stated-middle-holders-capacity-grouped-for-its-port
+  use: ordinary
+  rules:
+  - s2-034
+  - s1-241
+  - s1-043
+  docs:
+  - 'network: {nodes: {a: {}, b: {}}, links: {box: {ends: [a, b], capacity: 10, links: {card: {capacity: 10, links: {port:
+    {}}}}}}}
+
+    rules: [{expand: {vars: [{c: {links: box/card, group_by: capacity}}]}, links: box/card/port, set: {capacity: $c}}]'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:network/links/box/capacity
+        say: sum of what it holds
+      - rule: rule-refused
+        at:
+        - 1:network/links/box/links/card/capacity
+        say: sum of what it holds
+- id: H31-twin-the-middle-holder-unstated
+  use: ordinary
+  rules: [s2-034, s1-241, s1-043]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {box: {ends: [a, b], capacity: 10, links: {card: {links: {port: {}}}}}}}\nrules: [{expand: {vars: [{c: {links: box/card, group_by: capacity}}]}, links: box/card/port, set: {capacity: $c}}]"
+  expect:
+  - read:
+      refused:
+      - rule: cycle
+        at:
+        - 1:rules/[0]
+        - 1:rules/[0]/expand/vars/[0]/c
+- id: H22-a-link-naming-a-site-written-deeper
+  use: ordinary
+  rules: [s1-145, s2-037]
+  docs:
+    - "network: {nodes: {site: {nodes: {a: {}}}, z: {}}, links: {l: {ends: [site, z], capacity: 1}}}"
+  expect:
+    - read: {refused: [{rule: names-holder, at: ['1:network/links/l/ends/[0]']}]}
+- id: H14-a-demand-naming-a-holder
+  use: ordinary
+  rules: [s1-143, s6-004]
+  docs:
+    - "network: {nodes: {site: {nodes: {a: {}}}, z: {}}}\ndemands: {d: {source: site, destination: z, rate: 1}}"
+  expect:
+    - read: {refused: [{rule: names-holder, at: ['1:demands/d/source']}]}
+- id: H14-twin-a-demand-naming-a-leaf
+  use: ordinary
+  rules: [s6-004]
+  docs:
+    - "network: {nodes: {site: {nodes: {a: {}}}, z: {}}}\ndemands: {d: {source: site/a, destination: z, rate: 1}}"
+  expect:
+    - read: ok
+- id: H15-a-rules-capacity-over-three-held-links
+  use: ordinary
+  rules:
+  - s1-241
+  docs:
+  - 'network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], links: {p: {capacity: 100}, q: {capacity: 100}, r: {capacity: 100}}}}}
+
+    rules: [{links: h, set: {capacity: 300}}]'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:rules/[0]/set/capacity
+        say: sum of what it holds
+- id: H15-twin-a-rules-two-hundred
+  use: ordinary
+  rules: [s1-241]
+  docs:
+    - "network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], links: {p: {capacity: 100}, q: {capacity: 100}, r: {capacity: 100}}}}}\nrules: [{links: h, set: {capacity: 200}}]"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:rules/[0]/set/capacity']}]}
+- id: H16-each-member-of-a-counted-link-record-forwards-by-its-own-record
+  use: ordinary
+  rules:
+  - s2-203
+  docs:
+  - "network:\n  nodes:\n    a: {}\n    z: {}\n  links:\n    x:\n      count: 2\n      ends:\n      - a\n      - z\n    x[1]:\n      links:\n        p:\n          capacity: 10\n    x[2]:\n      capacity: 10"
+  expect:
+  - cell:
+      table: links
+      address: x[1]
+      column: forwards
+      value: false
+  - cell:
+      table: links
+      address: x[2]
+      column: forwards
+      value: true
+  - cell:
+      table: links
+      address: x[1]/p
+      column: forwards
+      value: true
+- id: H17-a-site-link-kept-when-its-sites-are-written-deeper
+  use: ordinary
+  rules:
+  - s2-036
+  - s2-205
+  - s8-009
+  - s9-004
+  docs:
+  - "network: {nodes: {DC1: {nodes: {r1: {}}}, DC2: {nodes: {r1: {}}}}, links: {dc1-dc2: {\n      ends: [DC1, DC2], links:\
+    \ {e11: {ends: [DC1/r1, DC2/r1], capacity: 10}}}}}\n"
+  expect:
+  - cell:
+      table: links
+      address: dc1-dc2
+      column: forwards
+      value: false
+  - cell:
+      table: links
+      address: dc1-dc2/e11
+      column: forwards
+      value: true
+  - links:
+      member: dc1-dc2/e11
+      ends:
+      - - DC1/r1
+        - DC2/r1
+  - write:
+      reread: equal
+- id: H18-a-held-link-the-sum-leaves-at-zero-refused
+  use: ordinary
+  rules:
+  - s2-035
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 100},\n        q: {}}}}}\n"
+  expect:
+  - read:
+      refused:
+      - rule: presence
+        at:
+        - 1:network/links/big/links/q
+- id: H18-twin-the-zero-written
+  use: ordinary
+  rules:
+  - s2-035
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 100},\n        q: {capacity: 0}}}}}\n"
+  expect:
+  - effective:
+      table: links
+      address: big/q
+      field: capacity
+      value: 0
+      source: big/q
+- id: H18-twin-a-rule-states-the-sibling-and-one-matches-zero
+  use: ordinary
+  rules:
+  - s2-035
+  - s1-241
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {}, q: {capacity: 0}}}}}\nrules: [{links: big/p,\
+    \ set: {capacity: 100}}, {links: 'big/*', match: {capacity: 0},\n    set: {attrs.empty: true}}]\n"
+  expect:
+  - cell:
+      table: links
+      address: big/q
+      column: attrs.empty
+      value: true
+  - cell:
+      table: links
+      address: big/p
+      column: attrs.empty
+      state: absent
+- id: H20-decimal-capacities-that-sum
+  use: ordinary
+  rules:
+  - s9-033
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 0.5},\n        q: {capacity: 0.1}}}}}\n"
+  expect:
+  - read: ok
+  - write:
+      reread: equal
+- id: H20-twin-decimals-that-do-not
+  use: ordinary
+  rules: [s9-033]
+  docs:
+    - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], capacity: 0.3, links: {p: {capacity: 0.2}, q: {capacity: 0.2}}}}}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:network/links/big/capacity']}]}
+- id: D04-a-rules-selection-takes-the-disabled
+  use: ordinary
+  rules: [s4-038]
+  docs:
+    - "network: {nodes: {a: {disabled: true}, b: {}}}\nrules: [{nodes: '*', set: {attrs.t: x}}]"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+- id: D04-twin-active-only-on-a-rules-selection
+  use: ordinary
+  rules: [s1-113, s4-039]
+  docs:
+    - "network: {nodes: {a: {disabled: true}, b: {}}}\nrules: [{nodes: '*', active_only: true, set: {attrs.t: x}}]"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: S01-a-star-names-the-holders-whole
+  use: ordinary
+  rules: [s1-118, s4-024]
+  docs:
+    - "network: {nodes: {site: {nodes: {a: {}}}, z: {}}}\nrules: [{nodes: '*', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: site, column: attrs.t, value: x}
+    - cell: {table: nodes, address: z, column: attrs.t, value: x}
+    - cell: {table: nodes, address: site/a, column: attrs.t, state: absent}
+- id: S01-twin-double-star-draws-every-node
+  use: ordinary
+  rules: [s4-029]
+  docs:
+    - "network: {nodes: {site: {nodes: {a: {}}}, z: {}}}\nrules: [{nodes: '**', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: site, column: attrs.t, value: x}
+    - cell: {table: nodes, address: site/a, column: attrs.t, value: x}
+- id: S02-a-star-step-drops-a-branch-lacking-the-next
+  use: ordinary
+  rules: [s1-121]
+  docs:
+    - "network: {nodes: {DC1: {nodes: {edge: {}}}, DC2: {nodes: {core: {}}}}}\nrules: [{nodes: '*/edge', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: DC1/edge, column: attrs.t, value: x}
+- id: S02-twin-a-branch-that-matched-a-later-step-is-reported
+  use: ordinary
+  rules: [s1-122]
+  docs:
+    - "network: {nodes: {DC1: {nodes: {plane: {nodes: {dev: {}}}}}, DC4: {nodes: {plane: {nodes: {devv: {}}}}}}}\nrules: [{nodes: '*/plane/dev', set: {attrs.t: x}}]"
+  expect:
+    - cell: {table: nodes, address: DC1/plane/dev, column: attrs.t, value: x}
+    - read: ok
+- id: S03-double-star-at-a-links-end-draws-leaves
+  use: ordinary
+  rules: [s4-025]
+  docs:
+    - "network: {nodes: {site: {nodes: {a: {}, b: {}}}, z: {}}, links: {l: {ends: ['site/**', z], capacity: 1}}}"
+  expect:
+    - links: {member: l, ends: [[site/a, z], [site/b, z]]}
+- id: S04-double-star-under-demands
+  use: ordinary
+  rules: [s4-207]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\ndemands: {g: {demands: {d1: {source: a, destination: b, rate: 1}}}, d2: {source: b, destination: a, rate: 1}}"
+  expect:
+    - select: {selection: {demands: '**', match: {source: a}}, addresses: [g/d1]}
+- id: G01-a-group-by-over-locations-of-several-steps
+  use: ordinary
+  rules: [s1-043]
+  docs:
+    - "physical: {b1: {physical: {room: {}}}}\nnetwork: {nodes: {a: {location: b1/room}, b: {location: b1/room}}}\ndomains: {d: {expand: {vars: [{v: {nodes: '*', group_by: location}}]}, nodes: {nodes: '*', match: {location: $v}}}}"
+  expect:
+  - read:
+      refused:
+      - rule: invalid-expand
+        at:
+        - 1:domains/d/expand/vars/[0]/v
+- id: G01-twin-every-location-one-step
+  use: ordinary
+  rules: [s1-043]
+  docs:
+    - "physical: {b1: {physical: {room: {}}}}\nnetwork: {nodes: {a: {location: b1}, b: {location: b1}}}\ndomains: {d: {expand: {vars: [{v: {nodes: '*', group_by: location}}]}, nodes: {nodes: '*', match: {location: $v}}}}"
+  expect:
+    - rows: {table: domains, addresses: ['d[b1]']}
+- id: G02-a-domain-grouped-by-a-links-written-capacity
+  use: ordinary
+  rules: [s1-043, s5-001]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 13}}}\ndomains: {s: {expand: {vars: [{v: {links: l, group_by: capacity}}]}}}"
+  expect:
+    - rows: {table: domains, addresses: ['s[13]']}
+- id: G02-twin-two-capacities
+  use: ordinary
+  rules: [s1-043]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 13}, m: {ends: [a, b], capacity: 40}}}\ndomains: {s: {expand: {vars: [{v: {links: '*', group_by: capacity}}]}}}"
+  expect:
+    - rows: {table: domains, addresses: ['s[13]', 's[40]']}
+- id: G03-a-domain-grouped-by-a-links-length
+  use: ordinary
+  rules:
+  - s1-043
+  - s3-029
+  - s3-207
+  docs:
+  - 'physical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 3}, g: {ends: [r1, r2], length: 7}}
+
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: f, capacity: 1}, m: {ends: [a, b], via: g, capacity: 1}}}
+
+    domains: {s: {expand: {vars: [{v: {links: ''*'', group_by: via.length}}]}}}'
+  expect:
+  - rows:
+      table: domains
+      addresses:
+      - s[3]
+      - s[7]
+- id: G03-twin-grouped-by-a-capacity-from-circuits
+  use: ordinary
+  rules: [s1-043, s3-205]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], capacity: 30, via: {f: 3}}}}\ndomains: {s: {expand: {vars: [{v: {links: l, group_by: capacity}}]}}}"
+  expect:
+    - rows: {table: domains, addresses: ['s[30]']}
+- id: G04-a-group-by-over-held-by-is-refused
+  use: ordinary
+  rules: [s1-038, s4-045]
+  docs:
+    - "network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], capacity: 10, links: {p: {capacity: 4}, q: {}}}}}\ndomains: {d: {expand: {vars: [{v: {links: '**', group_by: held_by}}]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: invalid-condition
+        at:
+        - 1:domains/d/expand/vars/[0]/v/group_by
+- id: G04-twin-grouped-by-a-links-length-an-unknown-one-in-no-group
+  use: ordinary
+  rules:
+  - s1-038
+  - s3-207
+  docs:
+  - 'physical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 3}, g: {ends: [r1, r2], length: 7}}
+
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {k: {ends: [a, b], via: f, capacity: 1}, l: {ends: [a, b], via: f, capacity: 1}, m: {ends: [a, b], via: g, capacity: 1}, n: {ends: [a, b], capacity: 1}}}
+
+    domains: {s: {expand: {vars: [{v: {links: ''*'', group_by: via.length}}]}}}'
+  expect:
+  - rows:
+      table: domains
+      addresses:
+      - s[3]
+      - s[7]
+  - relation:
+      table: links
+      address: n
+      name: via
+      targets: []
+- id: G05-a-group-by-over-other-internal-columns-is-refused
+  use: ordinary
+  rules: [s1-038, s4-045]
+  docs:
+    - "network: {nodes: {a: {}, z: {}, g: {nodes: {x: {}}}}, links: {l: {ends: [a, z]}}}\ndomains: {d1: {expand: {vars: [{v: {nodes: '**', group_by: subtree_end}}]}}, d2: {expand: {vars: [{v: {links: '*', group_by: end_a}}]}}, d3: {expand: {vars: [{v: {links: '*', group_by: end_b}}]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: invalid-condition
+        at:
+        - 1:domains/d1/expand/vars/[0]/v/group_by
+      - rule: invalid-condition
+        at:
+        - 1:domains/d2/expand/vars/[0]/v/group_by
+      - rule: invalid-condition
+        at:
+        - 1:domains/d3/expand/vars/[0]/v/group_by
+- id: P30-a-course-and-a-carrier-of-unknown-ends
+  use: ordinary
+  rules:
+  - s3-007
+  - s3-020
+  - s3-026
+  docs:
+  - "network:\n  nodes:\n    s: {}\n    t: {}\n  links:\n    p:\n      ends:\n      - s\n      - t\n      capacity: 6\n      via: path-a\nphysical:\n  duct-1: {}\n  duct-2: {}\n  path-a:\n    segments:\n    - duct-1\n  path-b:\n    segments:\n    - duct-2\nfailures:\n  duct-cut:\n    physical: duct-1"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:network/links/p/via
+        say: Write its ends
+        elements:
+        - path-a
+- id: P30-twin-a-place-a-node-stands-in-named-in-a-chain
+  use: ordinary
+  rules: [s3-007, s3-022]
+  docs:
+    - "physical: {west: {}, east: {}, mid: {}, z: {ends: [west, east]}, r: {segments: [z, mid]}}\nnetwork: {nodes: {n: {location: mid}}}"
+  expect:
+    - read: {refused: [{rule: wrong-kind, at: ['1:physical/r/segments/[1]']}]}
+- id: P31-a-device-placed-nowhere-checks-nothing
+  use: ordinary
+  rules:
+  - s3-026
+  - s3-030
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  f:\n    ends:\n    - r1\n    - r2\n    length: 12\nnetwork:\n  nodes:\n    a: {}\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      via: f\n      capacity: 1"
+  expect:
+  - read:
+      refused:
+      - rule: end-outside-carrier
+        at:
+        - 1:network/links/l/via
+        say: Write location
+        elements:
+        - a
+- id: P32-a-known-free-end-outside-the-elements-ends
+  use: ordinary
+  rules:
+  - s3-020
+  - s3-022
+  docs:
+  - "physical:\n  a: {}\n  b: {}\n  x: {}\n  y: {}\n  s:\n    ends:\n    - a\n    - b\n  u: {}\n  r:\n    ends:\n    - x\n    - y\n    segments:\n    - s\n    - u"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[1]
+        say: a segment names a place
+        elements:
+        - u
+- id: P32-twin-a-known-free-end-that-can-lie-at-the-elements-end
+  use: ordinary
+  rules:
+  - s3-020
+  - s3-026
+  docs:
+  - "physical:\n  a: {}\n  b: {}\n  x: {}\n  y: {}\n  s:\n    ends:\n    - x\n    - b\n  u: {}\n  r:\n    ends:\n    - x\n    - y\n    segments:\n    - s\n    - u\nnetwork:\n  nodes:\n    c:\n      location: x\n    d:\n      location: y\n  links:\n    l:\n      ends:\n      - c\n      - d\n      via: r\n      capacity: 1"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[1]
+        say: a segment names a place
+        elements:
+        - u
+- id: P33-a-rule-setting-an-indexed-via
+  use: ordinary
+  rules:
+  - s3-026
+  - s3-206
+  docs:
+  - "physical:\n  a: {}\n  b: {}\n  f:\n    ends:\n    - a\n    - b\n    count: 2\n    length: 8\nnetwork:\n  nodes:\n    tx:\n      location: a\n    rx:\n      location: b\n  links:\n    l:\n      capacity: 10\n      ends:\n      - tx\n      - rx\n      count: 2\nrules:\n- links: l[$i]\n  set:\n    via: f[$i]"
+  expect:
+  - relation:
+      table: links
+      address: l[1]
+      name: runs_over
+      targets:
+      - f[1]
+  - relation:
+      table: links
+      address: l[2]
+      name: runs_over
+      targets:
+      - f[2]
+  - cell:
+      table: physical
+      address: f[1]
+      column: length
+      value: 8
+- id: P33-twin-a-rule-naming-an-absent-carrier
+  use: ordinary
+  rules:
+  - s3-026
+  docs:
+  - "physical:\n  a: {}\n  b: {}\n  f:\n    ends:\n    - a\n    - b\n    count: 2\n    length: 8\nnetwork:\n  nodes:\n    tx: {}\n    rx: {}\n  links:\n    l:\n      ends:\n      - tx\n      - rx\n      count: 2\nrules:\n- links: l[$i]\n  set:\n    via: absent[$i]"
+  expect:
+  - read:
+      refused:
+      - rule: name-does-not-resolve
+        at:
+        - 1:rules/[0]/set/via
+      - rule: name-does-not-resolve
+        at:
+        - 1:rules/[0]/set/via
+- id: P34-a-carrier-of-unknown-ends-holding-a-core
+  use: ordinary
+  rules:
+  - s3-026
+  - s3-007
+  docs:
+  - "physical:\n  sheath:\n    length: 9\n    physical:\n      core: {}\n  course:\n    segments:\n    - sheath\nnetwork:\n  nodes:\n    tx: {}\n    rx: {}\n  links:\n    line:\n      capacity: 10\n      ends:\n      - tx\n      - rx\n      via: sheath"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:network/links/line/via
+        say: Write its ends
+        elements:
+        - sheath
+- id: P34-twin-a-node-standing-in-that-core
+  use: ordinary
+  rules:
+  - s3-008
+  docs:
+  - "physical:\n  sheath:\n    length: 9\n    physical:\n      core: {}\n    ends:\n    - p\n    - q\n  p: {}\n  q: {}\nnetwork:\n  nodes:\n    tx:\n      location: p\n    rx:\n      location: q\n    reader:\n      location: sheath/core\n  links:\n    line:\n      capacity: 10\n      ends:\n      - tx\n      - rx\n      via: sheath/core"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:network/nodes/reader/location
+- id: P35-a-whole-count-written-2.0
+  use: ordinary
+  rules:
+  - s3-027
+  - s3-205
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  f:\n    ends:\n    - p\n    - q\n    length: 8\nnetwork:\n  nodes:\n    tx:\n      location: p\n    rx:\n      location: q\n  links:\n    line:\n      ends:\n      - tx\n      - rx\n      capacity: 14\n      via:\n        f: 2.0"
+  expect:
+  - effective:
+      table: links
+      address: line
+      field: capacity
+      value: 14
+      source: line
+  - relation:
+      table: links
+      address: line
+      name: runs_over
+      targets:
+      - f
+- id: P35-twin-the-same-by-a-rule
+  use: ordinary
+  rules:
+  - s3-027
+  - s3-205
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  f:\n    ends:\n    - p\n    - q\n    length: 8\nnetwork:\n  nodes:\n    tx:\n      location: p\n    rx:\n      location: q\n  links:\n    line:\n      ends:\n      - tx\n      - rx\nrules:\n- links: line\n  set:\n    capacity: 14\n    via:\n      f: 2.0"
+  expect:
+  - effective:
+      table: links
+      address: line
+      field: capacity
+      value: 14
+      source: line
+- id: P36-an-unknown-end-forced-into-a-used-joint
+  use: ordinary
+  rules:
+  - s3-022
+  docs:
+  - "physical:\n  a: {}\n  j: {}\n  b: {}\n  k: {}\n  s:\n    ends:\n    - a\n    - j\n  t:\n    ends:\n    - j\n    - b\n  u: {}\n  r:\n    ends:\n    - a\n    - j\n    segments:\n    - s\n    - t\n    - u"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[2]
+        say: a segment names a place
+        elements:
+        - u
+- id: P36-twin-the-same-ending-at-a-spare-place
+  use: ordinary
+  rules:
+  - s3-022
+  - s3-026
+  docs:
+  - "physical:\n  a: {}\n  j: {}\n  b: {}\n  k: {}\n  s:\n    ends:\n    - a\n    - j\n  t:\n    ends:\n    - j\n    - b\n  u: {}\n  r:\n    ends:\n    - a\n    - k\n    segments:\n    - s\n    - t\n    - u\nnetwork:\n  nodes:\n    c:\n      location: a\n    d:\n      location: k\n  links:\n    l:\n      ends:\n      - c\n      - d\n      via: r\n      capacity: 1"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[2]
+        say: a segment names a place
+        elements:
+        - u
+- id: P37-one-unsurveyed-fibre-twice-in-a-chain
+  use: ordinary
+  rules:
+  - s3-022
+  docs:
+  - "physical:\n  f:\n    length: 5\n    ends:\n    - a\n    - b\n  s:\n    segments:\n    - f\n  t:\n    segments:\n    - f\n  r:\n    segments:\n    - s\n    - t\n  a: {}\n  b: {}"
+  expect:
+  - read:
+      refused:
+      - rule: broken-chain
+        at:
+        - 1:physical/r/segments
+- id: P37-twin-two-unsurveyed-fibres
+  use: ordinary
+  rules:
+  - s3-020
+  - s3-024
+  docs:
+  - "physical:\n  f:\n    length: 5\n    ends:\n    - a\n    - b\n  g:\n    length: 5\n    ends:\n    - b\n    - k\n  s:\n    segments:\n    - f\n  t:\n    segments:\n    - g\n  r:\n    segments:\n    - s\n    - t\n  k: {}\n  a: {}\n  b: {}"
+  expect:
+  - effective:
+      table: physical
+      address: r
+      field: length
+      value: 10
+      source: none
+      places:
+      - 1:physical/f/length
+      - 1:physical/g/length
+- id: P38-a-half-known-pair-of-ends
+  use: ordinary
+  rules:
+  - s3-020
+  - s3-021
+  docs:
+  - "physical:\n  a: {}\n  j: {}\n  b: {}\n  k: {}\n  s:\n    ends:\n    - a\n    - j\n  t:\n    ends:\n    - j\n    - b\n  u: {}\n  r:\n    segments:\n    - u\n    - s\n    - t"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[0]
+        say: a segment names a place
+        elements:
+        - u
+- id: P38-twin-the-pair-completed
+  use: ordinary
+  rules: [s3-020, s3-021]
+  docs:
+    - "physical: {a: {}, j: {}, b: {}, k: {}, s: {ends: [a, j]}, t: {ends: [j, b]}, u: {ends: [k, a]}, r: {segments: [u, s, t]}}"
+  expect:
+    - effective: {table: physical, address: r, field: ends, value: [k, b], source: none, places: ['1:physical/s/ends', '1:physical/t/ends', '1:physical/u/ends']}
+- id: P39-a-partial-survey-inside-a-named-course-is-refused
+  use: ordinary
+  rules:
+  - s3-022
+  - s3-024
+  docs:
+  - "physical:\n  a: {}\n  j: {}\n  b: {}\n  k: {}\n  s:\n    ends:\n    - a\n    - j\n    length: 2\n  t:\n    ends:\n    - j\n    - b\n    length: 3\n  u:\n    length: 5\n  course:\n    segments:\n    - s\n    - t\n    - u\n  r:\n    ends:\n    - a\n    - j\n    segments:\n    - course"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[0]
+        say: a segment names a place
+        elements:
+        - course
+      - rule: wrong-kind
+        at:
+        - 1:physical/course/segments/[2]
+        say: a segment names a place
+        elements:
+        - u
+- id: P39-twin-the-course-ending-at-a-spare-place
+  use: ordinary
+  rules:
+  - s3-022
+  - s3-024
+  docs:
+  - "physical:\n  a: {}\n  j: {}\n  b: {}\n  k: {}\n  s:\n    ends:\n    - a\n    - j\n    length: 2\n  t:\n    ends:\n    - j\n    - b\n    length: 3\n  u:\n    length: 5\n  course:\n    segments:\n    - s\n    - t\n    - u\n  r:\n    ends:\n    - a\n    - k\n    segments:\n    - course"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[0]
+        say: a segment names a place
+        elements:
+        - course
+      - rule: wrong-kind
+        at:
+        - 1:physical/course/segments/[2]
+        say: a segment names a place
+        elements:
+        - u
+- id: P39-twin-the-segment-given-its-ends-reads
+  use: ordinary
+  rules: [s3-022, s3-024]
+  docs:
+    - "physical: {a: {}, j: {}, b: {}, k: {}, s: {ends: [a, j], length: 2}, t: {ends: [j, b], length: 3}, u: {ends: [b, k], length: 5}, course: {segments: [s, t, u]}, r: {ends: [a, k], segments: [course]}}"
+  expect:
+    - effective: {table: physical, address: r, field: length, value: 10, source: none, places: ['1:physical/s/length', '1:physical/t/length', '1:physical/u/length']}
+- id: P44-a-chain-of-one-course-with-both-ends-known-reads
+  use: ordinary
+  rules:
+  - s3-022
+  - s3-024
+  docs:
+  - "physical:\n  A: {}\n  J: {}\n  B: {}\n  C: {}\n  s1:\n    ends:\n    - A\n    - J\n    length: 3\n  s2:\n    length: 30\n    ends:\n    - J\n    - B\n  s3:\n    ends:\n    - B\n    - C\n    length: 4\n  route:\n    ends:\n    - A\n    - B\n    segments:\n    - s1\n    - s2\n  rail:\n    segments:\n    - route"
+  expect:
+  - read: ok
+  - effective:
+      table: physical
+      address: rail
+      field: length
+      value: 33
+- id: P44-twin-the-course-with-an-unknown-end-refused
+  use: ordinary
+  rules:
+  - s3-022
+  - s3-024
+  docs:
+  - "physical:\n  A: {}\n  J: {}\n  B: {}\n  C: {}\n  s1:\n    ends:\n    - A\n    - J\n    length: 3\n  s2:\n    length: 30\n  s3:\n    ends:\n    - B\n    - C\n    length: 4\n  route:\n    segments:\n    - s1\n    - s2\n  rail:\n    segments:\n    - route"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/rail/segments/[0]
+        say: a segment names a place
+        elements:
+        - route
+      - rule: wrong-kind
+        at:
+        - 1:physical/route/segments/[1]
+        say: a segment names a place
+        elements:
+        - s2
+- id: P44-twin-the-chain-writing-its-own-ends-refused
+  use: ordinary
+  rules:
+  - s3-022
+  - s3-024
+  docs:
+  - "physical:\n  A: {}\n  J: {}\n  B: {}\n  C: {}\n  s1:\n    ends:\n    - A\n    - J\n    length: 3\n  s2:\n    length: 30\n  s3:\n    ends:\n    - B\n    - C\n    length: 4\n  route:\n    ends:\n    - A\n    - B\n    segments:\n    - s1\n    - s2\n  rail:\n    ends:\n    - A\n    - B\n    segments:\n    - route"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/route/segments/[1]
+        say: a segment names a place
+        elements:
+        - s2
+- id: P44-twin-the-chain-with-another-part-refused
+  use: ordinary
+  rules:
+  - s3-022
+  - s3-024
+  docs:
+  - "physical:\n  A: {}\n  J: {}\n  B: {}\n  C: {}\n  s1:\n    ends:\n    - A\n    - J\n    length: 3\n  s2:\n    length: 30\n  s3:\n    ends:\n    - B\n    - C\n    length: 4\n  route:\n    ends:\n    - A\n    - B\n    segments:\n    - s1\n    - s2\n  rail:\n    segments:\n    - route\n    - s3"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/route/segments/[1]
+        say: a segment names a place
+        elements:
+        - s2
+- id: P39-twin-the-unknown-segment-outside-a-surveyed-course
+  use: ordinary
+  rules:
+  - s3-022
+  docs:
+  - "physical:\n  a: {}\n  j: {}\n  b: {}\n  k: {}\n  s:\n    ends:\n    - a\n    - j\n    length: 2\n  t:\n    ends:\n    - j\n    - b\n    length: 3\n  u:\n    length: 5\n  course:\n    segments:\n    - s\n    - t\n  r:\n    ends:\n    - a\n    - j\n    segments:\n    - course\n    - u"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[1]
+        say: a segment names a place
+        elements:
+        - u
+- id: P40-one-junction-in-two-named-courses
+  use: ordinary
+  rules: [s3-022]
+  docs:
+    - "physical: {a: {}, j: {}, b: {}, c: {}, s: {ends: [a, j], length: 2}, t: {ends: [j, b], length: 3}, v: {ends: [b, j], length: 7}, z: {ends: [j, c], length: 11}, left: {segments: [s, t]}, right: {segments: [v, z]}, r: {segments: [left, right]}}"
+  expect:
+    - read: {refused: [{rule: broken-chain, at: ['1:physical/r/segments']}]}
+- id: P40-twin-through-a-fresh-junction
+  use: ordinary
+  rules: [s3-022, s3-024]
+  docs:
+    - "physical: {a: {}, j: {}, b: {}, c: {}, k: {}, s: {ends: [a, j], length: 2}, t: {ends: [j, b], length: 3}, v: {ends: [b, k], length: 7}, z: {ends: [k, c], length: 11}, left: {segments: [s, t]}, right: {segments: [v, z]}, r: {segments: [left, right]}}"
+  expect:
+    - effective: {table: physical, address: r, field: length, value: 23, source: none, places: ['1:physical/s/length', '1:physical/t/length', '1:physical/v/length', '1:physical/z/length']}
+- id: P42-two-surveyed-courses-declared-at-one-site
+  use: ordinary
+  rules: [s3-021, s3-022, s3-024]
+  docs:
+    - "physical: {w: {}, e: {}, j: {physical: {room: {count: 2}}}, s: {ends: [w, 'j/room[1]'], length: 2}, t: {ends: ['j/room[1]', e], length: 3}, left: {ends: [w, j], segments: [s]}, right: {ends: [j, e], segments: [t]}, r: {segments: [left, right]}}"
+  expect:
+    - effective: {table: physical, address: r, field: length, value: 5, source: none, places: ['1:physical/s/length', '1:physical/t/length']}
+- id: P42-twin-their-fibres-in-two-rooms-of-the-site
+  use: ordinary
+  rules: [s3-021, s3-022]
+  docs:
+    - "physical: {w: {}, e: {}, j: {physical: {room: {count: 2}}}, s: {ends: [w, 'j/room[1]'], length: 2}, t: {ends: ['j/room[2]', e], length: 3}, left: {ends: [w, j], segments: [s]}, right: {ends: [j, e], segments: [t]}, r: {segments: [left, right]}}"
+  expect:
+    - read: {refused: [{rule: broken-chain, at: ['1:physical/r/segments']}]}
+- id: P42-twin-a-partly-surveyed-course-declared-at-the-site
+  use: ordinary
+  rules:
+  - s3-021
+  - s3-022
+  - s3-024
+  docs:
+  - "physical:\n  w: {}\n  x: {}\n  e: {}\n  j:\n    physical:\n      room:\n        count: 2\n  s:\n    ends:\n    - w\n    - x\n    length: 2\n  u:\n    length: 1\n  t:\n    ends:\n    - j/room[1]\n    - e\n    length: 3\n  left:\n    ends:\n    - w\n    - j\n    segments:\n    - s\n    - u\n  right:\n    ends:\n    - j\n    - e\n    segments:\n    - t\n  r:\n    segments:\n    - left\n    - right"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/left/segments/[1]
+        say: a segment names a place
+        elements:
+        - u
+- id: P42-twin-the-course-surveyed-reads
+  use: ordinary
+  rules: [s3-021, s3-022, s3-024]
+  docs:
+    - "physical: {w: {}, x: {}, e: {}, j: {physical: {room: {count: 2}}}, s: {ends: [w, x], length: 2}, u: {ends: [x, 'j/room[1]'], length: 1}, t: {ends: ['j/room[1]', e], length: 3}, left: {ends: [w, j], segments: [s, u]}, right: {ends: [j, e], segments: [t]}, r: {segments: [left, right]}}"
+  expect:
+    - effective: {table: physical, address: r, field: length, value: 6, source: none, places: ['1:physical/s/length', '1:physical/u/length', '1:physical/t/length']}
+- id: P42-twin-a-course-declared-into-a-room-before-a-fibre-from-the-site
+  use: ordinary
+  rules:
+  - s3-021
+  - s3-022
+  docs:
+  - "physical:\n  w: {}\n  x: {}\n  e: {}\n  j:\n    physical:\n      room:\n        count: 2\n  s:\n    ends:\n    - w\n    - x\n    length: 2\n  u:\n    length: 1\n  t:\n    ends:\n    - j\n    - e\n    length: 3\n  left:\n    ends:\n    - w\n    - j/room[1]\n    segments:\n    - s\n    - u\n  r:\n    segments:\n    - left\n    - t"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/left/segments/[1]
+        say: a segment names a place
+        elements:
+        - u
+- id: P43-an-unsurveyed-lateral-inside-a-site
+  use: ordinary
+  rules:
+  - s3-021
+  - s3-022
+  docs:
+  - "physical:\n  DC1:\n    physical:\n      building:\n        count: 2\n  PoP1: {}\n  lateral: {}\n  trunk:\n    ends:\n    - DC1\n    - PoP1\n  route:\n    ends:\n    - DC1/building[1]\n    - PoP1\n    segments:\n    - lateral\n    - trunk"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/route/segments/[0]
+        say: a segment names a place
+        elements:
+        - lateral
+- id: P43-twin-the-mirror-order
+  use: ordinary
+  rules:
+  - s3-021
+  - s3-022
+  docs:
+  - "physical:\n  DC1:\n    physical:\n      building:\n        count: 2\n  PoP1: {}\n  lateral: {}\n  trunk:\n    ends:\n    - PoP1\n    - DC1\n  route:\n    ends:\n    - PoP1\n    - DC1/building[1]\n    segments:\n    - trunk\n    - lateral"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/route/segments/[1]
+        say: a segment names a place
+        elements:
+        - lateral
+- id: P43-twin-the-sites-end-reached-and-a-building-free
+  use: ordinary
+  rules:
+  - s3-021
+  - s3-022
+  docs:
+  - "physical:\n  DC1:\n    physical:\n      building:\n        count: 2\n  PoP1: {}\n  lateral: {}\n  trunk:\n    ends:\n    - DC1\n    - PoP1\n  route:\n    ends:\n    - DC1\n    - PoP1\n    segments:\n    - lateral\n    - trunk"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/route/segments/[0]
+        say: a segment names a place
+        elements:
+        - lateral
+- id: P41-an-element-whose-two-ends-are-one-place
+  use: ordinary
+  rules: [s3-006]
+  docs:
+    - "physical: {site: {count: 2}, r: {ends: ['site[1]', 'site[01]'], length: 3}}"
+  expect:
+    - read: {refused: [{rule: broken-chain, at: ['1:physical/r/ends']}]}
+- id: P41-twin-two-places
+  use: ordinary
+  rules: [s3-006]
+  docs:
+    - "physical: {site: {count: 2}, r: {ends: ['site[1]', 'site[2]'], length: 3}}\nnetwork: {nodes: {c: {location: 'site[1]'}, d: {location: 'site[2]'}}, links: {l: {ends: [c, d], via: r, capacity: 1}}}"
+  expect:
+    - relation: {table: links, address: l, name: runs_over, targets: [r]}
+- id: P41-twin-the-same-over-an-unsurveyed-segment
+  use: ordinary
+  rules:
+  - s3-006
+  - s3-022
+  docs:
+  - "physical:\n  site:\n    count: 2\n  u:\n    length: 3\n  r:\n    ends:\n    - site[1]\n    - site[01]\n    segments:\n    - u"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[0]
+        say: a segment names a place
+        elements:
+        - u
+- id: G06-a-domains-selection-reports-a-branch
+  use: ordinary
+  rules: [s1-122]
+  docs:
+    - "network: {nodes: {north: {nodes: {rack: {nodes: {port: {}}}}}, south: {nodes: {rack: {nodes: {other: {}}}}}}}\ndomains: {d: {nodes: '*/rack/port'}}"
+  expect:
+    - relation: {table: domains, address: d, name: nodes, targets: [north/rack/port]}
+    - read: ok
+- id: G06-twin-a-failure-sets-selection
+  use: ordinary
+  rules: [s1-122]
+  docs:
+    - "network: {nodes: {north: {nodes: {rack: {nodes: {port: {}}}}}, south: {nodes: {rack: {nodes: {other: {}}}}}}}\nfailures: {f: {nodes: '*/rack/port', any: all}}"
+  expect:
+    - read: ok
+- id: P07-elements-with-a-sort-a-count-and-ends
+  use: ordinary
+  rules: [s3-006, s3-201, s9-017]
+  docs:
+    - "physical: {room: {attrs.kind: room, count: 2}, f: {attrs.kind: fibre, ends: ['room[1]', 'room[2]']}, shed: {}}"
+  expect:
+    - rows: {table: physical, addresses: [f, 'room[1]', 'room[2]', shed]}
+    - write: {reread: equal}
+- id: P08-a-physical-end-naming-an-element-with-ends
+  use: ordinary
+  rules: [s3-004]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}, g: {ends: [f, r2]}}"
+  expect:
+    - read: {refused: [{rule: wrong-kind, at: ['1:physical/g/ends/[0]']}]}
+- id: P09-a-counted-element-each-holds-a-copy
+  use: ordinary
+  rules: [s3-012]
+  docs:
+    - "physical: {r1: {}, r2: {}, duct: {count: 2, ends: [r1, r2], physical: {pipe: {}}}}"
+  expect:
+    - rows: {table: physical, addresses: ['duct[1]', 'duct[1]/pipe', 'duct[2]', 'duct[2]/pipe', r1, r2]}
+- id: P10-a-location-naming-two-places
+  use: ordinary
+  rules: [s3-015]
+  docs:
+    - "physical: {r1: {attrs.k: x}, r2: {attrs.k: x}}\nnetwork: {nodes: {a: {location: {physical: '*', match: {attrs.k: x}}}}}"
+  expect:
+    - read: {refused: [{rule: names-two, at: ['1:network/nodes/a/location']}]}
+- id: P10-twin-a-location-said-twice-disagreeing
+  use: ordinary
+  rules: [s3-016]
+  docs:
+    - "physical: {r1: {}, r2: {}}\nnetwork: {nodes: {n: {count: 1}, 'n[1]': {location: r1}, 'n[01]': {location: r2}}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:network/nodes/n[1]/location', '1:network/nodes/n[01]/location']}]}
+- id: P11-a-device-at-its-site-and-a-rail-ending-at-a-building
+  use: ordinary
+  rules: [s3-031]
+  docs:
+    - "physical: {site1: {physical: {b1: {}}}, site2: {}, rail: {ends: [site1/b1, site2]}}\nnetwork: {nodes: {a: {location: site1}, b: {location: site2}}, links: {l: {ends: [a, b], via: rail, capacity: 1}}}"
+  expect:
+    - relation: {table: links, address: l, name: runs_over, targets: [rail]}
+    - read: ok
+- id: P12-a-carriers-end-where-no-device-stands
+  use: ordinary
+  rules: [s3-019]
+  docs:
+    - "physical: {DC1: {}, DC2: {}, f: {ends: [DC1, DC2]}}\nnetwork: {nodes: {DC1: {location: DC1}, DC2: {}}, links: {l: {ends: [DC1, DC2], via: f, capacity: 1}}}"
+  expect:
+    - read: {refused: [{rule: end-outside-carrier, at: ['1:network/links/l/via']}]}
+- id: P12-twin-the-place-reported-where-no-link-runs
+  use: ordinary
+  rules: [s3-018]
+  docs:
+    - "physical: {DC1: {}, DC2: {}}\nnetwork: {nodes: {DC1: {location: DC1}, DC2: {}}}"
+  expect:
+    - read: ok
+- id: P13-a-circuits-key-with-the-records-variable
+  use: ordinary
+  rules: [s3-033]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {count: 2, ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {expand: {vars: [{k: [1, 2]}]}, ends: [a, b], capacity: 10, via: {'f[$k]': 1}}}}"
+  expect:
+    - relation: {table: links, address: 'l[1]', name: runs_over, targets: ['f[1]']}
+    - relation: {table: links, address: 'l[2]', name: runs_over, targets: ['f[2]']}
+    - write: {reread: equal}
+- id: P13-twin-a-key-naming-several-carriers
+  use: ordinary
+  rules:
+  - s3-035
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  f:\n    count: 2\n    ends:\n    - r1\n    - r2\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 20\n      via:\n        f[1..2]: 2"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via/f[1..2]
+        say: Name the specific carrier
+        elements:
+        - f[1]
+        - f[2]
+- id: P13-twin-the-ends-choose-among-the-named-carriers
+  use: ordinary
+  rules:
+  - s3-035
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  t: {}\n  u:\n    ends:\n    - p\n    - q\n    physical:\n      lane:\n        count: 2\n  w:\n    ends:\n    - p\n    - t\n    physical:\n      lane:\n        count: 2\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n    c:\n      location: t\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 10\n      via:\n        '*/lane[1]': 2"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via/*/lane[1]
+        say: Name the specific carrier
+        elements:
+        - u/lane[1]
+        - w/lane[1]
+- id: P13-twin-a-stated-capacity-the-kept-carriers-make
+  use: ordinary
+  rules:
+  - s3-035
+  docs:
+  - 'physical: {p: {}, q: {}, t: {}, u: {ends: [p, q], physical: {lane: {count: 2}}}, w: {ends: [p, t], physical: {lane: {count: 2}}}}
+
+    network: {nodes: {a: {location: p}, b: {location: q}, c: {location: t}}, links: {l: {ends: [a, b], capacity: 10, circuits: {capacity: 5, via: {''*/lane[1]'': 2}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/circuits
+        say: "undeclared field 'circuits'"
+- id: P13-twin-a-stated-capacity-every-named-carrier-would-make
+  use: ordinary
+  rules:
+  - s3-035
+  docs:
+  - 'physical: {p: {}, q: {}, t: {}, u: {ends: [p, q], physical: {lane: {count: 2}}}, w: {ends: [p, t], physical: {lane: {count: 2}}}}
+
+    network: {nodes: {a: {location: p}, b: {location: q}, c: {location: t}}, links: {l: {ends: [a, b], capacity: 20, circuits: {capacity: 5, via: {''*/lane[1]'': 2}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/circuits
+        say: "undeclared field 'circuits'"
+- id: P13-twin-no-named-carrier-holds-the-ends
+  use: ordinary
+  rules:
+  - s3-030
+  - s3-035
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  t: {}\n  u:\n    ends:\n    - p\n    - q\n    physical:\n      lane:\n        count: 2\n  w:\n    ends:\n    - p\n    - t\n    physical:\n      lane:\n        count: 2\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n    c:\n      location: t\n  links:\n    l:\n      ends:\n      - b\n      - c\n      capacity: 10\n      via:\n        u/lane[1]: 2"
+  expect:
+  - read:
+      refused:
+      - rule: end-outside-carrier
+        at:
+        - 1:network/links/l/via/u/lane[1]
+        say: outside carrier
+        elements:
+        - l (b, c)
+- id: P13-twin-a-carrier-outside-the-ends-names-the-link
+  use: ordinary
+  rules:
+  - s3-030
+  docs:
+  - "physical:\n  pa: {}\n  pb: {}\n  pc: {}\n  x:\n    ends:\n    - pa\n    - pc\n    physical:\n      lane:\n        count: 2\nnetwork:\n  nodes:\n    a:\n      location: pa\n    b:\n      location: pb\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 10\n      via:\n        x/lane[1]: 1"
+  expect:
+  - read:
+      refused:
+      - rule: end-outside-carrier
+        at:
+        - 1:network/links/l/via/x/lane[1]
+        say: outside carrier
+        elements:
+        - l (a, b)
+- id: P13-twin-a-holders-sum-waits-for-the-carriers-its-held-link-keeps
+  use: ordinary
+  rules:
+  - s3-035
+  - s2-030
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  t: {}\n  u:\n    ends:\n    - p\n    - q\n    physical:\n      lane:\n        count: 2\n  w:\n    ends:\n    - t\n    - q\n    physical:\n      lane:\n        count: 2\nnetwork:\n  nodes:\n    a: {}\n    b:\n      location: q\n  links:\n    bundle:\n      ends:\n      - a\n      - b\n      links:\n        wire:\n          ends:\n          - a\n          - b\n          capacity: 10\n          via:\n            u/lane[1]: 2\nrules:\n- links: bundle\n  match:\n    capacity: 10\n  set:\n    attrs.matched: true\n- nodes: a\n  set:\n    location: p"
+  expect:
+  - relation:
+      table: links
+      address: bundle/wire
+      name: runs_over
+      targets:
+      - u/lane[1]
+  - effective:
+      table: links
+      address: bundle
+      field: capacity
+      value: 10
+      source: none
+      places:
+      - 1:network/links/bundle/links/wire/capacity
+  - effective:
+      table: links
+      address: bundle/wire
+      field: capacity
+      value: 10
+      source: bundle/wire
+      places:
+      - 1:network/links/bundle/links/wire/capacity
+  - cell:
+      table: links
+      address: bundle
+      column: attrs.matched
+      state: stated
+      value: true
+- id: P13-twin-the-same-rule-on-the-held-link-itself
+  use: ordinary
+  rules:
+  - s3-035
+  - s2-030
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  t: {}\n  u:\n    ends:\n    - p\n    - q\n    physical:\n      lane:\n        count: 2\n  w:\n    ends:\n    - t\n    - q\n    physical:\n      lane:\n        count: 2\nnetwork:\n  nodes:\n    a: {}\n    b:\n      location: q\n  links:\n    bundle:\n      ends:\n      - a\n      - b\n      links:\n        wire:\n          ends:\n          - a\n          - b\n          capacity: 10\n          via:\n            u/lane[1]: 2\nrules:\n- links: bundle/wire\n  match:\n    capacity: 10\n  set:\n    attrs.matched: true\n- nodes: a\n  set:\n    location: p"
+  expect:
+  - relation:
+      table: links
+      address: bundle/wire
+      name: runs_over
+      targets:
+      - u/lane[1]
+  - effective:
+      table: links
+      address: bundle
+      field: capacity
+      value: 10
+      source: none
+      places:
+      - 1:network/links/bundle/links/wire/capacity
+  - effective:
+      table: links
+      address: bundle/wire
+      field: capacity
+      value: 10
+      source: bundle/wire
+      places:
+      - 1:network/links/bundle/links/wire/capacity
+  - cell:
+      table: links
+      address: bundle/wire
+      column: attrs.matched
+      state: stated
+      value: true
+- id: P14-via-a-path-holding-rails
+  use: ordinary
+  rules:
+  - s3-039
+  - s3-041
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  path:\n    ends:\n    - r1\n    - r2\n    physical:\n      rail:\n        count: 2\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      via: path\n      capacity: 1"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via
+        say: Name the specific carrier
+        elements:
+        - path/rail[1]
+        - path/rail[2]
+- id: P14-twin-one-rail-no-report
+  use: ordinary
+  rules:
+  - s3-039
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  path:\n    ends:\n    - r1\n    - r2\n    physical:\n      rail:\n        count: 1\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      via: path\n      capacity: 1"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via
+        say: Name the specific carrier
+        elements:
+        - path/rail[1]
+- id: P14-twin-no-rail-holds-the-ends
+  use: ordinary
+  rules:
+  - s3-030
+  - s3-039
+  docs:
+  - "physical:\n  r1:\n    physical:\n      room:\n        count: 2\n  r2: {}\n  path:\n    ends:\n    - r1\n    - r2\n    physical:\n      rail:\n        ends:\n        - /r1/room[1]\n        - /r2\nnetwork:\n  nodes:\n    a:\n      location: r1/room[2]\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      via: path/rail\n      capacity: 1"
+  expect:
+  - read:
+      refused:
+      - rule: end-outside-carrier
+        at:
+        - 1:network/links/l/via
+        say: outside carrier
+        elements:
+        - l (a, b)
+- id: P15-a-patch-panel-is-a-place
+  use: ordinary
+  rules: [s3-045, s8-014]
+  docs:
+    - "physical: {j: {}, room: {physical: {pp: {attrs.kind: patch-panel}}}, seg: {ends: [room/pp, j]}}"
+  expect:
+    - rows: {table: physical, addresses: [j, room, room/pp, seg]}
+    - read: ok
+- id: P16-a-path-holds-its-routes-and-rails
+  use: ordinary
+  rules: [s3-048, s3-049, s8-002, s8-018, s9-006]
+  docs:
+    - "physical:\n  DC1: {physical: {building: {count: 1}}}\n  PoP1: {}\n  lateral-a1: {ends: ['DC1/building[1]', J]}\n  J: {}\n  trunk-a: {ends: [J, PoP1]}\n  path-a:\n    attrs.kind: path\n    ends: [DC1, PoP1]\n    physical:\n      route-1: {attrs.kind: route, ends: ['/DC1/building[1]', /PoP1], segments: [/lateral-a1, /trunk-a]}\n      rail: {attrs.kind: rail, count: 4}\n      'rail[1..4]': {segments: [route-1]}"
+  expect:
+    - relation: {table: physical, address: 'path-a/rail[3]', name: segments, targets: [path-a/route-1]}
+    - write: {reread: equal}
+- id: P16-twin-a-rail-naming-no-route
+  use: ordinary
+  rules:
+  - s3-051
+  docs:
+  - "physical:\n  DC1:\n    physical:\n      building:\n        count: 1\n  PoP1: {}\n  lateral-a1:\n    ends:\n    - DC1/building[1]\n    - J\n  J: {}\n  trunk-a:\n    ends:\n    - J\n    - PoP1\n  path-a:\n    attrs.kind: path\n    ends:\n    - DC1\n    - PoP1\n    physical:\n      route-1:\n        attrs.kind: route\n        ends:\n        - /DC1/building[1]\n        - /PoP1\n        segments:\n        - /lateral-a1\n        - /trunk-a\n      rail:\n        attrs.kind: rail\n        count: 4\n      rail[1..2]:\n        segments:\n        - route-1"
+  expect:
+  - relation:
+      table: physical
+      address: path-a/rail[3]
+      name: segments
+      targets: []
+- id: P17-a-routes-own-rails
+  use: ordinary
+  rules: [s3-052]
+  docs:
+    - "physical: {r1: {}, r2: {}, s: {ends: [r1, r2]}, path: {ends: [r1, r2], physical: {route: {segments: [/s], physical: {rail: {count: 2}}}}}}"
+  expect:
+    - rows: {table: physical, addresses: [path, path/route, 'path/route/rail[1]', 'path/route/rail[2]', r1, r2, s]}
+    - read: ok
+- id: P17-twin-a-counted-path-holds-its-route-in-each-member
+  use: ordinary
+  rules: [s8-061]
+  docs:
+    - "physical: {A: {}, B: {}, path: {count: 2, ends: [A, B], physical: {route: {}}}}"
+  expect:
+    - rows: {table: physical, addresses: [A, B, 'path[1]', 'path[1]/route', 'path[2]', 'path[2]/route']}
+- id: P18-an-element-over-another-holders-route
+  use: ordinary
+  rules: [s3-058]
+  docs:
+    - "physical: {r1: {}, r2: {}, s: {ends: [r1, r2]}, path-b: {ends: [r1, r2], physical: {route: {segments: [/s]}}}, path-a: {ends: [r1, r2], physical: {rail: {segments: [/path-b/route]}}}}"
+  expect:
+    - read: ok
+- id: P18-twin-fibre-two-routes-share
+  use: ordinary
+  rules:
+  - s3-059
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  s:\n    ends:\n    - r1\n    - r2\n  path:\n    ends:\n    - r1\n    - r2\n    physical:\n      route1:\n        segments:\n        - /s\n      route2:\n        segments:\n        - /s"
+  expect:
+  - relation:
+      table: physical
+      address: path/route1
+      name: segments
+      targets:
+      - s
+  - relation:
+      table: physical
+      address: path/route2
+      name: segments
+      targets:
+      - s
+- id: P20-a-stated-length-equal-to-its-segments-sum
+  use: ordinary
+  rules:
+  - s3-024
+  docs:
+  - "physical:\n  r1: {}\n  j: {}\n  r2: {}\n  s1:\n    ends:\n    - r1\n    - j\n    length: 5\n  s2:\n    ends:\n    - j\n    - r2\n    length: 7\n  path:\n    ends:\n    - r1\n    - r2\n    segments:\n    - s1\n    - s2\n    length: 12"
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:physical/path/length
+        say: Leave out the chain's length
+- id: P20-twin-a-different-sum
+  use: ordinary
+  rules:
+  - s3-024
+  - s9-038
+  - s1-249
+  docs:
+  - "physical:\n  r1: {}\n  j: {}\n  r2: {}\n  s1:\n    ends:\n    - r1\n    - j\n    length: 5\n  s2:\n    ends:\n    - j\n    - r2\n    length: 7\n  path:\n    ends:\n    - r1\n    - r2\n    segments:\n    - s1\n    - s2\n    length: 13"
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:physical/path/length
+        say: Leave out the chain's length
+- id: P20-twin-a-segment-of-unwritten-length
+  use: ordinary
+  rules:
+  - s3-024
+  - s9-038
+  - s1-249
+  docs:
+  - "physical:\n  r1: {}\n  j: {}\n  r2: {}\n  s1:\n    ends:\n    - r1\n    - j\n  s2:\n    ends:\n    - j\n    - r2\n    length: 7\n  path:\n    ends:\n    - r1\n    - r2\n    segments:\n    - s1\n    - s2\n    length: 12"
+  expect:
+  - effective:
+      table: physical
+      address: path
+      field: length
+      value: 12
+- id: P22-a-held-rail-takes-its-paths-computed-length
+  use: ordinary
+  rules:
+  - s3-013
+  - s3-204
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  s:\n    ends:\n    - r1\n    - r2\n  path:\n    ends:\n    - r1\n    - r2\n    segments:\n    - s\n    physical:\n      rail: {}\nrules:\n- physical: s\n  set:\n    length: 7\n- physical:\n  - path\n  - path/rail\n  match:\n    length:\n      '>': 5\n  set:\n    attrs.long: true"
+  expect:
+  - cell:
+      table: physical
+      address: path/rail
+      column: attrs.long
+      value: true
+  - cell:
+      table: physical
+      address: path
+      column: attrs.long
+      value: true
+- id: P22-twin-a-rail-of-unknown-length-untagged
+  use: ordinary
+  rules:
+  - s3-013
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  s:\n    ends:\n    - r1\n    - r2\n  t:\n    ends:\n    - r1\n    - r2\n    length: 7\n  path:\n    ends:\n    - r1\n    - r2\n    segments:\n    - s\n    physical:\n      rail: {}\n  q:\n    ends:\n    - r1\n    - r2\n    segments:\n    - t\nrules:\n- physical:\n  - q\n  - path/rail\n  match:\n    length:\n      '>': 5\n  set:\n    attrs.long: true"
+  expect:
+  - read:
+      refused:
+      - rule: missing-fact
+        at:
+        - 1:rules/[0]/match/length
+        say: Write length
+        elements:
+        - path/rail
+- id: P23-a-node-placed-in-a-held-rail
+  use: ordinary
+  rules: [s3-008, s3-011]
+  docs:
+    - "physical: {a: {}, b: {}, path: {ends: [a, b], physical: {rail: {}}}}\nnetwork: {nodes: {n: {location: path/rail}}}"
+  expect:
+    - read: {refused: [{rule: wrong-kind, at: ['1:network/nodes/n/location']}]}
+- id: P23-twin-a-root-route-of-segments-is-a-carrier
+  use: ordinary
+  rules: [s3-020]
+  docs:
+    - "physical: {r1: {}, r2: {}, s: {ends: [r1, r2]}, route: {segments: [s]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: route, capacity: 1}}}"
+  expect:
+    - relation: {table: links, address: l, name: runs_over, targets: [route]}
+- id: P25-via-naming-two-fibres
+  use: ordinary
+  rules: [s3-026]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {count: 2, ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: f, capacity: 1}}}"
+  expect:
+    - read: {refused: [{rule: names-two, at: ['1:network/links/l/via']}]}
+- id: P25-twin-via-naming-one
+  use: ordinary
+  rules: [s3-026]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {count: 2, ends: [r1, r2]}}\nnetwork: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: 'f[1]', capacity: 1}}}"
+  expect:
+    - relation: {table: links, address: l, name: runs_over, targets: ['f[1]']}
+- id: P27-a-count-of-zero-carries-no-circuit
+  use: ordinary
+  rules:
+  - s3-027
+  - s3-029
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  f:\n    ends:\n    - r1\n    - r2\n    length: 3\n  g:\n    ends:\n    - r1\n    - r2\n    length: 7\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 20\n      via:\n        f: 0\n        g: 2"
+  expect:
+  - effective:
+      table: links
+      address: l
+      field: capacity
+      value: 20
+      source: l
+  - relation:
+      table: links
+      address: l
+      name: runs_over
+      targets:
+      - g
+  - cell:
+      table: physical
+      address: g
+      column: length
+      value: 7
+- id: P27-twin-both-counts-carry
+  use: ordinary
+  rules:
+  - s3-027
+  - s3-029
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  f:\n    ends:\n    - r1\n    - r2\n    length: 3\n  g:\n    ends:\n    - r1\n    - r2\n    length: 7\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 30\n      via:\n        f: 1\n        g: 2"
+  expect:
+  - relation:
+      table: links
+      address: l
+      name: runs_over
+      targets:
+      - f
+      - g
+  - cell:
+      table: physical
+      address: f
+      column: length
+      value: 3
+  - cell:
+      table: physical
+      address: g
+      column: length
+      value: 7
+- id: P28-an-empty-chain
+  use: ordinary
+  rules: [s3-022]
+  docs:
+    - "physical: {p: {}, q: {}, path: {ends: [p, q], segments: []}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ['1:physical/path/segments']}]}
+- id: P28-twin-a-place-in-a-chain
+  use: ordinary
+  rules: [s3-022, s3-008]
+  docs:
+    - "physical: {p: {}, q: {}, s: {ends: [p, q]}, path: {ends: [p, q], segments: [s, p]}}"
+  expect:
+    - read: {refused: [{rule: wrong-kind, at: ['1:physical/path/segments/[1]']}]}
+- id: P21-circuits-via-a-path-holding-two-rails
+  use: ordinary
+  rules:
+  - s3-035
+  - s3-039
+  - s3-041
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  path:\n    ends:\n    - r1\n    - r2\n    physical:\n      rail:\n        count: 2\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 30\n      via:\n        path: 3"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via/path
+        say: Name the specific carrier
+        elements:
+        - path/rail[1]
+        - path/rail[2]
+- id: P21-twin-a-path-holding-one-rail
+  use: ordinary
+  rules:
+  - s3-035
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  path:\n    ends:\n    - r1\n    - r2\n    physical:\n      rail:\n        count: 1\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 30\n      via:\n        path: 3"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via/path
+        say: Name the specific carrier
+        elements:
+        - path/rail[1]
+- id: L01-a-selection-by-a-links-length
+  use: ordinary
+  rules:
+  - s3-029
+  - s3-206
+  - s3-207
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  r3: {}\n  f1:\n    ends:\n    - r1\n    - r2\n    length: 12\n  f2:\n    ends:\n    - r1\n    - r3\n    length: 3\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n    c:\n      location: r3\n  links:\n    l1:\n      ends:\n      - a\n      - b\n      via: f1\n      capacity: 1\n    l2:\n      ends:\n      - a\n      - c\n      via: f2\n      capacity: 1\nrules:\n- links: '*'\n  match:\n    via.length:\n      '>': 5\n  set:\n    attrs.long: true"
+  expect:
+  - cell:
+      table: physical
+      address: f1
+      column: length
+      value: 12
+  - cell:
+      table: physical
+      address: f2
+      column: length
+      value: 3
+  - cell:
+      table: links
+      address: l1
+      column: attrs.long
+      value: true
+  - cell:
+      table: links
+      address: l2
+      column: attrs.long
+      state: absent
+  - write:
+      reread: equal
+- id: L01-twin-an-unknown-length-fails-the-test
+  use: ordinary
+  rules:
+  - s3-029
+  - s1-146
+  - s3-207
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  r3: {}\n  f1:\n    ends:\n    - r1\n    - r2\n    length: 12\n  f2:\n    ends:\n    - r1\n    - r3\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n    c:\n      location: r3\n  links:\n    l1:\n      ends:\n      - a\n      - b\n      via: f1\n      capacity: 1\n    l2:\n      ends:\n      - a\n      - c\n      via: f2\n      capacity: 1\nrules:\n- links: '*'\n  match:\n    via.length:\n      '>': 5\n  set:\n    attrs.long: true\n- links: '*'\n  match:\n    via.length:\n      exists: false\n  set:\n    attrs.unmeasured: true"
+  expect:
+  - read:
+      refused:
+      - rule: missing-fact
+        at:
+        - 1:rules/[0]/match/via.length
+        say: Write length
+        elements:
+        - f2
+- id: L01-twin-a-link-over-nothing
+  use: ordinary
+  rules:
+  - s3-029
+  - s1-146
+  - s3-207
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  r3: {}\n  f1:\n    ends:\n    - r1\n    - r2\n    length: 12\n  f2:\n    ends:\n    - r1\n    - r3\n    length: 3\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n    c:\n      location: r3\n  links:\n    l1:\n      ends:\n      - a\n      - b\n      via: f1\n      capacity: 1\n    l2:\n      ends:\n      - a\n      - c\n      via: f2\n      capacity: 1\n    l3:\n      ends:\n      - b\n      - c\n      capacity: 1\nrules:\n- links: '*'\n  match:\n    via.length:\n      '>': 5\n  set:\n    attrs.long: true\n- links: '*'\n  match:\n    via.length:\n      exists: false\n  set:\n    attrs.unmeasured: true"
+  expect:
+  - relation:
+      table: links
+      address: l3
+      name: via
+      targets: []
+  - cell:
+      table: links
+      address: l3
+      column: attrs.long
+      state: absent
+  - cell:
+      table: links
+      address: l3
+      column: attrs.unmeasured
+      value: true
+- id: L01-twin-held-links
+  use: ordinary
+  rules:
+  - s3-029
+  - s2-031
+  - s3-207
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  f1:\n    ends:\n    - r1\n    - r2\n    length: 12\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    h:\n      ends:\n      - a\n      - b\n      via: f1\n      links:\n        p:\n          capacity: 5\n        q:\n          via: f1\n          capacity: 5"
+  expect:
+  - cell:
+      table: physical
+      address: f1
+      column: length
+      value: 12
+  - cell:
+      table: physical
+      address: f1
+      column: length
+      value: 12
+  - relation:
+      table: links
+      address: h/p
+      name: via
+      targets: []
+  - write:
+      reread: equal
+- id: L02-circuits-over-carriers-of-one-length
+  use: ordinary
+  rules:
+  - s3-029
+  - s3-027
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  f1:\n    ends:\n    - r1\n    - r2\n    length: 12\n  f3:\n    ends:\n    - r1\n    - r2\n    length: 12\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 20\n      via:\n        f1: 1\n        f3: 1"
+  expect:
+  - cell:
+      table: physical
+      address: f1
+      column: length
+      value: 12
+  - cell:
+      table: physical
+      address: f3
+      column: length
+      value: 12
+  - write:
+      reread: equal
+- id: L02-twin-carriers-of-different-lengths
+  use: ordinary
+  rules:
+  - s3-029
+  - s3-027
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  f1:\n    ends:\n    - r1\n    - r2\n    length: 12\n  f3:\n    ends:\n    - r1\n    - r2\n    length: 9\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 20\n      via:\n        f1: 1\n        f3: 1"
+  expect:
+  - cell:
+      table: physical
+      address: f1
+      column: length
+      value: 12
+  - cell:
+      table: physical
+      address: f3
+      column: length
+      value: 9
+- id: W01-a-rule-over-every-link-sees-a-held-links-known-zero
+  use: ordinary
+  rules:
+  - s2-035
+  - s1-241
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 100},\n        q: {capacity: 0}}},\
+    \ spare: {ends: [a, z], capacity: 0}}}\nrules: [{links: '**', match: {capacity: 0}, set: {attrs.zero: true}}]\n"
+  expect:
+  - cell:
+      table: links
+      address: big/q
+      column: attrs.zero
+      value: true
+  - cell:
+      table: links
+      address: spare
+      column: attrs.zero
+      value: true
+  - cell:
+      table: links
+      address: big/p
+      column: attrs.zero
+      state: absent
+  - select:
+      selection:
+        links: '**'
+        match:
+          capacity: 0
+      addresses:
+      - - big/q
+        - a
+        - z
+      - - spare
+        - a
+        - z
+- id: W01-twin-no-capacity-to-be-absent
+  use: ordinary
+  rules:
+  - s2-035
+  - s1-146
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 100},\n        q: {}}}, free: {ends:\
+    \ [a, z]}}}\nrules: [{links: '**', match: {capacity: {exists: false}}, set: {attrs.open: true}}]\n"
+  expect:
+  - read:
+      refused:
+      - rule: presence
+        at:
+        - 1:network/links/big/links/q
+      - rule: presence
+        at:
+        - 1:network/links/free
+- id: W01-twin-a-grouped-column-over-every-link
+  use: ordinary
+  rules:
+  - s2-035
+  - s1-043
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 100},\n        q: {capacity: 0}}}}}\n\
+    domains: {s: {expand: {vars: [{v: {links: '**', group_by: capacity}}]}}}\n"
+  expect:
+  - rows:
+      table: domains
+      addresses:
+      - s[0]
+      - s[100]
+  - select:
+      selection:
+        links: '**'
+        match:
+          capacity: 0
+      addresses:
+      - - big/q
+        - a
+        - z
+- id: W02-a-domain-by-a-capacity-from-circuits
+  use: ordinary
+  rules: [s3-205, s5-001]
+  docs:
+    - "physical: {A: {}, B: {}, f: {ends: [A, B], length: 500}, g: {ends: [A, B], length: 9}}\nnetwork: {nodes: {a: {location: A}, b: {location: B}}, links: {v: {ends: [a, b], capacity: 1, via: f}, w: {ends: [a, b], capacity: 1, via: g}, k: {ends: [a, b], capacity: 30, via: {g: 3}}}}\ndomains: {d: {links: {links: '*', match: {capacity: {'>=': 10}}}}}"
+  expect:
+    - relation: {table: domains, address: d, name: links, targets: [[k, a, b]]}
+    - select: {selection: {links: '*', match: {capacity: {'>=': 10}}}, addresses: [[k, a, b]]}
+- id: W02-twin-a-failure-set-by-a-capacity-from-circuits
+  use: ordinary
+  rules: [s3-205, s6-041]
+  docs:
+    - "physical: {A: {}, B: {}, f: {ends: [A, B], length: 500}, g: {ends: [A, B], length: 9}}\nnetwork: {nodes: {a: {location: A}, b: {location: B}}, links: {v: {ends: [a, b], capacity: 1, via: f}, w: {ends: [a, b], capacity: 1, via: g}, k: {ends: [a, b], capacity: 30, via: {g: 3}}}}\nfailures: {f: {links: '*', match: {capacity: {'>=': 10}}, any: all}}"
+  expect:
+    - relation: {table: failures, address: f, name: links, targets: [[k, a, b]]}
+    - select: {selection: {links: '*', match: {capacity: {'>=': 10}}}, addresses: [[k, a, b]]}
+- id: W03-a-domain-by-a-held-links-known-zero
+  use: ordinary
+  rules:
+  - s2-035
+  - s5-001
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 100},\n        q: {capacity: 0}}}}}\n\
+    domains: {d: {links: {links: '**', match: {capacity: 0}}}}\n"
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: links
+      targets:
+      - - big/q
+        - a
+        - z
+  - select:
+      selection:
+        links: '**'
+        match:
+          capacity: 0
+      addresses:
+      - - big/q
+        - a
+        - z
+- id: W03-twin-a-failure-set-by-a-held-links-known-zero
+  use: ordinary
+  rules:
+  - s2-035
+  - s6-041
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 100},\n        q: {capacity: 0}}}}}\n\
+    failures: {f: {links: '**', match: {capacity: 0}, any: all}}\n"
+  expect:
+  - relation:
+      table: failures
+      address: f
+      name: links
+      targets:
+      - - big/q
+        - a
+        - z
+  - select:
+      selection:
+        links: '**'
+        match:
+          capacity: 0
+      addresses:
+      - - big/q
+        - a
+        - z
+- id: W04-a-domain-by-a-links-length
+  use: ordinary
+  rules:
+  - s3-206
+  - s3-207
+  - s5-001
+  docs:
+  - "physical:\n  A: {}\n  B: {}\n  f:\n    ends:\n    - A\n    - B\n    length: 500\n  g:\n    ends:\n    - A\n    - B\n    length: 9\nnetwork:\n  nodes:\n    a:\n      location: A\n    b:\n      location: B\n  links:\n    v:\n      ends:\n      - a\n      - b\n      capacity: 1\n      via: f\n    w:\n      ends:\n      - a\n      - b\n      capacity: 1\n      via: g\n    k:\n      ends:\n      - a\n      - b\n      capacity: 30\n      via:\n        g: 3\ndomains:\n  d:\n    links:\n      links: '*'\n      match:\n        via.length:\n          '>': 100"
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: links
+      targets:
+      - - v
+        - a
+        - b
+  - select:
+      selection:
+        links: '*'
+        match:
+          via.length:
+            '>': 100
+      addresses:
+      - - v
+        - a
+        - b
+- id: W04-twin-a-failure-set-by-a-links-length
+  use: ordinary
+  rules:
+  - s3-206
+  - s3-207
+  - s6-041
+  docs:
+  - "physical:\n  A: {}\n  B: {}\n  f:\n    ends:\n    - A\n    - B\n    length: 500\n  g:\n    ends:\n    - A\n    - B\n    length: 9\nnetwork:\n  nodes:\n    a:\n      location: A\n    b:\n      location: B\n  links:\n    v:\n      ends:\n      - a\n      - b\n      capacity: 1\n      via: f\n    w:\n      ends:\n      - a\n      - b\n      capacity: 1\n      via: g\n    k:\n      ends:\n      - a\n      - b\n      capacity: 30\n      via:\n        g: 3\nfailures:\n  f:\n    links: '*'\n    match:\n      via.length:\n        '>': 100\n    any: all"
+  expect:
+  - relation:
+      table: failures
+      address: f
+      name: links
+      targets:
+      - - v
+        - a
+        - b
+  - select:
+      selection:
+        links: '*'
+        match:
+          via.length:
+            '>': 100
+      addresses:
+      - - v
+        - a
+        - b
+- id: W05-a-placement-over-a-capacity-from-circuits
+  use: ordinary
+  rules:
+  - s3-205
+  - s6-096
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  f:\n    ends:\n    - p\n    - q\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 14\n      via:\n        f: 2\ndemands:\n  flow:\n    source: a\n    destination: b\n    rate: 1\nquestions:\n  q:\n    type: placement\n    demands: flow\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+  - effective:
+      table: links
+      address: l
+      field: capacity
+      value: 14
+      source: l
+      places:
+      - 1:network/links/l/capacity
+  - ask:
+      question: q
+      request:
+        demands:
+        - flow
+- id: W05-twin-over-a-held-links-known-zero
+  use: ordinary
+  rules:
+  - s2-035
+  - s6-096
+  docs:
+  - "network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], links: {live: {capacity: 14},\n        reserve: {capacity: 0}}}}}\ndemands: {flow: {source: a, destination: b, rate: 1}}\nquestions: {q: {type: placement, demands: flow}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+  - ask:
+      question: q
+      request:
+        demands:
+        - flow
+- id: W06-two-wirings-one-capacity-from-circuits-no-report
+  use: ordinary
+  rules:
+  - s1-009
+  - s3-205
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  carrier:\n    ends:\n    - p\n    - q\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n  links:\n    declared:\n      ends:\n      - a\n      - b\n      capacity: 14\n    mate:\n      ends:\n      - a\n      - b\n      capacity: 14\n      via:\n        carrier: 2"
+  expect:
+  - effective:
+      table: links
+      address: mate
+      field: capacity
+      value: 14
+      source: mate
+      places:
+      - 1:network/links/mate/capacity
+- id: W06-twin-a-stated-zero-beside-a-held-links-known-zero-no-report
+  use: ordinary
+  rules:
+  - s1-009
+  - s2-035
+  docs:
+  - "network: {nodes: {a: {}, b: {}}, links: {spare: {ends: [a, b], capacity: 0}, top: {\n      ends: [a, b], links: {free:\
+    \ {capacity: 0}, paid: {capacity: 9}}}}}\n"
+  expect:
+  - effective:
+      table: links
+      address: top/free
+      field: capacity
+      value: 0
+      source: top/free
+      places:
+      - 1:network/links/top/links/free/capacity
+- id: M01-a-model-in-metres
+  use: ordinary
+  rules: [s6-096, s6-100, s6-224]
+  docs:
+    - "units: {length: m}\nphysical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 30}}"
+  expect:
+    - cell: {table: physical, address: f, column: length, value: 30}
+    - write: {reread: equal}
+- id: M01-twin-unwritten-is-kilometres-the-number-unchanged
+  use: ordinary
+  rules: [s6-096, s6-100, s6-224]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 30}}"
+  expect:
+    - cell: {table: physical, address: f, column: length, value: 30}
+    - write: {reread: equal}
+- id: M02-a-threshold-in-the-models-unit
+  use: ordinary
+  rules:
+  - s6-096
+  - s3-029
+  - s3-206
+  - s3-207
+  - s6-224
+  docs:
+  - "units:\n  length: m\nphysical:\n  r1: {}\n  r2: {}\n  r3: {}\n  f1:\n    ends:\n    - r1\n    - r2\n    length: 600\n  f2:\n    ends:\n    - r1\n    - r3\n    length: 400\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n    c:\n      location: r3\n  links:\n    l1:\n      ends:\n      - a\n      - b\n      via: f1\n      capacity: 1\n    l2:\n      ends:\n      - a\n      - c\n      via: f2\n      capacity: 1\nrules:\n- links: '*'\n  match:\n    via.length:\n      '>': 500\n  set:\n    attrs.long: true"
+  expect:
+  - cell:
+      table: physical
+      address: f1
+      column: length
+      value: 600
+  - cell:
+      table: links
+      address: l1
+      column: attrs.long
+      value: true
+  - cell:
+      table: links
+      address: l2
+      column: attrs.long
+      state: absent
+  - write:
+      reread: equal
+- id: M02-twin-the-same-in-kilometres
+  use: ordinary
+  rules:
+  - s6-096
+  - s3-029
+  - s3-206
+  - s3-207
+  - s6-224
+  docs:
+  - "physical:\n  r1: {}\n  r2: {}\n  r3: {}\n  f1:\n    ends:\n    - r1\n    - r2\n    length: 0.6\n  f2:\n    ends:\n    - r1\n    - r3\n    length: 0.4\nnetwork:\n  nodes:\n    a:\n      location: r1\n    b:\n      location: r2\n    c:\n      location: r3\n  links:\n    l1:\n      ends:\n      - a\n      - b\n      via: f1\n      capacity: 1\n    l2:\n      ends:\n      - a\n      - c\n      via: f2\n      capacity: 1\nrules:\n- links: '*'\n  match:\n    via.length:\n      '>': 0.5\n  set:\n    attrs.long: true"
+  expect:
+  - cell:
+      table: physical
+      address: f1
+      column: length
+      value: 0.6
+  - cell:
+      table: links
+      address: l1
+      column: attrs.long
+      value: true
+  - cell:
+      table: links
+      address: l2
+      column: attrs.long
+      state: absent
+- id: M03-a-library-stating-a-unit
+  use: ordinary
+  rules: [s1-224, s6-224, s6-223, s1-247]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 30}}"
+  libraries: ['units: {length: m}']
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['lib1:units']}]}
+- id: M03-twin-two-libraries-giving-different-units
+  use: ordinary
+  rules: [s1-224, s6-224, s6-223, s1-247]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 30}}"
+  libraries: ['units: {length: m}', 'units: {length: km}']
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['lib1:units']}, {rule: unknown-key, at: ['lib2:units']}]}
+- id: M04-metres-against-kilometres-is-not-equal
+  use: ordinary
+  rules: [s6-096, s6-100, s6-224]
+  docs:
+    - "units: {length: m}\nphysical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 30000}}"
+  expect:
+    - eq: {texts: ['physical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 30}}'], equal: false}
+- id: M04-twin-kilometres-written-against-unwritten
+  use: ordinary
+  rules: [s6-096, s6-224]
+  docs:
+    - "units: {length: km}\nphysical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 30}}"
+  expect:
+    - eq: {texts: ['physical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 30}}'], equal: false}
+    - write: {reread: equal}
+- id: M05-a-placement-in-a-model-in-metres
+  use: ordinary
+  rules: [s6-096, s1-231, s6-224]
+  docs:
+    - "units: {length: m}\nnetwork: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}\ndemands: {d: {source: a, destination: b, rate: 5}}\nquestions: {fit: {type: placement, demands: d}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - ask: {question: fit, request: {demands: [d]}}
+- id: Z01-a-missing-blueprint-on-a-family-of-no-members
+  use: ordinary
+  rules: [s1-027, s1-207]
+  docs:
+    - "physical: {p: {count: 0, blueprint: Missing}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:physical/p/blueprint']}]}
+- id: Z01-twin-in-domains
+  use: ordinary
+  rules: [s1-027, s1-207]
+  docs:
+    - "domains: {d: {count: 0, blueprint: Missing}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:domains/d/blueprint']}]}
+- id: Z01-twin-in-demands
+  use: ordinary
+  rules: [s1-027, s1-207]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\ndemands: {d: {count: 0, blueprint: Missing, source: a, destination: b, rate: 1}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:demands/d/blueprint']}]}
+- id: Z01-twin-in-failures
+  use: ordinary
+  rules: [s1-027, s1-207]
+  docs:
+    - "network: {nodes: {a: {}}}\nfailures: {f: {count: 0, blueprint: Missing, nodes: a}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:failures/f/blueprint']}]}
+- id: Z01-twin-in-nodes-as-today
+  use: ordinary
+  rules: [s1-027, s1-207]
+  docs:
+    - "network: {nodes: {n: {count: 0, blueprint: Missing}}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:network/nodes/n/blueprint']}]}
+- id: Z04-twin-the-blueprint-used
+  use: ordinary
+  rules: [s4-205, s1-236]
+  docs:
+    - "blueprints: {B: {forwards: true}}\nnetwork: {nodes: {a: {blueprint: B}}}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:blueprints/B/forwards']}]}
+- id: Z05-twin-the-blueprint-used
+  use: ordinary
+  rules: [s4-205]
+  docs:
+    - "network: {nodes: {a: {blueprint: B}}}"
+  libraries: ['blueprints: {B: {params: {forwards: true}}}']
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['lib1:blueprints/B/params/forwards']}]}
+- id: Z06-a-blueprints-child-named-like-an-option
+  use: ordinary
+  rules: [s1-012, s1-013]
+  docs:
+    - "network: {nodes: {s: {blueprint: B}}}"
+  libraries: ['blueprints: {B: {nodes: {active_only: {}}}}']
+  expect:
+    - rows: {table: nodes, addresses: [s, s/active_only]}
+- id: Z06-twin-the-child-written-directly
+  use: ordinary
+  rules: [s1-012, s1-013]
+  docs:
+    - "network: {nodes: {s: {nodes: {active_only: {}}}}}"
+  expect:
+    - rows: {table: nodes, addresses: [s, s/active_only]}
+- id: Z07-a-set-of-demands-writing-mode
+  use: ordinary
+  rules: [s6-222]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\ndemands: {s: {mode: pairwise, demands: {d: {source: a, destination: b, rate: 1}}}}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:demands/s/mode']}]}
+- id: Z07-twin-writing-group-mode
+  use: ordinary
+  rules: [s6-222]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\ndemands: {s: {group_mode: per_group, demands: {d: {source: a, destination: b, rate: 1}}}}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:demands/s/group_mode']}]}
+- id: Z09-a-map-by-end-where-an-end-is-a-list
+  use: ordinary
+  rules:
+  - s7-020
+  docs:
+  - "components:\n  O: {}\nnetwork:\n  nodes:\n    a: {}\n    b: {}\n    c: {}\n  links:\n    l:\n      ends:\n      - - a\n        - c\n      - b\n      capacity: 1\n      hardware:\n        a:\n          component: O\n        b:\n          component: O"
+  expect:
+  - links:
+      member: l
+      ends:
+      - - a
+        - b
+      - - b
+        - c
+- id: Z09-twin-one-value-said
+  use: ordinary
+  rules: [s7-020]
+  docs:
+    - "components: {O: {}}\nnetwork: {nodes: {a: {}, b: {}, c: {}}, links: {l: {ends: [[a, c], b], capacity: 1, hardware: {component: O}}}}"
+  expect:
+    - read: ok
+- id: K01-a-domain-taking-a-blueprint-that-selects-the-live-nodes
+  use: ordinary
+  rules:
+  - s1-015
+  - s4-039
+  docs:
+  - 'network: {nodes: {live: {}, down: {}}}
+
+    domains: {d: {blueprint: B}}'
+  libraries:
+  - 'blueprints: {B: {nodes: {active_only: true}}}'
+  expect:
+  - read:
+      refused:
+      - rule: invalid-holder
+        at:
+        - lib1:blueprints/B/nodes
+        say: "blueprints 'B' cannot hold nodes"
+- id: K01-twin-the-selection-written-directly
+  use: ordinary
+  rules:
+  - s4-039
+  docs:
+  - 'network: {nodes: {live: {}, down: {}}}
+
+    domains: {d: {nodes: {active_only: true}}}'
+  expect:
+  - read:
+      refused:
+      - rule: invalid-holder
+        at:
+        - 1:domains/d/nodes
+        say: "domains 'd' cannot hold nodes"
+- id: K01-twin-a-node-taking-it-too
+  use: ordinary
+  rules:
+  - s1-015
+  - s1-013
+  docs:
+  - |-
+    network: {nodes: {live: {}, down: {}, s: {blueprint: B}}}
+    domains: {d: {blueprint: B}}
+  libraries:
+  - 'blueprints: {B: {nodes: {active_only: true}}}'
+  expect:
+  - read:
+      refused:
+      - rule: type
+        at:
+        - lib1:blueprints/B/nodes/active_only
+        say: must be a map
+      - rule: invalid-holder
+        at:
+        - lib1:blueprints/B/nodes
+        say: "blueprints 'B' cannot hold nodes"
+- id: K02-an-expand-family-keyed-by-a-counting-form-in-a-used-blueprint
+  use: ordinary
+  rules: [s4-217, s1-015]
+  docs:
+    - "network: {nodes: {s: {blueprint: B}}}"
+  libraries: ["blueprints: {B: {nodes: {r: {expand: {vars: [{u: [a, b]}]}}, 'r[group 1 of size 2]': {attrs.tag: x}}}}"]
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['lib1:blueprints/B/nodes/r[group 1 of size 2]']}]}
+- id: K02-twin-an-unused-body-one-kind-reads
+  use: ordinary
+  rules:
+  - s1-015
+  - s4-039
+  docs:
+  - '{}'
+  libraries:
+  - 'blueprints: {B: {nodes: {active_only: true}}}'
+  expect:
+  - read:
+      refused:
+      - rule: type
+        at:
+        - lib1:blueprints/B/nodes/active_only
+        say: must be a map
+      - rule: invalid-holder
+        at:
+        - lib1:blueprints/B/nodes
+        say: "blueprints 'B' cannot hold nodes"
+- id: K03-twin-the-same-column-in-a-domain
+  use: ordinary
+  rules: [s1-038]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 2}}}\ndomains: {d: {expand: {vars: [{v: {links: '*', group_by: lenght}}]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: invalid-condition
+        at:
+        - 1:domains/d/expand/vars/[0]/v/group_by
+- id: K04-a-counted-records-own-number-in-its-condition
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "physical: {a: {attrs.i: 1}, b: {attrs.i: 2}}\nnetwork: {nodes: {n: {expand: {vars: [{k: [1, 2]}]}, location: {physical: '*', match: {attrs.i: '$k'}}}}}"
+  expect:
+    - cell: {table: nodes, address: 'n[1]', column: location, value: a}
+    - cell: {table: nodes, address: 'n[2]', column: location, value: b}
+- id: K04-twin-a-member-keys-number
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "physical: {a: {attrs.i: 1}, b: {attrs.i: 2}}\nnetwork: {nodes: {n: {count: 2}, 'n[group $k of size 1]': {location: {physical: '*', match: {attrs.i: '$k'}}}}}"
+  expect:
+    - cell: {table: nodes, address: 'n[1]', column: location, value: a}
+    - cell: {table: nodes, address: 'n[2]', column: location, value: b}
+- id: K05-a-parameter-path-over-a-width-another-parameter-gives
+  use: ordinary
+  rules: [s1-032]
+  docs:
+    - "network: {nodes: {site: {blueprint: B}}}"
+  libraries: ['blueprints: {B: {nodes: {r: {}, ''r[position 2 in cycles of 3]'': {nodes: {sw: {}}}}, params: {r.count: 4, ''r[position 1 in cycles of 2].sw.count'': 2}}}']
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['lib1:blueprints/B/params/r[position 1 in cycles of 2].sw.count']}]}
+- id: K05-twin-the-path-reaching-the-held-child
+  use: ordinary
+  rules: [s1-032]
+  docs:
+    - "network: {nodes: {site: {blueprint: B}}}"
+  libraries: ['blueprints: {B: {nodes: {r: {}, ''r[position 2 in cycles of 3]'': {nodes: {sw: {}}}}, params: {r.count: 4, ''r[position 2 in cycles of 3].sw.count'': 2}}}']
+  expect:
+    - rows: {table: nodes, addresses: [site, 'site/r[1]', 'site/r[2]', 'site/r[2]/sw[1]', 'site/r[2]/sw[2]', 'site/r[3]', 'site/r[4]']}
+- id: K06-an-empty-slice-at-a-demands-source-names-its-member
+  use: ordinary
+  rules: [s1-086, s4-007]
+  docs:
+    - "network: {nodes: {one: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [y, x]}]}}, two: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [x, y]}]}}, z: {}}}\ndemands: {f: {expand: {vars: [{x: [one, two]}]}, source: '$x[p][y]', destination: z, rate: 1}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ['1:demands/f/source'], elements: ['f[two]']}]}
+- id: K06-twin-at-a-links-end
+  use: ordinary
+  rules: [s1-086, s4-007]
+  docs:
+    - "network: {nodes: {one: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [y, x]}]}}, two: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [x, y]}]}}, z: {}}, links: {l: {expand: {vars: [{x: [one, two]}]}, ends: ['$x[p][y]', z]}}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ['1:network/links/l/ends/[0]'], elements: ['l[two]']}]}
+- id: K06-twin-two-empty-members-in-one-refusal
+  use: ordinary
+  rules: [s1-086, s4-007]
+  docs:
+    - "network: {nodes: {one: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [y, x]}]}}, two: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [x, y]}]}}, three: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [x, y]}]}}, z: {}}}\ndemands: {f: {expand: {vars: [{x: [one, three, two]}]}, source: '$x[p][y]', destination: z, rate: 1}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ['1:demands/f/source'], elements: ['f[three]', 'f[two]']}]}
+- id: K08-twin-a-domain-taking-it
+  use: ordinary
+  rules:
+  - s3-207
+  - s1-038
+  docs:
+  - 'physical: {p: {}, q: {}, f: {ends: [p, q], length: 3}}
+
+    network: {nodes: {a: {location: p}, b: {location: q}}, links: {l: {ends: [a, b], via: f, capacity: 2}}}
+
+    domains: {d: {blueprint: B}}'
+  libraries:
+  - 'blueprints: {B: {expand: {vars: [{v: {links: ''*'', group_by: via.length}}]}}}'
+  expect:
+  - rows:
+      table: domains
+      addresses:
+      - d[3]
+- id: K09-a-width-a-default-gives-waits-for-an-instance
+  use: ordinary
+  rules: [s1-032, s4-022]
+  docs:
+    - "{}"
+  libraries: ['blueprints: {B: {nodes: {r: {}, ''r[group 1 of size 2]'': {attrs.t: x}}, params: {r.count: 3}}}']
+  expect:
+    - read: ok
+- id: K09-twin-an-instance-taking-the-default
+  use: ordinary
+  rules: [s1-032, s4-022]
+  docs:
+    - "network: {nodes: {s: {blueprint: B}}}"
+  libraries: ['blueprints: {B: {nodes: {r: {}, ''r[group 1 of size 2]'': {attrs.t: x}}, params: {r.count: 3}}}']
+  expect:
+    - read: {refused: [{rule: invalid-index, at: ['lib1:blueprints/B/nodes/r[group 1 of size 2]', 'lib1:blueprints/B/params/r.count']}]}
+- id: K10-an-unused-blueprints-two-statements-that-disagree
+  use: ordinary
+  rules: [s1-129, s1-029]
+  docs:
+    - "blueprints: {pair: {links: {l: {capacity: 5}}, links.l.capacity: 6}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:blueprints/pair/links/l/capacity', '1:blueprints/pair/links/l/capacity']}]}
+- id: K10-twin-the-two-statements-agree
+  use: ordinary
+  rules: [s1-129, s1-029]
+  docs:
+    - "blueprints: {pair: {links: {l: {capacity: 5}}, links.l.capacity: 5}}"
+  expect:
+    - read: ok
+- id: K11-a-width-the-instance-writes-on-the-child
+  use: ordinary
+  rules: [s1-015, s4-018]
+  docs:
+    - "network: {nodes: {s: {blueprint: B, nodes: {r: {count: 4}}}}}"
+  libraries: ['blueprints: {B: {nodes: {r: {}, ''r[group 2 of size 2]'': {attrs.tag: x}}}}']
+  expect:
+    - cell: {table: nodes, address: 's/r[1]', column: attrs.tag, state: absent}
+    - cell: {table: nodes, address: 's/r[3]', column: attrs.tag, value: x}
+    - cell: {table: nodes, address: 's/r[4]', column: attrs.tag, value: x}
+- id: K11-twin-the-same-members-by-a-range
+  use: ordinary
+  rules: [s1-015]
+  docs:
+    - "network: {nodes: {s: {blueprint: B, nodes: {r: {count: 4}}}}}"
+  libraries: ['blueprints: {B: {nodes: {r: {}, ''r[3..4]'': {attrs.tag: x}}}}']
+  expect:
+    - cell: {table: nodes, address: 's/r[1]', column: attrs.tag, state: absent}
+    - cell: {table: nodes, address: 's/r[3]', column: attrs.tag, value: x}
+    - cell: {table: nodes, address: 's/r[4]', column: attrs.tag, value: x}
+- id: K12-a-parameters-path-over-an-expand-family-in-a-used-blueprint
+  use: ordinary
+  rules: [s4-217, s1-032]
+  docs:
+    - "network: {nodes: {s: {blueprint: B}}}"
+  libraries: ["blueprints: {B: {nodes: {r: {expand: {vars: [{u: [a, b]}]}}}, params: {'r[group 1 of size 2].attrs.tag': x}}}"]
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['lib1:blueprints/B/params/r[group 1 of size 2].attrs.tag']}]}
+- id: K13-a-counted-links-number-in-its-ends-condition
+  use: ordinary
+  rules: [s4-056, s1-099]
+  docs:
+    - "network:\n  nodes: {a: {attrs.i: 1}, b: {attrs.i: 2}, z: {}}\n  links: {w: {capacity: 10, expand: {vars: [{k: [1, 2]}]}, ends: [{nodes: '*', match: {attrs.i: '$k'}}, z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [[a, z]]}
+    - links: {member: 'w[2]', ends: [[b, z]]}
+- id: K13-twin-the-two-conditions-written-out
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "network:\n  nodes: {a: {attrs.i: 1}, b: {attrs.i: 2}, z: {}}\n  links: {w: {capacity: 10, count: 2}, 'w[1]': {ends: [{nodes: '*', match: {attrs.i: 1}}, z]}, 'w[2]': {ends: [{nodes: '*', match: {attrs.i: 2}}, z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [[a, z]]}
+    - links: {member: 'w[2]', ends: [[b, z]]}
+- id: K14-a-list-of-ends-mixing-a-bound-item-and-a-literal
+  use: ordinary
+  rules: [s1-078, s1-086]
+  docs:
+    - "network:\n  nodes: {r: {count: 2}, b: {}, z: {}}\n  links: {w: {capacity: 10, expand: {mode: zip, vars: [{x: [r, r]}, {k: [1, 2]}]}, ends: [['$x[$k]', b], z]}}"
+  expect:
+    - links: {member: 'w[r][1]', ends: [['r[1]', z], [b, z]]}
+    - links: {member: 'w[r][2]', ends: [['r[2]', z], [b, z]]}
+- id: K14-twin-the-lists-written-out
+  use: ordinary
+  rules: [s1-078]
+  docs:
+    - "network:\n  nodes: {r: {count: 2}, b: {}, z: {}}\n  links: {w: {capacity: 10, expand: {mode: zip, vars: [{x: [r, r]}, {k: [1, 2]}]}}, 'w[r][1]': {ends: [['r[1]', b], z]}, 'w[r][2]': {ends: [['r[2]', b], z]}}"
+  expect:
+    - links: {member: 'w[r][1]', ends: [['r[1]', z], [b, z]]}
+    - links: {member: 'w[r][2]', ends: [['r[2]', z], [b, z]]}
+- id: K18-an-empty-bound-item-beside-a-literal-one
+  use: ordinary
+  rules: [s1-086, s1-078]
+  docs:
+    - "network:\n  nodes: {one: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [y, x]}]}}, two: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [x, y]}]}}, b: {}, z: {}}\n  links: {w: {capacity: 10, expand: {vars: [{x: [one, two]}]}, ends: [['$x[p][y]', b], z]}}"
+  expect:
+    - links: {member: 'w[one]', ends: [['one[p][y]', z], [b, z]]}
+    - links: {member: 'w[two]', ends: [[b, z]]}
+- id: K18-twin-the-lists-written-out
+  use: ordinary
+  rules: [s1-086, s1-078]
+  docs:
+    - "network:\n  nodes: {one: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [y, x]}]}}, two: {expand: {mode: zip, vars: [{u: [p, q]}, {v: [x, y]}]}}, b: {}, z: {}}\n  links: {w: {capacity: 10, expand: {vars: [{x: [one, two]}]}}, 'w[one]': {ends: [['one[p][y]', b], z]}, 'w[two]': {ends: [[b], z]}}"
+  expect:
+    - links: {member: 'w[one]', ends: [['one[p][y]', z], [b, z]]}
+    - links: {member: 'w[two]', ends: [[b, z]]}
+- id: K19-a-condition-empty-in-one-row-beside-a-literal-end
+  use: ordinary
+  rules: [s4-056, s1-086]
+  docs:
+    - "network:\n  nodes: {a: {attrs.i: 1}, b: {}, z: {}}\n  links: {w: {capacity: 10, expand: {vars: [{k: [1, 2]}]}, ends: [[{nodes: a, match: {attrs.i: '$k'}}, b], z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [[a, z], [b, z]]}
+    - links: {member: 'w[2]', ends: [[b, z]]}
+- id: K19-twin-the-conditions-written-out
+  use: ordinary
+  rules: [s1-086]
+  docs:
+    - "network:\n  nodes: {a: {attrs.i: 1}, b: {}, z: {}}\n  links: {w: {capacity: 10, count: 2}, 'w[1]': {ends: [[{nodes: a, match: {attrs.i: 1}}, b], z]}, 'w[2]': {ends: [[{nodes: a, match: {attrs.i: 2}}, b], z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [[a, z], [b, z]]}
+    - links: {member: 'w[2]', ends: [[b, z]]}
+- id: K20-a-counted-links-number-inside-a-reference-operand
+  use: ordinary
+  rules: [s4-056, s1-099]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {a: {location: 'p[1]', attrs.i: 1}, b: {location: 'p[2]', attrs.i: 2}, z: {}}\n  links: {w: {capacity: 10, expand: {vars: [{k: [1, 2]}]}, ends: [{nodes: [a, b], match: {location: 'p[$k]'}}, z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [[a, z]]}
+    - links: {member: 'w[2]', ends: [[b, z]]}
+- id: K20-twin-the-two-references-written-out
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {a: {location: 'p[1]', attrs.i: 1}, b: {location: 'p[2]', attrs.i: 2}, z: {}}\n  links: {w: {capacity: 10, count: 2}, 'w[1]': {ends: [{nodes: [a, b], match: {location: 'p[1]'}}, z]}, 'w[2]': {ends: [{nodes: [a, b], match: {location: 'p[2]'}}, z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [[a, z]]}
+    - links: {member: 'w[2]', ends: [[b, z]]}
+- id: K21-a-tuple-of-existing-coordinates-with-no-member-beside-a-literal-end
+  use: ordinary
+  rules: [s4-016, s1-086]
+  docs:
+    - "network:\n  nodes: {r: {expand: {mode: zip, vars: [{site: [n, s]}, {port: [x, y]}]}}, spare: {}, z: {}}\n  links: {w: {capacity: 10, expand: {mode: zip, vars: [{g: [n, s]}, {c: [x, x]}]}, ends: [['r[$g][$c]', spare], z]}}"
+  expect:
+    - links: {member: 'w[n][x]', ends: [['r[n][x]', z], [spare, z]]}
+    - links: {member: 'w[s][x]', ends: [[spare, z]]}
+- id: K21-twin-the-lists-written-out
+  use: ordinary
+  rules: [s4-016]
+  docs:
+    - "network:\n  nodes: {r: {expand: {mode: zip, vars: [{site: [n, s]}, {port: [x, y]}]}}, spare: {}, z: {}}\n  links: {w: {capacity: 10, expand: {mode: zip, vars: [{g: [n, s]}, {c: [x, x]}]}}, 'w[n][x]': {ends: [['r[n][x]', spare], z]}, 'w[s][x]': {ends: [[spare], z]}}"
+  expect:
+    - links: {member: 'w[n][x]', ends: [['r[n][x]', z], [spare, z]]}
+    - links: {member: 'w[s][x]', ends: [[spare, z]]}
+- id: K22-a-coordinate-the-family-lacks-beside-a-literal-end
+  use: ordinary
+  rules: [s1-078, s4-007]
+  docs:
+    - "network:\n  nodes: {r: {count: 2}, spare: {}, z: {}}\n  links: {w: {expand: {vars: [{i: [7]}]}, ends: [['r[$i]', spare], z]}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:network/links/w/ends/[0]/[0]']}]}
+- id: K22-twin-the-index-written-out
+  use: ordinary
+  rules: [s1-078]
+  docs:
+    - "network:\n  nodes: {r: {count: 2}, spare: {}, z: {}}\n  links: {w: {expand: {vars: [{i: [7]}]}}, 'w[7]': {ends: [['r[7]', spare], z]}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:network/links/w[7]/ends/[0]/[0]']}]}
+- id: K23-a-held-links-condition-on-a-location-starts-at-the-physical-root
+  use: ordinary
+  rules: [s1-139, s4-056]
+  docs:
+    - "physical: {room: {}, site: {physical: {room: {}}}}\nnetwork:\n  nodes:\n    site:\n      nodes:\n        a: {location: room, attrs.i: 1}\n        b: {location: room, attrs.i: 2}\n        otherA: {location: site/room, attrs.i: 1}\n        otherB: {location: site/room, attrs.i: 2}\n        z: {}\n      links:\n        w: {capacity: 10, expand: {vars: [{k: [1, 2]}]}, ends: [{nodes: [a, b, otherA, otherB], match: {location: room, attrs.i: '$k'}}, z]}\n"
+  expect:
+    - links: {member: 'site/w[1]', ends: [[site/a, site/z]]}
+    - links: {member: 'site/w[2]', ends: [[site/b, site/z]]}
+- id: K23-twin-the-root-written
+  use: ordinary
+  rules: [s1-139, s4-056]
+  docs:
+    - "physical: {room: {}, site: {physical: {room: {}}}}\nnetwork:\n  nodes:\n    site:\n      nodes:\n        a: {location: room, attrs.i: 1}\n        b: {location: room, attrs.i: 2}\n        otherA: {location: site/room, attrs.i: 1}\n        otherB: {location: site/room, attrs.i: 2}\n        z: {}\n      links:\n        w: {capacity: 10, expand: {vars: [{k: [1, 2]}]}, ends: [{nodes: [a, b, otherA, otherB], match: {location: /room, attrs.i: '$k'}}, z]}\n"
+  expect:
+    - links: {member: 'site/w[1]', ends: [[site/a, site/z]]}
+    - links: {member: 'site/w[2]', ends: [[site/b, site/z]]}
+- id: K24-port-k-of-every-site-under-a-wildcard
+  use: ordinary
+  rules: [s4-056, s1-099]
+  docs:
+    - "network:\n  nodes: {east: {nodes: {p: {count: 2}}}, west: {nodes: {p: {count: 1}}}, z: {}}\n  links: {w: {capacity: 10, expand: {vars: [{k: [1, 2]}]}, ends: ['*/p[$k]', z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [['east/p[1]', z], ['west/p[1]', z]]}
+    - links: {member: 'w[2]', ends: [['east/p[2]', z]]}
+- id: K24-twin-the-rows-written-out
+  use: ordinary
+  rules: [s1-099]
+  docs:
+    - "network:\n  nodes: {east: {nodes: {p: {count: 2}}}, west: {nodes: {p: {count: 1}}}, z: {}}\n  links: {w: {capacity: 10, count: 2}, 'w[1]': {ends: ['*/p[1]', z]}, 'w[2]': {ends: ['*/p[2]', z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [['east/p[1]', z], ['west/p[1]', z]]}
+    - links: {member: 'w[2]', ends: [['east/p[2]', z]]}
+- id: K25-site-k-and-its-port-k
+  use: ordinary
+  rules: [s1-099, s1-078]
+  docs:
+    - "network:\n  nodes: {site: {count: 2}, 'site[1]': {nodes: {p: {count: 1}}}, 'site[2]': {nodes: {p: {count: 2}}}, z: {}}\n  links: {w: {capacity: 10, expand: {vars: [{k: [1, 2]}]}, ends: ['site[$k]/p[$k]', z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [['site[1]/p[1]', z]]}
+    - links: {member: 'w[2]', ends: [['site[2]/p[2]', z]]}
+- id: K25-twin-the-rows-written-out
+  use: ordinary
+  rules: [s1-099]
+  docs:
+    - "network:\n  nodes: {site: {count: 2}, 'site[1]': {nodes: {p: {count: 1}}}, 'site[2]': {nodes: {p: {count: 2}}}, z: {}}\n  links: {w: {capacity: 10, count: 2}, 'w[1]': {ends: ['site[1]/p[1]', z]}, 'w[2]': {ends: ['site[2]/p[2]', z]}}"
+  expect:
+    - links: {member: 'w[1]', ends: [['site[1]/p[1]', z]]}
+    - links: {member: 'w[2]', ends: [['site[2]/p[2]', z]]}
+- id: K26-a-failure-set-naming-a-rack-the-family-lacks-beside-a-spare
+  use: ordinary
+  rules: [s1-078, s6-041]
+  docs:
+    - "network: {nodes: {r: {count: 2}, spare: {}}}\nfailures: {cut: {expand: {vars: [{i: [7]}]}, nodes: ['r[$i]', spare], any: all}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:failures/cut/nodes/[0]']}]}
+- id: K26-twin-the-row-written-out
+  use: ordinary
+  rules: [s1-078]
+  docs:
+    - "network: {nodes: {r: {count: 2}, spare: {}}}\nfailures: {cut: {expand: {vars: [{i: [7]}]}, any: all}, 'cut[7]': {nodes: ['r[7]', spare]}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:failures/cut[7]/nodes/[0]']}]}
+- id: K27-a-nested-selection-on-a-counted-domains-number
+  use: ordinary
+  rules:
+  - s4-056
+  docs:
+  - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {a: {location: 'p[1]', attrs.router: true}, b: {location: 'p[2]', attrs.router: true}, c: {location: 'p[1]', attrs.router: false}}\ndomains: {d: {expand: {vars: [{k: [1, 2]}]}, nodes: {nodes: {nodes: '*', match: {location: 'p[$k]'}}, match: {attrs.router: true}}}}"
+  expect:
+  - relation:
+      table: domains
+      address: d[1]
+      name: nodes
+      targets:
+      - a
+  - relation:
+      table: domains
+      address: d[2]
+      name: nodes
+      targets:
+      - b
+- id: K27-twin-the-rows-written-out
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {a: {location: 'p[1]', attrs.router: true}, b: {location: 'p[2]', attrs.router: true}, c: {location: 'p[1]', attrs.router: false}}\ndomains: {d: {count: 2}, 'd[1]': {nodes: {nodes: {nodes: '*', match: {location: 'p[1]'}}, match: {attrs.router: true}}}, 'd[2]': {nodes: {nodes: {nodes: '*', match: {location: 'p[2]'}}, match: {attrs.router: true}}}}"
+  expect:
+    - relation: {table: domains, address: 'd[1]', name: nodes, targets: [a]}
+    - relation: {table: domains, address: 'd[2]', name: nodes, targets: [b]}
+- id: K28-a-used-blueprints-links-matching-a-room-by-the-members-number
+  use: ordinary
+  rules: [s1-015, s4-056]
+  docs:
+  - |-
+    physical: {p: {count: 2}}
+    network: {nodes: {s: {blueprint: S}}}
+  libraries:
+  - |-
+    blueprints:
+      S:
+        nodes: {a: {location: 'p[1]'}, b: {location: 'p[2]'}, z: {}}
+        links: {w: {expand: {vars: [{k: [1, 2]}]}, capacity: 10, ends: [{nodes: [a, b], match: {location: 'p[$k]'}}, z]}}
+  expect:
+  - links:
+      member: s/w[1]
+      ends:
+      - [s/a, s/z]
+  - links:
+      member: s/w[2]
+      ends:
+      - [s/b, s/z]
+- id: K28-twin-the-rows-written-out-in-the-blueprint
+  use: ordinary
+  rules: [s1-015]
+  docs:
+  - |-
+    physical: {p: {count: 2}}
+    network: {nodes: {s: {blueprint: S}}}
+  libraries:
+  - |-
+    blueprints:
+      S:
+        nodes: {a: {location: 'p[1]'}, b: {location: 'p[2]'}, z: {}}
+        links: {w: {count: 2, capacity: 10}, 'w[1]': {ends: [{nodes: [a, b], match: {location: '/p[1]'}}, z]}, 'w[2]': {ends: [{nodes: [a, b], match: {location: '/p[2]'}}, z]}}
+  expect:
+  - links:
+      member: s/w[1]
+      ends:
+      - [s/a, s/z]
+  - links:
+      member: s/w[2]
+      ends:
+      - [s/b, s/z]
+- id: K29-rule-rows-writing-one-domains-members
+  use: ordinary
+  rules: [s1-038, s4-072]
+  docs:
+    - "network: {nodes: {site: {count: 2, nodes: {e: {}}}}}\ndomains: {D: {transit: false}}\nrules: [{expand: {vars: [{i: [1, 2]}]}, domains: D, set: {nodes: 'site[$i]'}}]"
+  expect:
+    - relation: {table: domains, address: D, name: nodes, targets: ['site[1]', 'site[2]']}
+- id: K29-twin-one-rule-a-row
+  use: ordinary
+  rules: [s4-072]
+  docs:
+    - "network: {nodes: {site: {count: 2, nodes: {e: {}}}}}\ndomains: {D: {transit: false}}\nrules: [{domains: D, set: {nodes: 'site[1]'}}, {domains: D, set: {nodes: 'site[2]'}}]"
+  expect:
+    - relation: {table: domains, address: D, name: nodes, targets: ['site[1]', 'site[2]']}
+- id: K30-a-writers-site-beside-a-fresh-group-shared-by-the-ends
+  use: ordinary
+  rules: [s1-099, s4-018]
+  docs:
+    - "network:\n  nodes:\n    site: {count: 2, nodes: {rack: {count: 4}, spine: {count: 2}}}\n  links:\n    uplink: {capacity: 10, expand: {vars: [{site_id: [1, 2]}]}, ends: ['site[$site_id]/rack[group $group of size 2]', 'site[$site_id]/spine[$group]']}"
+  expect:
+    - links: {member: 'uplink[1]', ends: [['site[1]/rack[1]', 'site[1]/spine[1]'], ['site[1]/rack[2]', 'site[1]/spine[1]'], ['site[1]/rack[3]', 'site[1]/spine[2]'], ['site[1]/rack[4]', 'site[1]/spine[2]']]}
+    - links: {member: 'uplink[2]', ends: [['site[2]/rack[1]', 'site[2]/spine[1]'], ['site[2]/rack[2]', 'site[2]/spine[1]'], ['site[2]/rack[3]', 'site[2]/spine[2]'], ['site[2]/rack[4]', 'site[2]/spine[2]']]}
+- id: K30-twin-the-sites-written-out
+  use: ordinary
+  rules: [s1-099, s4-018]
+  docs:
+    - "network:\n  nodes:\n    site: {count: 2, nodes: {rack: {count: 4}, spine: {count: 2}}}\n  links:\n    uplink: {capacity: 10, expand: {vars: [{site_id: [1, 2]}]}}\n    'uplink[1]': {ends: ['site[1]/rack[group $group of size 2]', 'site[1]/spine[$group]']}\n    'uplink[2]': {ends: ['site[2]/rack[group $group of size 2]', 'site[2]/spine[$group]']}"
+  expect:
+    - links: {member: 'uplink[1]', ends: [['site[1]/rack[1]', 'site[1]/spine[1]'], ['site[1]/rack[2]', 'site[1]/spine[1]'], ['site[1]/rack[3]', 'site[1]/spine[2]'], ['site[1]/rack[4]', 'site[1]/spine[2]']]}
+    - links: {member: 'uplink[2]', ends: [['site[2]/rack[1]', 'site[2]/spine[1]'], ['site[2]/rack[2]', 'site[2]/spine[1]'], ['site[2]/rack[3]', 'site[2]/spine[2]'], ['site[2]/rack[4]', 'site[2]/spine[2]']]}
+- id: K31-one-unbound-variable-beside-a-writers-value
+  use: ordinary
+  rules: [s1-103, s4-056]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork: {nodes: {a: {location: 'p[1]'}}}\ndomains:\n  D: {expand: {vars: [{place: [p]}]}, nodes: {nodes: a, match: {location: '$place[$i]'}}}"
+  expect:
+    - read: {refused: [{rule: unbound-variable, at: ['1:domains/D/nodes/match/location']}]}
+- id: K31-twin-no-writer-value
+  use: ordinary
+  rules: [s1-103]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork: {nodes: {a: {location: 'p[1]'}}}\ndomains:\n  D: {nodes: {nodes: a, match: {location: 'p[$i]'}}}"
+  expect:
+    - read: {refused: [{rule: unbound-variable, at: ['1:domains/D/nodes/match/location']}]}
+- id: K32-a-counted-questions-demands-by-the-members-number
+  use: ordinary
+  rules:
+  - s4-056
+  - s1-099
+  docs:
+  - "network: {nodes: {r: {count: 2}, z: {}}}\ndemands: {flow: {expand: {vars: [{i: [1, 2]}]}, source: 'r[$i]', destination: z, rate: 1}}\nquestions: {q: {expand: {vars: [{k: [1, 2]}]}, type: placement, demands: {demands: flow, match: {source: 'r[$k]'}}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+  - relation:
+      table: questions
+      address: q[1]
+      name: demands
+      targets:
+      - flow[1]
+  - relation:
+      table: questions
+      address: q[2]
+      name: demands
+      targets:
+      - flow[2]
+- id: K32-twin-the-questions-written-out
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "network: {nodes: {r: {count: 2}, z: {}}}\ndemands: {flow: {expand: {vars: [{i: [1, 2]}]}, source: 'r[$i]', destination: z, rate: 1}}\nquestions: {q: {count: 2, type: placement}, 'q[1]': {demands: {demands: flow, match: {source: 'r[1]'}}}, 'q[2]': {demands: {demands: flow, match: {source: 'r[2]'}}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - relation: {table: questions, address: 'q[1]', name: demands, targets: ['flow[1]']}
+    - relation: {table: questions, address: 'q[2]', name: demands, targets: ['flow[2]']}
+- id: K33-two-row-supplied-families-each-with-its-own-capture-pattern
+  use: ordinary
+  rules: [s1-078, s4-018]
+  docs:
+    - "network:\n  nodes: {west: {count: 4}, east: {count: 4}, sw: {count: 2}}\n  links:\n    w: {capacity: 10, expand: {mode: zip, vars: [{first: [west]}, {second: [east]}]}, ends: [['$first[group $g of size 2]', '$second[position $g in cycles of 2]'], 'sw[$g]']}"
+  expect:
+    - links: {member: 'w[west][east]', ends: [['west[1]', 'sw[1]'], ['west[2]', 'sw[1]'], ['west[3]', 'sw[2]'], ['west[4]', 'sw[2]'], ['east[1]', 'sw[1]'], ['east[3]', 'sw[1]'], ['east[2]', 'sw[2]'], ['east[4]', 'sw[2]']]}
+- id: K33-twin-the-names-written-in
+  use: ordinary
+  rules: [s4-018]
+  docs:
+    - "network:\n  nodes: {west: {count: 4}, east: {count: 4}, sw: {count: 2}}\n  links:\n    w: {capacity: 10, expand: {mode: zip, vars: [{first: [west]}, {second: [east]}]}}\n    'w[west][east]': {ends: [['west[group $g of size 2]', 'east[position $g in cycles of 2]'], 'sw[$g]']}"
+  expect:
+    - links: {member: 'w[west][east]', ends: [['west[1]', 'sw[1]'], ['west[2]', 'sw[1]'], ['west[3]', 'sw[2]'], ['west[4]', 'sw[2]'], ['east[1]', 'sw[1]'], ['east[3]', 'sw[1]'], ['east[2]', 'sw[2]'], ['east[4]', 'sw[2]']]}
+- id: K34-a-plain-index-shared-by-the-ends-under-an-expand-only-writer
+  use: ordinary
+  rules: [s1-101, s1-099]
+  docs:
+    - "network:\n  nodes: {site: {count: 2, nodes: {p: {count: 2}, q: {count: 2}}}}\n  links:\n    w: {capacity: 10, expand: {vars: [{s: [1, 2]}]}, ends: ['site[$s]/p[$i]', 'site[$s]/q[$i]']}"
+  expect:
+    - links: {member: 'w[1]', ends: [['site[1]/p[1]', 'site[1]/q[1]'], ['site[1]/p[2]', 'site[1]/q[2]']]}
+    - links: {member: 'w[2]', ends: [['site[2]/p[1]', 'site[2]/q[1]'], ['site[2]/p[2]', 'site[2]/q[2]']]}
+- id: K34-twin-the-first-index-as-a-counting-form
+  use: ordinary
+  rules: [s1-101, s4-018]
+  docs:
+    - "network:\n  nodes: {site: {count: 2, nodes: {p: {count: 2}, q: {count: 2}}}}\n  links:\n    w: {capacity: 10, expand: {vars: [{s: [1, 2]}]}, ends: ['site[$s]/p[group $i of size 1]', 'site[$s]/q[$i]']}"
+  expect:
+    - links: {member: 'w[1]', ends: [['site[1]/p[1]', 'site[1]/q[1]'], ['site[1]/p[2]', 'site[1]/q[2]']]}
+    - links: {member: 'w[2]', ends: [['site[2]/p[1]', 'site[2]/q[1]'], ['site[2]/p[2]', 'site[2]/q[2]']]}
+- id: K35-a-rules-condition-with-a-variable-written-once
+  use: ordinary
+  rules: [s1-103]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork: {nodes: {a: {location: 'p[1]'}, b: {location: 'p[2]'}}}\nrules:\n  - {expand: {vars: [{place: [p]}]}, nodes: '*', match: {location: '$place[$typo]'}, set: {attrs.selected: true}}"
+  expect:
+    - read: {refused: [{rule: unbound-variable, at: ['1:rules/[0]/match/location']}]}
+- id: K35-twin-no-writer-column
+  use: ordinary
+  rules: [s1-103]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork: {nodes: {a: {location: 'p[1]'}, b: {location: 'p[2]'}}}\nrules:\n  - {nodes: '*', match: {location: 'p[$typo]'}, set: {attrs.selected: true}}"
+  expect:
+    - read: {refused: [{rule: unbound-variable, at: ['1:rules/[0]/match/location']}]}
+- id: K36-an-unbound-threshold-behind-an-empty-candidate-block
+  use: ordinary
+  rules: [s1-103]
+  docs:
+    - "network:\n  nodes: {a: {}, z: {}}\n  links:\n    w: {expand: {vars: [{lo: [1]}]}, ends: [[{nodes: {nodes: a, match: {attrs.tier: 42}}, match: {attrs: {tier: {'>=': '$typo'}}}}, a], z]}"
+  expect:
+    - read: {refused: [{rule: unbound-variable, at: ['1:network/links/w/ends/[0]/[0]/match/attrs/tier/>=']}]}
+- id: K36-twin-a-candidate-in-the-block
+  use: ordinary
+  rules: [s1-103]
+  docs:
+    - "network:\n  nodes: {a: {attrs.tier: 42}, z: {}}\n  links:\n    w: {expand: {vars: [{lo: [1]}]}, ends: [[{nodes: {nodes: a, match: {attrs.tier: 42}}, match: {attrs: {tier: {'>=': '$typo'}}}}, a], z]}"
+  expect:
+    - read: {refused: [{rule: unbound-variable, at: ['1:network/links/w/ends/[0]/[0]/match/attrs/tier/>=']}]}
+- id: K37-a-questions-demand-list-with-an-empty-slice-and-a-row-threshold
+  use: ordinary
+  rules: [s4-016, s4-056]
+  docs:
+    - "network: {nodes: {a: {}, z: {}}}\ndemands:\n  flow: {expand: {mode: zip, vars: [{site: [n, s]}, {port: [x, y]}]}, source: a, destination: z, rate: 1}\n  base: {source: a, destination: z, rate: 1}\nquestions:\n  q: {type: placement, expand: {mode: zip, vars: [{s: [n, s]}, {p: [x, x]}, {min: [1, 1]}]}, demands: {demands: ['flow[$s][$p]', base], match: {rate: {'>=': '$min'}}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - relation: {table: questions, address: 'q[n][x][1]', name: demands, targets: [base, 'flow[n][x]']}
+    - relation: {table: questions, address: 'q[s][x][1]', name: demands, targets: [base]}
+- id: K37-twin-the-threshold-written
+  use: ordinary
+  rules: [s4-016]
+  docs:
+    - "network: {nodes: {a: {}, z: {}}}\ndemands:\n  flow: {expand: {mode: zip, vars: [{site: [n, s]}, {port: [x, y]}]}, source: a, destination: z, rate: 1}\n  base: {source: a, destination: z, rate: 1}\nquestions:\n  q: {type: placement, expand: {mode: zip, vars: [{s: [n, s]}, {p: [x, x]}, {min: [1, 1]}]}, demands: {demands: ['flow[$s][$p]', base], match: {rate: {'>=': 1}}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - relation: {table: questions, address: 'q[n][x][1]', name: demands, targets: [base, 'flow[n][x]']}
+    - relation: {table: questions, address: 'q[s][x][1]', name: demands, targets: [base]}
+- id: K38-a-positional-pattern-beside-a-variable-shared-by-the-ends
+  use: ordinary
+  rules:
+  - s1-249
+  - s1-101
+  docs:
+  - |-
+    network:
+      nodes:
+        site:
+          count: 1
+          nodes:
+            p:
+              count: 3
+            q:
+              count: 3
+            p[1]:
+              attrs.selected: true
+            q[2]:
+              attrs.selected: true
+      links:
+        w:
+          expand:
+            vars:
+            - s:
+              - 1
+          pattern: one_to_one
+          ends:
+          - nodes: site[$s]/p[$i]
+            match:
+              attrs.selected: true
+          - nodes: site[$s]/q[$i]
+            match:
+              attrs.selected: true
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/w/pattern
+        say: "undeclared field 'pattern'"
+- id: K38-twin-without-the-pattern
+  use: ordinary
+  rules:
+  - s1-101
+  docs:
+  - |-
+    network:
+      nodes:
+        site:
+          count: 1
+          nodes:
+            p:
+              count: 3
+            q:
+              count: 3
+            p[1]:
+              attrs.selected: true
+            q[2]:
+              attrs.selected: true
+      links:
+        w:
+          expand:
+            vars:
+            - s:
+              - 1
+          ends:
+          - nodes: site[$s]/p[$i]
+            match:
+              attrs.selected: true
+          - nodes: site[$s]/q[$i]
+            match:
+              attrs.selected: true
+  expect:
+  - read:
+      refused:
+      - rule: link-has-no-pair
+        at:
+        - 1:network/links/w/ends
+- id: K38-twin-where-the-two-readings-part
+  use: ordinary
+  rules:
+  - s1-249
+  docs:
+  - |-
+    network:
+      nodes:
+        site:
+          count: 1
+          nodes:
+            p:
+              count: 3
+            q:
+              count: 3
+            p[1]:
+              attrs.selected: true
+            p[2]:
+              attrs.selected: true
+            q[2]:
+              attrs.selected: true
+            q[3]:
+              attrs.selected: true
+      links:
+        w:
+          expand:
+            vars:
+            - s:
+              - 1
+          pattern: one_to_one
+          ends:
+          - nodes: site[$s]/p[$i]
+            match:
+              attrs.selected: true
+          - nodes: site[$s]/q[$i]
+            match:
+              attrs.selected: true
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/w/pattern
+        say: "undeclared field 'pattern'"
+- id: K39-a-rules-end-match-naming-a-step-no-column-supplies
+  use: ordinary
+  rules: [s1-103, s4-072]
+  docs:
+    - "network:\n  nodes: {a: {}, b: {}, z: {}}\n  links: {u: {ends: [a, z]}, v: {ends: [b, z]}}\nrules:\n  - {links: '*', match: {ends: ['$family', z]}, set: {metric: 9}}"
+  expect:
+    - read: {refused: [{rule: unbound-variable, at: ['1:rules/[0]/match/ends/[0]']}]}
+- id: K39-twin-a-column-supplies-the-name
+  use: ordinary
+  rules: [s4-072]
+  docs:
+    - "network:\n  nodes: {a: {}, b: {}, z: {}}\n  links: {u: {capacity: 10, ends: [a, z]}, v: {capacity: 10, ends: [b, z]}}\nrules:\n  - {expand: {vars: [{family: [a]}]}, links: '*', match: {ends: ['$family', z]}, set: {metric: 9}}"
+  expect:
+    - cell: {table: links, address: u, column: metric, value: 9}
+    - cell: {table: links, address: v, column: metric, state: absent}
+- id: K40-a-text-threshold-from-the-row-behind-an-empty-candidate-block
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "network:\n  nodes: {r: {attrs.tier: 1}, fallback: {}, z: {}}\n  links:\n    w:\n      expand: {vars: [{minimum: [high]}]}\n      ends:\n        - [{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {attrs: {tier: {'>=': '$minimum'}}}}, fallback]\n        - z"
+  expect:
+    - read: {refused: [{rule: type, at: ['1:network/links/w/ends/[0]/[0]/match/attrs/tier/>=']}]}
+- id: K40-twin-a-candidate-in-the-block
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "network:\n  nodes: {r: {attrs.tier: 9}, fallback: {}, z: {}}\n  links:\n    w:\n      expand: {vars: [{minimum: [high]}]}\n      ends:\n        - [{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {attrs: {tier: {'>=': '$minimum'}}}}, fallback]\n        - z"
+  expect:
+    - read: {refused: [{rule: type, at: ['1:network/links/w/ends/[0]/[0]/match/attrs/tier/>=']}]}
+- id: K41-a-row-coordinate-the-family-lacks-behind-an-empty-candidate-block
+  use: ordinary
+  rules: [s4-056, s1-103]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {r: {location: 'p[1]', attrs.tier: 1}, spare: {}, z: {}}\n  links:\n    w:\n      expand: {vars: [{i: [3]}]}\n      ends: [[{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {location: 'p[$i]'}}, spare], z]"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:network/links/w/ends/[0]/[0]/match/location']}]}
+- id: K41-twin-the-coordinate-exists
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {r: {location: 'p[1]', attrs.tier: 1}, spare: {}, z: {}}\n  links:\n    w:\n      capacity: 10\n      expand: {vars: [{i: [2]}]}\n      ends: [[{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {location: 'p[$i]'}}, spare], z]"
+  expect:
+    - links: {member: 'w[2]', ends: [[spare, z]]}
+- id: K41-twin-written-in
+  use: ordinary
+  rules: [s1-103]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {r: {location: 'p[1]', attrs.tier: 1}, spare: {}, z: {}}\n  links:\n    w:\n      expand: {vars: [{i: [2]}]}\n      ends: [[{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {location: 'p[3]'}}, spare], z]"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:network/links/w/ends/[0]/[0]/match/location']}]}
+- id: K42-contains-on-a-flag-behind-an-empty-candidate-block
+  use: ordinary
+  rules:
+  - s4-056
+  - s4-044
+  docs:
+  - |-
+    physical: {p: {count: 2}}
+    network:
+      nodes: {r: {attrs.tier: 1, attrs.tags: [red]}, spare: {}, z: {}}
+      links:
+        w:
+          expand: {vars: [{needle: [1]}]}
+          ends: [[{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {disabled: {contains: '$needle'}}}, spare], z]
+  expect:
+  - read:
+      refused:
+      - rule: invalid-condition
+        at:
+        - 1:network/links/w/ends/[0]/[0]/match/disabled
+        say: "match has no field 'disabled'"
+- id: K42-twin-written-in
+  use: ordinary
+  rules:
+  - s4-044
+  docs:
+  - |-
+    physical: {p: {count: 2}}
+    network:
+      nodes: {r: {attrs.tier: 1, attrs.tags: [red]}, spare: {}, z: {}}
+      links:
+        w:
+          expand: {vars: [{needle: [1]}]}
+          ends: [[{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {disabled: {contains: 1}}}, spare], z]
+  expect:
+  - read:
+      refused:
+      - rule: invalid-condition
+        at:
+        - 1:network/links/w/ends/[0]/[0]/match/disabled
+        say: "match has no field 'disabled'"
+- id: K42-twin-a-free-tag-judged-on-the-candidate
+  use: ordinary
+  rules: [s4-044]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {r: {disabled: false, attrs.tier: 1, attrs.tags: [red]}, spare: {}, z: {}}\n  links:\n    w:\n      capacity: 10\n      expand: {vars: [{needle: [red]}]}\n      ends: [[{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {attrs.tags: {contains: '$needle'}}}, spare], z]"
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ["1:network/nodes/r/disabled"]}]}
+- id: K42-twin-a-questions-demand-rate
+  use: ordinary
+  rules: [s4-044]
+  docs:
+    - "network: {nodes: {a: {}, z: {}}}\ndemands:\n  flow: {source: a, destination: z, rate: 1}\n  base: {source: a, destination: z, rate: 1}\nquestions:\n  q: {type: placement, expand: {vars: [{n: [1]}]}, demands: {demands: [{demands: {demands: flow, match: {rate: 5}}, match: {rate: {contains: '$n'}}}, base]}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - read: {refused: [{rule: invalid-condition, at: ['1:questions/q/demands/demands/[0]/match/rate']}]}
+- id: K43-one-path-written-twice-beside-a-variable-written-once
+  use: ordinary
+  rules: [s4-056, s1-101]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {r: {location: 'p[1]', attrs.tier: 1}, spare: {}, z: {}}\n  links:\n    w:\n      expand: {vars: [{place: [p]}]}\n      ends: [[{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {attrs.tier: 1, attrs: {tier: 1}, location: '$place[$typo]'}}, spare], z]"
+  expect:
+    - read: {refused: [{rule: unbound-variable, at: ['1:network/links/w/ends/[0]/[0]/match/location']}]}
+- id: K43-twin-the-index-written
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {r: {location: 'p[1]', attrs.tier: 1}, spare: {}, z: {}}\n  links:\n    w:\n      capacity: 10\n      expand: {vars: [{place: [p]}]}\n      ends: [[{nodes: {nodes: r, match: {attrs.tier: 1}}, match: {attrs.tier: 1, attrs: {tier: 1}, location: '$place[1]'}}, spare], z]"
+  expect:
+    - links: {member: 'w[p]', ends: [[r, z], [spare, z]]}
+- id: K43-twin-the-two-statements-disagree
+  use: ordinary
+  rules: [s4-056]
+  docs:
+    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {r: {location: 'p[1]', attrs.tier: 1}, spare: {}, z: {}}\n  links:\n    w:\n      expand: {vars: [{place: [p]}]}\n      ends: [[{nodes: {nodes: r, match: {attrs.tier: 1}}, match: {attrs.tier: 1, attrs: {tier: 2}, location: '$place[1]'}}, spare], z]"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:network/links/w/ends/[0]/[0]/match/attrs/tier']}]}
+- id: K15-twin-no-gate
+  use: ordinary
+  rules: [s1-129]
+  docs:
+    - "{}"
+  libraries: ['blueprints: {B: {links: {l: {hardware: {count: 2}}}, links.l.hardware.count: 3}}']
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['lib1:blueprints/B/links/l/hardware/count', 'lib1:blueprints/B/links/l/hardware/count']}]}
+- id: K17-twin-without-the-gated-field
+  use: ordinary
+  rules: [s1-032]
+  docs:
+    - "{}"
+  libraries: ['blueprints: {B: {params: {miss.count: 2}}}']
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['lib1:blueprints/B/params/miss.count']}]}
+- id: C06-twin-no-distinct-pair
+  use: corner
+  rules: [s2-021, s4-068]
+  docs:
+    - "network: {nodes: {r: {count: 1}}, links: {l: {ends: ['r[group $q of size 1]', 'r[$q]'], capacity: 1}}}"
+  expect:
+    - read: {refused: [{rule: link-has-no-pair, at: ['1:network/links/l/ends'], elements: [l]}]}
+- id: C90-a-counting-form-over-an-expand-family
+  use: corner
+  rules: [s4-217]
+  docs:
+    - "network: {nodes: {pod: {expand: {vars: [{s: [a, b]}]}}}}\nrules: [{nodes: 'pod[group 1 of size 1]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:rules/[0]/nodes']}]}
+- id: C91-a-removed-index-form
+  use: corner
+  rules: [s8-026]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[part 1 of 2]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: type, at: ['1:rules/[0]/nodes']}]}
+- id: B90-a-number-at-the-name-position
+  use: corner
+  rules: [s1-079]
+  docs:
+    - "network: {nodes: {x: {count: 2}, hub: {}}, links: {l: {expand: {mode: zip, vars: [{n: [1, 2]}, {b: [1, 2]}]}, ends: ['$n[$b]', hub]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: binding-not-allowed
+        at:
+        - 1:network/links/l/expand/vars/[0]/n/[0]
+      - rule: binding-not-allowed
+        at:
+        - 1:network/links/l/expand/vars/[0]/n/[1]
+- id: H90-a-held-link-inside-two-links-of-its-holder
+  use: corner
+  rules: [s2-211, s9-029]
+  docs:
+    - "network: {nodes: {a: {nodes: {x: {}}}, e: {nodes: {d: {}}}}, links: {h: {ends: [a, [e, e/d]], capacity: 10, links: {p: {ends: [a/x, e/d], capacity: 10}}}}}"
+  expect:
+    - read: {refused: [{rule: held-by-two, at: ['1:network/links/h/links/p/ends']}]}
+- id: H91-a-holder-link-with-circuits
+  use: corner
+  rules:
+  - s2-032
+  docs:
+  - 'physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}
+
+    network: {nodes: {a: {location: r1}, z: {location: r2}}, links: {h: {ends: [a, z], via: {f: 1}, links: {p: {capacity: 10}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:network/links/h/via
+        say: Write circuit counts on the held links
+        elements:
+        - h/p
+- id: P90-via-on-a-physical-element
+  use: corner
+  rules: [s3-036]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}, g: {ends: [r1, r2], via: f}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['1:physical/g/via']}]}
+- id: P91-disabled-on-a-physical-element
+  use: corner
+  rules: [s2-204]
+  docs:
+    - "physical: {r: {disabled: true}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:physical/r/disabled
+        say: "undeclared field 'disabled'"
+- id: C92-a-run-count-form
+  use: corner
+  rules: [s4-066]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{expand: {vars: [{b: [1]}]}, nodes: 'row[$b of 4 runs]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: placeholder, at: ['1:rules/[0]/nodes']}]}
+- id: C93-every-nth-from-a-start
+  use: corner
+  rules: [s8-027]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[every 2nd from 1]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: type, at: ['1:rules/[0]/nodes']}]}
+- id: C94-a-group-of-n-each
+  use: corner
+  rules: [s8-028]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[group 1 of 2 each]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: type, at: ['1:rules/[0]/nodes']}]}
+- id: C95-a-group-of-size-zero
+  use: corner
+  rules: [s4-019]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[group 1 of size 0]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: invalid-index, at: ['1:rules/[0]/nodes']}]}
+- id: C96-a-cycle-of-zero
+  use: corner
+  rules: [s4-020]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[position 1 in cycles of 0]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: invalid-index, at: ['1:rules/[0]/nodes']}]}
+- id: C97-position-zero
+  use: corner
+  rules: [s4-022]
+  docs:
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[position 0 in cycles of 2]', set: {attrs.t: x}}]"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ['1:rules/[0]/nodes']}]}
+- id: B09-a-key-written-with-a-variable
+  use: corner
+  rules: [s1-089]
+  docs:
+    - "network: {nodes: {'$x': {count: 2}}}"
+  expect:
+    - read: {refused: [{rule: invalid-name, at: ['1:network/nodes/$x']}]}
+- id: B09-twin-a-name-built-from-parts
+  use: corner
+  rules: [s1-090]
+  docs:
+    - "network: {nodes: {x-north-in: {count: 2}, hub: {}}, links: {l: {expand: {vars: [{d: [north]}]}, ends: ['x-$d-in[1]', hub]}}}"
+  expect:
+    - read: {refused: [{rule: placeholder, at: ['1:network/links/l/ends/[0]']}]}
+- id: H19-a-rule-meeting-some-of-a-holders-own-links
+  use: corner
+  rules: [s9-021]
+  docs:
+    - "network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], links: {p: {ends: [a, z]}}}}}\nrules: [{links: h, match: {ends: [a, z]}, set: {attrs.surveyed: true}}]"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ['1:rules/[0]/links']}]}
+- id: H21-the-drafts-removed-words
+  use: corner
+  rules: [s2-025, s8-001, s8-008, s8-013, s8-014]
+  docs:
+    - "physical: {r: {holds: [x]}}\nnetwork: {nodes: {a: {panel: p}, b: {}}, links: {l: {ends: [a, b], part_of: m, over: r}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['1:network/links/l/part_of']}, {rule: unknown-key, at: ['1:network/links/l/over']}, {rule: unknown-key, at: ['1:network/nodes/a/panel']}, {rule: unknown-key, at: ['1:physical/r/holds']}]}
+- id: P19-what-runs-over-an-element-written-both-ways
+  use: corner
+  rules: [s3-053]
+  docs:
+    - "physical: {r1: {}, r2: {}, s: {ends: [r1, r2]}, path: {ends: [r1, r2], physical: {route: {segments: [/s], physical: {rail: {}}}, rail: {segments: [route]}}}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:physical/path/physical/route/physical/rail', '1:physical/path/physical/rail/segments']}]}
+- id: P19-twin-the-held-child-renamed
+  use: corner
+  rules: [s3-053]
+  docs:
+    - "physical: {r1: {}, r2: {}, s: {ends: [r1, r2]}, path: {ends: [r1, r2], physical: {route: {segments: [/s], physical: {lane: {}}}, rail: {segments: [route]}}}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:physical/path/physical/route/physical/lane', '1:physical/path/physical/rail/segments']}]}
+- id: P26-a-link-writing-both-via-and-circuits
+  use: corner
+  rules:
+  - s3-026
+  - s3-027
+  - s9-040
+  - s1-249
+  docs:
+  - 'physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}, g: {ends: [r1, r2]}}
+
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: f, circuits: {capacity: 10, via: {g: 1}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/circuits
+        say: "undeclared field 'circuits'"
+- id: P43-twin-two-open-ends-and-one-room-for-both
+  use: corner
+  rules:
+  - s3-022
+  docs:
+  - "physical:\n  site:\n    physical:\n      room: {}\n  x: {}\n  u: {}\n  v: {}\n  t:\n    ends:\n    - site\n    - x\n  r:\n    ends:\n    - site\n    - site/room\n    segments:\n    - u\n    - t\n    - v"
+  expect:
+  - read:
+      refused:
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[0]
+        say: a segment names a place
+        elements:
+        - u
+      - rule: wrong-kind
+        at:
+        - 1:physical/r/segments/[2]
+        say: a segment names a place
+        elements:
+        - v
+- id: L03-a-length-written-on-a-link
+  use: corner
+  rules: [s3-029, s3-208]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1, length: 12}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['1:network/links/l/length']}]}
+- id: L03-twin-a-length-set-by-a-rule
+  use: corner
+  rules:
+  - s3-029
+  - s4-205
+  - s3-208
+  docs:
+  - 'network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}
+
+    rules: [{links: l, set: {length: 7}}]'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/length
+        say: "undeclared links field 'length'"
+- id: L04-a-links-length-waits-for-a-rule-on-its-carrier
+  use: corner
+  rules:
+  - s3-206
+  - s3-029
+  docs:
+  - "network:\n  nodes:\n    a:\n      location: A\n    b:\n      location: B\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 1\n      via: f\n    k:\n      ends:\n      - a\n      - b\n      capacity: 1\nphysical:\n  A: {}\n  B: {}\n  f:\n    ends:\n    - A\n    - B\nrules:\n- links: '**'\n  match:\n    via.length:\n      '>': 5\n  set:\n    attrs.long: true\n- expand:\n    vars:\n    - v:\n        links: k\n        group_by: attrs.km\n  physical: f\n  set:\n    length: $v\n- links: k\n  set:\n    attrs.km: 30"
+  expect:
+  - cell:
+      table: physical
+      address: f
+      column: length
+      value: 30
+  - cell:
+      table: links
+      address: l
+      column: attrs.long
+      value: true
+  - cell:
+      table: links
+      address: k
+      column: attrs.long
+      state: absent
+- id: Y01-a-rule-states-one-held-link-another-matches-its-sibling
+  use: corner
+  rules:
+  - s2-035
+  - s1-241
+  docs:
+  - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {}, q: {capacity: 0}}}}}\nrules: [{links: big/q,\
+    \ match: {capacity: 0}, set: {attrs.e: true}}, {links: big/p,\n    set: {capacity: 100}}]\n"
+  expect:
+  - cell:
+      table: links
+      address: big/q
+      column: attrs.e
+      value: true
+- id: Y02-a-rule-gives-one-held-link-circuits-another-matches-its-sibling
+  use: corner
+  rules:
+  - s2-035
+  - s3-205
+  docs:
+  - "physical: {A: {}, B: {}, g: {ends: [A, B], length: 9}}\nnetwork: {nodes: {a: {location: A}, z: {location: B}}, links:\
+    \ {big: {ends: [a, z],\n      links: {p: {}, q: {capacity: 0}}}}}\nrules: [{links: big/q, match: {capacity: 0}, set: {attrs.e:\
+    \ true}}, {links: big/p,\n    set: {capacity: 30, via: {g: 3}}}]\n"
+  expect:
+  - cell:
+      table: links
+      address: big/q
+      column: attrs.e
+      value: true
+- id: Y03-a-rule-states-the-holders-capacity-another-matches-a-held-link
+  use: corner
+  rules:
+  - s2-035
+  - s1-241
+  docs:
+  - 'network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], links: {p: {capacity: 100}, q: {capacity: 0}}}}}
+
+    rules: [{links: big/q, match: {capacity: 0}, set: {attrs.e: true}}, {links: big, set: {capacity: 100}}]'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:rules/[1]/set/capacity
+        say: sum of what it holds
+- id: Y04-a-late-rule-gives-a-segment-a-chain-another-matches-the-courses-ends
+  use: corner
+  rules: [s3-021, s3-022]
+  docs:
+    - "physical: {A: {}, B: {}, C: {}, f1: {ends: [A, B]}, f2: {ends: [B, C]}, left: {}, route: {segments: [left, f2]}}\nrules:\n  - {physical: route, match: {ends: [A, C]}, set: {attrs.t: 1}}\n  - {physical: left, match: {attrs.go: 1}, set: {segments: [f1]}}\n  - {physical: left, set: {attrs.go: 1}}"
+  expect:
+    - cell: {table: physical, address: route, column: attrs.t, value: 1}
+- id: Y05-a-held-element-takes-the-ends-a-rule-gives-its-holders-chain
+  use: corner
+  rules: [s3-011, s3-022]
+  docs:
+    - "physical: {A: {}, B: {}, f1: {ends: [A, B]}, left: {}, duct: {segments: [left], physical: {pipe: {}}}}\nrules: [{physical: duct/pipe, match: {ends: [A, B]}, set: {attrs.t: 1}}, {physical: left, set: {segments: [f1]}}]"
+  expect:
+    - cell: {table: physical, address: duct/pipe, column: attrs.t, value: 1}
+- id: Y06-a-rule-sets-a-segments-length-another-matches-the-sum
+  use: corner
+  rules: [s3-024, s3-204]
+  docs:
+    - "physical: {A: {}, B: {}, C: {}, s1: {ends: [A, B]}, s2: {ends: [B, C], length: 7}, route: {ends: [A, C], segments: [s1, s2]}}\nrules: [{physical: route, match: {length: 12}, set: {attrs.t: 1}}, {physical: s1, set: {length: 5}}]"
+  expect:
+    - cell: {table: physical, address: route, column: attrs.t, value: 1}
+- id: Y07-a-late-rule-sets-a-segments-length-another-matches-the-sum
+  use: corner
+  rules: [s3-024, s3-204]
+  docs:
+    - "physical: {A: {}, B: {}, C: {}, s1: {ends: [A, B]}, s2: {ends: [B, C], length: 7}, route: {ends: [A, C], segments: [s1, s2]}}\nrules:\n  - {physical: route, match: {length: 12}, set: {attrs.t: 1}}\n  - {physical: s1, match: {attrs.go: 1}, set: {length: 5}}\n  - {physical: s1, set: {attrs.go: 1}}"
+  expect:
+    - cell: {table: physical, address: route, column: attrs.t, value: 1}
+- id: Y08-a-rule-sets-a-holders-length-another-matches-the-held-element
+  use: corner
+  rules: [s3-013, s3-204]
+  docs:
+    - "physical: {A: {}, B: {}, duct: {ends: [A, B], physical: {pipe: {}}}}\nrules: [{physical: duct/pipe, match: {length: 9}, set: {attrs.t: 1}}, {physical: duct, set: {length: 9}}]"
+  expect:
+    - cell: {table: physical, address: duct/pipe, column: attrs.t, value: 1}
+- id: Y09-a-rule-gives-a-link-its-carrier-another-matches-its-length
+  use: corner
+  rules:
+  - s3-206
+  - s3-029
+  docs:
+  - "physical:\n  A: {}\n  B: {}\n  f:\n    ends:\n    - A\n    - B\n    length: 12\nnetwork:\n  nodes:\n    a:\n      location: A\n    b:\n      location: B\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 1\nrules:\n- links: '*'\n  match:\n    via.length:\n      '>': 5\n  set:\n    attrs.long: true\n- links: l\n  set:\n    via: f"
+  expect:
+  - cell:
+      table: links
+      address: l
+      column: attrs.long
+      value: true
+- id: Y10-a-late-rule-places-the-devices-on-one-rail-another-matches-the-length
+  use: corner
+  rules:
+  - s3-039
+  - s3-206
+  - s3-030
+  docs:
+  - "physical:\n  s1:\n    physical:\n      a: {}\n      b: {}\n  s2:\n    physical:\n      a: {}\n      b: {}\n  path:\n    ends:\n    - s1\n    - s2\n    physical:\n      ra:\n        ends:\n        - /s1/a\n        - /s2/a\n        length: 5\n      rb:\n        ends:\n        - /s1/b\n        - /s2/b\n        length: 50\nnetwork:\n  nodes:\n    n1: {}\n    n2: {}\n  links:\n    l:\n      ends:\n      - n1\n      - n2\n      via: path/rb\n      capacity: 1\nrules:\n- links: '*'\n  match:\n    via.length:\n      '>': 10\n  set:\n    attrs.long: true\n- nodes: n1\n  match:\n    attrs.go: 1\n  set:\n    location: s1/b\n- nodes: n2\n  match:\n    attrs.go: 1\n  set:\n    location: s2/b\n- nodes: '*'\n  set:\n    attrs.go: 1"
+  expect:
+  - cell:
+      table: links
+      address: l
+      column: attrs.long
+      value: true
+  - relation:
+      table: links
+      address: l
+      name: runs_over
+      targets:
+      - path/rb
+- id: Y11-a-held-link-takes-a-holder-end-a-late-rule-selects
+  use: corner
+  rules:
+  - s2-206
+  - s1-241
+  docs:
+  - "network:\n  nodes: {a: {}, b: {}, z: {}}\n  links: {h: {ends: [{nodes: '*', match: {attrs.side: left}}, z], links: {c:\
+    \ {capacity: 10}}}}\nrules:\n- {links: h/c, match: {ends: [b, z]}, set: {attrs.t: 1}}\n- {nodes: b, match: {attrs.go:\
+    \ 1}, set: {attrs.side: left}}\n- {nodes: b, set: {attrs.go: 1}}\n"
+  expect:
+  - cell:
+      table: links
+      address: h/c
+      column: attrs.t
+      value: 1
+- id: Y12-a-late-rule-sets-a-length-another-matches
+  use: corner
+  rules: [s3-204, s3-024]
+  docs:
+    - "physical: {A: {}, B: {}, f: {ends: [A, B]}}\nrules:\n  - {physical: f, match: {length: 7}, set: {attrs.t: 1}}\n  - {physical: f, match: {attrs.go: 1}, set: {length: 7}}\n  - {physical: f, set: {attrs.go: 1}}"
+  expect:
+    - cell: {table: physical, address: f, column: attrs.t, value: 1}
+- id: Y13-a-late-rule-gives-a-held-rail-its-course
+  use: corner
+  rules: [s3-051, s3-052]
+  docs:
+    - "physical: {A: {}, B: {}, f: {ends: [A, B]}, g: {ends: [A, B]}, path: {ends: [A, B], physical: {route: {segments: [/f]}, rail: {}}}}\nrules:\n  - {physical: path/rail, match: {attrs.go: 1}, set: {segments: [/g]}}\n  - {physical: path/rail, set: {attrs.go: 1}}"
+  expect:
+    - read: ok
+- id: Y14-a-late-rule-gives-a-held-route-a-course
+  use: corner
+  rules:
+  - s3-051
+  - s3-052
+  docs:
+  - "physical:\n  A: {}\n  B: {}\n  f:\n    ends:\n    - A\n    - B\n  path:\n    ends:\n    - A\n    - B\n    physical:\n      route: {}\n      rail:\n        ends:\n        - /A\n        - /B\nrules:\n- physical: path/route\n  match:\n    attrs.go: 1\n  set:\n    segments:\n    - /f\n- physical: path/route\n  set:\n    attrs.go: 1"
+  expect:
+  - relation:
+      table: physical
+      address: path/route
+      name: segments
+      targets:
+      - f
+- id: Y15-a-rule-places-the-devices-on-one-rail-another-matches-the-length
+  use: corner
+  rules:
+  - s3-039
+  - s3-206
+  - s3-030
+  docs:
+  - "physical:\n  s1:\n    physical:\n      a: {}\n      b: {}\n  s2:\n    physical:\n      a: {}\n      b: {}\n  path:\n    ends:\n    - s1\n    - s2\n    physical:\n      ra:\n        ends:\n        - /s1/a\n        - /s2/a\n        length: 5\n      rb:\n        ends:\n        - /s1/b\n        - /s2/b\n        length: 50\nnetwork:\n  nodes:\n    n1: {}\n    n2: {}\n  links:\n    l:\n      ends:\n      - n1\n      - n2\n      via: path/rb\n      capacity: 1\nrules:\n- links: '*'\n  match:\n    via.length:\n      '>': 10\n  set:\n    attrs.long: true\n- nodes: n1\n  set:\n    location: s1/b\n- nodes: n2\n  set:\n    location: s2/b"
+  expect:
+  - cell:
+      table: links
+      address: l
+      column: attrs.long
+      value: true
+  - relation:
+      table: links
+      address: l
+      name: runs_over
+      targets:
+      - path/rb
+- id: M90-the-old-names
+  use: corner
+  rules: [s6-100, s6-225, s8-216]
+  docs:
+    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2], length_km: 30}}\ncomponents: {C: {reach_km: {100: 40}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ['1:physical/f/length_km']}, {rule: unknown-key, at: ['1:components/C/reach_km']}]}
+- id: M90-twin-the-old-names-as-data
+  use: corner
+  rules: [s6-100, s6-225, s8-216]
+  docs:
+    - "physical: {d: {attrs: {length_km: 3}}}\nblueprints: {reach_km: {}}"
+  expect:
+    - cell: {table: physical, address: d, column: attrs.length_km, value: 3}
+- id: M90-twin-the-old-name-in-a-condition
+  use: corner
+  rules: [s6-100, s6-225, s8-216]
+  docs:
+    - "physical: {f: {attrs.tag: x, length: 3}}\nrules: [{physical: '*', match: {length_km: 3}, set: {attrs.t: 1}}]"
+  expect:
+    - read: {refused: [{rule: invalid-condition, at: ['1:rules/[0]/match/length_km']}]}
+- id: M91-a-unit-of-length-misspelt
+  use: corner
+  rules: [s6-099, s6-224]
+  docs:
+    - "units: {length: mi}\nphysical: {r1: {}, r2: {}, f: {ends: [r1, r2], length: 30}}"
+  expect:
+    - read: {refused: [{rule: type, at: ['1:units/length']}]}
+- id: Z02-a-map-with-match-under-a-holding-key-is-refused
+  use: corner
+  rules: [s1-024, s1-012]
+  docs:
+    - "network: {nodes: {parent: {nodes: {match: {}}}}}"
+  expect:
+  - read: {refused: [{rule: missing-rule, at: ['1:network/nodes/parent/nodes']}]}
+- id: Z03-a-held-child-written-true-under-an-options-name
+  use: corner
+  rules: [s1-012]
+  docs:
+    - "network: {nodes: {parent: {nodes: {active_only: true}}}}"
+  expect:
+    - read: {refused: [{rule: type, at: ['1:network/nodes/parent/nodes/active_only']}]}
+- id: D01-a-link-is-out-with-its-end
+  use: ordinary
+  rules:
+  - s2-040
+  - s2-209
+  docs:
+  - 'network: {nodes: {a: {disabled: true}, b: {}}, links: {l: {ends: [a, b], capacity: 1, disabled: false}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/disabled
+        say: "undeclared field 'disabled'"
+- id: D01-twin-what-a-disabled-holder-holds
+  use: ordinary
+  rules:
+  - s2-041
+  - s2-210
+  docs:
+  - 'network: {nodes: {site: {disabled: true, nodes: {a: {}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/site/disabled
+        say: "undeclared field 'disabled'"
+- id: D02-disabled-read-on-a-node
+  use: ordinary
+  rules:
+  - s2-038
+  - s2-206
+  - s2-043
+  - s8-046
+  docs:
+  - 'network: {nodes: {a: {disabled: true}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+- id: D03-a-rule-sets-disabled
+  use: ordinary
+  rules:
+  - s2-042
+  docs:
+  - 'network: {nodes: {a: {}, b: {}}}
+
+    rules: [{nodes: b, set: {disabled: true}}]'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/disabled
+        say: "field 'disabled'"
+- id: D05-a-held-link-is-out-with-its-holder-link
+  use: ordinary
+  rules:
+  - s2-041
+  - s2-210
+  docs:
+  - 'network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], disabled: true, links: {p: {capacity: 10}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/h/disabled
+        say: "undeclared field 'disabled'"
+- id: D05-twin-a-disabled-held-link-leaves-its-holder-in-service
+  use: ordinary
+  rules:
+  - s2-041
+  docs:
+  - 'network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], links: {p: {capacity: 10, disabled: true}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/h/links/p/disabled
+        say: "undeclared field 'disabled'"
+- id: D05-twin-own-holder-and-end-together
+  use: ordinary
+  rules:
+  - s2-040
+  - s2-041
+  - s2-210
+  docs:
+  - 'network: {nodes: {a: {disabled: true}, z: {}}, links: {h: {ends: [a, z], disabled: true, links: {p: {capacity: 10, disabled: true}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:network/links/h/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:network/links/h/links/p/disabled
+        say: "undeclared field 'disabled'"

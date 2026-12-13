@@ -1,0 +1,15 @@
+# STATEMENT: uniform/ladder/rung-5-physical.yaml, in form E: sites are places, the duct a failure domain, `via` for what runs over.
+physical:
+  DC1:          {attrs.kind: site}
+  DC2:          {attrs.kind: site}
+  dc1-dc2-path: {attrs.kind: fiber_path, count: 2, ends: [DC1, DC2]}
+rules:
+  - {links: '**', match: {ends: ['DC1/bldg/edge[1]', DC2]}, set: {via: 'dc1-dc2-path[1]'}}
+  - {links: '**', match: {ends: ['DC1/bldg/edge[2]', DC2]}, set: {via: 'dc1-dc2-path[2]'}}
+domains:
+  dc2-duct: {attrs.kind: duct, links: [dc2-dc3, dc2-pop2], failure: {}}    # what passes through the duct that leaves DC2
+failures:
+  any-fiber-path: {physical: '**', match: {attrs.kind: fiber_path}, any: 1}
+  any-duct:       {domains: '**', match: {attrs.kind: duct}, any: 1}
+questions:
+  physical-cuts: {type: placement, demands: base, failures: [any-fiber-path, any-duct], max_loss: 0}

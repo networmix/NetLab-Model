@@ -1,0 +1,54 @@
+# STATEMENT: delivery at the pair's own target (section 6; invented): rack r inside H, reached through H's edge e;
+# `edge-only` stops at e with a receive for H, `to-rack` carries on to r.
+network:
+  nodes:
+    s: {}
+    H: {nodes: {e: {}, r: {}}}
+  links:
+    se: {ends: [s, H/e], capacity: 10}
+    er: {ends: [H/e, H/r], capacity: 10}
+domains:
+  one: {nodes: [s, H], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  to-rack: {source: s, destination: H/r, rate: 4}
+results:
+  edge-only:
+    model:
+      digest: sha256:d2fefb924ec6c3890ace0cdb18ece6f25fdd515e7a5ed721bee1b7fec87db363
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: one
+      destination: H
+      next_hops:
+      - link: se
+    - node: H/e
+      domain: one
+      destination: H
+      action: receive
+  to-rack:
+    model:
+      digest: sha256:d2fefb924ec6c3890ace0cdb18ece6f25fdd515e7a5ed721bee1b7fec87db363
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: one
+      destination: H
+      next_hops:
+      - link: se
+    - node: H/e
+      domain: one
+      destination: H/r
+      next_hops:
+      - link: er
+    - node: H/r
+      domain: one
+      destination: H/r
+      action: receive
+questions:
+  stops-at-edge: {type: placement, demands: to-rack, forwarding: {table: edge-only}}
+  reaches-rack:  {type: placement, demands: to-rack, forwarding: {table: to-rack}}

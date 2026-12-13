@@ -1,0 +1,218 @@
+"""Cross-check compact producer and file inputs at the public model boundary."""
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+import netlab_model as n
+from netlab_model._columns import PackedPaths, ReferenceColumn
+from netlab_model._records import _Writer  # pyright: ignore[reportPrivateUsage]
+from workloads.build_values import StoredValues
+
+
+def _network(count: int) -> dict[str, Any]:
+    sections: dict[str, Any] = {f"x{i}": {} for i in range(count + 1)}
+    segments = [f"line-{i}" for i in range(count)]
+    for i, name in enumerate(segments):
+        sections[name] = {
+            "ends": [f"x{i}", f"x{i + 1}"],
+            "length": 1.32 if i % 2 else 1,
+            "attrs": {"kind": "line", **({"tags": ["east", "west"]} if i % 3 else {})},
+        }
+    sections["route"] = {
+        "ends": ["x0", f"x{count}"],
+        "segments": segments,
+        "physical": {
+            f"port-{i}": {"ends": ["/x0", f"/x{count}"], "attrs": {"kind": "port"}} for i in range(40)
+        },
+    }
+    return {
+        "units": {"length": "km"},
+        "physical": sections,
+        "network": {"nodes": {"a": {"location": "x0"}, "b": {"location": f"x{count}"}}},
+        "rules": [{"nodes": "a", "set": {"attrs.ready": True}}],
+    }
+
+
+def _located(path: Path, data: dict[str, Any]) -> n.Model:
+    written = json.dumps(data).encode() + b"\n"
+    assert len(written) > 65536
+    path.write_bytes(written)
+    return n.build_model(n.read_document(written, name=str(path)))
+
+
+def test_packed_file_keeps_every_place_and_stored_field(tmp_path: Path) -> None:
+    data = _network(600)
+    path = tmp_path / "input.json"
+    reference = _located(path, data)
+    model = n.read_model(path)
+    assert isinstance(model._places.paths, PackedPaths)  # pyright: ignore[reportPrivateUsage]
+    assert model.places == reference.places
+    assert model.sources == reference.sources
+    assert n.model_document(model) == data
+    assert n.write_model(model) == yaml.dump(data, Dumper=_Writer, sort_keys=False, allow_unicode=True)
+    physical = model.physical
+    selected = physical.rows(["route", "route/port-4"])
+    assert physical.effective("length").value.decode(selected) == [696, 696]
+    assert physical.effective("ends").value.decode(selected) == [("x0", "x600")] * 2
+    slot = tmp_path / "saved.netlab"
+    n.save_model(model, slot)
+    restored = n.load_model(slot)
+    assert restored.places == reference.places
+    expected = StoredValues().fields(reference)
+    assert StoredValues().fields(model) == expected
+    assert StoredValues().fields(restored) == expected
+
+
+def test_column_values_own_their_inputs_and_first_projection() -> None:
+    data = _network(40)
+    expected = deepcopy(data)
+    model = n.build_model(data)
+    data["physical"]["line-1"]["attrs"]["tags"][0] = "changed"
+    data["physical"]["line-2"]["ends"].reverse()
+    data["physical"]["route"]["segments"].clear()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(n.model_document, [model, model])
+    assert first == second == expected
+    first.clear()
+    assert n.model_document(model) == second == expected
+    table = model.physical
+    column = table.column("end_a")
+    assert isinstance(column, ReferenceColumn)
+    with pytest.raises(ValueError):
+        column.targets.flags.writeable = True
+    assert column.decode(table.rows(["line-2"])) == ["x2"]
+    assert table.effective("length").value.decode(table.rows(["route"])) == [Fraction(232, 5)]
+    assert model == n.build_model(expected)
+    expected["physical"]["line-1"]["attrs"]["tags"].reverse()
+    assert model != n.build_model(expected)
+
+
+@pytest.mark.parametrize("fault", ["place", "port", "length", "segment", "repeat"])
+def test_packed_file_refusals_match_the_marked_document(tmp_path: Path, fault: str) -> None:
+    data = _network(600)
+    physical = data["physical"]
+    if fault == "place":
+        physical["line-309"]["ends"][0] = "missing"
+        physical["line-422"]["ends"][1] = "other"
+    elif fault == "port":
+        physical["route"]["physical"]["port-23"]["ends"][0] = "/absent"
+    elif fault == "length":
+        physical["line-208"]["length"] = -1
+    elif fault == "segment":
+        physical["route"]["segments"][127] = "x3"
+    else:
+        physical["route"]["segments"][127] = "line-126"
+    path = tmp_path / "invalid.json"
+    with pytest.raises(n.Refused) as reference:
+        _located(path, data)
+    with pytest.raises(n.Refused) as candidate:
+        n.read_model(path)
+    assert candidate.value.refusals == reference.value.refusals
+    assert str(candidate.value) == str(reference.value)
+
+
+def test_writer_uses_the_same_scalar_styles_and_key_boundaries() -> None:
+    records = _network(40)
+    physical = records["physical"]
+    for i, text in enumerate(["yes", "true", "hello world", "n/a", "3e2", "abc:", " x", "雪", "a" * 129]):
+        physical[f"field-{i}"] = {"attrs": {"raw": text}}
+    for width in (127, 128, 129):
+        physical["K" * width] = {"length": 1e-8}
+    physical["wide"] = {"length": 2**80}
+    model = n.build_model(records)
+    assert n.write_model(model) == yaml.dump(records, Dumper=_Writer, sort_keys=False, allow_unicode=True)
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        '"x": 1, "x": 2',
+        '"x": 1e3',
+        '"x": 1.0e3',
+        '"' + "k" * 1023 + '": 2',
+        '"deep": ' + "[" * 110 + "0" + "]" * 110 + ', "next": null',
+    ],
+)
+def test_large_json_keeps_yaml_lexical_refusals(tmp_path: Path, tail: str) -> None:
+    text = '{"network": {"nodes": {"a": {"attrs": {"pad": "' + "a" * 66000 + '", ' + tail + "}}}}}"
+    path = tmp_path / "marked.json"
+    path.write_text(text)
+    with pytest.raises(n.Refused) as reference:
+        n.read_document(text, name=str(path))
+    with pytest.raises(n.Refused) as candidate:
+        n.read_model(path)
+    assert candidate.value.refusals == reference.value.refusals
+
+
+def test_large_json_reports_the_value_after_crlf(tmp_path: Path) -> None:
+    path = tmp_path / "multiline.json"
+    path.write_bytes(
+        b'{"network": {"nodes": {"a": {"attrs": {"pad": "' + b"x" * 66000 + b'",\r\n"missing": null}}}}}'
+    )
+    with pytest.raises(n.Refused) as refused:
+        n.read_model(path)
+    (issue,) = refused.value.refusals
+    assert issue.rule == "null"
+    assert issue.message == "null states nothing: leave the key out"
+    (place,) = issue.places
+    assert (place.line, place.column, place.key_path) == (
+        2,
+        12,
+        ("network", "nodes", "a", "attrs", "missing"),
+    )
+
+
+@pytest.mark.parametrize("via", ["route/port-4", "route/port-4/**", "route/**/port-4", "**/port-4"])
+def test_a_carrier_match_can_read_any_port_in_a_run(via: str) -> None:
+    data = _network(40)
+    data["network"]["links"] = {"w": {"ends": ["a", "b"], "capacity": 1, "via": via}}
+    data["rules"] = [{"links": "w", "match": {"via.ends": ["x0", "x40"]}, "set": {"attrs.seen": True}}]
+    model = n.build_model(data)
+    assert model.links.column("attrs.seen").decode([0]) == [True]
+    assert model.physical.address(model.links.relation("via").targets_at(0)) == ["route/port-4"]
+
+
+def test_a_refused_port_keeps_each_declarations_own_mark(tmp_path: Path) -> None:
+    data = _network(600)
+    for port in data["physical"]["route"]["physical"].values():
+        port["ends"] = ["/missing", "/x600"]
+    path = tmp_path / "shared.json"
+    with pytest.raises(n.Refused) as reference:
+        _located(path, data)
+    with pytest.raises(n.Refused) as candidate:
+        n.read_model(path)
+    assert len(reference.value.refusals) == 40
+    assert candidate.value.refusals == reference.value.refusals
+
+
+def test_spaces_between_a_json_key_and_its_colon_preserve_positions(tmp_path: Path) -> None:
+    data = _network(600)
+    text = json.dumps(data).replace('"line-99":', '"line-99"   :')
+    path = tmp_path / "spaces.json"
+    path.write_text(text)
+    reference = n.build_model(n.read_document(text, name=str(path)))
+    assert n.read_model(path).places == reference.places
+
+
+def test_a_failed_first_read_does_not_publish_a_partial_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    from netlab_model import _model  # pyright: ignore[reportPrivateUsage]
+
+    data = _network(40)
+    model = n.build_model(data)
+
+    def interrupted(*args: object) -> None:
+        raise RuntimeError("interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_model, "declaration_snapshot", interrupted)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            n.model_document(model)
+    assert n.model_document(model) == data
+    assert model == n.build_model(data)

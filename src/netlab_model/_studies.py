@@ -1,0 +1,336 @@
+"""Build studies from resolved failure records and network consequences."""
+
+from bisect import bisect_right
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+from heapq import nsmallest
+from itertools import accumulate, combinations
+from math import comb, inf, log, prod
+from random import Random
+from typing import cast
+
+from ._columns import State
+from ._consequences import (
+    HEALTHY,
+    CaseRows,
+    Cases,
+    CaseTraceRows,
+    Cause,
+    Consequences,
+    Picked,
+    pack_cases,
+    pick_order,
+)
+from ._failures import FailureEffect, FailureRecords, FailureSet
+from ._integer_text import decimal_text, model_number
+from ._random_stream import seeded_stream
+from ._records import Number, Place, refuse
+from ._schema import ASK, mapping
+from ._tables import Table
+
+_EXACT_CEILING = cast(int, mapping(ASK["question"])["exact_ceiling"])
+
+
+@dataclass(frozen=True, slots=True)
+class StudySet:
+    name: str
+    pick: FailureSet
+
+
+@dataclass(frozen=True, slots=True)
+class StudyMode:
+    weight: Number
+    sets: tuple[StudySet, ...]
+    effect: FailureEffect = "down"
+
+
+@dataclass(frozen=True, slots=True)
+class StudyPlan:
+    name: str
+    modes: tuple[StudyMode, ...]
+    expand_groups: bool
+
+
+def plans(failures: Table, records: FailureRecords, owner: str, row: int) -> tuple[StudyPlan, ...]:
+    studies = records.studies.get(owner)
+    if studies is None or studies.state[row] != State.STATED:
+        return ()
+    declared = failures.addresses
+    sets: dict[int, StudySet] = {}
+
+    def named(row: int) -> StudySet:
+        if row not in sets:
+            sets[row] = StudySet(declared[row], records.sets[row])
+        return sets[row]
+
+    result: list[StudyPlan] = []
+    for row in map(int, studies.targets_at(row)):
+        name = declared[row]
+        policy = records.policies.get(row)
+        if policy is None:
+            result.append(StudyPlan(name, (StudyMode(1, (named(row),)),), False))
+            continue
+        modes = tuple(
+            StudyMode(
+                mode.weight,
+                tuple(
+                    named(item)
+                    if isinstance(item, int)
+                    else StudySet(f"{name}/modes/[{i}]/failures/[{j}]", item)
+                    for j, item in enumerate(mode.failures)
+                ),
+                mode.effect,
+            )
+            for i, mode in enumerate(policy.modes)
+        )
+        result.append(StudyPlan(name, modes, policy.expand_groups))
+    return tuple(result)
+
+
+def _count(pick: FailureSet) -> int:
+    size = len(pick.pool)
+    if pick.pick == "probability":
+        return 1 if pick.amount in (0, 1) else 1 << size
+    if not isinstance(pick.amount, int):
+        return 1
+    if pick.weights is not None:
+        size = sum(weight > 0 for weight in pick.weights)
+    return comb(size, pick.amount)
+
+
+def check_ceiling(
+    studies: Sequence[StudyPlan], places: Callable[[StudyPlan], tuple[Place, ...]] | None = None
+) -> None:
+    for study in studies:
+        total = sum(prod(_count(item.pick) for item in mode.sets) for mode in study.modes if mode.weight > 0)
+        if total > _EXACT_CEILING:
+            raise refuse(
+                "release-1",
+                f"study {study.name!r} has {decimal_text(total)} exact outcomes. "
+                "Write iterations and seed for a drawn study",
+                *(places(study) if places is not None else ()),
+                elements=(study.name,),
+            )
+
+
+def _weighted(weights: tuple[Number, ...], count: int) -> Iterator[tuple[tuple[int, ...], Fraction]]:
+    exact = {row: Fraction(model_number(weight)) for row, weight in enumerate(weights) if weight > 0}
+    if count == len(exact) or len(set(exact.values())) == 1:
+        chance = Fraction(1, comb(len(exact), count))
+        for part in combinations(exact, count):
+            yield part, chance
+        return
+    # Every order ending in a given last element arrives from the same smaller subset.
+    # Its remaining weight is independent of the order used to reach that subset.
+    total = sum(exact.values(), Fraction(0))
+    previous: dict[tuple[int, ...], tuple[Fraction, Fraction]] = {(): (Fraction(1), total)}
+
+    def outcomes(size: int) -> Iterator[tuple[tuple[int, ...], tuple[Fraction, Fraction]]]:
+        for part in combinations(exact, size):
+            chance = Fraction(0)
+            remaining = total
+            for i, row in enumerate(part):
+                weight = exact[row]
+                prefix_chance, prefix_remaining = previous[part[:i] + part[i + 1 :]]
+                chance += prefix_chance * weight / prefix_remaining
+                remaining -= weight
+            yield part, (chance, remaining)
+
+    for size in range(1, count):
+        previous = dict(outcomes(size))
+    for part, (chance, _) in outcomes(count):
+        yield part, chance
+
+
+def _outcomes(pick: FailureSet) -> Iterator[tuple[tuple[int, ...], Fraction]]:
+    size = len(pick.pool)
+    if _count(pick) == 1:
+        if pick.pick == "probability" and pick.amount == 0:
+            yield (), Fraction(1)
+        elif pick.weights is not None:
+            yield tuple(i for i, weight in enumerate(pick.weights) if weight > 0), Fraction(1)
+        else:
+            yield tuple(range(size)), Fraction(1)
+        return
+    if pick.pick == "probability":
+        p = Fraction(model_number(cast(Number, pick.amount)))
+        for count in range(size + 1):
+            chance = p**count * (1 - p) ** (size - count)
+            for part in combinations(range(size), count):
+                yield part, chance
+        return
+    count = cast(int, pick.amount)
+    if pick.weights is None:
+        chance = Fraction(1, comb(size, count))
+        for part in combinations(range(size), count):
+            yield part, chance
+    else:
+        yield from _weighted(pick.weights, count)
+
+
+def _chosen(item: StudySet, indices: tuple[int, ...], default: FailureEffect) -> Iterator[Picked]:
+    for index in indices:
+        row = int(item.pick.pool[index])
+        target = row if item.pick.directed is None else item.pick.directed[row]
+        yield item.pick.effect or default, (item.name, item.pick.kind, target)
+
+
+def unique_pick(item: StudySet) -> tuple[Picked, ...] | None:
+    """The one static outcome of a deterministic set, or None if it leaves a choice."""
+    if _count(item.pick) != 1:
+        return None
+    ((selected, _),) = _outcomes(item.pick)
+    return tuple(_chosen(item, selected, "down"))
+
+
+def _product(
+    pending: Sequence[StudySet], index: int, combined: list[Picked], chance: Fraction, effect: FailureEffect
+) -> Iterator[tuple[list[Picked], Fraction]]:
+    if index == len(pending):
+        yield combined, chance
+        return
+    item = pending[index]
+    size = len(combined)
+    for selected, weight in _outcomes(item.pick):
+        combined.extend(_chosen(item, selected, effect))
+        yield from _product(pending, index + 1, combined, chance * weight, effect)
+        del combined[size:]
+
+
+def _mode_outcomes(mode: StudyMode, chance: Fraction) -> Iterator[tuple[list[Picked], Fraction]]:
+    # Only independent factors above one branch here. The exact ceiling bounds their depth.
+    variable: list[StudySet] = []
+    fixed: list[Picked] = []
+    for item in mode.sets:
+        if _count(item.pick) == 1:
+            ((selected, _),) = _outcomes(item.pick)
+            fixed.extend(_chosen(item, selected, mode.effect))
+        else:
+            variable.append(item)
+    yield from _product(variable, 0, fixed, chance, mode.effect)
+
+
+def exact_picks(study: StudyPlan) -> Iterator[tuple[tuple[Picked, ...], Fraction]]:
+    weights = [Fraction(model_number(mode.weight)) for mode in study.modes]
+    total = sum(weights)
+    for mode, weight in zip(study.modes, weights, strict=True):
+        if weight:
+            for chosen, chance in _mode_outcomes(mode, weight / total):
+                yield tuple(chosen), chance
+
+
+def exact_cases(study: StudyPlan, consequences: Consequences) -> Cases:
+    chances = {HEALTHY: Fraction(0)}
+    picks: dict[CaseRows, set[Picked]] = {HEALTHY: set()}
+    for chosen, chance in exact_picks(study):
+        case = consequences.resolve(chosen, study.expand_groups)
+        chances[case] = chances.get(case, Fraction(0)) + chance
+        picks.setdefault(case, set()).update(chosen)
+    order = sorted(chances)
+    return pack_cases(
+        order,
+        [_display(consequences, picks[case]) for case in order],
+        chances=tuple(chances[case] for case in order),
+        cause_rows=tuple(tuple(sorted(picks[case], key=pick_order)) for case in order),
+    )
+
+
+def _display(consequences: Consequences, picks: Iterable[Picked]) -> tuple[Cause, ...]:
+    return consequences.causes({cause for _, cause in picks})
+
+
+def _log_weight(weight: Number) -> float:
+    try:
+        return log(weight)
+    except (OverflowError, ValueError):
+        # A positive exact fraction may be outside the float range.
+        ratio = Fraction(model_number(weight))
+        return log(ratio.numerator) - log(ratio.denominator)
+
+
+@dataclass(frozen=True, slots=True)
+class _DrawRule:
+    pool: range
+    count: int | None = None
+    probability: Fraction | None = None
+    positive: tuple[tuple[int, float], ...] | None = None
+
+    @classmethod
+    def from_pick(cls, pick: FailureSet) -> "_DrawRule":
+        pool = range(len(pick.pool))
+        if pick.pick == "probability":
+            return cls(pool, probability=Fraction(model_number(cast(Number, pick.amount))))
+        if not isinstance(pick.amount, int):
+            return cls(pool)
+        count = pick.amount
+        if pick.weights is None:
+            return cls(pool, count)
+        positive = tuple((index, _log_weight(weight)) for index, weight in enumerate(pick.weights) if weight)
+        return cls(pool, count, positive=positive)
+
+    def select(self, rng: Random) -> tuple[int, ...]:
+        if self.probability is not None:
+            return tuple(index for index in self.pool if rng.random() < self.probability)
+        if self.count is None:
+            return tuple(self.pool)
+        if self.positive is None:
+            return tuple(sorted(rng.sample(self.pool, self.count)))
+        scores: list[tuple[float, int]] = []
+        for index, log_weight in self.positive:
+            uniform = rng.random()
+            scores.append((log(-log(uniform)) - log_weight if uniform else inf, index))
+        selected = [index for _, index in nsmallest(self.count, scores)]
+        return tuple(sorted(selected))
+
+
+def draw_picks(
+    study: StudyPlan,
+    *,
+    iterations: int,
+    seed: int,
+) -> Iterator[tuple[int, tuple[Picked, ...]]]:
+    if not iterations:
+        return
+    intervals = tuple(accumulate(Fraction(model_number(mode.weight)) for mode in study.modes))
+    total = intervals[-1]
+    picks = {item.name: item.pick for mode in study.modes for item in mode.sets}
+    rules = {name: _DrawRule.from_pick(pick) for name, pick in picks.items()}
+    for draw_index in range(iterations):
+        rng = seeded_stream((seed, draw_index))
+        mode_index = bisect_right(intervals, Fraction(rng.random()) * total)
+        mode = study.modes[mode_index]
+        chosen = tuple(
+            picked
+            for item in mode.sets
+            for picked in _chosen(item, rules[item.name].select(rng), mode.effect)
+        )
+        yield mode_index, chosen
+
+
+def draw_cases(study: StudyPlan, consequences: Consequences, *, iterations: int, seed: int) -> Cases:
+    """Sample a study and combine draws with the same resolved consequences."""
+    counts = {HEALTHY: 0}
+    picks: dict[CaseRows, set[Picked]] = {HEALTHY: set()}
+    traces: dict[CaseRows, CaseTraceRows] = {}
+    for draw_index, (mode_index, chosen) in enumerate(draw_picks(study, iterations=iterations, seed=seed)):
+        case = consequences.resolve(chosen, study.expand_groups)
+        counts[case] = counts.get(case, 0) + 1
+        picks.setdefault(case, set()).update(chosen)
+        if case not in traces:
+            traces[case] = draw_index, mode_index, chosen
+    order = tuple(counts)
+    trace_rows = tuple(traces.get(case) for case in order)
+    return pack_cases(
+        order,
+        [_display(consequences, picks[case]) for case in order],
+        occurrences=tuple(counts.values()),
+        traces=tuple(
+            None
+            if trace is None
+            else (trace[0], trace[1], tuple(consequences.cause(cause) for _, cause in trace[2]))
+            for trace in trace_rows
+        ),
+        cause_rows=tuple(tuple(sorted(picks[case], key=pick_order)) for case in order),
+        trace_rows=trace_rows,
+    )

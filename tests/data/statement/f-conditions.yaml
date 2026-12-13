@@ -1,0 +1,12 @@
+
+# invented).
+network:
+  nodes:
+    n1: {attrs.tags: [red]}
+    n2: {attrs.tags: [red, blue]}
+    n3: {}
+    n4: {attrs.label: red-a}
+  links:
+    k1: {ends: [n1, n2], capacity: 100, attrs.role: spine}    # a 100-unit link that is no leaf's
+    k2: {ends: [n1, n3], capacity: 40, attrs.role: leaf}
+    k3: {ends: [n2, n3], capacity: 40, attrs.role: spine}

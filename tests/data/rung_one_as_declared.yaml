@@ -1,0 +1,21 @@
+# STATEMENT: uniform/ladder/rung-1-scenario.yaml, each site standing where its record says; demands at leaves, so the ladder is
+# read as one document; a set holds its demands under `demands`; `mode` on a demand whose end names several leaves.
+network:
+  nodes: {DC1: {location: DC1}, DC2: {location: DC2}, DC3: {location: DC3}, PoP1: {location: PoP1}, PoP2: {location: PoP2}}
+  links:                                                  # a link's two ends, unordered: each direction has the capacity
+    dc1-dc2:  {ends: [DC1, DC2],  capacity: 400, metric: 1}
+    dc2-dc3:  {ends: [DC2, DC3],  capacity: 300, metric: 2}
+    dc1-pop1: {ends: [DC1, PoP1], capacity: 300, metric: 5}
+    dc2-pop1:  {ends: [DC2, PoP1],  capacity: 300, metric: 5}
+    dc2-pop2:  {ends: [DC2, PoP2],  capacity: 200, metric: 5}
+    dc3-pop2: {ends: [DC3, PoP2], capacity: 300, metric: 5}
+    pop1-pop2: {ends: [PoP1, PoP2], capacity: 600, metric: 10}
+demands:
+  base:
+    demands:                                              # a demand has a direction: source to target
+      dc1-dc3: {source: 'DC1/bldg/pod', destination: DC3, rate: 150, mode: pairwise}
+      dc1-dc2: {source: 'DC1/bldg/pod', destination: 'DC2/hall/rack',  rate: 100, mode: pairwise}
+      dc2-dc3: {source: 'DC2/hall/rack',  destination: DC3, rate: 100, mode: pairwise}
+questions:
+  fit:    {type: placement, demands: base}                # the network as the files describe it
+  dc1-dc3-max: {type: max_flow, source: 'DC1/bldg/pod', destination: DC3, mode: combine}  # one number; metrics and routing never read

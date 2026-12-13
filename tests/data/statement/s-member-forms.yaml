@@ -1,0 +1,9 @@
+
+physical:
+  room: {count: 2}
+network:
+  nodes:
+    plane: {count: 8}
+    'plane[group 2 of size 4]':         {attrs.band: east}
+    'plane[position 1 in cycles of 3]': {attrs.feed: a}
+    'plane[group $g of size 4]':        {location: 'room[$g]'}

@@ -1,0 +1,21 @@
+# STATEMENT: statement/s-depth.yaml's paths a and b written as one counted family (invented): what differs, each
+# member's routes' fibre, is in the member's own record; the rails' records stand once in the family's record and
+# name their route from the holder, a root thing with `/`, so no record binds the member's number.
+physical:
+  path:
+    attrs.kind: path
+    count: 2
+    ends: [DC1, PoP1]
+    physical:
+      route-1:      {attrs.kind: route, ends: ['/DC1/building[1]', /PoP1]}
+      route-2:      {attrs.kind: route, ends: ['/DC1/building[2]', /PoP1]}
+      rail:         {attrs.kind: rail, count: 4}
+      'rail[1..2]': {segments: [route-1]}
+      'rail[3..4]': {segments: [route-2]}
+  'path[1]': {physical: {route-1: {segments: [/lateral-a1, /trunk-a]}, route-2: {segments: [/lateral-a2, /trunk-a]}}}
+  'path[2]': {physical: {route-1: {segments: [/lateral-b1, /trunk-b]}, route-2: {segments: [/lateral-b2, /trunk-b]}}}
+rules:
+  - {links: '**', match: {ends: ['DC1/edge[1]', PoP1]}, set: {capacity: 150, via: {'path[1]/rail[1]': 2, 'path[2]/rail[1]': 1}}}
+  - {links: '**', match: {ends: ['DC1/edge[2]', PoP1]}, set: {capacity: 150, via: {'path[1]/rail[3]': 1, 'path[2]/rail[3]': 2}}}
+failures:
+  rails-of-a: {physical: 'path[1]/rail', any: 1}

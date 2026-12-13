@@ -1,0 +1,14 @@
+# STATEMENT: the fourteenth pass's cases (prototype/RECOMMENDED-NOTES.md, pass 14, part 3), on an invented network: DC1's
+# four pods each have one uplink; DC2's eight devices are doors to an inside not written, each with one uplink. No `mode`.
+network:
+  nodes:
+    DC1:  {nodes: {pod: {count: 4}}}
+    DC2:  {nodes: {plane: {count: 4, nodes: {dev: {count: 2}}}}}
+    PoP3: {location: PoP3}
+  links:
+    pod-up: {ends: [DC1/pod, PoP3], capacity: 100}
+    dev-up: {ends: ['DC2/plane/dev', PoP3], capacity: 100}
+demands:
+  pods:  {demands: {dc1-pop3: {source: DC1/pod, destination: PoP3, rate: 40}}}
+  doors: {demands: {dc2-pop3: {source: 'DC2/plane/dev', destination: PoP3, rate: 120}}}
+  mixed: {demands: {pods-doors: {source: DC1/pod, destination: 'DC2/plane/dev', rate: 40}}}

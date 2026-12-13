@@ -1,0 +1,16 @@
+units: {resolution: 1}
+network:
+  nodes: {SAT: {}, GW: {}, X: {}, Y: {}, Z: {}}
+  links:
+    sat-down: {ends: [SAT, GW], capacity: {SAT: 100, GW: 0}}
+    te-asym: {ends: [X, Y], capacity: 100, metric: {X: 10, Y: 30}}
+    xz: {ends: [X, Z], capacity: 100, metric: 10}
+    zy: {ends: [Z, Y], capacity: 100, metric: 10}
+domains: {net: {nodes: "**", forwarding: {routing: shortest_paths}}}
+demands:
+  down: {source: SAT, destination: GW, rate: 150}
+  up: {source: GW, destination: SAT, rate: 10}
+  x2y: {source: X, destination: Y, rate: 50}
+  y2x: {source: Y, destination: X, rate: 50}
+questions:
+  fit: {type: placement, demands: '**'}

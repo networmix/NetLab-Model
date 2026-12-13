@@ -1,0 +1,1209 @@
+cases:
+- id: B01-table-r-and-slash-r
+  docs:
+    - "results: {r: {}}\nquestions: {q: {count: 1, type: placement}, 'q[1]': {forwarding: {table: r}}, 'q[01]': {forwarding: {table: /r}}}"
+  expect:
+    - read: ok
+    - eq: {texts: ['results: {r: {}}
+
+    questions: {q: {count: 1, type: placement}, ''q[1]'': {forwarding: {table: r}}, ''q[01]'': {forwarding: {table: r}}}'], equal: true}
+    - write: {reread: equal}
+- id: B01-table-the-writer-takes-the-first-spelling
+  docs:
+    - "results: {r: {}}\nquestions: {q: {type: placement, forwarding: {table: r}, forwarding.table: /r}}"
+  expect:
+    - write: {reread: equal, at: {path: [questions, q, forwarding, table], value: r}}
+- id: B01-failures-a-list-respelt
+  docs:
+    - "network: {nodes: {a: {}}}\nfailures: {f: {nodes: a}}\nquestions: {q: {count: 1, type: placement}, 'q[1]': {failures: [f]}, 'q[01]': {failures: [/f]}}"
+  expect:
+    - read: ok
+- id: B01-failures-a-scalar-beside-a-list
+  docs:
+    - "network: {nodes: {a: {}}}\nfailures: {f: {nodes: a}}\nquestions: {q: {count: 1, type: placement}, 'q[1]': {failures: f}, 'q[01]': {failures: [f]}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:questions/q[1]/failures', '1:questions/q[01]/failures']}]}
+- id: N4-scale-names-another-question
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {ab: {ends: [a, b], capacity: 1}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nquestions: {q0: {type: max_scale, demands: d}, q2: {type: max_scale, demands: d}, q: {count: 1, type: placement, demands: d}, 'q[1]': {scale: q0}, 'q[01]': {scale: q2}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:questions/q[1]/scale', '1:questions/q[01]/scale']}]}
+- id: N4-provenance-kept-as-written
+  docs:
+    - "results: {r: {count: 1, model: {digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000', producer: p}}, 'r[1]': {model: {digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000', producer: /p}}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:results/r/model/producer', '1:results/r[1]/model/producer']}]}
+- id: W1-a-default-optic-respelt
+  docs:
+    - "components: {O: {}}\nnetwork: {nodes: {a: {count: 1, hardware: {component: O}}, 'a[1]': {hardware: {default_optic: O}}, 'a[01]': {hardware: {default_optic: /O}}}}"
+  expect:
+    - read: ok
+- id: W1-the-same-spellings-as-tags
+  docs:
+    - "network: {nodes: {a: {count: 1}, 'a[1]': {attrs: {default_optic: O}}, 'a[01]': {attrs: {default_optic: /O}}}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:network/nodes/a[1]/attrs/default_optic', '1:network/nodes/a[01]/attrs/default_optic']}]}
+- id: B01-an-index-of-digits-in-a-kept-reference
+  docs:
+    - "components: {O: {count: 2}}\nnetwork: {nodes: {n: {count: 1}, 'n[1]': {hardware: {component: 'O[02]'}}, 'n[01]': {hardware: {component: '/O[2]'}}}}"
+  expect:
+    - read: ok
+- id: B01-hardware-one-value-for-both-ends
+  docs:
+    - "components: {O: {}}\nnetwork: {nodes: {component: {}, b: {}}, links: {l: {ends: [component, b], capacity: 1, hardware: {component: O, count: 2}}}}"
+  expect:
+    - read: ok
+    - write: {reread: equal, at: {path: [network, links, l, hardware], value: {component: O, count: 2}}}
+- id: B01-hardware-by-end-an-end-named-component
+  docs:
+    - "components: {O: {}}\nnetwork: {nodes: {component: {}, b: {}}, links: {l: {ends: [component, b], capacity: 1, hardware: {component: {component: O}, b: {component: O}}}}}"
+  expect:
+    - read: ok
+    - write: {reread: equal, at: {path: [network, links, l, hardware], value: {component: {component: O}, b: {component: O}}}}
+- id: B01-hardware-by-end-one-end-named-component
+  docs:
+    - "components: {O: {}}\nnetwork: {nodes: {component: {}, b: {}}, links: {l: {ends: [component, b], capacity: 1, hardware: {component: {component: O}}}}}"
+  expect:
+    - read: ok
+- id: B01-hardware-a-key-no-written-end-spells
+  docs:
+  - 'components: {O: {}}
+
+    network: {nodes: {component: {}, b: {}}, links: {l: {ends: [component, b], capacity: 1, hardware: {/component: {component: O}, b: {component: O}}}}}'
+  expect:
+  - links:
+      member: l
+      ends:
+      - - b
+        - component
+- id: C11-a-by-end-spec-completed-in-two-files
+  docs:
+    - "components: {O: {}}\nnetwork: {nodes: {a: {}, b: {}}, links: {line: {capacity: 10, count: 1, ends: [a, b], hardware: {a: {component: O}}}, 'line[1]': {hardware: {a: {count: 2}}}}}"
+  expect:
+    - read: ok
+    - write: {reread: equal}
+- id: location-a-literal-and-a-selector-naming-one-place
+  docs:
+    - "physical: {P: {attrs: {kind: room}}, Q: {}}\nnetwork: {nodes: {n: {count: 1, location: P}, 'n[1]': {location: {physical: '*', match: {attrs.kind: room}}}}}"
+  expect:
+    - read: ok
+    - effective: {table: nodes, address: 'n[1]', field: location, value: P, source: 'n[1]'}
+- id: location-the-selector-alone-equals-the-literal
+  docs:
+    - "physical: {P: {attrs: {kind: room}}, Q: {}}\nnetwork: {nodes: {n: {location: {physical: '*', match: {attrs.kind: room}}}}}"
+  expect:
+    - eq: {texts: ["physical: {P: {attrs: {kind: room}}, Q: {}}\nnetwork: {nodes: {n: {location: P}}}"], equal: false}
+- id: location-the-selector-parts-after-a-document
+  rules: [s1-116, s3-015]
+  docs:
+    - "{physical: {P: {attrs: {kind: room}}, Q: {attrs: {kind: room}}}, network: {nodes: {n: {location: {physical: '*', match: {attrs.kind: room}}}}}}"
+  expect:
+    - read: {refused: [{rule: names-two, at: ['1:network/nodes/n/location'], elements: [P, Q]}]}
+- id: location-the-literal-after-the-same-document
+  docs:
+    - "{physical: {P: {attrs: {kind: room}}, Q: {attrs: {kind: room}}}, network: {nodes: {n: {location: P}}}}"
+  expect:
+    - read: ok
+    - effective: {table: nodes, address: n, field: location, value: P, source: n}
+- id: N5-a-nested-domain-names-its-sibling
+  docs:
+    - "domains: {x: {}, g: {domains: {x: {}, d: {domains: [x]}}}}"
+  expect:
+    - relation: {table: domains, address: g/d, name: domains, targets: [g/x]}
+- id: N5-the-same-from-the-root
+  docs:
+    - "domains: {x: {}, g: {domains: {x: {}, d: {domains: [/x]}}}}"
+  expect:
+    - relation: {table: domains, address: g/d, name: domains, targets: [x]}
+- id: P02-segments-respelt
+  docs:
+    - "physical: {t: {ends: [h/P, h/Q]}, h: {physical: {P: {}, Q: {}, s: {ends: [P, Q], segments: [/t]}, r: {count: 1, ends: [P, Q]}, 'r[1]': {segments: [s]}, 'r[01]': {segments: [/h/s]}}}}"
+  expect:
+    - read: {refused: [{rule: missing-rule, at: ['1:physical/h/physical/r[1]/segments', '1:physical/h/physical/r[01]/segments']}]}
+- id: P02-segments-the-writer-takes-the-first-spelling
+  docs:
+    - "physical: {t: {ends: [h/P, h/Q]}, h: {physical: {P: {}, Q: {}, s: {ends: [P, Q], segments: [/t]}, r: {count: 1, ends: [P, Q]}, 'r[01]': {segments: [s]}, 'r[1]': {segments: [/h/s]}}}}"
+  expect:
+    - read: {refused: [{rule: missing-rule, at: ['1:physical/h/physical/r[01]/segments', '1:physical/h/physical/r[1]/segments']}]}
+- id: R3-2-six-receivers-read-from-the-holder-or-the-root
+  docs:
+    - |
+      network:
+        nodes:
+          S: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}
+          a: {}
+          b: {}
+      demands: {d: {source: S/a, destination: S/b, rate: 1}}
+      questions: {q: {type: max_flow, source: S/a, destination: S/b}, q2: {type: placement, demands: d}}
+      domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+    - links: {member: S/l, ends: [[S/a, S/b]]}
+    - relation: {table: demands, address: d, name: source, targets: [S/a]}
+    - relation: {table: demands, address: d, name: destination, targets: [S/b]}
+    - relation: {table: questions, address: q, name: source, targets: [S/a]}
+    - relation: {table: questions, address: q, name: destination, targets: [S/b]}
+    - relation: {table: questions, address: q2, name: demands, targets: [d]}
+- id: C05-a-physical-end-selector-in-repeated-holders
+  docs:
+    - |
+      physical:
+        rootdecoy: {attrs: {side: near}}
+        wing:
+          count: 2
+          physical:
+            p: {attrs: {side: near}}
+            q: {}
+            s: {ends: [{physical: '*', match: {attrs.side: near}}, q]}
+  expect:
+    - cell: {table: physical, address: "wing[1]/s", column: end_a, value: "wing[1]/p"}
+    - cell: {table: physical, address: "wing[1]/s", column: end_b, value: "wing[1]/q"}
+    - cell: {table: physical, address: "wing[2]/s", column: end_a, value: "wing[2]/p"}
+    - cell: {table: physical, address: "wing[2]/s", column: end_b, value: "wing[2]/q"}
+- id: M1-a-condition-operand-reads-from-the-writers-holder
+  docs:
+    - |
+      domains:
+        x: {}
+        g:
+          count: 2
+          domains:
+            x: {}
+            y: {domains: [x]}
+            z: {}
+            pick: {domains: {domains: [y, z], match: {domains: x}}}
+  expect:
+    - relation: {table: domains, address: "g[1]/y", name: domains, targets: ["g[1]/x"]}
+    - relation: {table: domains, address: "g[1]/pick", name: domains, targets: ["g[1]/y"]}
+    - relation: {table: domains, address: "g[2]/pick", name: domains, targets: ["g[2]/y"]}
+- id: M1-twin-a-line-matched-where-a-place-is-due
+  rules: [s1-117, s3-004]
+  docs:
+    - "physical: {a: {}, b: {}, line: {ends: [a, b]}, g: {count: 2, physical: {a: {}, b: {}, line: {ends: [a, b]}, r: {ends: [{physical: [line, a], match: {ends: [a, b]}}, a]}}}}"
+  expect:
+    - read: {refused: [{rule: wrong-kind, at: ["1:physical/g/physical/r/ends/[0]"], elements: ["g[1]/line"]}, {rule: wrong-kind, at: ["1:physical/g/physical/r/ends/[0]"], elements: ["g[2]/line"]}]}
+
+- id: W2-a-selection-valued-operand
+  docs:
+    - |
+      network: {nodes: {A: {nodes: {x: {}, y: {}}}, B: {nodes: {z: {}}}}}
+      demands:
+        d: {source: [A/x, A/y], destination: B/z, rate: 2, mode: pairwise}
+        e: {source: [A/x, B/z], destination: A/y, rate: 2, mode: pairwise}
+      questions: {q: {type: placement, demands: {demands: '**', match: {source: A}}}}
+      domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+    - relation: {table: questions, address: q, name: demands, targets: [d]}
+- id: W2-a-holder-written-as-a-demand-end
+  rules: [s1-143]
+  docs:
+    - "network: {nodes: {A: {nodes: {x: {}, y: {}}}, B: {nodes: {z: {}}}}}\ndemands: {f: {source: A, destination: B/z, rate: 1}}"
+  expect:
+    - read: {refused: [{rule: names-holder, at: ["1:demands/f/source"], elements: [A/x, A/y]}]}
+- id: C08-a-path-through-one-reference
+  docs:
+    - |
+      physical: {P: {attrs: {zone: blue}}, Q: {attrs: {zone: red}}}
+      network: {nodes: {n1: {location: P}, n2: {location: Q}}}
+      domains: {d: {nodes: {nodes: '*', match: {location.attrs.zone: blue}}}}
+  expect:
+    - relation: {table: domains, address: d, name: nodes, targets: [n1]}
+- id: X3-a-plural-path-every-segment
+  docs:
+    - "physical: {P: {}, Q: {}, M: {}, s1: {ends: [P, M], attrs: {owner: x}}, s2: {ends: [M, Q], attrs: {owner: x}}, r: {ends: [P, Q], segments: [s1, s2]}}\nfailures: {f: {physical: '**', match: {segments.attrs.owner: x}, any: all}}"
+  expect:
+    - relation: {table: failures, address: f, name: physical, targets: [r]}
+- id: X3-one-owner-differs-under-any-all
+  docs:
+  - 'physical: {P: {}, Q: {}, M: {}, s1: {ends: [P, M], attrs: {owner: x}}, s2: {ends: [M, Q], attrs: {owner: y}}, r: {ends: [P, Q], segments: [s1, s2]}}
+
+    failures: {f: {physical: ''**'', match: {segments.attrs.owner: x}, any: all}}'
+  expect:
+  - read:
+      refused:
+      - rule: selection-finds-nothing
+        at:
+        - 1:failures/f/physical
+- id: X3-one-owner-differs-under-any-1
+  docs:
+    - "physical: {P: {}, Q: {}, M: {}, s1: {ends: [P, M], attrs: {owner: x}}, s2: {ends: [M, Q], attrs: {owner: y}}, r: {ends: [P, Q], segments: [s1, s2]}}\nfailures: {f: {physical: '**', match: {segments.attrs.owner: x}, any: 1}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ["1:failures/f/physical"]}]}
+- id: W5-an-empty-family-under-any-all
+  docs:
+  - 'network: {nodes: {rack: {count: 0}}}
+
+    failures: {quiet: {nodes: rack, any: all}}'
+  expect:
+  - read:
+      refused:
+      - rule: selection-finds-nothing
+        at:
+        - 1:failures/quiet/nodes
+- id: W5-an-empty-family-under-any-1
+  docs:
+    - "network: {nodes: {rack: {count: 0}}}\nfailures: {quiet: {nodes: rack, any: 1}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ["1:failures/quiet/nodes"]}]}
+- id: W5-a-name-declared-nowhere
+  docs:
+    - "network: {nodes: {rack: {count: 0}}}\nfailures: {quiet: {nodes: racks, any: all}}"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ["1:failures/quiet/nodes"]}]}
+- id: W5-choice-over-an-empty-family
+  docs:
+  - |-
+    network: {nodes: {n: {count: 0}}}
+    failures: {quiet: {nodes: n, choice: 2}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/quiet/choice
+        say: "undeclared field 'choice'"
+- id: C09-deep-nodes-in-a-failure-set-draw-leaves
+  rules: [s4-206]
+  docs:
+    - "network: {nodes: {site: {nodes: {rack: {}}}, z: {}}}\nfailures: {f: {nodes: '**', any: 1}}"
+  expect:
+    - relation: {table: failures, address: f, name: nodes, targets: [site/rack, z]}
+- id: C09-twin-a-star-names-the-holder
+  docs:
+    - "network: {nodes: {site: {nodes: {rack: {}}}, z: {}}}\nfailures: {f: {nodes: '*', any: 1}}"
+  expect:
+    - relation: {table: failures, address: f, name: nodes, targets: [site, z]}
+- id: deep-domains-in-a-failure-set-draw-failure-domains
+  rules: [s4-026]
+  docs:
+    - "domains: {x: {failure: {}}, y: {}}\nfailures: {f: {domains: '**', any: 1}}"
+  expect:
+    - relation: {table: failures, address: f, name: domains, targets: [x]}
+- id: deep-physical-in-a-failure-set-draws-every-level
+  rules: [s4-027]
+  docs:
+    - "physical: {h: {physical: {p: {}}}}\nfailures: {f: {physical: '**', any: 1}}"
+  expect:
+    - relation: {table: failures, address: f, name: physical, targets: [h, h/p]}
+- id: C06-a-membership-split-across-two-files
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\nblueprints: {D: {nodes: a}}\ndomains: {d: {blueprint: D, nodes: b}}"
+  expect:
+    - relation: {table: domains, address: d, name: nodes, targets: [a, b]}
+    - write: {reread: equal}
+- id: a-domain-selection-taking-the-enabled-only
+  rules: [s4-039, s1-113]
+  docs:
+    - "network: {nodes: {a: {disabled: true}, b: {}}}\ndomains: {d: {nodes: {nodes: '*', active_only: true}}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:domains/d/nodes/active_only
+        say: "invalid selection key 'active_only'"
+- id: group-by-where-no-position-takes-it
+  rules: [s1-114, s4-083]
+  docs:
+    - "network: {nodes: {a: {}}}\ndomains: {d: {nodes: {nodes: a, group_by: attrs.zone}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:domains/d/nodes/group_by"]}]}
+- id: X9-a-disabled-leaf-declared-and-asked
+  rules: [s4-039, s6-019]
+  docs:
+  - |
+    network: {nodes: {a: {disabled: true}, b: {}, c: {}}, links: {l: {ends: [b, c], capacity: 1}}}
+    demands:
+      d: {source: [a, b], destination: c, rate: 1, mode: pairwise}
+      e: {source: {nodes: [a, b], active_only: false}, destination: c, rate: 1, mode: pairwise}
+    questions: {q: {type: placement, demands: d}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:demands/e/source/active_only
+        say: "invalid selection key 'active_only'"
+- id: P04-a-member-whose-selection-finds-nothing
+  rules: [s1-045]
+  docs:
+    - |
+      network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}
+      demands:
+        d: {expand: {vars: [{s: [east, west]}]}, source: a, destination: b, rate: 1}
+        'd[east]': {attrs: {tier: gold}}
+      questions: {q: {expand: {vars: [{s: [east, west]}]}, type: placement, demands: {demands: 'd[$s]', match: {attrs.tier: gold}}}}
+      domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ["1:questions/q/demands"], elements: ["q[west]"]}]}
+- id: P04-a-coordinate-the-family-lacks
+  rules: [s1-045]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\ndemands: {d: {expand: {vars: [{s: [east]}]}, source: a, destination: b, rate: 1}}\nquestions: {q: {expand: {vars: [{s: [east, west]}]}, type: placement, demands: 'd[$s]'}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - read: {refused: [{rule: name-does-not-resolve, at: ["1:questions/q/demands"], elements: ["q[west]"]}]}
+- id: P04-match-on-address-refused
+  rules: [s4-045, s4-046]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nquestions: {q: {type: placement, demands: {demands: '**', match: {address: d}}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - read: {refused: [{rule: invalid-condition, at: ["1:questions/q/demands/match/address"]}]}
+- id: B09-a-selector-inside-segments
+  rules: [s9-008]
+  docs:
+    - "physical: {P: {}, Q: {}, s: {ends: [P, Q]}, r: {ends: [P, Q], segments: [{physical: s}]}}"
+  expect:
+    - read: {refused: [{rule: missing-rule, at: ["1:physical/r/segments/[0]"]}]}
+
+- id: X2-a-tag-selector-at-a-link-end
+  docs:
+    - "network: {nodes: {a: {attrs: {side: east}}, b: {}}, links: {l: {capacity: 10, ends: [{nodes: '*', match: {attrs.side: east}}, b]}}}"
+  expect:
+    - links: {member: l, ends: [[a, b]]}
+- id: C04-active-only-false-inside-a-list-at-a-link-end
+  docs:
+    - "network: {nodes: {a: {}, b: {}, c: {}}, links: {wire: {capacity: 10, ends: [[a, {nodes: b, active_only: false}], c]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/wire/ends/[0]/[1]
+        say: "link 'wire' ends: invalid selection"
+- id: C04-twin-a-wrapper-inside-a-list
+  docs:
+    - "network: {nodes: {a: {}, b: {}, c: {}}, links: {wire: {capacity: 10, ends: [[a, {nodes: b}], c]}}}"
+  expect:
+    - links: {member: wire, ends: [[a, c], [b, c]]}
+- id: X2-the-same-selector-at-a-physical-end
+  docs:
+    - "physical: {P: {attrs: {side: east}}, Q: {}, s: {ends: [{physical: '*', match: {attrs.side: east}}, Q]}}"
+  expect:
+    - cell: {table: physical, address: s, column: end_a, value: P}
+    - cell: {table: physical, address: s, column: end_b, value: Q}
+- id: X2-a-wrapper-reads-no-field
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [{nodes: a}, b], capacity: 1}}}"
+  expect:
+    - links: {member: l, ends: [[a, b]]}
+- id: M2-a-physical-end-slot-takes-one-place
+  rules: [s1-116]
+  docs:
+    - "physical: {room1: {}, room2: {}, J: {}, s: {ends: [[room1, room2], J]}}"
+  expect:
+    - read: {refused: [{rule: names-two, at: ["1:physical/s/ends/[0]"], elements: [room1, room2]}]}
+- id: M2-twin-one-room
+  docs:
+    - "physical: {room1: {}, room2: {}, J: {}, s: {ends: [room1, J]}}"
+  expect:
+    - cell: {table: physical, address: s, column: end_a, value: room1}
+    - cell: {table: physical, address: s, column: end_b, value: J}
+- id: B05-ends-named-two-ways
+  docs:
+    - "network: {nodes: {A: {}, B: {}}, links: {l: {blueprint: W, ends: [[A, B], B]}}}\nblueprints: {W: {ends: [A, B]}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:blueprints/W/ends', '1:network/links/l/ends']}]}
+- id: B05-ends-reversed-agree
+  docs:
+    - "network: {nodes: {A: {}, B: {}}, links: {l: {blueprint: W, ends: [/B, /A], capacity: 1}}}\nblueprints: {W: {ends: [A, B]}}"
+  expect:
+    - read: ok
+    - links: {member: l, ends: [[A, B]]}
+- id: s-agree-a-variable-at-both-ends
+  rules: [s1-101, s2-013, s2-014]
+  docs:
+    - "network:\n  nodes: {a: {count: 3}, b: {count: 2}}\n  links:\n    ab: {capacity: 10, ends: ['a[$k]', 'b[$k]']}"
+  expect:
+    - links: {member: ab, ends: [["a[1]", "b[1]"], ["a[2]", "b[2]"]]}
+- id: C12-a-variable-relating-the-ends-of-an-uncounted-link
+  rules: [s1-101, s2-013, s2-014]
+  docs:
+    - "network: {nodes: {a: {count: 2}, b: {count: 2}}, links: {l: {capacity: 10, ends: ['a[$i]', 'b[$i]']}}}"
+  expect:
+    - links: {member: l, ends: [["a[1]", "b[1]"], ["a[2]", "b[2]"]]}
+    - eq: {texts: ["network: {nodes: {a: {count: 2}, b: {count: 2}}, links: {l: {capacity: 10, ends: [a, b]}}}"], equal: false}
+- id: C12-twin-the-two-families-whole
+  rules: [s2-010 T1a]
+  docs:
+    - "network: {nodes: {a: {count: 2}, b: {count: 2}}, links: {l: {capacity: 10, ends: [a, b]}}}"
+  expect:
+    - links: {member: l, ends: [["a[1]", "b[1]"], ["a[1]", "b[2]"], ["a[2]", "b[1]"], ["a[2]", "b[2]"]]}
+- id: B05-the-same-populations-make-different-pairs
+  rules: [s2-013, s2-014]
+  docs:
+    - "network: {nodes: {a: {count: 2}, b: {count: 2}}, links: {l: {blueprint: W, ends: [a, b]}}}\nblueprints: {W: {ends: ['a[$i]', 'b[$i]']}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:blueprints/W/ends', '1:network/links/l/ends']}]}
+- id: W4-a-written-end-b-kept-apart
+  docs:
+    - "physical: {A: {}, B: {}, span: {ends: [A, B], end_b: forged}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:physical/span/end_b"]}]}
+
+- id: X5-a-parameter-supplies-circuits
+  docs:
+  - "physical:\n  P: {}\n  Q: {}\n  p:\n    ends:\n    - P\n    - Q\nblueprints:\n  bp:\n    params:\n      l.capacity: 1\n      l.via:\n        p: 1\n    nodes:\n      a:\n        location: /P\n      b:\n        location: /Q\n    links:\n      l:\n        ends:\n        - a\n        - b\nnetwork:\n  nodes:\n    n:\n      blueprint: bp\n      params:\n        l.capacity: 2\n        l.via:\n          p: 1"
+  expect:
+  - effective:
+      table: links
+      address: n/l
+      field: capacity
+      value: 2
+      source: n/l
+  - relation:
+      table: links
+      address: n/l
+      name: runs_over
+      targets:
+      - p
+- id: X5-circuits-written-directly
+  docs:
+  - "physical:\n  P: {}\n  Q: {}\n  p:\n    ends:\n    - P\n    - Q\nnetwork:\n  nodes:\n    a:\n      location: P\n    b:\n      location: Q\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 2\n      via:\n        p: 1"
+  expect:
+  - effective:
+      table: links
+      address: l
+      field: capacity
+      value: 2
+      source: l
+  - relation:
+      table: links
+      address: l
+      name: runs_over
+      targets:
+      - p
+- id: X5-circuits-as-a-dotted-key
+  docs:
+  - 'physical: {P: {}, Q: {}, p: {ends: [P, Q]}}
+
+    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], circuits.capacity: 2, circuits.via.p: 1}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/circuits
+        say: "undeclared field 'circuits'"
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/circuits
+        say: "undeclared field 'circuits'"
+- id: E46-a-link-holding-links
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], links: {det: {capacity: 10, ends: [a, b]}}}}}"
+  expect:
+    - links: {member: h, ends: [[a, b]]}
+    - links: {member: h/det, ends: [[a, b]]}
+    - cell: {table: links, address: h, column: forwards, value: false}
+    - cell: {table: links, address: h/det, column: forwards, value: true}
+    - cell: {table: links, address: h/det, column: held_by, value: 0}
+- id: W3-a-metric-from-a-column
+  rules: [s1-060, s1-064]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {expand: {vars: [{k: [3, slow]}]}, ends: [a, b], metric: $k}}}"
+  expect:
+  - read:
+      refused:
+      - rule: type
+        at:
+        - 1:network/links/l/expand/vars/[0]/k/[1]
+        elements:
+        - l[slow]
+- id: W3-twin-a-good-column
+  rules: [s1-060, s1-061]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {expand: {vars: [{k: [3, 4]}]}, ends: [a, b], metric: $k, capacity: 1}}}"
+  expect:
+    - cell: {table: links, address: "l[3]", column: metric, state: stated, value: 3}
+    - cell: {table: links, address: "l[4]", column: metric, state: stated, value: 4}
+- id: W3-twin-a-parameter
+  docs:
+    - "blueprints: {bp: {params: {l.metric: 3}, nodes: {a: {}, b: {}}, links: {l: {ends: [a, b]}}}}\nnetwork: {nodes: {n: {blueprint: bp, params: {l.metric: slow}}}}"
+  expect:
+    - read: {refused: [{rule: type, at: ["1:network/nodes/n/params/l.metric"]}]}
+- id: C01-an-unused-blueprint-stated-twice
+  docs:
+    - "{blueprints: {box: {nodes: {u: {}, v: {}}, links: {line: {ends: [u, v], capacity: 3}}, links.line.capacity: 4}}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:blueprints/box/links/line/capacity', '1:blueprints/box/links/line/capacity']}]}
+- id: C01-twin-equal-values
+  docs:
+    - "{blueprints: {box: {nodes: {u: {}, v: {}}, links: {line: {ends: [u, v], capacity: 3}}, links.line.capacity: 3}}}"
+  expect:
+    - read: ok
+- id: C02-count-beside-two-columns-not-zipped
+  rules: [s1-054]
+  docs:
+    - "physical: {rack: {count: 2, expand: {vars: [{room: [north]}, {side: [left, right]}]}}}"
+  expect:
+    - read: {refused: [{rule: count-beside-product, at: ["1:physical/rack/count", "1:physical/rack/expand"]}]}
+- id: C02-twin-zipped-columns
+  rules: [s1-052, s1-053]
+  docs:
+    - "physical: {rack: {count: 2, expand: {mode: zip, vars: [{room: [north, south]}, {side: [left, right]}]}}}"
+  expect:
+    - rows: {table: physical, addresses: ["rack[north][left][1]", "rack[north][left][2]", "rack[south][right][1]", "rack[south][right][2]"]}
+- id: C02-twin-one-column
+  rules: [s1-055]
+  docs:
+    - "physical: {rack: {count: 2, expand: {vars: [{room: [north, south]}]}}}"
+  expect:
+    - rows: {table: physical, addresses: ["rack[north][1]", "rack[north][2]", "rack[south][1]", "rack[south][2]"]}
+- id: E49-one-column-with-mode-written-and-not
+  docs:
+    - "blueprints: {B: {expand: {vars: [{x: [a, b]}]}}}\nphysical: {p: {blueprint: B, expand: {mode: cartesian, vars: [{x: [a, b]}]}}}"
+  expect:
+    - read: ok
+    - rows: {table: physical, addresses: ['p[a]', 'p[b]']}
+- id: a-count-number-as-a-value
+  rules:
+  - s1-063
+  docs:
+  - 'physical: {x: {count: 2, length: $i}}'
+  expect:
+  - read:
+      refused:
+      - rule: unbound-variable
+        at:
+        - 1:physical/x/length
+        say: expand.vars
+- id: C03-two-parameters-on-one-child
+  docs:
+    - |
+      components: {Box: {}, O: {}, Spare: {}}
+      blueprints:
+        pod:
+          nodes: {dev: {}}
+          params: {dev.hardware.component: Box, dev.hardware.default_optic: Spare}
+      network: {nodes: {s: {blueprint: pod, params: {dev.hardware.default_optic: O}}}}
+  expect:
+    - cell: {table: nodes, address: s/dev, column: hardware.component, state: stated, value: Box}
+    - cell: {table: nodes, address: s/dev, column: hardware.default_optic, state: stated, value: O}
+- id: a-blueprint-field-at-its-root
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\nblueprints: {B: {type: max_flow}}\nquestions: {q: {blueprint: B, source: a, destination: b}}"
+  expect:
+    - cell: {table: questions, address: q, column: type, state: stated, value: max_flow}
+- id: X6-a-group-holding-a-set
+  docs:
+    - "network: {nodes: {a: {}}}\nfailures: {g: {failures: {s: {nodes: a}}}}"
+  expect:
+    - cell: {table: failures, address: g, column: failure_kind, value: group}
+    - cell: {table: failures, address: g/s, column: failure_kind, value: set}
+- id: an-empty-demands-map-makes-a-demand
+  rules: [s6-022]
+  docs:
+    - "demands: {d: {demands: {}}}"
+  expect:
+    - read: {refused: [{rule: presence, at: ["1:demands/d"]}, {rule: presence, at: ["1:demands/d"]}, {rule: presence, at: ["1:demands/d"]}]}
+- id: an-empty-failures-map-makes-a-set
+  rules: [s1-023 T1a, s6-038]
+  docs:
+    - "failures: {g: {failures: {}}}"
+  expect:
+    - read: {refused: [{rule: presence, at: ["1:failures/g"]}]}
+- id: C10-a-projected-max-flow-needs-its-target
+  rules: [s6-107, s1-064]
+  docs:
+    - "network: {nodes: {n: {}}}\nquestions: {q: {expand: {vars: [{t: [max_flow]}]}, type: $t, source: n}}"
+  expect:
+    - read: {refused: [{rule: presence, at: ["1:questions/q"], elements: ["q[max_flow]"]}]}
+- id: C10-twin-a-literal-max-flow
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\nquestions: {q: {type: max_flow, source: a, destination: b}}"
+  expect:
+    - relation: {table: questions, address: q, name: source, targets: [a]}
+    - relation: {table: questions, address: q, name: destination, targets: [b]}
+- id: P05-a-made-up-type
+  rules: [s6-101]
+  docs:
+    - "questions: {q: {type: madeup}}"
+  expect:
+    - read: {refused: [{rule: type, at: ["1:questions/q/type"]}]}
+- id: P05-a-type-from-a-column
+  rules: [s6-101, s1-064]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\nquestions: {q: {expand: {vars: [{t: [max_flow, madeup]}]}, type: $t, source: a, destination: b}}"
+  expect:
+  - read:
+      refused:
+      - rule: type
+        at:
+        - 1:questions/q/expand/vars/[0]/t/[1]
+        elements:
+        - q[madeup]
+- id: P06-written-derived-names-kept-apart
+  docs:
+    - "network: {nodes: {S: {nodes: {a: {}}, subtree_end: spoof, is_leaf: maybe}, x: {}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:network/nodes/S/subtree_end"]}, {rule: unknown-key, at: ["1:network/nodes/S/is_leaf"]}]}
+- id: M3-subtree-end-computed-apart-from-a-written-key
+  docs:
+    - "network: {nodes: {S: {nodes: {a: {}, b: {}}}, x: {}}}"
+  expect:
+    - cell: {table: nodes, address: S, column: subtree_end, value: 3}
+    - cell: {table: nodes, address: S, column: is_leaf, value: false}
+- id: P06-a-written-forwards
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], forwards: true}}}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ["1:network/links/l/forwards"]}]}
+- id: P06-a-question-writing-holder
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nquestions: {q: {type: placement, demands: d, holder: x}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:questions/q/holder"]}]}
+- id: a-written-extra-key-takes-part-in-equality
+  docs:
+    - "questions: {q: {type: placement, holder: one}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:questions/q/holder"]}]}
+- id: P05-a-component-keeps-an-unread-key
+  docs:
+    - "components: {c: {outputs: {note: inventory}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:components/c/outputs"]}]}
+- id: units-and-plan-written-back
+  docs:
+    - "units: {rate: Mb/s}\nplan: {candidates: {later: {network: {nodes: {n: {}}}}}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:plan
+        say: "undeclared section 'plan'"
+- id: a-number-key-written-as-a-number
+  docs:
+  - 'components: {optic: {reach: {25: 120}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:components/optic/reach
+        say: "undeclared field 'reach'"
+- id: P02-a-free-list-typed
+  docs:
+    - "network: {nodes: {n: {count: 1}, 'n[1]': {attrs: {l: [1, 2.5]}}, 'n[01]': {attrs: {l: [1.0, 2.5]}}}}"
+  expect:
+    - read: ok
+    - cell: {table: nodes, address: 'n[1]', column: attrs.l, state: stated, value: [1, 2.5]}
+- id: P02-a-tag-true-is-not-1
+  docs:
+    - "network: {nodes: {n: {count: 1}, 'n[1]': {attrs: {k: 1}}, 'n[01]': {attrs: {k: true}}}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ['1:network/nodes/n[1]/attrs/k', '1:network/nodes/n[01]/attrs/k']}]}
+- id: B04-a-count-not-whole
+  docs:
+    - "network: {nodes: {r: {count: 2.5}}}"
+  expect:
+    - read: {refused: [{rule: missing-rule, at: ["1:network/nodes/r/count"]}]}
+- id: B04-a-count-of-2.0
+  docs:
+    - "network: {nodes: {r: {count: 2.0}}}"
+  expect:
+    - rows: {table: nodes, addresses: ["r[1]", "r[2]"]}
+- id: B04-a-priority-not-whole
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\ndemands: {d: {source: a, destination: b, rate: 1, priority: 1.5}}"
+  expect:
+    - read: {refused: [{rule: missing-rule, at: ["1:demands/d/priority"]}]}
+- id: B04-a-negative-metric
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], metric: -1}}}"
+  expect:
+    - read: {refused: [{rule: range, at: ["1:network/links/l/metric"]}]}
+
+- id: X4-a-static-singleton-match-is-asked
+  docs:
+    - "network: {nodes: {a: {attrs: {role: src}}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}\ndemands: {d: {source: {nodes: '*', match: {attrs.role: src}}, destination: b, rate: 1}}\nquestions: {q: {type: placement, demands: d}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - ask: {question: q, request: {demands: [d]}}
+- id: X4-the-same-demand-under-a-set
+  docs:
+    - "network: {nodes: {a: {attrs: {role: src}}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}\ndemands: {s: {priority: 0, demands: {d: {source: {nodes: '*', match: {attrs.role: src}}, destination: b, rate: 1}}}}\nquestions: {q: {type: placement, demands: s}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - ask: {question: q, request: {demands: [s/d]}}
+- id: X4-a-priority-on-one-demand-only
+  rules: [s6-025, s6-026]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}\ndemands: {d: {source: a, destination: b, rate: 1, priority: 0}, e: {source: b, destination: a, rate: 1}}\nquestions: {q: {type: placement, demands: [d, e]}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - ask: {question: q, refused: [{rule: rule-refused, at: ["1:demands/e"]}]}
+- id: C07-twin-no-scale
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 5}}}\ndemands: {g: {demands: {d: {source: a, destination: b, rate: 1}}}}\nquestions: {fit: {type: placement, demands: g/d}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - ask: {question: fit, request: {demands: [g/d]}}
+- id: B07-a-given-table
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nresults: {r: {}}\nquestions: {q: {type: placement, demands: d, forwarding: {table: r}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+    - ask: {question: q, refused: [{rule: presence, say: 'Write model', at: ['1:results/r']}, {rule: presence, say: 'Write forwarding', at: ['1:results/r']}]}
+- id: B07-forwarding-output-is-unavailable
+  rules: [s6-213]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nquestions: {q: {type: placement, demands: d, outputs: {edge_flows: true, forwarding: true}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/q/outputs'], say: "undeclared field 'outputs'"}]}
+- id: R4-1-a-scale-family-names-its-members-questions
+  docs:
+    - "questions: {q: {count: 2, type: max_scale}, r: {expand: {vars: [{k: [1, 2]}]}, type: placement, scale: 'q[$k]'}}"
+  expect:
+    - cell: {table: questions, address: "r[1]", column: scale, state: stated, value: "q[1]"}
+    - cell: {table: questions, address: "r[2]", column: scale, state: stated, value: "q[2]"}
+- id: R4-1-a-counted-link-via-its-members-carrier
+  docs:
+  - |-
+    physical:
+      P: {}
+      Q: {}
+      px:
+        count: 2
+        ends:
+        - P
+        - Q
+    network:
+      nodes:
+        a:
+          location: P
+        b:
+          location: Q
+      links:
+        l:
+          capacity: 10
+          expand:
+            vars:
+            - k:
+              - 1
+              - 2
+          ends:
+          - a
+          - b
+          via: px[$k]
+  expect:
+  - cell:
+      table: links
+      address: l[1]
+      column: via
+      state: stated
+      value: px[1]
+  - eq:
+      texts:
+      - |-
+        physical: {P: {}, Q: {}, px: {count: 2, ends: [P, Q]}}
+        network: {nodes: {a: {location: P}, b: {location: Q}}, links: {l: {capacity: 10, count: 2, ends: [a, b]}, 'l[1]': {via: 'px[1]'}, 'l[2]': {via: 'px[2]'}}}
+      equal: false
+  - eq:
+      texts:
+      - |-
+        physical: {P: {}, Q: {}, px: {count: 2, ends: [P, Q]}}
+        network: {nodes: {a: {location: P}, b: {location: Q}}, links: {l: {capacity: 10, expand: {vars: [{j: [1, 2]}]}, ends: [b, a], via: 'px[$j]'}}}
+      equal: false
+- id: R4-1-a-question-family-names-its-members-failure-sets
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    failures: {f: {count: 2, nodes: a}}
+
+    questions: {q: {type: placement, failures: [''f[$k]''], expand: {vars: [{k: [1, 2]}]}}}
+
+    '
+  expect:
+  - read: ok
+  - eq:
+      texts:
+      - 'network: {nodes: {a: {}}}
+
+        failures: {f: {count: 2, nodes: a}}
+
+        questions: {q: {expand: {vars: [{j: [1, 2]}]}, type: placement}, ''q[1]'': {failures: [''f[1]'']}, ''q[2]'': {failures: [''f[2]'']}}'
+      equal: false
+  - eq:
+      texts:
+      - 'network: {nodes: {a: {}}}
+
+        failures: {f: {count: 2, nodes: a}}
+
+        questions: {q: {expand: {vars: [{j: [1, 2]}]}, type: placement, failures: [''f[$j]'']}}'
+      equal: false
+- id: R4-1-a-keyed-member-restating-its-end
+  docs:
+    - "network: {nodes: {a: {count: 2}, b: {}}}\ndemands: {d: {expand: {vars: [{k: [1, 2]}]}, source: 'a[$k]', destination: b, rate: 1}, 'd[1]': {source: 'a[1]'}}"
+  expect:
+    - relation: {table: demands, address: "d[1]", name: source, targets: ["a[1]"]}
+    - relation: {table: demands, address: "d[2]", name: source, targets: ["a[2]"]}
+- id: R4-1-twin-a-keyed-member-restating-another-end
+  docs:
+    - "network: {nodes: {a: {count: 2}, b: {}}}\ndemands: {d: {expand: {vars: [{k: [1, 2]}]}, source: 'a[$k]', destination: b, rate: 1}, 'd[1]': {source: 'a[2]'}}"
+  expect:
+    - read: {refused: [{rule: stated-twice, at: ["1:demands/d/source", "1:demands/d[1]/source"]}]}
+- id: R4-4-forwards-at-the-top-of-an-unused-blueprint
+  docs:
+    - "blueprints: {B: {forwards: true}}"
+  expect:
+    - read: {refused: [{rule: rule-refused, at: ["1:blueprints/B/forwards"]}]}
+- id: R4-4-twin-an-unused-blueprint-without-it
+  docs:
+    - "blueprints: {B: {nodes: {a: {}}}}"
+  expect:
+    - read: ok
+- id: R4-03-a-written-empty-links-list
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {capacity: 10, ends: [a, b]}}}\ndomains: {d: {nodes: [a], links: []}}"
+  expect:
+    - relation: {table: domains, address: d, name: links, targets: [], state: stated}
+- id: R4-03-twin-links-left-out
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {capacity: 10, ends: [a, b]}}}\ndomains: {d: {nodes: [a]}}"
+  expect:
+    - relation: {table: domains, address: d, name: links, targets: [], state: absent}
+- id: R4-03-twin-a-selector-that-misses
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b]}}}\ndomains: {d: {nodes: [a], links: {links: '*', match: {attrs.k: 1}}}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ["1:domains/d/links"]}]}
+- id: R4-04-plan-candidates-counted-by-2.0
+  docs:
+    - "plan: {candidates: {later: {count: 2.0, network: {nodes: {n: {}}}}}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:plan
+        say: "undeclared section 'plan'"
+- id: R4-04-a-candidate-count-below-0
+  docs:
+    - "plan: {candidates: {later: {count: -1, network: {nodes: {n: {}}}}}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:plan
+        say: "undeclared section 'plan'"
+- id: R4-04-a-candidate-expand-option-misspelt
+  docs:
+    - "plan: {candidates: {later: {expand: {vars: [{x: [a]}], mod: zip}, network: {nodes: {n: {}}}}}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:plan
+        say: "undeclared section 'plan'"
+- id: R4-05-kind-on-a-link
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], kind: wan}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:network/links/l/kind"]}]}
+- id: R4-05-twin-kind-as-a-link-tag
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {capacity: 10, ends: [a, b], attrs: {kind: wan}}}}"
+  expect:
+    - read: ok
+- id: R4-05-kind-on-a-domain
+  docs:
+    - "domains: {d: {kind: metro}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:domains/d/kind"]}]}
+- id: R4-05-twin-kind-as-a-domain-tag
+  docs:
+    - "domains: {d: {attrs: {kind: metro}}}"
+  expect:
+    - read: ok
+- id: R4-05-variants-on-a-result
+  docs:
+    - "results: {r: {variants: [a, b]}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:results/r/variants"]}]}
+- id: R4-05-twin-a-results-kind
+  docs:
+    - "results: {r: {}}"
+  expect:
+    - read: ok
+- id: R4-09-a-number-key-under-a-tag
+  docs:
+    - "components: {C: {attrs: {reach: {40: 3}}}}"
+  expect:
+    - read: {refused: [{rule: invalid-name, at: ["1:components/C/attrs/reach/40"]}]}
+- id: R4-09-twin-a-text-key-under-a-tag
+  docs:
+    - "components: {C: {attrs: {reach: {'40': 3}}}}"
+  expect:
+    - read: ok
+- id: R4-09-twin-a-number-key-under-reach-km
+  docs:
+  - 'components: {C: {reach: {40: 3}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:components/C/reach
+        say: "undeclared field 'reach'"
+- id: R4-11-a-unit-of-rate-misspelt
+  docs:
+    - "units: {rate: wrong_unit}"
+  expect:
+    - read: {refused: [{rule: type, at: ["1:units/rate"]}]}
+- id: R4-11-twin-a-unit-of-rate
+  docs:
+    - "units: {rate: Mb/s}"
+  expect:
+    - read: ok
+- id: W01-a-list-of-matches-one-holding
+  docs:
+    - "network: {nodes: {a: {attrs: {k: 1}}, b: {attrs: {k: 2}}, c: {attrs: {k: 3}}}}\ndomains: {d: {nodes: {nodes: '*', match: [{attrs.k: 1}, {attrs.k: 2}]}}}"
+  expect:
+    - relation: {table: domains, address: d, name: nodes, targets: [a, b]}
+- id: W01-twin-one-map
+  docs:
+    - "network: {nodes: {a: {attrs: {k: 1}}, b: {attrs: {k: 2}}, c: {attrs: {k: 3}}}}\ndomains: {d: {nodes: {nodes: '*', match: {attrs.k: 1}}}}"
+  expect:
+    - relation: {table: domains, address: d, name: nodes, targets: [a]}
+- id: N8-a-demand-mode-from-a-column
+  docs:
+    - "network: {nodes: {a: {}, b: {}, c: {}}}\ndemands: {d: {expand: {vars: [{m: [pairwise, typo]}]}, source: [a, b], destination: c, rate: 1, mode: $m}}"
+  expect:
+  - read:
+      refused:
+      - rule: type
+        at:
+        - 1:demands/d/expand/vars/[0]/m/[1]
+        elements:
+        - d[typo]
+- id: N8-twin-a-demand-mode-from-good-columns
+  docs:
+    - "network: {nodes: {a: {}, b: {}, c: {}}}\ndemands: {d: {expand: {vars: [{m: [pairwise, combine]}]}, source: [a, b], destination: c, rate: 1, mode: $m}}"
+  expect:
+    - cell: {table: demands, address: "d[combine]", column: mode, state: stated, value: combine}
+- id: N8-a-group-mode-from-a-column
+  docs:
+    - "network: {nodes: {a: {attrs: {metro: x}}, b: {attrs: {metro: y}}, c: {}}}\ndemands: {d: {expand: {vars: [{g: [per_group, typo]}]}, source: {nodes: [a, b], group_by: attrs.metro}, destination: c, rate: 1, mode: pairwise, group_mode: $g}}"
+  expect:
+  - read:
+      refused:
+      - rule: type
+        at:
+        - 1:demands/d/expand/vars/[0]/g/[1]
+        elements:
+        - d[typo]
+- id: N8-a-scale-from-a-column
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\ndemands: {d: {expand: {vars: [{s: [2, x]}]}, source: a, destination: b, rate: 1, scale: $s}}"
+  expect:
+  - read:
+      refused:
+      - rule: type
+        at:
+        - 1:demands/d/expand/vars/[0]/s/[1]
+        elements:
+        - d[x]
+- id: N8-twin-a-scale-from-good-columns
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\ndemands: {d: {expand: {vars: [{s: [2, 3]}]}, source: a, destination: b, rate: 1, scale: $s}}"
+  expect:
+    - read: ok
+- id: N8-an-any-from-a-column
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\nfailures: {f: {expand: {vars: [{k: [1, 0]}]}, nodes: [a, b], any: $k}}"
+  expect:
+  - read:
+      refused:
+      - rule: range
+        at:
+        - 1:failures/f/expand/vars/[0]/k/[1]
+        elements:
+        - f[0]
+- id: N8-twin-an-any-written-0
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\nfailures: {f: {nodes: [a, b], any: 0}}"
+  expect:
+    - read: {refused: [{rule: range, at: ["1:failures/f/any"]}]}
+- id: N8-a-weight-by-from-a-column
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\nfailures: {f: {expand: {vars: [{w: [cost, 3]}]}, nodes: [a, b], any: 1, weight_by: $w}}"
+  expect:
+  - read:
+      refused:
+      - rule: type
+        at:
+        - 1:failures/f/expand/vars/[0]/w/[1]
+        elements:
+        - f[3]
+- id: N7-a-flag-given-1
+  docs:
+    - "network: {nodes: {a: {disabled: 1}}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+- id: N7-a-type-given-a-number
+  docs:
+    - "questions: {q: {type: 3}}"
+  expect:
+    - read: {refused: [{rule: type, at: ["1:questions/q/type"]}]}
+- id: N7-a-removed-node-key
+  docs:
+    - "network: {nodes: {a: {traffic_at: x}}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:network/nodes/a/traffic_at"]}]}
+- id: N7-a-removed-failure-key
+  docs:
+    - "network: {nodes: {a: {}}}\nfailures: {f: {nodes: a, path: x}}"
+  expect:
+    - read: {refused: [{rule: unknown-key, at: ["1:failures/f/path"]}]}
+- id: N7-a-required-count-left-unfilled
+  docs:
+    - "blueprints: {B: {nodes: {leaf: {count: required}}}}\nnetwork: {nodes: {n: {blueprint: B}}}"
+  expect:
+    - read: {refused: [{rule: presence, at: ["1:network/nodes/n"]}]}
+- id: N7-a-null
+  docs:
+    - "network: {nodes: {a: {attrs: {k: null}}}}"
+  expect:
+    - read: {refused: [{rule: 'null', at: ["1:network/nodes/a/attrs/k"]}]}
+- id: N7-a-forwarding-link-ending-at-a-holder
+  docs:
+    - "network: {nodes: {S: {nodes: {a: {}}}, b: {}}, links: {l: {ends: [S, b]}}}"
+  expect:
+    - read: {refused: [{rule: names-holder, at: ["1:network/links/l/ends/[0]"], elements: [S/a]}]}
+- id: N7-a-location-finding-nothing
+  docs:
+    - "physical: {P: {}}\nnetwork: {nodes: {n: {location: {physical: '*', match: {attrs.kind: room}}}}}"
+  expect:
+    - read: {refused: [{rule: selection-finds-nothing, at: ["1:network/nodes/n/location"]}]}
+- id: N7-a-match-on-an-undeclared-field
+  docs:
+    - "network: {nodes: {a: {}}}\ndomains: {d: {nodes: {nodes: '*', match: {zone: east}}}}"
+  expect:
+    - read: {refused: [{rule: invalid-condition, at: ["1:domains/d/nodes/match/zone"]}]}
+- id: N7-two-members-written-alike
+  docs:
+    - "physical: {y: {expand: {vars: [{h: [2, '2']}]}}}"
+  expect:
+  - read:
+      refused:
+      - rule: duplicate-member
+        at:
+        - 1:physical/y/expand/vars/[0]/h/[0]
+        - 1:physical/y/expand/vars/[0]/h/[1]
+- id: N7-a-node-taking-a-blueprint-that-holds-demands
+  docs:
+    - "blueprints: {B: {demands: {d: {source: a, destination: b, rate: 1}}}}\nnetwork: {nodes: {a: {}, b: {}, n: {blueprint: B}}}"
+  expect:
+    - read: {refused: [{rule: invalid-holder, at: ["1:network/nodes/n/blueprint"]}]}
+- id: N11-a-named-value
+  docs:
+    - "vars: {cap: 10}\nnetwork: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: $cap}}}"
+  expect:
+    - cell: {table: links, address: l, column: capacity, state: stated, value: 10}
+    - eq: {texts: ["network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}"], equal: false}
+- id: cell-a-location-held-from-the-holder
+  docs:
+    - "physical: {A: {}}\nnetwork: {nodes: {S: {location: A, nodes: {a: {}}}}}"
+  expect:
+    - effective: {table: nodes, address: S/a, field: location, value: A, source: S}
+- id: cell-an-unwritten-metric
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}"
+  expect:
+    - cell: {table: links, address: l, column: metric, state: absent}
+    - effective: {table: links, address: l, field: metric, value: 1, source: none}
+- id: cell-an-unwritten-capacity
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b]}}}
+  expect:
+  - read:
+      refused:
+      - {rule: presence, at: ['1:network/links/l']}
+- id: cell-expand-cartesian-unless-written
+  docs:
+    - "physical: {p: {expand: {vars: [{x: [a, b]}, {y: [c, d]}]}}}"
+  expect:
+    - rows: {table: physical, addresses: ["p[a][c]", "p[a][d]", "p[b][c]", "p[b][d]"]}
+- id: cell-a-probability-above-1
+  docs:
+    - "network: {nodes: {a: {}, b: {}}}\nfailures: {f: {nodes: [a, b], probability: 1.5}}"
+  expect:
+    - read: {refused: [{rule: range, at: ["1:failures/f/probability"]}]}
+- id: cell-deep-nodes-at-a-demand-end-draw-leaves
+  docs:
+    - "network: {nodes: {S: {nodes: {a: {}, b: {}}}, c: {}}}\ndemands: {d: {source: 'S/**', destination: c, rate: 1, mode: pairwise}}"
+  expect:
+    - relation: {table: demands, address: d, name: source, targets: [S/a, S/b]}
+- id: cell-a-value-nested-deeper-than-the-reader-takes
+  docs:
+    - "network: {nodes: {a: {attrs: {t: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: x}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+  expect:
+    - read: {refused: [{rule: too-deep, at: ["1:network/nodes/a/attrs/t/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k/k"]}]}
+- id: cell-a-value-nested-as-deep-as-the-reader-takes
+  docs:
+    - "network: {nodes: {a: {attrs: {t: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: {k: x}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+  expect:
+    - read: ok
+- id: cell-a-number-not-finite-is-refused
+  rules: [s6-733, s1-255]
+  docs:
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: .inf}}}"
+  expect:
+    - read: {refused: [{rule: missing-rule, at: ["1:network/links/l/capacity"]}]}
+- id: cell-a-number-not-finite-is-refused-in-a-tag-too
+  rules: [s6-733]
+  docs:
+    - "network: {nodes: {a: {attrs: {w: .nan}}}}"
+  expect:
+    - read: {refused: [{rule: missing-rule, at: ["1:network/nodes/a/attrs/w"]}]}
+- id: selection-reports-a-branch-missing-its-last-step
+  docs:
+  - |-
+    network:
+      nodes:
+        north: {nodes: {rack: {nodes: {port: {}}}}}
+        south: {nodes: {rack: {nodes: {other: {}}}}}
+  expect:
+  - select:
+      selection: {nodes: '*/rack/port'}
+      addresses: [north/rack/port]
+      reports:
+      - rule: branch-lacks-step
+        elements: [south]
+        message: "branch 'south' lacks 'south/rack/port'"
+- id: selection-reports-nothing-when-both-branches-match
+  docs:
+  - |-
+    network:
+      nodes:
+        north: {nodes: {rack: {nodes: {port: {}}}}}
+        south: {nodes: {rack: {nodes: {port: {}}}}}
+  expect:
+  - select:
+      selection: {nodes: '*/rack/port'}
+      addresses: [north/rack/port, south/rack/port]
+      reports: []
+- id: cell-an-unwritten-disabled
+  docs:
+  - 'network: {nodes: {a: {}}}'
+  expect:
+  - select:
+      selection:
+        nodes: a
+        match:
+          disabled: false
+      refused:
+        rule: invalid-condition
+        say: "match has no field 'disabled'"

@@ -1,0 +1,6 @@
+# STATEMENT: added to statement/s-mode.yaml: `mode` said of the nodes where the traffic enters (a demand reads it from
+# its ends; a set gives none): DC1's pods are where the traffic is; DC2's devices are doors to an inside not written. A
+# demand with pods at one end and doors at the other reads both values and is refused, naming them.
+rules:
+  - {nodes: DC1, set: {mode: pairwise}}
+  - {nodes: DC2, set: {mode: combine}}

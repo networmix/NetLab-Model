@@ -1,0 +1,6 @@
+# STATEMENT: two kinds of site (invented): S1's fabric has `a` with its `x` devices, S2's has `b` with its `y`. One
+# selection names both kinds' devices: ['*/fab/a/x', '*/fab/b/y'].
+network:
+  nodes:
+    S1: {nodes: {fab: {nodes: {a: {nodes: {x: {count: 2}}}}}}}
+    S2: {nodes: {fab: {nodes: {b: {nodes: {y: {count: 2}}}}}}}

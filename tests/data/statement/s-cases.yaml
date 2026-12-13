@@ -1,0 +1,25 @@
+# STATEMENT: a case is the set of nodes and links down after the consequences (section 6; invented): two picks that
+# take down the same link are one case; two that leave equal capacity on different links are two; a link in circuits
+# has its circuits down in it.
+network:
+  nodes: {X: {location: A}, Y: {location: B}}
+  links:
+    L1: {ends: [X, Y], capacity: 10, via: p1}
+    L2: {ends: [X, Y], capacity: 10, via: p2}
+    L3: {ends: [X, Y], capacity: 10, via: p3}
+    L4: {ends: [X, Y], capacity: 75, via: {pa: 2, pb: 1}}
+physical:
+  A:  {}
+  B:  {}
+  J:  {}
+  s1: {ends: [A, J]}
+  s2: {ends: [J, B]}
+  p1: {ends: [A, B], segments: [s1, s2]}
+  p2: {ends: [A, B]}
+  p3: {ends: [A, B]}
+  pa: {ends: [A, B]}
+  pb: {ends: [A, B]}
+failures:
+  same-link:      {physical: [s1, s2], any: 1}
+  equal-capacity: {physical: [p2, p3], any: 1}
+  circuits:       {physical: [pa, pb], any: 1}

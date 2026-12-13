@@ -1,0 +1,18 @@
+# STATEMENT: uniform/ladder/rung-14-reach.yaml, `via`; the sites it ends at are places; an end's optic in the
+# link's `hardware` (a count: the total at that end of one link, one module a circuit).
+components:
+  Optic100:    {attrs.reach: {'100': 40}}                       # rung 7's optic: 100 Gb/s reaches 40 km
+  Dwdm25:      {attrs.kind: optic, capex: 1500, attrs.capacity: 25, attrs.reach: {'25': 120}}
+  Coherent800: {attrs.kind: optic, capex: 6000, attrs.capacity: 800, attrs.reach: {'800': 150, '600': 500, '400': 1500}}   # a rate: the longest route
+physical:
+  PoP1:           {attrs.kind: site}
+  PoP2:           {attrs.kind: site}
+  DC3:            {attrs.kind: site}
+  dc2-dc3-path-a: {length: 80}
+  dc2-dc3-path-b: {length: 110}
+  pop1-pop2-path: {attrs.kind: fiber_path, ends: [PoP1, PoP2], length: 640}
+rules:
+  - {links: dc2-dc3/planes, set: {hardware: {component: Dwdm25, count: 3}}}
+  - {links: pop1-pop2, set: {hardware: {component: Coherent800}, capacity: 600, via: {pop1-pop2-path: 1}}}
+questions:
+  reach: {type: reach}                     # each link or circuit that runs via a path: true, false (with the rate that is), unknown

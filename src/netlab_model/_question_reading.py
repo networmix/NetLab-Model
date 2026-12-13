@@ -1,0 +1,380 @@
+"""Validate question options and resolve the model references they read."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from fractions import Fraction
+from functools import cache
+from typing import cast
+
+import numpy as np
+from numpy.typing import NDArray
+
+from ._columns import Ints, NumericColumn, PlaceIndex, ReferenceColumn, State, ValueColumn
+from ._integer_text import model_number
+from ._layout import Layout, RowsFill
+from ._records import (
+    Entry,
+    Place,
+    RecordValue,
+    Refusal,
+    Refused,
+    has_map_restatements,
+    producer_entry,
+    refuse,
+    resolved_map_conflict,
+)
+from ._resolution import join_address
+from ._routing import routing_mask
+from ._schema import child_field, field_steps, mapping, named_type, names, role_fields
+from ._selection import leaf_rows, select_entry
+from ._tables import Table
+
+_ROLE = role_fields("questions", "answering")
+_FIELDS = mapping(_ROLE["fields_by_type"])
+_OPTIONS = frozenset(key for fields in _FIELDS.values() for key in names(fields))
+_WHOLE_DOMAIN = child_field(named_type("TableModel"), "domain").get("override") == "whole"
+
+
+@dataclass(frozen=True, slots=True)
+class TableIngress:
+    nodes: tuple[int, ...]
+    domain: int
+    place: Place
+
+
+@cache
+def takes_question_option(question_type: str, path: str) -> bool:
+    position = field_steps(path)
+    if question_type not in _FIELDS or position[0] not in _OPTIONS:
+        return True
+    return position[0] in names(_FIELDS[question_type])
+
+
+def question_option_refusals(body: Mapping[str, Entry], question_type: str) -> list[Refusal]:
+    refusals: list[Refusal] = []
+    for key, statement in body.items():
+        if not takes_question_option(question_type, key):
+            refusals.append(
+                Refusal(
+                    "rule-refused",
+                    f"{question_type} does not take {key}; remove it or use a question type that takes it",
+                    (statement.place,),
+                )
+            )
+    return refusals
+
+
+_RESOLUTIONS = tuple(Fraction(2) ** exponent for exponent in range(-32, 33))
+
+
+def unit_refusals(units: Mapping[str, Entry]) -> list[Refusal]:
+    refusals: list[Refusal] = []
+    if (resolution := units.get("resolution")) is not None:
+        value = resolution.value
+        if value != "auto" and (
+            not isinstance(value, (int, float)) or isinstance(value, bool) or value not in _RESOLUTIONS
+        ):
+            refusals.append(
+                Refusal(
+                    "range",
+                    "write resolution: auto or a power of two from 2^-32 to 2^32",
+                    (resolution.place,),
+                )
+            )
+    if (precision := units.get("precision")) is not None:
+        value = precision.value
+        if (
+            not isinstance(value, (int, float, Fraction))
+            or isinstance(value, bool)
+            or not 0 < model_number(value) <= 0.5
+        ):
+            refusals.append(
+                Refusal("range", "write precision greater than zero and at most 0.5", (precision.place,))
+            )
+    return refusals
+
+
+def _nested_place(body: Mapping[str, Entry], original: Place, path: tuple[str | int, ...]) -> Place:
+    from ._records import Index
+
+    entry: Entry | None = None
+    if path and isinstance(path[0], str):
+        entry = body.get(path[0])
+    for step in path[1:]:
+        if isinstance(step, str) and entry is not None and isinstance(entry.value, dict):
+            entry = entry.value.get(step)
+        elif isinstance(step, int) and entry is not None and isinstance(entry.value, tuple):
+            entry = entry.value[step] if step < len(entry.value) else None
+        else:
+            entry = None
+    if entry is not None:
+        return entry.place
+    return Place(
+        original.source,
+        original.line,
+        original.column,
+        (*original.key_path, *(Index(step) if isinstance(step, int) else step for step in path[1:])),
+    )
+
+
+def _table_ingress(
+    tables: Mapping[str, Table],
+    forwarding_entry: Entry | None,
+    forwarding: Mapping[str, RecordValue],
+    place: Place,
+    issues: list[Refusal],
+) -> tuple[TableIngress, ...]:
+    selected = cast(Mapping[str, RecordValue], forwarding.get("domain", {}))
+    if not selected:
+        return ()
+    domains = tables["domains"]
+    routing = routing_mask(domains)
+    ingress: list[TableIngress] = []
+    domain = (
+        forwarding_entry.value.get("domain")
+        if forwarding_entry is not None and isinstance(forwarding_entry.value, dict)
+        else None
+    )
+    entries = domain.value if domain is not None and isinstance(domain.value, dict) else {}
+    restated = _WHOLE_DOMAIN and has_map_restatements(entries.values())
+    map_keys: list[tuple[Entry, RecordValue, Iterable[tuple[int, int]]]] = []
+    for spelling, target in selected.items():
+        written = entries.get(spelling)
+        site = (
+            written.place
+            if written is not None
+            else Place(place.source, place.line, place.column, (*place.key_path, "domain", spelling))
+        )
+        try:
+            nodes = leaf_rows(tables["nodes"], select_entry(tables, "nodes", Entry(spelling, site)))
+        except Refused:
+            nodes = ()
+        try:
+            rows = select_entry(tables, "domains", producer_entry(target, site, issues))
+        except Refused:
+            rows = ()
+        if not nodes:
+            issues.append(
+                Refusal("name-does-not-resolve", "Write an ingress address naming a device", (site,))
+            )
+        if len(rows) != 1 or not routing[rows[0]]:
+            issues.append(Refusal("wrong-kind", "Write the address of one routing domain", (site,)))
+        elif nodes:
+            target_row = int(rows[0])
+            ingress.append(TableIngress(nodes, target_row, site))
+            if restated and written is not None:
+                map_keys.append((written, target, tuple((node, target_row) for node in nodes)))
+    if (
+        conflict := resolved_map_conflict(
+            map_keys, "forwarding.domain", "the domain each ingress leaf enters"
+        )
+    ) is not None:
+        issues.append(conflict)
+        return ()
+    return tuple(ingress)
+
+
+def _one(table: Table, name: str) -> int | None:
+    try:
+        rows = table.rows((name,))
+    except Refused:
+        return None
+    return int(rows[0]) if len(rows) == 1 else None
+
+
+def resolve_question(questions: Table, row: int, name: str) -> int | None:
+    holder = cast(ReferenceColumn, questions.column("holder")).targets[row]
+    if holder >= 0 and not name.startswith("/"):
+        name = join_address(questions.address((int(holder),))[0], name)
+    return _one(questions, name)
+
+
+def _draw_refusals(questions: Table, places: PlaceIndex) -> list[Refusal]:
+    def stated(name: str) -> NDArray[np.bool_]:
+        column = questions.get_column(name)
+        return np.zeros(len(questions), dtype=np.bool_) if column is None else column.state == State.STATED
+
+    iterations = stated("iterations")
+    seed = stated("seed")
+    failures = questions.column("failures").state == State.STATED
+    processes = stated("random_failures")
+    missing_failures = (iterations | seed) & ~failures & ~processes
+    missing_seed = (iterations | processes) & ~seed
+    missing_iterations = (seed | processes) & ~iterations
+    at = cast(NumericColumn, questions.column("place")).ints
+    return [
+        Refusal(
+            "presence",
+            "write "
+            + ", ".join(
+                name
+                for name, missing in (
+                    ("failures", missing_failures),
+                    ("seed", missing_seed),
+                    ("iterations", missing_iterations),
+                )
+                if missing[row]
+            )
+            + " for the drawn study",
+            (places.place(int(at[row])),),
+        )
+        for row in (missing_failures | missing_seed | missing_iterations).nonzero()[0]
+    ]
+
+
+def written_field(questions: Table, row: int, name: str) -> RecordValue | None:
+    column = questions.get_column(name)
+    return (
+        cast(RecordValue, column.value_at(row))
+        if column is not None and column.state[row] == State.STATED
+        else None
+    )
+
+
+def written_entry(questions: Table, row: int, name: str) -> Entry | None:
+    column = questions.get_column(name)
+    if isinstance(column, ValueColumn) and (stored := column.entries) is not None:
+        code = int(stored[0][row])
+        if code >= 0:
+            return stored[1][code]
+    return None
+
+
+def question_reference(questions: Table, row: int, field: str) -> str | None:
+    value = written_field(questions, row, field)
+    if field == "forwarding":
+        return cast(str | None, value.get("from")) if isinstance(value, Mapping) else None
+    return value if isinstance(value, str) else None
+
+
+def reference_place(questions: Table, row: int, field: str, place: Place) -> Place:
+    if (entry := written_entry(questions, row, field)) is not None:
+        if field == "forwarding" and isinstance(entry.value, dict) and "from" in entry.value:
+            return entry.value["from"].place
+        return entry.place
+    return _nested_place({}, place, (field, "from")) if field == "forwarding" else place
+
+
+def bound_rows(demands: Table, selected: Ints, name: str) -> tuple[int, ...]:
+    row = _one(demands, name)
+    if row is None:
+        return ()
+    holder = cast(ReferenceColumn, demands.column("holder")).targets
+    matched: list[int] = []
+    for leaf in map(int, selected):
+        owner = leaf
+        while owner >= 0 and owner != row:
+            owner = int(holder[owner])
+        if owner == row:
+            matched.append(leaf)
+    return tuple(matched)
+
+
+def question_refusals(
+    tables: Mapping[str, Table],
+    fills: Mapping[str, RowsFill],
+    layouts: Mapping[str, Layout],
+    places: PlaceIndex,
+    ingress: dict[int, tuple[TableIngress, ...]],
+) -> list[Refusal]:
+    questions, demands = tables["questions"], tables["demands"]
+    types = cast(ValueColumn, questions.column("type"))
+    selected = questions.relation("demands")
+    layout = layouts["questions"]
+    refusals = _draw_refusals(questions, places)
+    relevant = (
+        (questions.column("scale").state == State.STATED)
+        | (questions.column("forwarding").state == State.STATED)
+        | (questions.column("max_loss").state == State.STATED)
+        | (questions.column("max_delay").state == State.STATED)
+        | (questions.column("delay_percentile").state == State.STATED)
+    )
+    for row in map(int, ((types.state == State.STATED) & relevant).nonzero()[0]):
+        fields = fills["questions"].groups[int(layout.addresses.codes[row])].body
+        forwarding = written_field(questions, row, "forwarding")
+        question = questions.addresses[row]
+        if isinstance(forwarding, Mapping) and "table" in forwarding:
+            column = cast(ValueColumn, questions.column("forwarding"))
+            at = places.place(int(column.place[row]))
+            stored = column.entries
+            statement = fields.get("forwarding")
+            if stored is not None and (code := int(stored[0][row])) >= 0:
+                statement = stored[1][code]
+            supplied = _table_ingress(
+                tables, statement, cast(Mapping[str, RecordValue], forwarding), at, refusals
+            )
+            if supplied:
+                ingress[row] = supplied
+        delay = written_field(questions, row, "max_delay")
+        if delay is None and (percentile := written_entry(questions, row, "delay_percentile")) is not None:
+            refusals.append(
+                Refusal(
+                    "presence",
+                    f"Question {question!r} writes delay_percentile. Write max_delay",
+                    (percentile.place,),
+                    (question,),
+                )
+            )
+        for field, bounds in (("max_loss", written_field(questions, row, "max_loss")), ("max_delay", delay)):
+            if not isinstance(bounds, Mapping):
+                continue
+            column = cast(ValueColumn, questions.column(field))
+            at = places.place(int(column.place[row]))
+            for key in bounds:
+                if not bound_rows(demands, selected.targets_at(row), key):
+                    refusals.append(
+                        Refusal(
+                            "selection-finds-nothing",
+                            f"{field} key {key!r} names no demand of question {question!r}",
+                            (_nested_place(fields, at, (field, key)),),
+                            (question, key),
+                        )
+                    )
+        for field in ("scale", "forwarding"):
+            if (name := question_reference(questions, row, field)) is None:
+                continue
+            at = places.place(int(questions.column(field).place[row]))
+            site = reference_place(questions, row, field, at)
+            reader = "forwarding.from" if field == "forwarding" else "scale"
+            required = "placement" if field == "forwarding" else "max_scale"
+            referred = resolve_question(questions, row, name)
+            problem = None
+            received = None if referred is None else written_field(questions, referred, "type")
+            if referred is None:
+                problem = f"name one {required} question, got {name!r}"
+            elif received != required:
+                target = questions.addresses[referred]
+                found = "a question group" if received is None else f"a {received} question"
+                problem = f"must name a {required} question; {target!r} is {found}"
+            elif field == "forwarding":
+                if referred == row:
+                    problem = f"{name!r} closes a forwarding dependency cycle"
+                elif question_reference(questions, referred, "forwarding") is not None:
+                    problem = f"{name!r} already reads forwarding.from"
+                elif written_field(questions, referred, "failures") is not None:
+                    problem = f"{name!r} names failures; use a placement without failures"
+                elif written_field(questions, referred, "maintenance") is not None:
+                    problem = f"{name!r} names maintenance; the target's plan states supply the drains"
+                elif tuple(selected.targets_at(row)) != tuple(selected.targets_at(referred)):
+                    problem = f"{name!r} selects different demands; select the same demands"
+                else:
+                    left = written_field(questions, row, "scale")
+                    right = written_field(questions, referred, "scale")
+                    if (
+                        not isinstance(left, str)
+                        and not isinstance(right, str)
+                        and ((left if left is not None else 1) != (right if right is not None else 1))
+                    ):
+                        problem = f"{name!r} uses a different scale; use the same effective scale"
+            if problem is not None:
+                refusals.extend(
+                    refuse(
+                        "invalid-question",
+                        f"{reader} on {question!r}: {problem}",
+                        site,
+                        elements=(question, name),
+                    ).refusals
+                )
+    return refusals

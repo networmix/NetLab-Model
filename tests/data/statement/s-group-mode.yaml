@@ -1,0 +1,10 @@
+
+network:
+  nodes:
+    a1: {attrs.metro: m1}
+    a2: {attrs.metro: m1}
+    b1: {attrs.metro: m2}
+demands:
+  between: {source: {group_by: attrs.metro}, destination: {group_by: attrs.metro}, rate: 10, mode: combine,
+            group_mode: group_pairwise}                   # one rate, divided among the branches
+  copies:  {count: 2, source: a1, destination: b1, rate: 10}   # a family: each member its rate

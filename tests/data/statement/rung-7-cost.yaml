@@ -1,0 +1,15 @@
+# STATEMENT: uniform/ladder/rung-7-cost.yaml; the cost question is NetGraph's `CostPower`, widened (section 7).
+components:
+  EdgeSwitch: {attrs.kind: chassis, capex: 40000, attrs.ports: 32, attrs.port_capacity: 100, attrs.capacity: 3200}
+  Optic100:   {attrs.kind: optic, capex: 800, attrs.capacity: 100}
+  Fiber:      {attrs.kind: fiber, capex_per_length: 50}
+blueprints:
+  building:
+    nodes: {edge: {hardware: {component: EdgeSwitch, default_optic: Optic100}}}
+physical:
+  dc1-dc2-path:      {hardware: {component: Fiber}}
+  'dc1-dc2-path[1]': {length: 30}
+  'dc1-dc2-path[2]': {length: 42}
+questions:
+  ports: {type: ports}
+  cost:  {type: CostPower}

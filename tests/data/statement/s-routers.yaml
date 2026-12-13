@@ -1,0 +1,46 @@
+# STATEMENT: routers where the model says so (section 6; invented): red has x and b, blue b and t, green y; red's block
+
+# yb, neither's member link, has no pair at b.
+network:
+  nodes:
+    blk: {nodes: {x: {}, y: {}}}
+    b: {}
+    t: {}
+  links:
+    xb: {ends: [blk/x, b], capacity: 10}
+    yb: {ends: [blk/y, b], capacity: 10}
+    bt: {ends: [b, t], capacity: 10}
+domains:
+  red:   {nodes: ['blk/x', b], links: [xb], transit: false, forwarding: {routing: shortest_paths}}
+  blue:  {nodes: [b, t], links: [bt], transit: false, forwarding: {routing: shortest_paths}}
+  green: {nodes: ['blk/y'], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  x-to-t: {source: blk/x, destination: t, rate: 4}
+results:
+  routers:
+    model:
+      digest: sha256:1eb00d5f490fbdf0bc7b806de3dba0518370e4838ac411ba0a2135f63524b920
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: blk
+      domain: red
+      destination: t
+      next_hops:
+      - link: xb
+    - node: b
+      domain: red
+      destination: t
+      hand_to: blue
+    - node: b
+      domain: blue
+      destination: t
+      next_hops:
+      - link: bt
+    - node: t
+      domain: blue
+      destination: t
+      action: receive
+questions:
+  through: {type: placement, demands: x-to-t, forwarding: {table: routers}}

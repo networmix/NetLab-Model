@@ -1,0 +1,32 @@
+components:
+  Chassis:
+    attrs.kind: chassis
+    capex: 10000
+    power: 200
+    power_max: 300
+    attrs.ports: 16
+    attrs.port_capacity: 100
+    components: {card: {attrs.kind: card, count: 2, capex: 1000, power: 50, power_max: 60}}
+  Box: {attrs.kind: chassis, capex: 4000, power: 80, power_max: 100, attrs.ports: 8, attrs.port_capacity: 100}
+  O10: {attrs.kind: optic, capex: 100, power: 2, power_max: 3, attrs.capacity: 100}
+  O40: {attrs.kind: optic, capex: 400, power: 5, power_max: 6, attrs.capacity: 100}
+  O100: {attrs.kind: optic, capex: 900, power: 9, power_max: 12, attrs.capacity: 100}
+  Fiber: {attrs.kind: fiber, capex_per_length: 20, power: 0, power_max: 0}
+network:
+  nodes:
+    site:
+      nodes:
+        a: {hardware: {component: Chassis, count: 2, default_optic: O100}}
+        b: {hardware: {component: Box, default_optic: O10}}
+        c: {hardware: {component: Box, default_optic: O10}}
+        d: {}
+        e: {hardware: {component: Box, default_optic: O10}}
+      links:
+        ab: {ends: [a, b], capacity: 10, hardware: {component: O40, count: 2}}
+        ac: {ends: [a, c], capacity: 10, hardware: {a: {component: O100, count: 3},
+            c: {component: O10}}}
+        bc: {ends: [b, c], capacity: 10}
+        ad: {ends: [a, d], capacity: 10, hardware: {d: {component: O40}}}
+        ae: {ends: [a, e], capacity: 10, hardware: {component: O10}}
+physical:
+  path: {length: 10, hardware: {component: Fiber}}

@@ -1,0 +1,35 @@
+
+# addressed by their values; `$d` in a condition (section 4); a demand family (invented).
+network:
+  nodes:
+    city: {expand: {vars: [{c: [n1, n2, m1, m2]}]}}
+    site: {expand: {vars: [{s: [north, south]}]}, nodes: {plane: {count: 6, nodes: {dev: {}}}}}
+    'site[north]': {location: A}
+    'site[south]': {location: B}
+    hub:  {expand: {vars: [{h: [a, b]}]}}
+    'hub[a]': {location: B}
+    'hub[b]': {location: C}
+  links:
+    leg: {expand: {vars: [{s: [n1, n2]}, {t: [m1, m2]}], mode: zip}, ends: ['city[$s]', 'city[$t]'], capacity: 10}
+    up:  {expand: {vars: [{s: [north, south]}, {h: [a, b]}], mode: zip}, ends: ['site[$s]/plane/dev', 'hub[$h]']}
+    L1:  {ends: ['city[n1]', 'city[m1]'], attrs.duct: red, capacity: 10}
+    L2:  {ends: ['city[n1]', 'city[m2]'], attrs.duct: red, capacity: 10}
+    L3:  {ends: ['city[n2]', 'city[m1]'], attrs.duct: blue, capacity: 10}
+    L4:  {ends: ['city[n2]', 'city[m2]'], capacity: 10}
+physical:
+  A: {}
+  B: {}
+  C: {}
+  course: {segments: ['long[north][a]', 'long[south][b]']}
+  long: {expand: {vars: [{s: [north, south]}, {h: [a, b]}], mode: zip}, physical: {rail: {count: 2}}}
+  'long[north][a]': {ends: [A, B]}
+  'long[south][b]': {ends: [B, C]}
+domains:
+  duct: {expand: {vars: [{d: {links: '**', group_by: attrs.duct}}]}, links: {match: {attrs.duct: $d}}, failure: {}}
+rules:
+  - expand: {vars: [{s: [north, south]}, {h: [a, b]}], mode: zip}
+    links: '**'
+    match: {ends: ['site[$s]/plane[group $r of size 3]/dev', 'hub[$h]']}
+    set: {capacity: 500, via: {'long[$s][$h]/rail[$r]': 5}}
+demands:
+  d: {expand: {vars: [{s: [n1, n2]}]}, source: 'city[$s]', destination: 'city[m1]', rate: 10}

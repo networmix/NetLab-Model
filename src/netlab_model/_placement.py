@@ -1,0 +1,3253 @@
+"""Engine-independent requests and answers for placement."""
+
+from __future__ import annotations
+
+import operator
+from bisect import bisect_left
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
+from fractions import Fraction
+from functools import cache, cached_property
+from heapq import heapify, heappop, heappush
+from itertools import chain, product
+from types import MappingProxyType
+from typing import Generic, Literal, Self, SupportsIndex, TypeVar, cast, overload
+
+import numpy as np
+from numpy.typing import NDArray
+
+from ._answer_evidence import (
+    CaseEvidence,
+    DeliveredByPathDelay,
+    PathDelayBin,
+    RowEvidence,
+    ScaleSearch,
+    StaticEvidence,
+    UnitsReport,
+)
+from ._answers_schema import PathKey, answer_field, read_time_study
+from ._carriers import link_delays
+from ._columns import (
+    Absent,
+    FlagColumn,
+    NumberPath,
+    NumericColumn,
+    ReferenceColumn,
+    Relation,
+    RowsLike,
+    State,
+    ValueColumn,
+    constant,
+    immutable,
+    integers,
+    numbers,
+    row_positions,
+)
+from ._consequences import CaseRows, Cases, Consequences, healthy_cases, pack_cases
+from ._delay_bounds import DelayBound, DelayRefusal, DelayWithin, delay_counts, late_share
+from ._flow_ends import read_flow_ends
+from ._forwarding import ForwardingModel, RoutingDomain, capacity_forwarding
+from ._forwarding_walk import (
+    RecordedOffers,
+    ReplayAmounts,
+    TableReplay,
+    TableWalks,
+    bind_offers,
+    check_table_exclusions,
+    prepare_walks,
+    verify_offers,
+)
+from ._given_table import BoundTable, CaptureTargets, TableBindings, table_operand
+from ._grammar import address_order
+from ._integer_text import exact_number, model_number
+from ._link_directions import Amount, DirectedLink, LinkColumn
+from ._link_directions import pair as sending_pair
+from ._maintenance import BASE, ActionTargets, PlanState, TaskIdentity, plan_states
+from ._model import Model, Results, Stated
+from ._projections import placed_entry
+from ._question_reading import (
+    bound_rows,
+    question_reference,
+    reference_place,
+    resolve_question,
+    written_entry,
+    written_field,
+)
+from ._records import (
+    Entry,
+    MissingInput,
+    Number,
+    Place,
+    RecordValue,
+    Refusal,
+    Refused,
+    refuse,
+    value_key,
+)
+from ._replay import (
+    DemandTree,
+    Leaf,
+    ReplayPairs,
+    check_pair_ranges,
+    demand_amount,
+    demand_end_rows,
+    demand_leaves,
+    prepare_demand_trees,
+    prepare_pairs,
+)
+from ._result_outputs import (
+    OUTPUT_NAMES,
+    CaseOutputs,
+    DenseReading,
+    EdgeDrops,
+    ForwardingFailure,
+    MinCut,
+    OutputRow,
+    OutputValue,
+    PoolIngress,
+    TunnelFlow,
+    TunnelPlan,
+    TunnelSource,
+    case_index,
+    check_counts,
+    check_failure,
+    check_owning_pool,
+    check_pool_ends,
+    whole_count,
+)
+from ._routing import DemandForwardings, routing_domains
+from ._scale_proof import CaseDemand, NoLimit, SearchRefusal, check_search, least_scale, tree_ends
+from ._schema import ASK, derived, field_steps, mapping, names
+from ._studies import StudyPlan, check_ceiling, draw_cases, exact_cases, plans
+from ._table_studies import case_rows, study_tables
+from ._tables import Table
+from ._time import TimeRequest, base_conflict, check_producer, model_identity, time_request
+from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
+from ._time_results import TimeRunResult, TimeStudy, leaf_key
+from ._traffic import EndLabels
+from ._view import view_digest
+
+_AMOUNTS = ("offered", "delivered", "lost_capacity", "lost_path", "excused")
+_REPLAY_AMOUNTS = ("admitted", "unadmitted", "dropped")
+# The per-demand replay quantities that a study and the answers document read.
+_REPLAY_READINGS = ("offered", "delivered", "excused", *_REPLAY_AMOUNTS)
+Exact = int | Fraction
+_TrafficQuantity = Literal[
+    "offered",
+    "delivered",
+    "lost_capacity",
+    "lost_path",
+    "excused",
+    "admitted",
+    "unadmitted",
+    "dropped",
+    "flow",
+]
+_Units = NDArray[np.int64]
+_Counts = _Units | NDArray[np.object_]
+
+
+_CountGrid = tuple[tuple[int, ...], ...]
+_FlowPair = tuple[tuple[int, ...], tuple[int, ...]]
+
+
+def _whole_amount(value: Exact) -> Exact:
+    return value.numerator if isinstance(value, Fraction) and value.denominator == 1 else value
+
+
+def _count_grid(values: _CountGrid) -> _Counts:
+    if all(max(row, default=0) <= np.iinfo(np.int64).max for row in values):
+        return immutable(values, np.int64)
+    exact = np.asarray(values, dtype=np.object_)
+    exact.setflags(write=False)
+    return exact.view()
+
+
+def _owned_load(counts: _Counts) -> _Counts:
+    if counts.dtype == np.dtype(np.int64):
+        result = immutable(counts, np.int64)
+    elif counts.dtype == np.dtype(np.object_) and all(type(value) is int for value in counts.flat):
+        result = counts.copy()
+        result.setflags(write=False)
+    else:
+        raise ValueError("scope loads need whole counts")
+    if (result < 0).any():
+        raise ValueError("scope loads cannot be negative")
+    return result
+
+
+def _own_leaf_counts(values: _Counts) -> _Counts:
+    if values.dtype == np.dtype(np.int64):
+        return immutable(values, np.int64)
+    if values.dtype != np.dtype(object) or any(type(value) is not int for value in values.flat):
+        raise ValueError("leaf counts must use int64 or exact Python integers")
+    exact = values.copy()
+    exact.setflags(write=False)
+    return exact.view()
+
+
+@dataclass(frozen=True, slots=True)
+class RequestUnits:
+    """The model's rate and time units and settings for choosing the quantum."""
+
+    rate: str = "Gb/s"
+    resolution: Literal["auto"] | int | Fraction = "auto"
+    precision: Number = Fraction(1, 1000)
+    time: Literal["s", "ms"] = "s"
+    _scale_answer: str | None = dataclass_field(default=None, kw_only=True, repr=False, compare=False)
+
+    @property
+    def inherited_quantum_description(self) -> str | None:
+        """Name the quantum inherited from a scale answer, if any."""
+        if self._scale_answer is None:
+            return None
+        return f"the quantum {self.resolution} of scale answer {self._scale_answer!r}"
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class DirectionalColumns:
+    """Numeric columns aligned with a request network's a and b endpoints."""
+
+    from_a: NumericColumn
+    from_b: NumericColumn
+
+
+@dataclass(frozen=True, eq=False)
+class RequestNetwork:
+    """Model node and forwarding link rows with the resolved network columns."""
+
+    link_rows: _Units
+    a: _Units
+    b: _Units
+    capacity: DirectionalColumns
+    metric: DirectionalColumns
+    leaves: _Units
+    units: RequestUnits
+    routing_domains: tuple[RoutingDomain, ...]
+    _model: Model = dataclass_field(repr=False)
+    node_local_repair: tuple[bool | None, ...] = ()
+    node_switchover: tuple[bool | None, ...] = ()
+
+    @cached_property
+    def _delay_reading(self) -> tuple[DirectionalColumns, Mapping[DirectedLink, Refusal]]:
+        model = self._model
+        left, right, refusals = link_delays(
+            model.links, model.nodes, model.physical, self.link_rows, model.place
+        )
+        return DirectionalColumns(left, right), refusals
+
+    @property
+    def delay(self) -> DirectionalColumns:
+        """Exact propagation delay per sender, with absent cells where refused."""
+        return self._delay_reading[0]
+
+    @property
+    def delay_refusals(self) -> Mapping[DirectedLink, Refusal]:
+        """Why each absent delay cell could not be resolved."""
+        return self._delay_reading[1]
+
+    def require_delay(self) -> DirectionalColumns:
+        """Read delay only when every forwarding direction has a value."""
+        if self.delay_refusals:
+            raise Refused(tuple(self.delay_refusals.values()))
+        return self.delay
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class RequestDemands:
+    """Demand rows, resolved ends and options in placement order."""
+
+    rows: _Units
+    source: Relation
+    destination: Relation
+    rate: NumericColumn
+    priority: NumericColumn
+    mode: tuple[object, ...]
+    group_mode: tuple[object, ...]
+    forwarding: tuple[int, ...]
+    scale: tuple[Exact, ...]
+    exclude: tuple[ActionTargets, ...]
+    source_labels: tuple[EndLabels | None, ...] = ()
+    destination_labels: tuple[EndLabels | None, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RequestStudy:
+    """The materialized cases and settings of an exact or drawn study."""
+
+    name: str | None
+    kind: Literal["exact", "drawn"]
+    iterations: int | None
+    seed: int | None
+    cases: Cases
+    state: int = 0
+    time_runs: tuple[TimedRun, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class FlowRequest:
+    """The selected node rows, pairing mode and explicit pairs for grouped ends."""
+
+    source: _Units
+    destination: _Units
+    mode: Literal["combine", "pairwise"]
+    exclude: ActionTargets
+    pairs: tuple[_FlowPair, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledBefore:
+    """A placement recipe to compute on the target plan state's base."""
+
+    question: str
+    forwarding_models: tuple[ForwardingModel, ...]
+    table: BoundTable | None
+    domain: Mapping[str, RecordValue] | None = None
+
+
+@dataclass(frozen=True, eq=False)
+class Request:
+    """An engine-independent request built by asking a question."""
+
+    token: object
+    model: Model
+    question: str
+    type: str
+    solver: Literal["netgraph", "netlab-sim"]
+    network: RequestNetwork
+    studies: tuple[RequestStudy, ...]
+    demands: RequestDemands
+    forwarding_models: tuple[ForwardingModel, ...]
+    forwarding: ForwardingModel | BoundTable | InstalledBefore | Mapping[str, RecordValue] | None
+    states: tuple[PlanState, ...]
+    scale_from: tuple[str, ...] = ()
+    scale: Exact = 1
+    flows: FlowRequest | None = None
+    max_loss: Exact | Mapping[str, Exact] | None = None
+    max_utilization: Exact | None = None
+    domain: Mapping[str, RecordValue] | None = None
+    time: TimeRequest | None = None
+    base: EffectiveTimeCase | None = None
+    replays: tuple[tuple[TableReplay, ...], ...] = dataclass_field(default=(), repr=False)
+    delay_bounds: tuple[DelayBound, ...] = ()
+    delay_percentile: Exact | None = None
+    scale_resolution: Exact | None = None
+    scale_up_to: Exact | None = None
+
+    @cached_property
+    def demand_trees(self) -> tuple[DemandTree, ...]:
+        """The healthy demand trees aligned with ``demands.rows``."""
+        return prepare_demand_trees(self)
+
+    @cached_property
+    def pairs(self) -> ReplayPairs:
+        """The healthy placement pairs used to replay a forwarding table."""
+        if self.type not in {"placement", "loss_over_time"}:
+            raise AttributeError("pairs are available on requests for placement or time")
+        return prepare_pairs(self)
+
+    @cached_property
+    def leaves(self) -> tuple[Leaf, ...]:
+        """The delivery keys expected from the solver, in request-tree order."""
+        return demand_leaves(self.demand_trees) if self.type in {"placement", "loss_over_time"} else ()
+
+    @contextmanager
+    def answering(self) -> Generator[None]:
+        """Name this request's question, and whether it has a base, in a refusal raised within.
+
+        A solver answers the request inside it, so `gate_refusal_reason` reads its refusal as one of `ask`.
+        """
+        try:
+            yield
+        except Refused as error:
+            if error.context.origin is None:
+                error.context.origin = (self.question, self.base is not None)
+            raise
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Request):
+            return NotImplemented
+
+        # Detached snapshots can change a replay without changing the model declaration.
+        def snapshots(replays: tuple[tuple[TableReplay, ...], ...]) -> tuple[BoundTable, ...]:
+            return tuple(item.table for study in replays for item in study)
+
+        def installed_table(forwarding: object) -> BoundTable | None:
+            return forwarding.table if isinstance(forwarding, InstalledBefore) else None
+
+        # The base's causes decide how added failures resolve, though they leave its equality alone.
+        def base(request: Request) -> tuple[EffectiveTimeCase, tuple[object, ...]] | None:
+            return None if request.base is None else (request.base, request.base.causes)
+
+        return (
+            self.model == other.model
+            and self.question == other.question
+            and self.scale == other.scale
+            and snapshots(self.replays) == snapshots(other.replays)
+            and installed_table(self.forwarding) == installed_table(other.forwarding)
+            and base(self) == base(other)
+        )
+
+    __hash__ = None  # pyright: ignore[reportAssignmentType]
+
+
+ScopeKey = tuple[Literal["domain", "mesh"], str]
+LoadBasis = Literal["traffic", "wire"]
+
+
+def _scope_keys(request: Request) -> tuple[ScopeKey, ...]:
+    keys: list[ScopeKey] = []
+    for model in request.forwarding_models:
+        assert model.domain is not None
+        name = request.model.domains.addresses[model.domain]
+        keys.append(("domain", name) if model.mesh is None else ("mesh", f"{name}/{model.mesh}"))
+    return tuple(keys)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ResultStudy:
+    """A study's main quantities and optional outputs on a common case axis."""
+
+    name: str | None
+    status: tuple[str, ...]
+    offered: _Counts
+    delivered: _Counts
+    lost_capacity: _Counts
+    lost_path: _Counts
+    excused: _Counts
+    from_a: _Counts | None
+    from_b: _Counts | None
+    declared: tuple[int | float | Fraction, ...]
+    resolved: tuple[int | float | Fraction, ...]
+    discarded: tuple[int | float | Fraction, ...]
+    discard_reason: tuple[str | None, ...]
+    pairs: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
+    flow: _Units | None = None
+    case_outputs: CaseOutputs | None = None
+    kind: Literal["exact", "drawn"] = "exact"
+    scale: tuple[Exact | None, ...] | None = None
+    fullest: tuple[Fullest | None, ...] | None = None
+    replay: tuple[ReplayAmounts, ...] | None = None
+    tables: tuple[BoundTable, ...] = ()
+    scope_from_a: _Counts | None = None
+    scope_from_b: _Counts | None = None
+    load_scopes: tuple[ScopeKey, ...] = ()
+    leaves: tuple[Leaf, ...] = dataclass_field(kw_only=True)
+    leaf_amounts: Mapping[str, _Counts] = dataclass_field(kw_only=True)
+    state: int = dataclass_field(kw_only=True)
+    evidence: tuple[CaseEvidence | None, ...] | None = dataclass_field(default=None, kw_only=True)
+    delay_within: tuple[tuple[int | DelayRefusal, ...] | None, ...] | None = dataclass_field(
+        default=None, kw_only=True
+    )
+
+    def __post_init__(self) -> None:
+        if self.evidence is not None and len(self.evidence) != len(self.status):
+            raise ValueError("answer evidence axes do not match the result study")
+        if self.scale is not None:
+            # The study owns its factors in case order; a later change to the caller's list is not read.
+            if type(self.scale) not in (tuple, list):
+                raise ValueError(
+                    f"scale gives one factor or None per case, in case order, not {self.scale!r}"
+                )
+            object.__setattr__(self, "scale", tuple(self.scale))
+        outputs = self.case_outputs
+        if outputs is not None and outputs.case_count != len(self.status):
+            raise ValueError("optional output axes do not match the result study")
+        object.__setattr__(
+            self,
+            "leaf_amounts",
+            MappingProxyType({name: _own_leaf_counts(values) for name, values in self.leaf_amounts.items()}),
+        )
+
+
+_ResultStudyT = TypeVar("_ResultStudyT", bound=ResultStudy | TimeStudy, covariant=True)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Result(Generic[_ResultStudyT]):
+    """A solver's quantum, studies, and question-level result for the request token."""
+
+    token: object
+    q: Fraction
+    studies: tuple[_ResultStudyT, ...]
+    native: object = None
+    evidence: StaticEvidence | None = dataclass_field(default=None, kw_only=True)
+
+
+@dataclass(frozen=True, slots=True)
+class CaseContext:
+    """The model, question and case to which an answer reading belongs."""
+
+    view_digest: str
+    document_digest: str
+    question: str
+    state: tuple[TaskIdentity, ...]
+    study: str | None
+    case: int
+
+
+@dataclass(frozen=True, slots=True)
+class Delivery:
+    """The quantities of one resolved leaf in whole quanta."""
+
+    context: CaseContext
+    leaf: Leaf
+    demand: str
+    q: Fraction
+    rate_unit: str
+    units: Mapping[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class Load:
+    """The carried load of one scope on one physical direction."""
+
+    context: CaseContext
+    scope: ScopeKey | Literal["placement"]
+    link: str
+    from_: str
+    to: str
+    value: Exact
+    rate_unit: str
+    basis: Literal["traffic"] = dataclass_field(init=False, default="traffic")
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Study:
+    """Read an attached study at a case in one plan state."""
+
+    _result: ResultStudy
+    _request: Request
+    _q: Fraction
+    _view_digest: str
+    _document_digest: str
+    _planned: RequestStudy
+
+    def context(self, case: SupportsIndex) -> CaseContext:
+        """Identify a case, including a failed case."""
+        return CaseContext(
+            self._view_digest,
+            self._document_digest,
+            self._request.question,
+            self.state,
+            self.name,
+            self._index(case),
+        )
+
+    @property
+    def name(self) -> str | None:
+        """Return the study's name, or None for the unnamed study."""
+        return self._result.name
+
+    @property
+    def state(self) -> tuple[TaskIdentity, ...]:
+        """The plan tasks in force for this study."""
+        return self._request.states[self._result.state].tasks
+
+    @property
+    def drained(self) -> Mapping[str, ActionTargets]:
+        """The physical targets of hard and soft drains in this study."""
+        state = self._request.states[self._result.state]
+        return MappingProxyType({"soft": state.soft, "hard": state.exclude})
+
+    @property
+    def kind(self) -> Literal["exact", "drawn"]:
+        """Return whether the study is exact or drawn."""
+        return self._result.kind
+
+    @property
+    def cases(self) -> Cases:
+        """Return the request's cases, including its first-draw traces."""
+        return self._planned.cases
+
+    @property
+    def chances(self) -> tuple[Fraction, ...] | None:
+        """Return the exact case probabilities, if available."""
+        return self.cases.chances
+
+    @property
+    def occurrences(self) -> tuple[int, ...] | None:
+        """Return the draw count for each case, if available."""
+        return self.cases.occurrences
+
+    def failure(self, case: SupportsIndex) -> ForwardingFailure | None:
+        """Return this case's failure diagnostic, or None for a case that was answered."""
+        case = self._index(case)
+        outputs = self._result.case_outputs
+        return None if outputs is None else outputs.failures.get(case)
+
+    def delay_within(self, case: SupportsIndex) -> tuple[DelayWithin | DelayRefusal, ...] | None:
+        """Read delay counts in request group order, or None when no counts were supplied."""
+        case = self._index(case)
+        grid = self._result.delay_within
+        if grid is None or (entries := grid[case]) is None:
+            return None
+        return tuple(
+            entry if isinstance(entry, DelayRefusal) else _delay_group(self._result, bound, case, entry)
+            for bound, entry in zip(self._request.delay_bounds, entries, strict=True)
+        )
+
+    def _index(self, case: SupportsIndex) -> int:
+        index = case_index(case)
+        if not 0 <= index < len(self._result.status):
+            raise ValueError(f"no case {index}")
+        return index
+
+    def _position(self, case: SupportsIndex) -> int:
+        case = self._index(case)
+        if failure := self.failure(case):
+            raise ValueError(failure.message)
+        return case
+
+    def _amounts(self, counts: _Counts | Sequence[int]) -> list[Exact]:
+        return [_whole_amount(int(count) * self._q) for count in counts]
+
+    @property
+    def scopes(self) -> tuple[ScopeKey, ...]:
+        """Forwarding scopes in typed address order."""
+        return tuple(sorted(_scope_keys(self._request), key=lambda key: (key[0], address_order(key[1]))))
+
+    @property
+    def scope_of(self) -> tuple[int, ...]:
+        """Position in scopes of each demand's forwarding."""
+        positions = {key: i for i, key in enumerate(self.scopes)}
+        keys = _scope_keys(self._request)
+        return tuple(positions[keys[i]] for i in self._request.demands.forwarding)
+
+    def _scope_index(self, scope: ScopeKey) -> int:
+        try:
+            return self.scopes.index(scope)
+        except ValueError as error:
+            raise ValueError(f"no forwarding scope {scope!r}") from error
+
+    @overload
+    def value(
+        self,
+        name: Literal["scale"],
+        case: SupportsIndex,
+        *,
+        as_float: Literal[False] = False,
+        scope: None = None,
+    ) -> Exact | None: ...
+
+    @overload
+    def value(
+        self, name: Literal["scale"], case: SupportsIndex, *, as_float: Literal[True], scope: None = None
+    ) -> float | None: ...
+
+    @overload
+    def value(
+        self,
+        name: _TrafficQuantity,
+        case: SupportsIndex,
+        *,
+        as_float: Literal[False] = False,
+        scope: None = None,
+    ) -> list[Exact]: ...
+
+    @overload
+    def value(
+        self, name: _TrafficQuantity, case: SupportsIndex, *, as_float: Literal[True], scope: None = None
+    ) -> list[float]: ...
+
+    @overload
+    def value(
+        self, name: _TrafficQuantity, case: SupportsIndex, *, as_float: bool, scope: None = None
+    ) -> list[Exact] | list[float]: ...
+
+    @overload
+    def value(
+        self, name: _TrafficQuantity, case: SupportsIndex, *, as_float: bool = False, scope: ScopeKey
+    ) -> Exact | float: ...
+
+    @overload
+    def value(
+        self, name: str, case: SupportsIndex, *, as_float: bool = False, scope: ScopeKey | None = None
+    ) -> list[Exact] | list[float] | Exact | float | None: ...
+
+    def value(
+        self,
+        name: str,
+        case: SupportsIndex,
+        *,
+        as_float: bool = False,
+        scope: ScopeKey | None = None,
+    ) -> list[Exact] | list[float] | Exact | float | None:
+        """Read a case's dimensionless scale or its quantities in the model's rate unit."""
+        if name == "scale":
+            factors = self._result.scale
+            if factors is None:
+                raise ValueError("this study did not search for a scale")
+            if scope is not None:
+                raise ValueError("a scale factor has no forwarding scope")
+            factor = factors[self._index(case)]
+            return float(factor) if as_float and factor is not None else factor
+        if name in _REPLAY_AMOUNTS and (replayed := self._result.replay) is not None:
+            case = self._position(case)
+            replayed[case].check_quantity(name)
+            values = self._amounts(replayed[case].demand[name])
+        else:
+            if name in _AMOUNTS:
+                units = cast(_Counts, getattr(self._result, name))
+            elif name == "flow" and self._result.flow is not None:
+                units = self._result.flow
+            else:
+                raise ValueError(f"no quantity {name!r}")
+            values = self._amounts(units[self._position(case)])
+        if scope is not None:
+            if name == "flow":
+                raise ValueError("capacity pairs have no forwarding scope")
+            wanted = self._scope_index(scope)
+            value = sum(v for v, i in zip(values, self.scope_of, strict=True) if i == wanted)
+            return float(value) if as_float else value
+        return [float(value) for value in values] if as_float else values
+
+    @property
+    def leaves(self) -> tuple[Leaf, ...]:
+        """Identify every resolved delivery leaf in request-tree order."""
+        return self._request.leaves
+
+    def leaf_value(self, name: str, case: SupportsIndex) -> list[Exact]:
+        """Read each resolved placement leaf's quantity in the model's rate unit."""
+        case = self._position(case)
+        if self._request.type != "placement":
+            raise ValueError("leaf quantities require a placement")
+        if (replayed := self._result.replay) is not None:
+            replayed[case].check_quantity(name, (leaf.demand for leaf in self.leaves))
+        counts = self._result.leaf_amounts
+        if name not in counts:
+            raise ValueError(f"no quantity {name!r}")
+        return self._amounts(counts[name][case])
+
+    def delivery(self, case: SupportsIndex) -> tuple[Delivery, ...]:
+        """Read the delivery rows of a placement, each with its case context."""
+        case = self._position(case)
+        if self._request.type != "placement":
+            raise ValueError("delivery leaves require a placement")
+        replayed = self._result.replay[case] if self._result.replay is not None else None
+        quantities = {name: values[case] for name, values in self._result.leaf_amounts.items()}
+
+        context = self.context(case)
+        demands = self._request.model.demands.addresses
+        return tuple(
+            Delivery(
+                context,
+                leaf,
+                demands[int(self._request.demands.rows[leaf.demand])],
+                self._q,
+                self._request.network.units.rate,
+                MappingProxyType(
+                    {
+                        name: int(values[pos])
+                        for name, values in quantities.items()
+                        if name not in ("admitted", "unadmitted")
+                        or replayed is not None
+                        and replayed.admission[leaf.demand] == "controlled"
+                    }
+                ),
+            )
+            for pos, leaf in enumerate(self.leaves)
+        )
+
+    def table(self, case: SupportsIndex) -> str:
+        """Name the recorded table used for this case."""
+        case = self._index(case)
+        if not self._result.tables:
+            raise ValueError("Select a table replay to read a recorded table")
+        return self._result.tables[case].name
+
+    def account(self, name: str) -> list[Exact]:
+        """Read the declared, resolved or discarded rate per demand."""
+        if name not in ("declared", "resolved", "discarded"):
+            raise ValueError(f"no demand account {name!r}")
+        values = cast(tuple[Number, ...], getattr(self._result, name))
+        return [_whole_amount(exact_number(amount)) for amount in values]
+
+    @property
+    def discard_reasons(self) -> tuple[str | None, ...]:
+        """Return the reason for discarding each demand, if any."""
+        return self._result.discard_reason
+
+    @property
+    def pairs(self) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
+        """Return source and target address groups in pair order."""
+        return self._result.pairs
+
+    @overload
+    def output(
+        self, name: Literal["min_cut"], case: SupportsIndex
+    ) -> tuple[OutputRow[MinCut], ...] | ForwardingFailure | None: ...
+
+    @overload
+    def output(
+        self, name: Literal["delay_distribution"], case: SupportsIndex
+    ) -> tuple[OutputRow[DeliveredByPathDelay], ...] | ForwardingFailure | None: ...
+
+    @overload
+    def output(
+        self, name: Literal["plan"], case: SupportsIndex
+    ) -> tuple[OutputRow[TunnelPlan], ...] | ForwardingFailure | None: ...
+
+    @overload
+    def output(
+        self, name: Literal["by_tunnel"], case: SupportsIndex
+    ) -> tuple[OutputRow[tuple[TunnelFlow, ...]], ...] | ForwardingFailure | None: ...
+
+    @overload
+    def output(
+        self, name: Literal["by_source"], case: SupportsIndex
+    ) -> tuple[OutputRow[tuple[TunnelSource, ...]], ...] | ForwardingFailure | None: ...
+
+    @overload
+    def output(
+        self, name: Literal["drops_by_edge"], case: SupportsIndex
+    ) -> tuple[OutputRow[EdgeDrops], ...] | ForwardingFailure | None: ...
+
+    @overload
+    def output(self, name: str, case: SupportsIndex) -> OutputValue: ...
+
+    def output(self, name: str, case: SupportsIndex) -> OutputValue:
+        """Read one optional output for a case."""
+        case = self._index(case)
+        if name not in OUTPUT_NAMES:
+            raise ValueError(f"no output {name!r}")
+        outputs = self._result.case_outputs
+        return None if outputs is None else outputs.read(name, case)
+
+    def loads(
+        self,
+        case: SupportsIndex,
+        rows: RowsLike,
+        *,
+        pair: int | None = None,
+        scope: ScopeKey | None = None,
+        basis: LoadBasis = "traffic",
+    ) -> list[dict[int, Exact]]:
+        """Read a sending-node map for each requested wire, in the caller's order."""
+        _load_basis(basis)
+        case = self._position(case)
+        network = self._request.network
+        link_rows = network.link_rows
+        indices = tuple(row_positions(rows, len(self._request.model.links), "loads"))
+        selected = [bisect_left(link_rows, row) for row in indices]
+        missing = [
+            int(row)
+            for row, i in zip(indices, selected, strict=True)
+            if i >= len(link_rows) or link_rows[i] != row
+        ]
+        if missing:
+            raise ValueError(f"rows do not name forwarding links: {missing}")
+        if self._request.type == "placement":
+            if pair is not None:
+                raise ValueError("Read placement wire loads by forwarding scope, not by pair")
+            left, right = self._result.scope_from_a, self._result.scope_from_b
+            if left is None or right is None:
+                raise ValueError(f"question {self._request.question!r} kept no public loads")
+            if scope is None:
+                a = self._amounts(left[case][:, selected].sum(axis=0, dtype=object))
+                b = self._amounts(right[case][:, selected].sum(axis=0, dtype=object))
+            else:
+                self._scope_index(scope)
+                i = self._result.load_scopes.index(scope)
+                a = self._amounts(left[case, i, selected])
+                b = self._amounts(right[case, i, selected])
+        else:
+            if scope is not None:
+                raise ValueError("capacity pairs have no forwarding scope")
+            left, right = self._result.from_a, self._result.from_b
+            if left is None or right is None:
+                raise ValueError(f"question {self._request.question!r} kept no public loads")
+            if self.pairs:
+                if pair is None and len(self.pairs) == 1:
+                    pair = 0
+                if pair is None or not 0 <= pair < len(self.pairs):
+                    raise ValueError("select a pair by its index in study.pairs")
+                a = self._amounts(left[case, pair, selected])
+                b = self._amounts(right[case, pair, selected])
+            else:
+                if pair is not None:
+                    raise ValueError("this study has no pairs")
+                a = self._amounts(left[case, selected])
+                b = self._amounts(right[case, selected])
+        return [
+            {int(network.a[i]): first, int(network.b[i]): second}
+            for i, first, second in zip(selected, a, b, strict=True)
+        ]
+
+    def loaded(
+        self, case: SupportsIndex, *, basis: LoadBasis = "traffic"
+    ) -> list[tuple[int, int, Exact, Exact]]:
+        """Read a replay's directed wire loads, largest first."""
+        _load_basis(basis)
+        if self._result.replay is None:
+            raise ValueError("ordered directed loads require a table replay")
+        network = self._request.network
+        case = self._position(case)
+        from_a, from_b = self._result.from_a, self._result.from_b
+        assert from_a is not None and from_b is not None
+        left, right = from_a[case], from_b[case]
+        loaded = [
+            (
+                int(network.link_rows[i]),
+                int(node),
+                _whole_amount(int(counts[i]) * self._q),
+                model_number(capacity.value_at(i)),
+            )
+            for counts, ends, capacity in (
+                (left, network.a, network.capacity.from_a),
+                (right, network.b, network.capacity.from_b),
+            )
+            for i in map(int, counts.nonzero()[0])
+            for node in (ends[i],)
+        ]
+        return sorted(loaded, key=lambda entry: (-entry[2], entry[0], entry[1]))
+
+    def load_rows(
+        self,
+        case: SupportsIndex,
+        rows: RowsLike,
+        *,
+        scope: ScopeKey | None = None,
+        basis: LoadBasis = "traffic",
+    ) -> tuple[Load, ...]:
+        """Read placement loads with canonical link, sending and receiving addresses."""
+        if self._request.type != "placement":
+            raise ValueError("scope load rows require a placement")
+        selected = tuple(row_positions(rows, len(self._request.model.links), "load_rows"))
+        if len(set(selected)) != len(selected):
+            raise ValueError("load rows require distinct forwarding link rows")
+        loads = self.loads(case, selected, scope=scope, basis=basis)
+        context = self.context(case)
+        model = self._request.model
+        unit = self._request.network.units.rate
+        return tuple(
+            Load(
+                context,
+                scope if scope is not None else "placement",
+                model.links.addresses[link],
+                model.nodes.addresses[a],
+                model.nodes.addresses[b],
+                load,
+                unit,
+            )
+            for link, pair in zip(selected, loads, strict=True)
+            for a, b in (tuple(pair), tuple(reversed(pair)))
+            for load in (pair[a],)
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Fullest:
+    """The fullest direction in a case, with load and capacity in units of q."""
+
+    edge: tuple[int, int]
+    load: int
+    capacity: int
+
+
+@dataclass(frozen=True, slots=True)
+class Violation:
+    """One failed limit in one study case."""
+
+    state: tuple[TaskIdentity, ...]
+    study: str | None
+    case: int
+    bound: Literal["max_loss", "max_utilization", "max_delay"]
+    demands: str | None
+    edge: tuple[int, int] | None
+    value: Exact
+    limit: Exact
+    context: CaseContext = dataclass_field(kw_only=True)
+
+
+class BoundRefused(Refused):
+    """No verdict was established. The studies are observations, not verdicts."""
+
+    def __init__(
+        self,
+        refusals: Sequence[Refusal],
+        studies: tuple[Study, ...],
+        cases: tuple[tuple[int, int], ...] = (),
+    ) -> None:
+        super().__init__(refusals)
+        self.studies = studies
+        self.cases = cases
+
+    def __reduce__(self) -> tuple[type[Self], tuple[object, ...], dict[str, object]]:
+        return (
+            type(self),
+            (self.refusals, ()),
+            {key: value for key, value in self.__dict__.items() if key not in {"studies", "cases"}},
+        )
+
+
+_StudyT = TypeVar("_StudyT", bound=Study | TimeStudy, covariant=True)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Answer(Generic[_StudyT]):
+    """The result attached to its model and request, with verdict and provenance where applicable."""
+
+    question: str
+    rate_unit: str
+    q: Fraction
+    studies: tuple[_StudyT, ...]
+    verdict: Literal["held", "violated"] | None
+    violating: tuple[Violation, ...]
+    scalar: Exact | None = None
+    native: object = None
+    producer: str | None = None
+    table: str | None = None
+    view_digest: str = dataclass_field(kw_only=True)
+    document_digest: str = dataclass_field(kw_only=True)
+    load_basis: Literal["traffic"] = dataclass_field(init=False, default="traffic")
+    request: Request | None = dataclass_field(default=None, kw_only=True, repr=False)
+    evidence: StaticEvidence | None = dataclass_field(default=None, kw_only=True)
+
+
+def _load_basis(basis: LoadBasis) -> None:
+    if basis == "wire":
+        raise refuse(
+            "missing-fact",
+            "Reading wire load needs packet and overhead facts. Read loads in the model's traffic units.",
+        )
+    if basis != "traffic":
+        raise ValueError(f"no load basis {basis!r}")
+
+
+def _places(model: Model, ids: Iterable[SupportsIndex]) -> tuple[Place, ...]:
+    return tuple(model.place(i) for i in map(operator.index, ids) if i >= 0)
+
+
+def _exact_column(column: NumericColumn) -> NumericColumn:
+    if (column.path != NumberPath.BINARY64).all():
+        return column
+    exact = numbers(
+        [
+            model_number(column.value_at(i)) if column.state[i] == State.STATED else 0
+            for i in range(len(column.state))
+        ],
+        column.place,
+    )
+    return replace(exact, state=column.state)
+
+
+def resolved_network(model: Model) -> RequestNetwork:
+    """Return the model's resolved forwarding network without asking a question."""
+    links, nodes = model.links, model.nodes
+    forwards = cast(FlagColumn, links.column("forwards")).values
+    rows = immutable(forwards.nonzero()[0], np.int64)
+    effective = links.get_effective("capacity")
+    capacity = cast(LinkColumn, links.column("capacity") if effective is None else effective.value)
+    a = cast(ReferenceColumn, links.column("end_a")).targets
+    b = cast(ReferenceColumn, links.column("end_b")).targets
+    leaves = immutable(cast(FlagColumn, nodes.column("is_leaf")).values.nonzero()[0], np.int64)
+    metric = cast(LinkColumn, links.effective("metric").value)
+
+    def split(column: LinkColumn) -> DirectionalColumns:
+        if isinstance(column, NumericColumn):
+            shared = _exact_column(column.take(rows))
+            return DirectionalColumns(shared, shared)
+        ends = nodes.addresses
+        left: list[Number] = []
+        right: list[Number] = []
+        for row in map(int, rows):
+            first, second = sending_pair(column.value_at(row), (ends[int(a[row])], ends[int(b[row])]))
+            left.append(model_number(first))
+            right.append(model_number(second))
+        marks = immutable(column.place[rows], np.int64)
+        return DirectionalColumns(numbers(left, marks), numbers(right, marks))
+
+    rate, resolution, precision, time = (
+        model.units.rate,
+        model.units.resolution,
+        model.units.precision,
+        model.units.time,
+    )
+    repair = nodes.get_column("local_repair")
+    switchover = nodes.get_column("switchover")
+    return RequestNetwork(
+        rows,
+        immutable(a[rows], np.int64),
+        immutable(b[rows], np.int64),
+        split(capacity),
+        split(metric),
+        leaves,
+        RequestUnits(
+            cast(str, rate.value) if isinstance(rate, Stated) else "Gb/s",
+            exact_number(cast(Number, resolution.value))
+            if isinstance(resolution, Stated) and resolution.value != "auto"
+            else "auto",
+            model_number(cast(Number, precision.value))
+            if isinstance(precision, Stated)
+            else Fraction(1, 1000),
+            cast(Literal["s", "ms"], time.value) if isinstance(time, Stated) else "s",
+        ),
+        routing_domains(model),
+        model,
+        tuple(
+            bool(repair.value_at(row)) if repair.state[row] == State.STATED else None
+            for row in range(len(nodes))
+        )
+        if repair is not None
+        else (None,) * len(nodes),
+        tuple(
+            bool(switchover.value_at(row)) if switchover.state[row] == State.STATED else None
+            for row in range(len(nodes))
+        )
+        if switchover is not None
+        else (None,) * len(nodes),
+    )
+
+
+def case_capacities(
+    request: Request, circuits: Sequence[tuple[int, int, int]]
+) -> dict[int, Amount | tuple[Amount, Amount]]:
+    """Effective capacities of the forwarding wires with fewer live circuits."""
+    links = request.model.links
+    network = request.network
+    remaining: dict[int, Amount | tuple[Amount, Amount]] = {}
+    losses: dict[int, int] = {}
+    for row, _, down in circuits:
+        losses[row] = losses.get(row, 0) + down
+    for row, down in losses.items():
+        index = bisect_left(network.link_rows, row)
+        if index == len(network.link_rows) or network.link_rows[index] != row:
+            continue
+        total = sum(item.count for item in links.circuit_carriers(row))
+        a = model_number(network.capacity.from_a.value_at(index))
+        b = model_number(network.capacity.from_b.value_at(index))
+        share = Fraction(total - down, total)
+        remaining[row] = share * a if a == b else (share * a, share * b)
+    return remaining
+
+
+def _check_written(
+    model: Model,
+    table: Table,
+    rows: _Units,
+    role: str,
+    label: str,
+) -> None:
+    allowed = frozenset(names(mapping(ASK[role])["consumed"]))
+    ignored = derived(table.kind)
+    collisions = table._written_collisions  # pyright: ignore[reportPrivateUsage]
+    columns = table._columns  # pyright: ignore[reportPrivateUsage]
+    for field, column in {**columns, **collisions}.items():
+        is_tag = "attrs" in allowed and field_steps(field)[0] == "attrs"
+        if field in collisions or (field not in ignored | allowed and not is_tag):
+            stated = rows[column.state[rows] == State.STATED]
+            if len(stated):
+                row = int(stated[0])
+                name = table.address([row])[0]
+
+                raise refuse(
+                    "missing-rule",
+                    f"{label} {name!r} writes {field}, which no rule of this question reads: remove it",
+                    *_places(model, [column.place[row]]),
+                    elements=(name,),
+                    missing_rule=f"{label} {name!r} writes {field}, which no rule of this question reads",
+                )
+
+
+def _request_values(column: ValueColumn, rows: _Units, default: object) -> tuple[object, ...]:
+    codes = column.codes[rows]
+    if not (codes >= 0).any():
+        return (default,) * len(rows)
+    distinct, inverse = np.unique(codes, return_inverse=True)  # pyright: ignore[reportUnknownMemberType]
+    values = np.asarray([default if code < 0 else column.pool[int(code)] for code in distinct], dtype=object)
+    return tuple(values[inverse].tolist())
+
+
+_Exclusion = tuple[Place, ActionTargets]
+_NO_EXCLUSION = ActionTargets()
+
+
+def _exclusion_entries(targets: CaptureTargets, entry: Entry | None) -> tuple[_Exclusion, ...]:
+    return (
+        () if entry is None else tuple((part.place, targets.action(part)) for part in (entry, *entry.others))
+    )
+
+
+def _check_excluded_end(
+    model: Model, kind: str, name: str, ends: Iterable[int], contributions: Sequence[_Exclusion]
+) -> None:
+    barred = {node for _, targets in contributions for node in targets.nodes}
+    for node in ends:
+        if node in barred:
+            end = model.nodes.addresses[node]
+            raise refuse(
+                "rule-refused",
+                f"{kind} {name!r} excludes its own end {end!r}. Exclude only nodes outside its ends",
+                *dict.fromkeys(place for place, targets in contributions if node in targets.nodes),
+                elements=(name, end),
+            )
+
+
+def _demand_exclusions(
+    model: Model, demands: RequestDemands, column: ValueColumn, parent: _Units
+) -> tuple[ActionTargets, ...]:
+    targets = CaptureTargets.for_model(model)
+    resolved: dict[int, tuple[_Exclusion, ...]] = {}
+
+    def contributions(row: int) -> Iterator[_Exclusion]:
+        while row >= 0:
+            if row not in resolved:
+                resolved[row] = _exclusion_entries(targets, placed_entry(column, row))
+            yield from resolved[row]
+            row = int(parent[row])
+
+    result: list[ActionTargets] = []
+    for index, row in enumerate(map(int, demands.rows)):
+        written = tuple(contributions(row))
+        value = targets.combine(target for _, target in written) if written else _NO_EXCLUSION
+        if value.nodes:
+            _check_excluded_end(
+                model,
+                "Demand",
+                model.demands.addresses[row],
+                demand_end_rows(demands, index, model.nodes.addresses),
+                written,
+            )
+        result.append(value)
+    return tuple(result)
+
+
+def _demands(model: Model, rows: _Units) -> tuple[RequestDemands, bool]:
+    table = model.demands
+    parent = cast(ReferenceColumn, table.column("holder")).targets
+    owners = rows
+    current = rows
+    while len(current):
+        current = parent[current]
+        current = np.unique(current[current >= 0])  # pyright: ignore[reportUnknownMemberType]
+        owners = np.union1d(owners, current)  # pyright: ignore[reportUnknownMemberType]
+    _check_written(model, table, rows, "leaf", "demand")
+    sets = np.setdiff1d(owners, rows)  # pyright: ignore[reportUnknownMemberType]
+    _check_written(model, table, sets, "set", "demand set")
+    effective_priority = table.effective("priority")
+    has_priority = effective_priority.source[rows] >= 0
+    joint = names(ASK["joint"])
+    if "priority_stated_for_all_or_none" in joint and has_priority.any() and not has_priority.all():
+        unstated = rows[~has_priority]
+        record = cast(NumericColumn, table.column("place")).ints
+        raise Refused(
+            tuple(
+                Refusal(
+                    "rule-refused",
+                    f"demand {address!r}: write priority on this demand or its set "
+                    "when another demand states it",
+                    (model.place(int(record[row])),),
+                    (address,),
+                )
+                for row, address in zip(unstated, table.address(unstated), strict=True)
+            )
+        )
+    priority = cast(NumericColumn, effective_priority.value)
+    if has_priority.any():
+        if (priority.path[rows] == NumberPath.INT64).all():
+            rows = rows[priority.ints[rows].argsort(kind="stable")]  # pyright: ignore[reportUnknownMemberType]
+        else:
+            selected = cast(list[int], rows.tolist())
+            rows = np.asarray(sorted(selected, key=priority.value_at), dtype=np.int64)
+    rows = immutable(rows, np.int64)
+    request_priority = (
+        priority.take(rows)
+        if has_priority.any()
+        else integers(constant(0, len(rows), np.int64), constant(-1, len(rows), np.int64))
+    )
+    scale = cast(NumericColumn, table.effective("scale").value)
+    source_labels, target_labels = model._demand_labels  # pyright: ignore[reportPrivateUsage]
+    absent = Absent()
+    ungrouped = (None,) * len(rows)
+    demands = RequestDemands(
+        rows,
+        table.relation("source").take(rows),
+        table.relation("destination").take(rows),
+        _exact_column(cast(NumericColumn, table.column("rate")).take(rows)),
+        request_priority,
+        _request_values(cast(ValueColumn, table.column("mode")), rows, absent),
+        _request_values(cast(ValueColumn, table.column("group_mode")), rows, absent),
+        (),
+        tuple(model_number(scale.value_at(int(row))) for row in rows)
+        if len(scale.exact)
+        else (1,) * len(rows),
+        (_NO_EXCLUSION,) * len(rows),
+        tuple(source_labels.get(int(row)) for row in rows) if source_labels else ungrouped,
+        tuple(target_labels.get(int(row)) for row in rows) if target_labels else ungrouped,
+    )
+    exclusion = cast(ValueColumn, table.column("exclude"))
+    if (exclusion.state[owners] == State.STATED).any():
+        return replace(demands, exclude=_demand_exclusions(model, demands, exclusion, parent)), True
+    return demands, False
+
+
+def _check_exclusion_forwarding(
+    model: Model,
+    demands: RequestDemands,
+    models: tuple[ForwardingModel, ...],
+    question_type: str,
+    computes: bool,
+) -> None:
+    for demand, index, excluded in zip(demands.rows, demands.forwarding, demands.exclude, strict=True):
+        if excluded == _NO_EXCLUSION:
+            continue
+        name = model.demands.addresses[int(demand)]
+        if question_type == "loss_over_time":
+            raise refuse(
+                "release-1",
+                f"Time questions cannot use exclude on demand {name!r}",
+                _record_place(model, model.demands, int(demand)),
+                elements=(name,),
+            )
+        if computes and models[index].wcmp_controller is not None:
+            raise refuse(
+                "release-1",
+                f"Computed wcmp_controller cannot use exclude on demand {name!r}",
+                models[index].place(("routing",)),
+                elements=(name,),
+            )
+
+
+def _record_place(model: Model, table: Table, row: int) -> Place:
+    return model.place(int(cast(NumericColumn, table.column("place")).ints[row]))
+
+
+def _study_place(model: Model, name: str) -> Place:
+    table = model.failures
+    row = int(table.rows((name,))[0])
+    for field in ("any", "probability"):
+        column = table.column(field)
+        if column.state[row] == State.STATED:
+            return model.place(int(column.place[row]))
+    return _record_place(model, table, row)
+
+
+def _study_places(model: Model, study: StudyPlan) -> tuple[Place, ...]:
+    written = _study_place(model, study.name)
+    # A replacement can also enlarge the pool rather than change the pick
+    # size. Use the actual declarations of the selected rows for this check.
+    counts = tuple(
+        place
+        for place, _, _, overridden in model._named_reads  # pyright: ignore[reportPrivateUsage]
+        if overridden and place.key_path and place.key_path[-1] == "count"
+    )
+    if not counts:
+        return (written,)
+    tables = model.tables()
+    pool_places = {
+        model.place(int(code))
+        for mode in study.modes
+        if mode.weight > 0
+        for item in mode.sets
+        for code in np.unique(  # pyright: ignore[reportUnknownMemberType]
+            tables[item.pick.kind].column("address").place[item.pick.pool]
+        )
+        if code >= 0
+    }
+    return (
+        written,
+        *(
+            place
+            for place in counts
+            if any(
+                place.source == origin.source
+                and origin.key_path[: len(place.key_path) - 1] == place.key_path[:-1]
+                for origin in pool_places
+            )
+        ),
+    )
+
+
+def _dependency(questions: Table, row: int, field: str) -> int | None:
+    name = question_reference(questions, row, field)
+    if name is None:
+        return None
+    referred = resolve_question(questions, row, name)
+    assert referred is not None
+    return referred
+
+
+def question_dependencies(model: Model) -> Mapping[str, tuple[str, ...]]:
+    """Return each question leaf's direct references by canonical address."""
+    table = model.questions
+    groups = table.column("is_group")
+    return MappingProxyType(
+        {
+            name: tuple(
+                dict.fromkeys(
+                    table.addresses[referred]
+                    for field in ("scale", "forwarding")
+                    if (referred := _dependency(table, row, field)) is not None
+                )
+            )
+            for row, name in enumerate(table.addresses)
+            if not groups.value_at(row)
+        }
+    )
+
+
+def question_order(model: Model, names: Iterable[str] = ()) -> tuple[str, ...]:
+    """Order selected questions and the answers they need by ready address."""
+    table = model.questions
+    selected = (names,) if isinstance(names, str) else tuple(names)
+    groups = table.column("is_group")
+    pending = (
+        [_question_row(model, name) for name in selected]
+        if selected
+        else [row for row in range(len(table)) if not groups.value_at(row)]
+    )
+    needed: dict[int, int] = {}
+    readers: dict[int, list[int]] = {}
+    while pending:
+        question = pending.pop()
+        if question in needed:
+            continue
+        own_scale = _dependency(table, question, "scale")
+        producer = _dependency(table, question, "forwarding")
+        producer_scale = None if producer is None else _dependency(table, producer, "scale")
+        prerequisites = {row for row in (own_scale, producer_scale) if row is not None}
+        needed[question] = len(prerequisites)
+        pending.extend(prerequisites)
+        for prerequisite in prerequisites:
+            readers.setdefault(prerequisite, []).append(question)
+
+    ready = [(address_order(table.addresses[row]), row) for row, count in needed.items() if not count]
+    heapify(ready)
+    ordered: list[str] = []
+    while ready:
+        _, question = heappop(ready)
+        ordered.append(table.addresses[question])
+        for reader in readers.get(question, ()):
+            needed[reader] -= 1
+            if not needed[reader]:
+                heappush(ready, (address_order(table.addresses[reader]), reader))
+    # Answer edges end at searches, which cannot read another question.
+    assert len(ordered) == len(needed)
+    return tuple(ordered)
+
+
+def _question_scale(
+    model: Model, row: int, answers: Mapping[str, Answer[Study | TimeStudy]] | None
+) -> tuple[Exact, tuple[str, ...], Fraction | None]:
+    questions = model.questions
+    raw = written_field(questions, row, "scale")
+    dependency = _dependency(questions, row, "scale")
+    if dependency is None:
+        return (model_number(raw) if isinstance(raw, int | float | Fraction) else 1), (), None
+    name = questions.addresses[dependency]
+    if answers is None or name not in answers:
+        raise MissingInput((name,))
+    prior = answers[name]
+    if prior.question != name or prior.scalar is None:
+        raise refuse(
+            "invalid-question",
+            f"Give a max_scale answer with a feasible scale for {name!r}",
+            model.place(int(questions.column("scale").place[row])),
+            elements=(name,),
+        )
+    if type(prior.q) not in (int, Fraction) or prior.q <= 0:
+        raise refuse(
+            "range",
+            f"Give a max_scale answer with a positive exact quantum for {name!r}",
+            model.place(int(questions.column("scale").place[row])),
+            elements=(name,),
+        )
+    # The answer must search the grid the question states now: another step or bound finds another factor.
+    grid = _scale_grid(model, dependency, _record_place(model, questions, dependency))
+    searched = None if prior.request is None else (prior.request.scale_resolution, prior.request.scale_up_to)
+    if searched != grid:
+        found = "no request" if searched is None else _grid_text(*searched)
+        raise refuse(
+            "invalid-question",
+            f"The answer given for {name!r} searched {found}; {name!r} states {_grid_text(*grid)}. "
+            f"Ask {name!r} again",
+            model.place(int(questions.column("scale").place[row])),
+            elements=(name,),
+        )
+    return prior.scalar, (name,), Fraction(prior.q)
+
+
+def _grid_text(resolution: Exact | None, up_to: Exact | None) -> str:
+    return f"resolution {resolution}" + ("" if up_to is None else f" up to {up_to}")
+
+
+def _question_row(model: Model, name: object) -> int:
+    if not isinstance(name, str):
+        raise refuse("invalid-question", "question names are addresses (text)")
+    table = model.questions
+    selected = table.rows((name,))
+    if len(selected) != 1:
+        places = model._file_places(_record_place(model, table, int(row)) for row in selected)  # pyright: ignore[reportPrivateUsage]
+        raise refuse(
+            "invalid-question",
+            f"question address {name!r} must name one row",
+            elements=(name,),
+            file_context=places,
+        )
+    row = int(selected[0])
+    if table.column("is_group").value_at(row):
+        question = table.addresses[row]
+        raise refuse(
+            "invalid-question",
+            f"ask each question that {question!r} holds",
+            _record_place(model, table, row),
+            elements=(question,),
+        )
+    return row
+
+
+def ask(
+    model: Model,
+    name: object,
+    *,
+    answers: Mapping[str, Answer[Study | TimeStudy]] | None = None,
+    results: Results | Sequence[Results] | None = None,
+    base: EffectiveTimeCase | None = None,
+) -> Request:
+    """Build an engine-independent request for a question.
+
+    `base` asks a static question on a time run's state.
+    """
+    asked = name
+    try:
+        model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
+        offered = (results,) if isinstance(results, Results) else tuple(results or ())
+        if not isinstance(name, str):
+            raise refuse("invalid-question", "Use ask(model, name) for a question with a bound")
+        row = _question_row(model, name)
+        asked = model.questions.addresses[row]
+        _check_base(model, row, base)
+        return _question_request(model, row, answers, offered, base=base)
+    except Refused as error:
+        reported = model._report_named_refusals(error)  # pyright: ignore[reportPrivateUsage]
+        # Gate evidence reads which question was asked, and whether on a base, from the refusal.
+        reported.context.origin = (asked, base is not None) if isinstance(asked, str) else None
+        if reported is error:
+            raise
+        raise reported from error
+
+
+def _check_base(model: Model, row: int, base: object) -> None:
+    if base is None:
+        return
+    if not isinstance(base, EffectiveTimeCase):
+        raise refuse("type", "ask: base must be an EffectiveTimeCase from TimeCaseResolver.resolve")
+    # Rows are positions in one model: check whose they are before reading them.
+    here = _record_place(model, model.questions, row)
+    empty = not base.causes and base == EffectiveTimeCase(CaseRows(), PlanState())
+    if not empty and base.model != model_identity(model):
+        raise refuse(
+            "invalid-question",
+            "ask: the base was not resolved on this model; build it with TimeCaseResolver(model).resolve",
+            here,
+        )
+    try:
+        resolved = TimeCaseResolver(model).resolve(
+            base.causes, tasks=base.tasks, mitigations=base.mitigations
+        )
+    except ValueError as error:
+        raise refuse("invalid-question", f"ask: the base's {error}", here) from None
+    if resolved != base:
+        raise refuse(
+            "invalid-question",
+            "ask: the base's failures or drains differ from the joint resolution of its causes, tasks and "
+            "mitigations; build the base with TimeCaseResolver.resolve",
+        )
+
+
+def _flow_request(model: Model, row: int) -> FlowRequest:
+    ends = read_flow_ends(model.tables(), row, model.place)
+    questions = model.questions
+    question = questions.addresses[row]
+    for end, rows in zip(("source", "destination"), ends.rows, strict=True):
+        if not len(rows):
+            grouping = questions.get_column(f"{end}_group_by")
+            if grouping is not None and grouping.state[row] == State.STATED:
+                guidance = f"select a leaf with a value for {end}.group_by"
+                places = _places(model, (grouping.place[row],))
+            else:
+                guidance = f"select a leaf for {end}"
+                relation = questions.relation(end)
+                code = int(relation.places[row])
+                places = _places(model, relation.pool[code]) if code >= 0 else ()
+            places = model._file_places(places or (_record_place(model, questions, row),))  # pyright: ignore[reportPrivateUsage]
+            raise refuse(
+                "missing-rule",
+                f"question {question!r}: {guidance}",
+                elements=(question,),
+                missing_rule=guidance,
+                file_context=places,
+            )
+    pairs: tuple[_FlowPair, ...] | None = None
+    if ends.grouped is not None:
+        grouped: list[_FlowPair] = []
+        for source, target in ends.branches(model.nodes.addresses):
+            if ends.mode == "pairwise":
+                grouped.extend(((s,), (t,)) for s in source for t in target)
+            else:
+                grouped.append((tuple(source), tuple(target)))
+        pairs = tuple(grouped)
+    exclusion = _NO_EXCLUSION
+    if (entry := placed_entry(cast(ValueColumn, questions.column("exclude")), row)) is not None:
+        targets = CaptureTargets.for_model(model)
+        contributions = _exclusion_entries(targets, entry)
+        exclusion = targets.combine(target for _, target in contributions)
+        if exclusion.nodes:
+            end_rows = (
+                map(int, chain.from_iterable(ends.rows))
+                if pairs is None
+                else (node for pair in pairs for end in pair for node in end)
+            )
+            _check_excluded_end(model, "Question", question, end_rows, contributions)
+    return FlowRequest(*ends.rows, ends.mode, exclusion, pairs)
+
+
+def _question_request(
+    model: Model,
+    row: int,
+    answers: Mapping[str, Answer[Study | TimeStudy]] | None,
+    results: Sequence[Results],
+    *,
+    base: EffectiveTimeCase | None = None,
+) -> Request:
+    table = model.questions
+    question = table.addresses[row]
+    question_type = cast(str, table.column("type").decode((row,))[0])
+    question_place = _record_place(model, table, row)
+
+    def written(key: str) -> RecordValue | None:
+        return written_field(table, row, key)
+
+    iterations = cast(int | None, written("iterations"))
+    seed = cast(int | None, written("seed"))
+    if base is not None:
+        if question_type == "loss_over_time":
+            raise refuse(
+                "invalid-question",
+                f"Question {question!r} is a time question; base applies to a static question",
+                question_place,
+                elements=(question,),
+            )
+        if (conflict := base_conflict(model, row)) is not None:
+            field, at = conflict
+            raise refuse(
+                "invalid-question",
+                f"Question {question!r} writes {field}; a question asked on a base writes no maintenance, "
+                "forwarding.from or scale from another question",
+                at,
+                elements=(question,),
+            )
+
+    demand_relation = table.relation("demands")
+    if question_type != "max_flow" and demand_relation.state[row] == State.ABSENT:
+        raise refuse(
+            "presence",
+            f"question {question!r} must state demands. Write demands: '**' to select every demand",
+            question_place,
+            elements=(question,),
+        )
+    demand_rows = demand_relation.targets_at(row)
+    written_forwarding = written("forwarding")
+    scale, scale_from, scale_q = _question_scale(model, row, answers)
+    scale_question = scale_from[0] if scale_from else None
+    max_loss = _number_bound(written("max_loss"))
+    raw_utilization = written("max_utilization")
+    max_utilization = None if raw_utilization is None else model_number(cast(Number, raw_utilization))
+    scale_resolution, scale_up_to = (
+        _scale_grid(model, row, question_place) if question_type == "max_scale" else (None, None)
+    )
+    bound = None
+    table_case = None
+    domain = None
+    operand = None
+    bindings = None
+    if isinstance(written_forwarding, Mapping) and "table" in written_forwarding:
+        operand = table_operand(model, row)
+        bindings = TableBindings(model, results)
+        if isinstance(operand.value, str):
+            bound = bindings.bind(bindings.read(operand))
+            table_case = bound.capture.down
+        domain = cast(Mapping[str, RecordValue] | None, written_forwarding.get("domain"))
+    network = resolved_network(model)
+    if scale_q is not None:
+        resolution = network.units.resolution
+        if resolution != "auto" and resolution != scale_q:
+            raise refuse(
+                "range",
+                f"Scale answer quantum {scale_q} differs from units.resolution {resolution}",
+                model.place(int(table.column("scale").place[row])),
+                elements=(question, *scale_from),
+            )
+        network = replace(
+            network,
+            units=replace(
+                network.units,
+                resolution=scale_q,
+                _scale_answer=scale_question if resolution == "auto" else None,
+            ),
+        )
+    delay = _number_bound(written("max_delay"))
+    delay_percentile = None
+    if delay is not None and (not isinstance(delay, Mapping) or delay):
+        delay_percentile = _delay_percentile(table, row)
+        network.require_delay()
+    flow = _flow_request(model, row) if question_type == "max_flow" else None
+    demands, has_exclusions = _demands(model, demand_rows)
+    delay_bounds = tuple(DelayBound(*group) for group in _demand_bounds(model, demands.rows, delay))
+    models: tuple[ForwardingModel, ...] = ()
+    if len(demands.rows):
+        models, indices = DemandForwardings(model).resolve(demands.rows, demands.source)
+        demands = replace(demands, forwarding=indices)
+    forwarding: ForwardingModel | BoundTable | InstalledBefore | Mapping[str, RecordValue] | None = None
+    if operand is not None:
+        assert isinstance(written_forwarding, Mapping)
+        forwarding = written_forwarding if bound is None else bound
+    elif flow is not None:
+        forwarding = capacity_forwarding(question_place)
+
+    if (producer := _dependency(table, row, "forwarding")) is not None:
+        producer_name = table.addresses[producer]
+        producer_scale, producer_scale_from, _ = _question_scale(model, producer, answers)
+        if producer_scale != scale:
+            at = model.place(int(table.column("forwarding").place[row]))
+            raise refuse(
+                "invalid-question",
+                f"forwarding.from on {question!r}: {producer_name!r} uses a different scale; "
+                "use the same effective scale",
+                reference_place(table, row, "forwarding", at),
+                elements=(question, producer_name),
+            )
+        scale_from = tuple(dict.fromkeys((*scale_from, *producer_scale_from)))
+        prior_forwarding = written_field(table, producer, "forwarding")
+        captured = None
+        ingress_domain = None
+        if isinstance(prior_forwarding, Mapping):
+            operand_from = table_operand(model, producer)
+            if not isinstance(operand_from.value, str):
+                raise refuse(
+                    "invalid-question", "Use one table for the producing placement", operand_from.place
+                )
+            producer_bindings = TableBindings(model, results)
+            snapshot = producer_bindings.read(operand_from)
+            captured = producer_bindings.bind(snapshot)
+            ingress_domain = cast(Mapping[str, RecordValue] | None, prior_forwarding.get("domain"))
+        forwarding = InstalledBefore(producer_name, models, captured, ingress_domain)
+
+    if has_exclusions:
+        computes = forwarding is None or isinstance(forwarding, InstalledBefore) and forwarding.table is None
+        _check_exclusion_forwarding(model, demands, models, question_type, computes)
+
+    records = model._failure_records  # pyright: ignore[reportPrivateUsage]
+    planned = plans(model.failures, records, "questions", row)
+    timing = time_request(model, row, planned) if question_type == "loss_over_time" else None
+    if timing is not None:
+        if iterations is None:
+            check_ceiling(planned, lambda study: _study_places(model, study))
+        resolver = TimeCaseResolver(model)
+        timed: list[RequestStudy] = []
+        for plan in planned or (None,):
+            cases, runs = time_cases(resolver, timing, plan, iterations, seed)
+            timed.append(
+                RequestStudy(
+                    None if plan is None else plan.name,
+                    "exact" if iterations is None else "drawn",
+                    iterations,
+                    seed,
+                    cases,
+                    time_runs=runs,
+                )
+            )
+        studies = tuple(timed)
+    elif base is not None:
+        studies = _based_studies(model, planned, iterations, seed, base)
+    elif planned:
+        studies = _failure_studies(model, planned, iterations, seed)
+    else:
+        cases = (
+            healthy_cases()
+            if table_case is None
+            else pack_cases((table_case,), ((),), chances=(Fraction(1),))
+        )
+        studies = (RequestStudy(None, "exact", None, None, cases),)
+    maintenance = written("maintenance")
+    column = table.get_column("maintenance")
+    place = question_place if maintenance is None or column is None else model.place(int(column.place[row]))
+    if base is not None:
+        bases = (base.drains,)
+    elif timing is None:
+        bases = plan_states(
+            model, maintenance, question, place, statement=written_entry(table, row, "maintenance")
+        )
+    else:
+        for policy in models:
+            if policy.mesh is not None:
+                raise refuse(
+                    "release-1",
+                    f"Time questions cannot use mesh {policy.mesh!r}",
+                    policy.place(),
+                    elements=(policy.mesh,),
+                )
+        bases = (
+            tuple(cast(PlanState, task.drain) for plan in timing.maintenance for task in plan.tasks)
+            if timing.task_alone
+            else (BASE,)
+        )
+    if maintenance is None and not planned and bound is not None and base is None:
+        bases = (PlanState(exclude=bound.capture.hard, soft=bound.capture.soft),)
+    if (
+        maintenance is not None
+        and iterations is None
+        and any(len(bases) * len(study.cases.causes) > 1_000_000 for study in studies)
+    ):
+        raise refuse(
+            "release-1",
+            f"Question {question!r} takes more than one million maintenance states times "
+            "exact failure cases. Write tighter limits, select each task alone with {plan: {any: 1}}, "
+            "or write iterations and seed for drawn failures",
+            place,
+            elements=(question,),
+        )
+    if maintenance is not None:
+        studies = tuple(replace(study, state=index) for index in range(len(bases)) for study in studies)
+    request = Request(
+        object(),
+        model,
+        question,
+        question_type,
+        "netlab-sim" if timing is not None else "netgraph",
+        network,
+        studies,
+        demands,
+        models,
+        forwarding,
+        bases,
+        scale_from=scale_from,
+        scale=scale,
+        flows=flow,
+        max_loss=max_loss,
+        max_utilization=max_utilization,
+        domain=domain,
+        time=timing,
+        base=base,
+        delay_bounds=delay_bounds,
+        delay_percentile=delay_percentile,
+        scale_resolution=scale_resolution,
+        scale_up_to=scale_up_to,
+    )
+    if question_type in {"placement", "loss_over_time"}:
+        check_pair_ranges(request)
+        if scale_question is not None and any(policy.admission == "none" for policy in models):
+            _check_pooled_scale(request, row, scale_question)
+    if operand is not None:
+        assert bindings is not None
+        # An ingress is refused at the question's forwarding, and a missing row at its table.
+        ingress = model._table_ingress.get(row, ())  # pyright: ignore[reportPrivateUsage]
+        forwarding_place = model.place(int(table.column("forwarding").place[row]))
+        missing_place = operand.place
+        tables = (
+            tuple((bound,) * len(study.cases.causes) for study in studies)
+            if bound is not None
+            else study_tables(bindings, operand, studies, bases)
+        )
+    elif isinstance(forwarding, InstalledBefore) and forwarding.table is not None:
+        assert producer is not None
+        # The producer's table and ingress walk the consumer's cases, refused at the consumer's `from`.
+        at = model.place(int(table.column("forwarding").place[row]))
+        forwarding_place = missing_place = reference_place(table, row, "forwarding", at)
+        ingress = tuple(
+            replace(selection, place=forwarding_place)
+            for selection in model._table_ingress.get(producer, ())  # pyright: ignore[reportPrivateUsage]
+        )
+        tables = tuple((forwarding.table,) * len(study.cases.causes) for study in studies)
+    else:
+        return request
+    captures: dict[str, tuple[TableWalks | None, RecordedOffers | None]] = {}
+    walks: dict[tuple[str, CaseRows, ActionTargets], TableWalks] = {}
+
+    def walk(snapshot: BoundTable, case: CaseRows, hard: ActionTargets) -> TableWalks:
+        key = snapshot.name, case, hard
+        if key not in walks:
+            walks[key] = prepare_walks(
+                request, snapshot, ingress, forwarding_place, missing_place, case, hard
+            )
+        return walks[key]
+
+    def prepare(snapshot: BoundTable, study: RequestStudy, index: int) -> TableReplay:
+        with snapshot.selected():
+            if snapshot.name not in captures:
+                check_table_exclusions(request, snapshot, ingress, forwarding_place)
+                offers = snapshot.offer_entry()
+                captures[snapshot.name] = (
+                    (walk(snapshot, snapshot.capture.down, snapshot.capture.hard), None)
+                    if offers is None
+                    else (None, bind_offers(request, offers))
+                )
+            capture, offers = captures[snapshot.name]
+            hard = bases[study.state].exclude
+            target = walk(snapshot, case_rows(study.cases, index), hard)
+            return TableReplay(snapshot, capture, offers, target)
+
+    return replace(
+        request,
+        replays=tuple(
+            tuple(prepare(snapshot, study, i) for i, snapshot in enumerate(table_rows))
+            for study, table_rows in zip(studies, tables, strict=True)
+        ),
+    )
+
+
+def _failure_studies(
+    model: Model, planned: tuple[StudyPlan, ...], iterations: int | None, seed: int | None
+) -> tuple[RequestStudy, ...]:
+    if iterations is None:
+        check_ceiling(planned, lambda study: _study_places(model, study))
+    consequences = Consequences(model)
+    if iterations is None:
+        return tuple(
+            RequestStudy(plan.name, "exact", None, None, exact_cases(plan, consequences)) for plan in planned
+        )
+    assert seed is not None
+    return tuple(
+        RequestStudy(
+            plan.name,
+            "drawn",
+            iterations,
+            seed,
+            draw_cases(plan, consequences, iterations=iterations, seed=seed),
+        )
+        for plan in planned
+    )
+
+
+def _based_studies(
+    model: Model,
+    planned: tuple[StudyPlan, ...],
+    iterations: int | None,
+    seed: int | None,
+    base: EffectiveTimeCase,
+) -> tuple[RequestStudy, ...]:
+    """Key each study's cases by their causes and resolve each outcome together with the base's faults."""
+    if iterations is None:
+        check_ceiling(planned, lambda study: _study_places(model, study))
+    resolver = TimeCaseResolver(model)
+    studies: list[RequestStudy] = []
+    for plan in planned or (None,):
+        grouped = plan is not None and plan.expand_groups
+        keyed = KeyedCases(
+            resolver._consequences,  # pyright: ignore[reportPrivateUsage]
+            lambda key, grouped=grouped: resolver._on_base(  # pyright: ignore[reportPrivateUsage]
+                base, key, grouped=grouped
+            ),
+        )
+        name = None if plan is None else plan.name
+        if iterations is None:
+            studies.append(RequestStudy(name, "exact", None, None, keyed.exact(plan)))
+            continue
+        assert seed is not None
+        for _ in keyed.draw(plan, iterations, seed):
+            pass
+        studies.append(RequestStudy(name, "drawn", iterations, seed, keyed.drawn()))
+    return tuple(studies)
+
+
+@dataclass(frozen=True, slots=True)
+class GateCoordinates:
+    cases: Mapping[str | None, int]
+    states: tuple[tuple[TaskIdentity, ...], ...]
+    max_loss: Exact | Mapping[str, Exact] | None
+    max_utilization: Exact | None
+    delay_keys: tuple[str | None, ...]
+    delay_percentile: Exact | None
+
+
+def _case_counts(
+    model: Model, planned: tuple[StudyPlan, ...], iterations: int | None, seed: int | None
+) -> dict[str | None, int]:
+    """Count each study's cases as a based ask numbers them: by authored causes, which no base changes.
+
+    No outcome is resolved, so a case that needs a base's faults to resolve, such as a drop of the last
+    carrier, counts as it was measured.
+    """
+    if iterations is None:
+        check_ceiling(planned, lambda study: _study_places(model, study))
+    consequences = Consequences(model)
+    counts: dict[str | None, int] = {}
+    for plan in planned:
+        keyed = KeyedCases(consequences, lambda _: CaseRows())
+        if iterations is None:
+            keyed.exact(plan)
+        else:
+            assert seed is not None
+            for _ in keyed.draw(plan, iterations, seed):
+                pass
+        counts[plan.name] = len(keyed.order)
+    return counts
+
+
+def gate_coordinates(model: Model, question: str) -> GateCoordinates:
+    """Bind the written axes and bounds of a question asked on a base, without resolving a case."""
+    table = model.questions
+    row = _question_row(model, question)
+    records = model._failure_records  # pyright: ignore[reportPrivateUsage]
+    planned = plans(model.failures, records, "questions", row)
+    cases: Mapping[str | None, int] = (
+        _case_counts(
+            model,
+            planned,
+            cast(int | None, written_field(table, row, "iterations")),
+            cast(int | None, written_field(table, row, "seed")),
+        )
+        if planned
+        else {None: 1}
+    )
+    maintenance = written_field(table, row, "maintenance")
+    statement = written_entry(table, row, "maintenance")
+    place = _record_place(model, table, row) if statement is None else statement.place
+    states = plan_states(model, maintenance, question, place, statement=statement)
+    loss = _number_bound(written_field(table, row, "max_loss"))
+    utilization = written_field(table, row, "max_utilization")
+    delay = _number_bound(written_field(table, row, "max_delay"))
+    delay_keys = tuple(delay) if isinstance(delay, Mapping) else (None,) if delay is not None else ()
+    return GateCoordinates(
+        cases,
+        tuple(state.tasks for state in states),
+        loss,
+        None if utilization is None else model_number(cast(Number, utilization)),
+        delay_keys,
+        _delay_percentile(table, row) if delay_keys else None,
+    )
+
+
+def _check_pooled_scale(request: Request, row: int, scale_question: str) -> None:
+    model = request.model
+    for leaf in request.leaves:
+        scope = request.demands.forwarding[leaf.demand]
+        if request.forwarding_models[scope].admission == "none" and (
+            len(leaf.source) > 1 or len(leaf.destination) > 1
+        ):
+            demand = model.demands.addresses[int(request.demands.rows[leaf.demand])]
+            _, name = _scope_keys(request)[scope]
+            raise refuse(
+                "release-1",
+                f"Pooled demand {demand!r} uses admission: none on {name!r} "
+                f"and scale from {scale_question!r}. Write a literal scale or use controlled admission",
+                model.place(int(model.questions.column("scale").place[row])),
+                elements=(demand, name, scale_question),
+            )
+
+
+def _eligible(study: RequestStudy, case: int) -> bool:
+    weight = study.cases.occurrences if study.kind == "drawn" else study.cases.chances
+    return case == 0 or weight is not None and weight[case] > 0
+
+
+def _scale_grid(model: Model, row: int, place: Place) -> tuple[Exact, Exact | None]:
+    """Read the grid of a max_scale answer: the whole multiples of resolution, at most up_to."""
+    table = model.questions
+    question = table.addresses[row]
+    written = written_field(table, row, "resolution")
+    if written is None:
+        raise refuse(
+            "presence",
+            f"question {question!r} must state resolution, the step of its scale factors",
+            place,
+            elements=(question,),
+        )
+    resolution = model_number(cast(Number, written))
+    written = written_field(table, row, "up_to")
+    if written is None:
+        return resolution, None
+    up_to = model_number(cast(Number, written))
+    if (Fraction(up_to) / resolution).denominator != 1:
+        raise refuse(
+            "range",
+            f"question {question!r}: up_to {up_to} is not a whole multiple of resolution {resolution}",
+            model.place(int(table.column("up_to").place[row])),
+            elements=(question,),
+        )
+    return resolution, up_to
+
+
+def check_scale(request: Request, planned: RequestStudy, study: ResultStudy, q: Fraction, label: str) -> None:
+    """Refuse factors off the question's grid and any case whose search does not prove its factor."""
+    if request.type != "max_scale":
+        if study.scale is not None:
+            raise ValueError(f"{label} gives scale factors to a {request.type} question")
+        return
+    resolution, up_to = request.scale_resolution, request.scale_up_to
+    assert resolution is not None
+    if study.scale is None or len(study.scale) != len(study.status):
+        raise ValueError(f"{label}: max_scale must give one factor per case")
+    demands = [
+        (demand_amount(request, i), tree, tree_ends(tree)) for i, tree in enumerate(request.demand_trees)
+    ]
+    for case, factor in enumerate(study.scale):
+        if study.status[case] != "ok":
+            if factor is not None:
+                raise ValueError(f"{label} case {case} has no answer but gives scale {factor!r}")
+            continue
+        demand = CaseDemand(
+            resolution, up_to, q, demands, frozenset(map(int, planned.cases.nodes.targets_at(case)))
+        )
+        if factor is not None:
+            exact = factor
+            if (
+                type(factor) not in (int, Fraction)
+                or exact <= 0
+                or (Fraction(exact) / resolution).denominator != 1
+            ):
+                raise ValueError(
+                    f"{label} case {case}: scale {factor!r} is no positive whole multiple of "
+                    f"resolution {resolution}"
+                )
+            if up_to is not None and exact > up_to:
+                raise ValueError(f"{label} case {case}: scale {factor} is above up_to {up_to}")
+        evidence = None if study.evidence is None else study.evidence[case]
+        if evidence is None or evidence.search is None:
+            raise ValueError(
+                f"{label} case {case}: a max_scale case gives its search, which proves its scale"
+            )
+        try:
+            check_search(
+                evidence.search,
+                factor,
+                q,
+                totals=evidence.totals,
+                placement=evidence.rows is not None,
+                demand=demand,
+            )
+        except SearchRefusal as error:
+            raise ValueError(f"{label} case {case}: {error}") from None
+
+
+def _delay_percentile(table: Table, row: int) -> Exact:
+    value = written_field(table, row, "delay_percentile")
+    return 100 if value is None else model_number(cast(Number, value))
+
+
+def _number_bound(value: RecordValue | None) -> Exact | Mapping[str, Exact] | None:
+    if isinstance(value, Mapping):
+        return MappingProxyType(
+            {key: model_number(cast(Number, value[key])) for key in sorted(value, key=address_order)}
+        )
+    return None if value is None else model_number(cast(Number, value))
+
+
+def _demand_bounds(
+    model: Model, rows: _Units, bounds: Exact | Mapping[str, Exact] | None
+) -> tuple[tuple[str | None, Exact, tuple[int, ...]], ...]:
+    if bounds is None:
+        return ()
+    if not isinstance(bounds, Mapping):
+        return ((None, bounds, tuple(range(len(rows)))),)
+    positions = {int(row): i for i, row in enumerate(rows)}
+    return tuple(
+        (
+            key,
+            limit,
+            tuple(positions[row] for row in bound_rows(model.demands, rows, key)),
+        )
+        for key, limit in bounds.items()
+    )
+
+
+def _bound_verdict(
+    request: Request,
+    result: Result[ResultStudy],
+    readings: tuple[Study, ...],
+) -> tuple[Literal["held", "violated"] | None, tuple[Violation, ...]]:
+    loss = _demand_bounds(request.model, request.demands.rows, request.max_loss)
+    utilization = request.max_utilization
+    percentile = request.delay_percentile
+    if not loss and utilization is None and percentile is None:
+        return None, ()
+    violations: list[Violation] = []
+    failures: list[Refusal] = []
+    failed_cases: list[tuple[int, int]] = []
+    model = request.model
+    questions = model.questions
+
+    @cache
+    def question_row() -> int:
+        return int(questions.rows((request.question,))[0])
+
+    for i, (reading, planned, study) in enumerate(
+        zip(readings, request.studies, result.studies, strict=True)
+    ):
+        state = reading.state
+        for case in range(len(study.status)):
+            if not _eligible(planned, case):
+                continue
+            context = f"question {request.question!r}, state {state!r}, study {study.name!r}, case {case}"
+            diagnostic = reading.failure(case)
+            message = None if diagnostic is None else diagnostic.message
+            delays = reading.delay_within(case) if message is None else None
+            if delays is not None:
+                for entry in delays:
+                    if isinstance(entry, DelayRefusal):
+                        demand = model.demands.addresses[int(request.demands.rows[entry.demand])]
+                        here = _record_place(model, questions, question_row())
+                        places = model._file_places((here,))  # pyright: ignore[reportPrivateUsage]
+                        failures.append(
+                            Refusal(
+                                "engine-refused",
+                                f"{context}, demand {demand!r}: {entry.kind}: {entry.message}",
+                                places,
+                            )
+                        )
+                if any(isinstance(entry, DelayRefusal) for entry in delays):
+                    failed_cases.append((i, case))
+                    continue
+            if message is not None:
+                here = _record_place(model, questions, question_row())
+                places = model._file_places((here,))  # pyright: ignore[reportPrivateUsage]
+                failures.append(Refusal("engine-refused", f"{context}: {message}", places))
+                failed_cases.append((i, case))
+                continue
+            for key, limit, positions in loss:
+                value = _whole_amount(
+                    result.q
+                    * sum(int(study.offered[case, i]) - int(study.delivered[case, i]) for i in positions)
+                )
+                if value > limit:
+                    violations.append(
+                        Violation(
+                            state,
+                            study.name,
+                            case,
+                            "max_loss",
+                            key,
+                            None,
+                            value,
+                            limit,
+                            context=reading.context(case),
+                        )
+                    )
+            if utilization is not None:
+                if study.fullest is None:
+                    raise ValueError("a utilization bound requires the fullest direction per case")
+                if (fullest := study.fullest[case]) is not None:
+                    value = _whole_amount(Fraction(fullest.load, fullest.capacity))
+                    if value > utilization:
+                        violations.append(
+                            Violation(
+                                state,
+                                study.name,
+                                case,
+                                "max_utilization",
+                                None,
+                                fullest.edge,
+                                value,
+                                utilization,
+                                context=reading.context(case),
+                            )
+                        )
+            if percentile is not None:
+                assert delays is not None
+                limit = 1 - Fraction(percentile, 100)
+                for entry in delays:
+                    assert isinstance(entry, DelayWithin)
+                    value = late_share(entry.within, entry.offered)
+                    if value > limit:
+                        violations.append(
+                            Violation(
+                                state,
+                                study.name,
+                                case,
+                                "max_delay",
+                                entry.key,
+                                None,
+                                value,
+                                limit,
+                                context=reading.context(case),
+                            )
+                        )
+    if failures:
+        raise BoundRefused(failures, readings, tuple(failed_cases))
+    return ("violated" if violations else "held"), tuple(violations)
+
+
+def _answer_scale(request: Request, result: Result[ResultStudy], readings: tuple[Study, ...]) -> Exact | None:
+    """The smallest factor over the eligible cases; a case with no answer leaves the maximum unknown.
+
+    A case in which every multiple fits limits nothing and takes no part. When no case is limited, the
+    question has no largest scale.
+    """
+    if request.type != "max_scale":
+        return None
+    judged: list[tuple[str | None, Exact | None]] = []
+    failures: list[Refusal] = []
+    failed_cases: list[tuple[int, int]] = []
+    for i, (expected, study, reading) in enumerate(
+        zip(request.studies, result.studies, readings, strict=True)
+    ):
+        values = study.scale
+        if values is None or len(values) != len(study.status):
+            raise ValueError("max_scale must give one factor per case")
+        for case, factor in enumerate(values):
+            if not _eligible(expected, case):
+                continue
+            if (diagnostic := reading.failure(case)) is not None:
+                context = f"question {request.question!r}, state {reading.state!r}, study {study.name!r}"
+                way_out = "; write up_to or a coarser resolution" if diagnostic.kind == "search" else ""
+                failures.append(
+                    _engine_refusal(request, f"{context}, case {case}: {diagnostic.message}{way_out}")
+                )
+                failed_cases.append((i, case))
+                continue
+            evidence = cast(tuple[CaseEvidence, ...], study.evidence)[case]
+            judged.append((cast(ScaleSearch, evidence.search).stop_reason, factor))
+    if failures:
+        raise BoundRefused(failures, readings, tuple(failed_cases))
+    try:
+        return least_scale(judged)
+    except NoLimit:
+        unlimited = _engine_refusal(
+            request,
+            f"question {request.question!r}: every multiple of resolution fits in each case it judges, so "
+            "there is no largest scale; write up_to to bound it",
+        )
+        raise Refused([replace(unlimited, rule="invalid-question")]) from None
+
+
+def _engine_refusal(request: Request, message: str) -> Refusal:
+    model = request.model
+    questions = model.questions
+    here = _record_place(model, questions, int(questions.rows((request.question,))[0]))
+    return Refusal("engine-refused", message, model._file_places((here,)))  # pyright: ignore[reportPrivateUsage]
+
+
+def _check_loss_balance(
+    amounts: Mapping[str, _Counts],
+    failed: NDArray[np.bool_],
+    label: str,
+    axis: Literal["leaf", "demand"],
+    injected: Literal["offered", "admitted"],
+) -> None:
+    lost = np.subtract(amounts[injected], amounts["delivered"], dtype=object)
+    causes = np.add(amounts["lost_capacity"], amounts["lost_path"], dtype=object)
+    mismatch = (~failed[:, None]) & (lost != causes)
+    if mismatch.any():
+        case, pos = np.unravel_index(int(mismatch.argmax()), mismatch.shape)
+        raise ValueError(
+            f"{label} case {case} {axis} {pos} loses {lost[case, pos]} "
+            f"but its causes count {causes[case, pos]}"
+        )
+
+
+def _failed_cases(study: ResultStudy) -> NDArray[np.bool_]:
+    failed = np.array([status != "ok" for status in study.status], dtype=bool)
+    if study.case_outputs is not None:
+        for case in study.case_outputs.failures:
+            failed[case] = True
+    return failed
+
+
+def _delay_group(study: ResultStudy, bound: DelayBound, case: int, within: int) -> DelayWithin:
+    delivered = sum(int(study.delivered[case, position]) for position in bound.positions)
+    offered = sum(int(study.offered[case, position]) for position in bound.positions)
+    return DelayWithin(bound.key, bound.limit, within, delivered, offered)
+
+
+def _checked_delay_bins(
+    readings: tuple[OutputRow[DeliveredByPathDelay], ...],
+    leaves: Mapping[tuple[int, int], int],
+    delivered: _Counts,
+    where: str,
+) -> tuple[OutputRow[DeliveredByPathDelay], ...]:
+    seen: set[tuple[int, int]] = set()
+    checked: list[OutputRow[DeliveredByPathDelay]] = []
+    for output in readings:
+        position = output.position, output.expansion
+        if position not in leaves or position in seen:
+            raise ValueError(f"{where} delay distribution must name each delivery leaf once")
+        seen.add(position)
+        reading = output.value
+        if not isinstance(reading, DeliveredByPathDelay) or reading.kind != "delivered_by_path_delay":
+            raise ValueError(f"{where} needs delivered-by-path-delay bins")
+        bins: list[PathDelayBin] = []
+        previous: Exact = -1
+        for entry in reading.bins:
+            if type(entry.delay) not in (int, Fraction) or entry.delay <= previous or entry.delay < 0:
+                raise ValueError(f"{where} path delays must be exact, nonnegative, distinct and ascending")
+            units = whole_count(entry.delivered_units, f"{where} delay bin units")
+            if not units:
+                raise ValueError(f"{where} a delay bin must deliver units")
+            bins.append(PathDelayBin(entry.delay, units))
+            previous = entry.delay
+        if sum(entry.delivered_units for entry in bins) != int(delivered[leaves[position]]):
+            raise ValueError(f"{where} delay bins must sum to the leaf's delivered units")
+        checked.append(OutputRow(*position, DeliveredByPathDelay(tuple(bins))))
+    if len(seen) != len(leaves):
+        raise ValueError(f"{where} delay distribution must name each delivery leaf once")
+    return tuple(checked)
+
+
+def _attach_delay(request: Request, planned: RequestStudy, study: ResultStudy, label: str) -> ResultStudy:
+    grid = study.delay_within
+    bounds = request.delay_bounds
+    histograms: Mapping[SupportsIndex, tuple[OutputRow[DeliveredByPathDelay], ...]] = (
+        study.case_outputs.delay_distribution if study.case_outputs is not None else {}
+    )
+    if not bounds and grid is None and not histograms:
+        return study
+    if grid is not None and (not bounds or len(grid) != len(study.status)):
+        raise ValueError(f"{label} delay_within must match the request's case and bound axes")
+    if histograms:
+        if request.type != "placement":
+            raise ValueError(f"{label} delay distribution requires a placement")
+        request.network.require_delay()
+    failed = _failed_cases(study)
+    leaves = {(leaf.demand, leaf.expansion): i for i, leaf in enumerate(request.leaves)}
+    checked: list[tuple[int | DelayRefusal, ...] | None] = []
+    distributions: dict[SupportsIndex, tuple[OutputRow[DeliveredByPathDelay], ...]] = {}
+    for case in range(len(study.status)):
+        where = f"{label} case {case}"
+        bins = None
+        if case in histograms:
+            if failed[case]:
+                raise ValueError(f"{where} failed case cannot carry a delay distribution")
+            bins = _checked_delay_bins(histograms[case], leaves, study.leaf_amounts["delivered"][case], where)
+            distributions[case] = bins
+        entries = None if grid is None else grid[case]
+        if entries is None:
+            if bounds and not failed[case] and _eligible(planned, case):
+                raise ValueError(f"{where} requires delay_within for every bound group")
+            checked.append(None)
+            continue
+        if failed[case] or len(entries) != len(bounds):
+            raise ValueError(f"{where} delay_within must match the bound groups of a measured case")
+        normalized: list[int | DelayRefusal] = []
+        for bound, entry in zip(bounds, entries, strict=True):
+            if isinstance(entry, DelayRefusal):
+                demand = whole_count(entry.demand, f"{where} refused demand")
+                if (
+                    entry.kind not in ("ambiguous", "not-covered")
+                    or demand not in bound.positions
+                    or not isinstance(cast(object, entry.message), str)
+                    or not entry.message.strip()
+                ):
+                    raise ValueError(f"{where} invalid delay refusal for group {bound.key!r}")
+                if bins is not None:
+                    raise ValueError(f"{where} a delay distribution contradicts a bound refusal")
+                normalized.append(DelayRefusal(entry.kind, demand, entry.message))
+                continue
+            group = _delay_group(study, bound, case, entry)
+            try:
+                within, _, _ = delay_counts(group.within, group.delivered, group.offered)
+            except ValueError as error:
+                raise ValueError(f"{where} delay_within for group {bound.key!r}: {error}") from error
+            if bins is not None and within != sum(
+                entry.delivered_units
+                for output in bins
+                if output.position in bound.positions and isinstance(output.value, DeliveredByPathDelay)
+                for entry in output.value.bins
+                if entry.delay <= bound.limit
+            ):
+                raise ValueError(
+                    f"{where} delay_within disagrees with the delay bins for group {bound.key!r}"
+                )
+            normalized.append(within)
+        checked.append(tuple(normalized))
+    outputs = study.case_outputs
+    if distributions:
+        assert outputs is not None
+        outputs = replace(outputs, delay_distribution=distributions)
+    return replace(study, delay_within=tuple(checked) if grid is not None else None, case_outputs=outputs)
+
+
+def _planned_admission(item: TableReplay) -> tuple[str, ...]:
+    # Recorded offers are sent as recorded; a walked capture admits as each demand's forwarding does.
+    modes = item.target.admission
+    return ("none",) * len(modes) if item.offers is not None else modes
+
+
+def _placement_grids(request: Request, study: ResultStudy, label: str) -> NDArray[np.bool_]:
+    """Check a placement study's leaves, its leaf grids and its own demand counts; return its failed cases."""
+    leaves = request.leaves
+    if study.leaves != leaves:
+        raise ValueError(f"{label} delivery leaves do not match request-tree identities")
+    amounts = study.leaf_amounts
+    names: tuple[str, ...] = _AMOUNTS if study.replay is None else (*_AMOUNTS, *_REPLAY_AMOUNTS)
+    if set(amounts) != set(names):
+        raise ValueError(f"{label} must keep each placement leaf quantity: {', '.join(names)}")
+    failed = _failed_cases(study)
+    for name in names:
+        counts = amounts[name]
+        if counts.shape != (len(study.status), len(leaves)):
+            raise ValueError(f"{label} has the wrong leaf axes for {name}")
+        if (counts < 0).any() or counts[failed].any():
+            raise ValueError(f"{label} has negative or failed-case counts for leaf {name}")
+    shape = (len(study.status), len(request.demands.rows))
+    for name in _AMOUNTS:
+        demand = cast(_Counts, getattr(study, name))
+        if demand.shape != shape:
+            raise ValueError(f"{label} has the wrong demand axes for {name}")
+        check_counts(demand, shape, f"{label} demand {name}")
+    return failed
+
+
+def _demand_positions(request: Request) -> list[list[int]]:
+    """The leaf positions of each demand."""
+    positions: list[list[int]] = [[] for _ in request.demands.rows]
+    for i, leaf in enumerate(request.leaves):
+        positions[leaf.demand].append(i)
+    return positions
+
+
+def _check_replay_q(request: Request, q: Fraction) -> None:
+    """Refuse a quantum other than the one a replayed table records offers at; name the first such case."""
+    for index, planned in enumerate(request.replays):
+        expected = request.studies[index]
+        for case, item in enumerate(planned):
+            if item.offers is not None and q != item.offers.q:
+                raise ValueError(
+                    f"Question {request.question!r} result study {index} ({expected.name!r}, "
+                    f"state {expected.state}) case {case} answers at q {q}; table {item.table.name!r} "
+                    f"records its offers at q {item.offers.q}"
+                )
+
+
+def _planned_record(
+    item: TableReplay | None, study: ResultStudy, case: int, at: str
+) -> tuple[TableReplay, ReplayAmounts]:
+    """Refuse a case that gives another table, no record or another admission."""
+    if item is None:
+        raise ValueError(f"{at} answers by table replay, but the replay plan has no such case")
+    table = item.table
+    got = study.tables[case] if case < len(study.tables) else None
+    if got != table:
+        given = "no table" if got is None else f"another table {got.name!r}"
+        raise ValueError(f"{at} gives {given}; its replay plan replays {table.name!r}")
+    replayed = () if study.replay is None else study.replay
+    record = replayed[case] if case < len(replayed) else None
+    if record is None:
+        raise ValueError(f"{at} is answered without replaying {table.name!r}")
+    admission = _planned_admission(item)
+    if record.admission != admission:
+        raise ValueError(
+            f"{at} replays with admission {record.admission!r}; its replay plan admits {admission!r}"
+        )
+    return item, record
+
+
+def _record_counts(record: ReplayAmounts, demand_count: int, at: str) -> dict[str, tuple[int, ...]]:
+    """Read a record's counts by demand, each checked as a whole count before it is converted."""
+    missing = [name for name in _REPLAY_READINGS if name not in record.demand]
+    if missing:
+        raise ValueError(f"{at} replay amounts lack {', '.join(missing)}")
+    counts: dict[str, tuple[int, ...]] = {}
+    for name in (*_AMOUNTS, *_REPLAY_AMOUNTS):
+        if name not in record.demand:
+            continue
+        given = cast(object, record.demand[name])
+        if not isinstance(given, tuple):
+            raise ValueError(
+                f"{at} replay {name} needs a tuple of counts by demand, not {type(given).__name__}"
+            )
+        values = cast(tuple[object, ...], given)
+        if len(values) != demand_count:
+            raise ValueError(
+                f"{at} replay {name} gives {len(values)} demand positions; the request has {demand_count}"
+            )
+        counts[name] = tuple(
+            whole_count(value, f"{at} replay {name} demand {i}") for i, value in enumerate(values)
+        )
+    return counts
+
+
+def _check_replay_case(
+    request: Request,
+    study: ResultStudy,
+    item: TableReplay,
+    counts: Mapping[str, tuple[int, ...]],
+    positions: Sequence[Sequence[int]],
+    failed: bool,
+    at: str,
+    case: int,
+) -> None:
+    """Refuse a record that disagrees with the study or its leaves, or leaves that depart from the table."""
+    leaf = {name: study.leaf_amounts[name][case] for name in (*_AMOUNTS, *_REPLAY_AMOUNTS)}
+    for name, values in counts.items():
+        given = list(values)
+        if name in _AMOUNTS:
+            counted = [int(value) for value in cast(_Counts, getattr(study, name))[case]]
+            if given != counted:
+                raise ValueError(f"{at} replay {name} {given} disagrees with the study's {name} {counted}")
+        summed = [int(leaf[name][list(columns)].sum(dtype=object)) for columns in positions]
+        if given != summed:
+            raise ValueError(f"{at} replay {name} {given} disagrees with its leaves' {name} {summed}")
+    offered, admitted, unadmitted, delivered, dropped = (
+        leaf[name] for name in ("offered", "admitted", "unadmitted", "delivered", "dropped")
+    )
+    # Each leaf admits or leaves unadmitted what it offers, and delivers or drops what it admits.
+    unbalanced = (offered - admitted != unadmitted) | (admitted - delivered != dropped)
+    if unbalanced.any():
+        k = int(unbalanced.argmax())
+        o, a, u, d, p = (int(values[k]) for values in (offered, admitted, unadmitted, delivered, dropped))
+        if o - a != u:
+            raise ValueError(f"{at} leaf {k} offers {o} units, but admits {a} and leaves {u} unadmitted")
+        raise ValueError(f"{at} leaf {k} admits {a} units, but delivers {d} and drops {p}")
+    offers = item.offers
+    if offers is None or failed:
+        return
+    # Recorded offers are sent whole. A pair that the case leaves unsent excuses its offer instead.
+    for k, pair in enumerate(request.pairs.leaf_order):
+        units = offers.units[pair]
+        sent = item.target.walks[pair] is not None
+        expected, state = ((units, 0), "offered") if sent else ((0, units), "excused")
+        given_units = (int(offered[k]), int(leaf["excused"][k]))
+        if given_units != expected:
+            raise ValueError(
+                f"{at} leaf {k} offers {given_units[0]} and excuses {given_units[1]} units; table "
+                f"{item.table.name!r} records {units} units, {state} in this case"
+            )
+        if unadmitted[k]:
+            raise ValueError(
+                f"{at} leaf {k} leaves {int(unadmitted[k])} of its {units} recorded units unadmitted; "
+                f"table {item.table.name!r} sends its recorded offers whole"
+            )
+
+
+def _check_replays(request: Request, study: ResultStudy, index: int, label: str) -> None:
+    """Refuse a study whose cases do not replay as planned, or that replays without a plan.
+
+    Each case is checked in full before the next, so the first case that departs is the one named.
+    """
+    where = f"Question {request.question!r} {label}"
+    if not request.replays:
+        if study.tables or study.replay is not None:
+            raise ValueError(f"{where} case 0 answers by table replay, but the request has no replay plan")
+        return
+    planned = request.replays[index]
+    replayed = () if study.replay is None else study.replay
+    demand_count = len(request.demands.rows)
+    positions = _demand_positions(request)
+    failed: NDArray[np.bool_] | None = None
+    for case in range(max(len(planned), len(study.tables), len(replayed))):
+        at = f"{where} case {case}"
+        item, record = _planned_record(planned[case] if case < len(planned) else None, study, case, at)
+        counts = _record_counts(record, demand_count, at)
+        if failed is None:
+            # The study's own grids are read once a case has a record to compare with them.
+            failed = _placement_grids(request, study, label)
+        _check_replay_case(request, study, item, counts, positions, bool(failed[case]), at, case)
+
+
+def _attach_leaves(request: Request, study: ResultStudy, label: str) -> ResultStudy:
+    amounts = study.leaf_amounts
+    if request.type != "placement":
+        if study.leaves != request.leaves:
+            raise ValueError(f"{label} delivery leaves do not match request-tree identities")
+        if amounts:
+            raise ValueError(f"{label} has leaf quantities outside a placement")
+        return study
+    failed = _placement_grids(request, study, label)
+    replayed = study.replay
+    demand_amounts: dict[str, _Counts] = {name: cast(_Counts, getattr(study, name)) for name in _AMOUNTS}
+    if replayed is not None:
+        # `_check_replays` has checked each case's record against the plan, the study and its leaves.
+        for name in _REPLAY_AMOUNTS:
+            demand_amounts[name] = _count_grid(tuple(case.demand[name] for case in replayed))
+    positions = _demand_positions(request)
+    if study.evidence is not None:
+        for i, evidence in enumerate(study.evidence):
+            if evidence is None:
+                continue
+            if evidence.rows is not None and (
+                len(evidence.rows) != len(request.leaves)
+                or any(
+                    whole_count(row.result.delivered_units, "leaf delivered units") != count
+                    for row, count in zip(evidence.rows, amounts["delivered"][i], strict=True)
+                )
+            ):
+                raise ValueError(f"{label} delivery evidence disagrees with attached leaf quantities")
+            if evidence.totals is not None and whole_count(
+                evidence.totals.delivered_units, "total delivered units"
+            ) != sum(map(int, demand_amounts["delivered"][i])):
+                raise ValueError(f"{label} delivery totals disagree with attached demand quantities")
+    # In a replay, unadmitted traffic never starts on the recorded forwarding.
+    injected = "offered" if replayed is None else "admitted"
+    _check_loss_balance(amounts, failed, label, "leaf", injected)
+    _check_loss_balance(demand_amounts, failed, label, "demand", injected)
+    for name, counts in amounts.items():
+        demand = demand_amounts[name]
+        for pos, columns in enumerate(positions):
+            if len(columns) == 1:
+                total = counts[:, columns[0]]
+            else:
+                total = counts[:, columns].sum(axis=1, dtype=object)
+            if not (total == demand[:, pos]).all():
+                raise ValueError(f"{label} leaf {name} does not sum to demand position {pos}")
+    return replace(
+        study,
+        offered=_own_leaf_counts(demand_amounts["offered"]),
+        delivered=_own_leaf_counts(demand_amounts["delivered"]),
+        lost_capacity=_own_leaf_counts(demand_amounts["lost_capacity"]),
+        lost_path=_own_leaf_counts(demand_amounts["lost_path"]),
+        excused=_own_leaf_counts(demand_amounts["excused"]),
+    )
+
+
+def time_peak_rows(request: Request, peak: Mapping[str, RecordValue]) -> tuple[tuple[int, int], ...]:
+    """Bind the written peak directions to distinct forwarding wires and senders."""
+    links, nodes = request.model.links, request.model.nodes.addresses
+    network = request.network
+    seen: dict[tuple[int, int], None] = {}
+    for direction in cast(Sequence[Mapping[str, str]], peak["directions"]):
+        name = direction["link"].removeprefix("/")
+        sender = direction["from"].removeprefix("/")
+        receiver = direction["to"].removeprefix("/") if "to" in direction else None
+        try:
+            rows = links.rows((name,))
+        except Refused as error:
+            raise ValueError(f"Time run peak names no request wire {direction['link']!r}") from error
+        has_wire = False
+        match = None
+        for row in map(int, rows):
+            i = bisect_left(network.link_rows, row)
+            if i == len(network.link_rows) or network.link_rows[i] != row or links.addresses[row] != name:
+                continue
+            has_wire = True
+            a, b = int(network.a[i]), int(network.b[i])
+            if sender == nodes[a] and receiver in (None, nodes[b]):
+                start = a
+            elif sender == nodes[b] and receiver in (None, nodes[a]):
+                start = b
+            else:
+                continue
+            if match is not None:
+                raise ValueError(f"Time run peak {dict(direction)!r} names several request wires. Write to")
+            match = row, start
+        if not has_wire:
+            raise ValueError(f"Time run peak names no request wire {direction['link']!r}")
+        if match is None:
+            raise ValueError(
+                f"Time run peak {dict(direction)!r} has no sending end with the requested endpoints"
+            )
+        if match in seen:
+            raise refuse("invalid-result", "Record each tied peak direction once")
+        seen[match] = None
+    return tuple(seen)
+
+
+def _unavailable_captures(run: TimeRunResult, reasons: Mapping[str, str]) -> TimeRunResult:
+    if run.tables_at is None:
+        return run
+    captures = tuple(
+        MappingProxyType({"instant": row["instant"], "reason": reasons[name]})
+        if "table" in row and (name := cast(str, row["table"]).removeprefix("/")) in reasons
+        else row
+        for row in run.tables_at
+    )
+    return replace(run, tables_at=captures)
+
+
+def bind_time_runs(
+    request: Request,
+    planned: RequestStudy,
+    runs: tuple[TimeRunResult, ...],
+    here: PathKey,
+    view: str,
+    document: str,
+) -> tuple[TimeRunResult, ...]:
+    """Bind run coordinates and metadata at the same paths for attachment and export."""
+    assert request.time is not None
+    tasks = request.states[planned.state].tasks
+    task = tasks[0] if tasks else None
+    coordinates = {(run.case, run.occurrence, run.control): run for run in planned.time_runs}
+    by_run: dict[tuple[int, int | None, bool], TimeRunResult] = {}
+    meta = {
+        "horizon": request.time.horizon,
+        "quiet_time": request.time.quiet_time,
+        "time_unit": request.time.unit,
+        "rate_unit": request.network.units.rate,
+        "precision": request.network.units.precision,
+    }
+    demand_names = tuple(request.model.demands.address(request.demands.rows))
+    leaves = {(demand_names[leaf.demand], leaf.expansion) for leaf in request.leaves}
+    for i, run in enumerate(runs):
+        point = (*here, "runs", i)
+        context = run.context
+        for field, expected_value in (
+            ("model", {"digest": view, "document_digest": document}),
+            ("question", request.question),
+            ("study", planned.name),
+            ("task", task),
+        ):
+            actual = context.get(field)
+            if (value_key(actual) if actual is not None else None) != (
+                value_key(expected_value) if expected_value is not None else None
+            ):
+                with answer_field((*point, "context", field)):
+                    raise ValueError(f"time run {field} does not match the request")
+        at = (
+            cast(int, context["case"]),
+            cast(int | None, context.get("occurrence")),
+            context.get("control") is True,
+        )
+        if at not in coordinates or at in by_run:
+            with answer_field((*point, "context")):
+                raise ValueError(f"unexpected or duplicate time run coordinate {at!r}")
+        for field, expected_value in meta.items():
+            if run.run.get(field) != expected_value:
+                with answer_field((*point, "run", field)):
+                    raise ValueError(f"time run {field} does not match the request")
+        if run.covered[1] > 0:
+            demands = tuple(row["demand"] for row in run.downtime if row["period"] == run.covered)
+            if demands != demand_names or any(row["demand"] not in demand_names for row in run.downtime):
+                with answer_field((*point, "downtime")):
+                    raise ValueError("Time run downtime does not follow the request demand order")
+            if {leaf_key(row) for row in run.loss if row["period"] == run.covered} != leaves or any(
+                leaf_key(row) not in leaves for row in run.loss
+            ):
+                with answer_field((*point, "loss")):
+                    raise ValueError("Time run leaf rows do not match the request")
+            if any(leaf_key(row) not in leaves for row in run.delivery or ()):
+                with answer_field((*point, "delivery")):
+                    raise ValueError("Time run leaf rows do not match the request")
+        by_run[at] = run
+    if by_run.keys() != coordinates.keys():
+        with answer_field((*here, "runs")):
+            raise ValueError(
+                f"Missing time run coordinates {tuple(key for key in coordinates if key not in by_run)!r}"
+            )
+    return tuple(by_run[key] for key in coordinates)
+
+
+def check_time_input(
+    request: Request,
+    planned: RequestStudy,
+    study: TimeStudy,
+    q: Fraction,
+    here: PathKey,
+    view: str,
+    document: str,
+) -> tuple[Results, tuple[TimeRunResult, ...]]:
+    """Read the recorded shape before comparing it with the producing request."""
+    with answer_field((*here[:2], "q")):
+        _exact_q(q)
+    checked = read_time_study(tuple(run.record() for run in study.runs), study.records, here)
+    with answer_field((*here[:2], "q")):
+        _request_q(request, q)
+    return checked, bind_time_runs(request, planned, checked.time_runs, here, view, document)
+
+
+def _exact_q(q: object, owner: str = "a result") -> Fraction:
+    if type(q) not in (int, Fraction) or cast(Fraction, q) <= 0:
+        raise ValueError(f"{owner} requires a positive exact q, not {q!r}")
+    return Fraction(cast(Fraction, q))
+
+
+def _request_q(request: Request, q: Fraction) -> Fraction:
+    """Refuse a quantum other than the fixed or inherited one; an automatic resolution takes any."""
+    units = request.network.units
+    if units.resolution != "auto" and q != units.resolution:
+        origin = units.inherited_quantum_description or f"units.resolution {units.resolution}"
+        raise ValueError(f"Result quantum {q} differs from {origin}")
+    return q
+
+
+def check_time_producers(model: Model, request: Request) -> None:
+    """Refuse a time request or planned run that another model produced, before any of its rows is read.
+
+    The request is the model's own, but its time request and runs are separate values that can be swapped.
+    """
+    assert request.time is not None
+    where = f"question {request.question!r}"
+    check_producer(request.time.model, model, f"{where}: the time request")
+    for i, study in enumerate(request.studies):
+        for k, run in enumerate(study.time_runs):
+            check_producer(run.model, model, f"{where}: study {i} ({study.name!r}) run {k}")
+
+
+def _attach_time(
+    model: Model,
+    request: Request,
+    result: Result[TimeStudy],
+) -> Answer[TimeStudy]:
+    # The projector consumes attached answers and owns their document boundary.
+    from ._answers import check_attached_time
+
+    check_time_producers(model, request)
+    if result.evidence is not None:
+        raise ValueError("a time result carries no static evidence")
+    view = view_digest(model)
+    document = model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
+    rate = request.network.units.rate
+    attached: list[TimeStudy] = []
+    for i, (supplied, planned) in enumerate(zip(result.studies, request.studies, strict=True)):
+        checked, runs = check_time_input(
+            request, planned, supplied, result.q, ("answers", 0, "result", "studies", i), view, document
+        )
+        (verified,) = checked.time_studies
+        records = verified.records
+        reasons: dict[str, str] = {}
+        bound_records: dict[str, BoundTable] = {}
+        if records:
+            bindings = TableBindings(model, (checked,))
+            place = Place("<time capture>")
+            for name in records:
+                snapshot = bindings.bind(bindings.read(Entry(name, place)))
+                offers = snapshot.offer_entry()
+                assert offers is not None  # The time result reader required source offers.
+                quantum, _, _ = verify_offers(request, offers)
+                if quantum != result.q:
+                    raise ValueError("Timed forwarding capture quantum does not match the result quantum")
+                # Binding failures reject the result. A table that cannot be walked only makes this capture
+                # unavailable.
+                try:
+                    prepare_walks(
+                        request, snapshot, (), place, place, snapshot.capture.down, snapshot.capture.hard
+                    )
+                except Refused as error:
+                    reasons[name] = "\n".join(issue.message for issue in error.refusals)
+                else:
+                    bound_records[name] = snapshot
+        if reasons:
+            runs = tuple(_unavailable_captures(run, reasons) for run in runs)
+            records = MappingProxyType({name: row for name, row in records.items() if name not in reasons})
+        attached.append(TimeStudy(runs, records, bound_records=MappingProxyType(bound_records)))
+    answer = Answer(
+        request.question,
+        rate,
+        Fraction(result.q),
+        tuple(attached),
+        None,
+        (),
+        native=result.native,
+        request=request,
+        view_digest=view,
+        document_digest=document,
+    )
+    check_attached_time(model, request, answer, view)
+    return answer
+
+
+@overload
+def attach(model: Model, request: Request, result: Result[ResultStudy]) -> Answer[Study]: ...
+
+
+@overload
+def attach(model: Model, request: Request, result: Result[TimeStudy]) -> Answer[TimeStudy]: ...
+
+
+@overload
+def attach(
+    model: Model, request: Request, result: Result[ResultStudy | TimeStudy]
+) -> Answer[Study | TimeStudy]: ...
+
+
+def attach(
+    model: Model, request: Request, result: Result[ResultStudy | TimeStudy]
+) -> Answer[Study | TimeStudy]:
+    """Bind a result to the request that produced it."""
+    if request.model is not model:
+        raise ValueError("request belongs to another model")
+    if result.token is not request.token:
+        raise ValueError("result belongs to another request")
+    if request.solver != "netlab-sim":
+        q = _exact_q(result.q)
+        # A recorded table's quantum names the case that departs before the units' fixed quantum.
+        _check_replay_q(request, q)
+        result = replace(result, q=_request_q(request, q))
+        report = None if result.evidence is None else result.evidence.units_report
+        if isinstance(report, UnitsReport) and _exact_q(report.q, "a units report") != result.q:
+            raise ValueError(f"units report quantum {report.q} differs from the result quantum {result.q}")
+    if len(result.studies) != len(request.studies):
+        i = min(len(result.studies), len(request.studies))
+        if i < len(request.studies):
+            missing = request.studies[i]
+            raise ValueError(f"missing result study {i} ({missing.name!r}, state {missing.state})")
+        extra = result.studies[i]
+        detail = f" ({extra.name!r}, state {extra.state})" if isinstance(extra, ResultStudy) else ""
+        raise ValueError(f"unexpected result study {i}{detail}")
+    if request.solver == "netlab-sim":
+        if not all(isinstance(study, TimeStudy) for study in result.studies):
+            raise ValueError("a time request requires TimeStudy results")
+        return _attach_time(model, request, cast(Result[TimeStudy], result))
+    if not all(isinstance(study, ResultStudy) for study in result.studies):
+        raise ValueError("a snapshot request requires ResultStudy results")
+    return _attach_static(model, request, cast(Result[ResultStudy], result))
+
+
+def _attach_capacity(request: Request, study: ResultStudy, label: str) -> ResultStudy:
+    flow = request.flows
+    assert flow is not None
+    nodes = request.model.nodes
+    if flow.pairs is None:
+        sources, destinations = tuple(nodes.address(flow.source)), tuple(nodes.address(flow.destination))
+        pairs = (
+            ((sources, destinations),)
+            if flow.mode == "combine"
+            else tuple(((s,), (d,)) for s, d in product(sources, destinations))
+        )
+    else:
+        pairs = tuple(
+            (tuple(nodes.address(sources)), tuple(nodes.address(destinations)))
+            for sources, destinations in flow.pairs
+        )
+    if study.pairs != pairs:
+        raise ValueError(f"{label} capacity pairs do not match the request")
+    shape = len(study.status), len(pairs)
+    if study.flow is None:
+        raise ValueError(f"{label} needs delivered counts by case and pair")
+    check_counts(study.flow, shape, f"{label} flow")
+    diagonal = [i for i, (sources, destinations) in enumerate(pairs) if sources == destinations]
+    if study.flow[:, diagonal].any():
+        raise ValueError(f"{label} a diagonal pair has zero capacity")
+    a, b = study.from_a, study.from_b
+    if (a is None) != (b is None):
+        raise ValueError(f"{label} pair loads need both directions")
+    if a is not None and b is not None:
+        dimensions = (*shape, len(request.network.link_rows))
+        check_counts(a, dimensions, f"{label} forward pair loads")
+        check_counts(b, dimensions, f"{label} reverse pair loads")
+        if a[:, diagonal].any() or b[:, diagonal].any():
+            raise ValueError(f"{label} diagonal pair loads must be zero")
+        a, b = _owned_load(a), _owned_load(b)
+    if study.evidence is not None:
+        links = {int(row): i for i, row in enumerate(request.network.link_rows)}
+        for i, evidence in enumerate(study.evidence):
+            if evidence is None or evidence.rows is None:
+                continue
+            rows = evidence.rows
+            if len(rows) != len(pairs) or any(
+                whole_count(row.result.delivered_units, "pair delivered units") != count
+                for row, count in zip(rows, study.flow[i], strict=True)
+            ):
+                raise ValueError(f"{label} delivery evidence disagrees with attached pair flow")
+            for j, row in enumerate(rows):
+                dense = row.edge_flows
+                if isinstance(dense, DenseReading):
+                    if j in diagonal and (dense.values.any() or any(units for _, units in dense.ingress)):
+                        raise ValueError(f"{label} diagonal pair flows must be zero")
+                    if a is not None and b is not None:
+                        for k, wire in enumerate(dense.link_rows):
+                            if (column := links.get(wire)) is not None and (
+                                a[i, j, column] != dense.values[0, k] or b[i, j, column] != dense.values[1, k]
+                            ):
+                                raise ValueError(f"{label} edge flows disagree with attached pair loads")
+    return replace(study, flow=_owned_load(study.flow), from_a=a, from_b=b)
+
+
+def _check_bound_evidence(request: Request, study: ResultStudy, here: PathKey) -> None:
+    if study.evidence is None and study.case_outputs is None:
+        return
+
+    def entrances(raw: object) -> Iterator[PoolIngress]:
+        if isinstance(raw, PoolIngress):
+            yield raw
+        elif isinstance(raw, DenseReading):
+            yield from (edge for edge, _ in raw.ingress)
+        elif isinstance(raw, tuple):
+            for entry in cast(tuple[object, ...], raw):
+                yield from entrances(entry)
+
+    if request.type == "max_flow":
+        nodes = {name: i for i, name in enumerate(request.model.nodes.addresses)}
+        ends = tuple(
+            (tuple(nodes[node] for node in ss), tuple(nodes[node] for node in ds)) for ss, ds in study.pairs
+        )
+        positions = {(i, 0): pair for i, pair in enumerate(ends)}
+    else:
+        leaves = request.leaves if request.type == "placement" else demand_leaves(request.demand_trees)
+        ends = tuple((leaf.source, leaf.destination) for leaf in leaves)
+        positions = {(leaf.demand, leaf.expansion): pair for leaf, pair in zip(leaves, ends, strict=True)}
+
+    def check(
+        raw: object,
+        pair: tuple[tuple[int, ...], tuple[int, ...]],
+        path: PathKey,
+        row: RowEvidence | None,
+    ) -> None:
+        seen: set[PoolIngress] = set()
+        for edge in entrances(raw):
+            with answer_field(path):
+                if edge in seen:
+                    raise ValueError("pool ingress directions must be distinct")
+                seen.add(edge)
+                check_pool_ends(edge.sources, edge.tail, *pair)
+                if row is not None:
+                    check_owning_pool(edge.sources, row.pool)
+
+    def rows(values: tuple[RowEvidence, ...], path: PathKey) -> None:
+        for i, (row, pair) in enumerate(zip(values, ends)):
+            at = (*path, i)
+            check(row.edge_flows, pair, (*at, "edge_flows", "pool_ingress"), row)
+            for field in ("edge_drops", "call_edge_drops"):
+                check(getattr(row.result, field), pair, (*at, "result", field), row)
+
+    def outputs(
+        values: CaseOutputs | None, case: int, path: PathKey, evidence: tuple[RowEvidence, ...] | None
+    ) -> None:
+        if values is None:
+            return
+        owners = dict(zip(positions, evidence or ()))
+        if values.edge_reservations is not None:
+            for position, reading in values.edge_reservations.ingress.get(case, {}).items():
+                if position is not None and (pair := positions.get(position)) is not None:
+                    check(
+                        reading,
+                        pair,
+                        (*path, *position, "edge_reservations", "pool_ingress"),
+                        owners.get(position),
+                    )
+        for output in values.drops_by_edge.get(case, ()):
+            position = (output.position, output.expansion)
+            if (pair := positions.get(position)) is not None:
+                check(output.value, pair, (*path, *position, "edge_drops"), owners.get(position))
+
+    for i, evidence in enumerate(study.evidence or ()):
+        if evidence is None:
+            continue
+        at = (*here, "cases", i)
+        if evidence.rows is not None:
+            rows(evidence.rows, (*at, "rows" if request.type != "max_flow" else "pairs"))
+        if (search := evidence.search) is not None:
+            for j, probe in enumerate(search.probe_rows or ()):
+                path = (*at, "probe_rows", j, "rows")
+                rows(probe.rows, path)
+                outputs(probe.outputs, 0, path, probe.rows)
+
+    if study.case_outputs is not None:
+        for i in range(study.case_outputs.case_count):
+            evidence = study.evidence[i] if study.evidence is not None else None
+            outputs(study.case_outputs, i, (*here, "cases", i, "rows"), evidence.rows if evidence else None)
+
+
+def _check_failures(study: ResultStudy, label: str, kinds: tuple[str, ...]) -> None:
+    """Each case that was not answered carries one diagnostic of its kind; an answered case carries none."""
+    failures: Mapping[SupportsIndex, ForwardingFailure] = (
+        {} if study.case_outputs is None else study.case_outputs.failures
+    )
+    for case, status in enumerate(study.status):
+        diagnostic = failures.get(case)
+        if status == "ok":
+            if diagnostic is not None:
+                raise ValueError(f"{label} case {case} is ok but carries a forwarding failure")
+            continue
+        if diagnostic is None:
+            raise ValueError(f"{label} case {case} failed without a forwarding failure")
+        diagnostic = check_failure(diagnostic, f"{label} case {case}", kinds)
+        if status not in ("failed", diagnostic.kind):
+            raise ValueError(f"{label} case {case} has status {status!r} and a {diagnostic.kind} failure")
+
+
+def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) -> Answer[Study]:
+    scope_keys = _scope_keys(request)
+    attached: list[ResultStudy] = []
+    for i, (study, expected_study) in enumerate(zip(result.studies, request.studies, strict=True)):
+        label = f"result study {i} ({expected_study.name!r}, state {expected_study.state})"
+        if type(study.state) is not int or not 0 <= study.state < len(request.states):
+            raise ValueError(f"{label} has an invalid maintenance state {study.state!r}")
+        if (study.name, study.kind, study.state) != (
+            expected_study.name,
+            expected_study.kind,
+            expected_study.state,
+        ):
+            raise ValueError(
+                f"{label} expects {(expected_study.name, expected_study.kind, expected_study.state)!r}, "
+                f"got {(study.name, study.kind, study.state)!r}"
+            )
+        case_count = len(expected_study.cases.causes)
+        if len(study.status) != case_count:
+            raise ValueError(f"{label} expects {case_count} cases")
+        # A max_scale case whose search could not finish fails with kind search.
+        kinds = ("loss_iteration", "reaction", *(("search",) if request.type == "max_scale" else ()))
+        _check_failures(study, label, kinds)
+        if study.fullest is not None and (
+            len(study.fullest) != case_count
+            or any(item is not None and (item.capacity <= 0 or item.load < 0) for item in study.fullest)
+        ):
+            raise ValueError(f"{label} has invalid fullest directions")
+        _check_replays(request, study, i, label)
+        check_scale(request, expected_study, study, result.q, label)
+        study = _attach_leaves(request, study, label)
+        if request.type == "max_flow":
+            study = _attach_capacity(request, study, label)
+        study = _attach_delay(request, expected_study, study, label)
+        _check_bound_evidence(request, study, ("answers", 0, "result", "studies", len(attached)))
+        attached.append(study)
+        a, b = study.scope_from_a, study.scope_from_b
+        if a is None and b is None and not study.load_scopes:
+            if request.type == "placement" and (study.from_a is not None or study.from_b is not None):
+                raise ValueError("placement loads require every forwarding scope")
+            continue
+        if (
+            request.type != "placement"
+            or a is None
+            or b is None
+            or len(study.load_scopes) != len(scope_keys)
+            or set(study.load_scopes) != set(scope_keys)
+        ):
+            raise ValueError("scope loads must identify every forwarding scope of the request once")
+        expected = (len(study.status), len(scope_keys), len(request.network.link_rows))
+        if a.shape != expected or b.shape != expected:
+            raise ValueError("scope load axes do not match the request")
+        for supplied, scoped in ((study.from_a, a), (study.from_b, b)):
+            if supplied is not None and (
+                supplied.shape != expected[:1] + expected[2:]
+                or not (supplied == scoped.sum(axis=1, dtype=object)).all()
+            ):
+                raise ValueError("scope loads do not sum to aggregate forwarding loads")
+        attached[-1] = replace(
+            attached[-1],
+            scope_from_a=_owned_load(a),
+            scope_from_b=_owned_load(b),
+            from_a=None if study.from_a is None else _owned_load(study.from_a),
+            from_b=None if study.from_b is None else _owned_load(study.from_b),
+        )
+    view = view_digest(model)
+    document = model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
+    readings = tuple(
+        Study(study, request, result.q, view, document, planned)
+        for study, planned in zip(attached, request.studies, strict=True)
+    )
+    result = replace(result, studies=tuple(attached))
+    verdict, violating = _bound_verdict(request, result, readings)
+    table = request.forwarding if isinstance(request.forwarding, BoundTable) else None
+    snapshots = tuple(snapshot for study in result.studies for snapshot in study.tables)
+    producers = {snapshot.producer for snapshot in snapshots}
+    return Answer(
+        request.question,
+        request.network.units.rate,
+        result.q,
+        readings,
+        verdict,
+        violating,
+        _answer_scale(request, result, readings),
+        result.native,
+        next(iter(producers)) if len(producers) == 1 else None,
+        None if table is None else table.name,
+        request=request,
+        evidence=result.evidence,
+        view_digest=view,
+        document_digest=document,
+    )
+
+
+def forwarding_records(
+    answer: Answer[Study], names: Mapping[tuple[int, int], str], *, producer: str | None = None
+) -> dict[str, RecordValue]:
+    """Record the selected capture for each (study index, case index)."""
+    snapshots = [
+        ((study_index, i), table)
+        for study_index, study in enumerate(answer.studies)
+        for i, table in enumerate(study._result.tables)  # pyright: ignore[reportPrivateUsage]
+    ]
+    if not snapshots:
+        raise refuse("release-1", "Use a replay answer to record forwarding snapshots")
+    missing = tuple(f"{study}/{case}" for (study, case), _ in snapshots if (study, case) not in names)
+    if missing:
+        raise MissingInput(missing)
+    records: dict[str, RecordValue] = {}
+    for key, table in snapshots:
+        name = names[key]
+        if name in records:
+            raise ValueError(f"Write a distinct result name for each snapshot; {name!r} is used twice")
+        records[name] = table.record(producer)
+    return {"results": records}

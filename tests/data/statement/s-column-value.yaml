@@ -1,0 +1,13 @@
+
+# site, their lengths set by a rule; two devices placed by a column of names (invented).
+network:
+  nodes:
+    x: {}
+    y: {}
+physical:
+  hall: {}
+  yard: {}
+  path: {expand: {vars: [{s: [a, b]}]}}
+rules:
+  - {expand: {vars: [{s: [a, b]}, {km: [30, 42]}], mode: zip}, physical: 'path[$s]', set: {length: $km}}
+  - {expand: {vars: [{n: [x, y]}, {r: [hall, yard]}], mode: zip}, nodes: '$n', set: {location: $r}}

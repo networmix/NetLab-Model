@@ -1,0 +1,10 @@
+# STATEMENT: `among` gone into `ends: [X, X]` (decided 2026-11-17 22:53): one link for each unordered pair of two
+# different leaves, once in a record; `count` for parallel copies.
+network:
+  nodes:
+    site:
+      nodes: {sw: {count: 3}, a: {count: 4}, one: {}}
+      links:
+        mesh:    {ends: [sw, sw], capacity: 10}
+        overlap: {ends: ['a[1..3]', 'a[2..4]'], capacity: 10}
+        twice:   {count: 2, ends: [sw, sw], capacity: 10}

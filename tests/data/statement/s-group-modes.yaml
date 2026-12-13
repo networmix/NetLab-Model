@@ -1,0 +1,14 @@
+# STATEMENT: `group_mode` (section 6): one grouped end and each mode with two grouped ends, sources
+# and targets apart (invented).
+network:
+  nodes:
+    a1: {attrs: {metro: m1, role: src}}
+    a2: {attrs: {metro: m1, role: src}}
+    b1: {attrs: {metro: m2, role: src}}
+    c1: {attrs: {metro: m1, role: dst}}
+    d1: {attrs: {metro: m2, role: dst}}
+demands:
+  single:   {source: {match: {attrs.role: src}, group_by: attrs.metro}, destination: {match: {attrs.role: dst}}, rate: 10, mode: combine}
+  per:      {source: {match: {attrs.role: src}, group_by: attrs.metro}, destination: {match: {attrs.role: dst}, group_by: attrs.metro}, rate: 10, mode: combine, group_mode: per_group}
+  per-pair: {source: {match: {attrs.role: src}, group_by: attrs.metro}, destination: {match: {attrs.role: dst}, group_by: attrs.metro}, rate: 10, mode: pairwise, group_mode: per_group}
+  between:  {source: {match: {attrs.role: src}, group_by: attrs.metro}, destination: {match: {attrs.role: dst}, group_by: attrs.metro}, rate: 10, mode: combine, group_mode: group_pairwise}

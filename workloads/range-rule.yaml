@@ -1,0 +1,4 @@
+rules:
+  - links: 'fab/pod[1..125]/up'
+    match: {attrs.kind: edge}
+    set: {metric: 7}

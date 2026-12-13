@@ -1,0 +1,16 @@
+
+# alone (invented).
+network:
+  nodes: {A: {}, B: {}, T: {}}
+  links:
+    a-up: {ends: [A, T], capacity: 10}
+    b-up: {ends: [B, T], capacity: 10}
+demands:
+  fixed:  {source: [A, B], destination: T, rate: 10, mode: pairwise}
+  pooled: {source: [A, B], destination: T, rate: 10, mode: combine}
+failures:
+  a-cut: {links: a-up}
+questions:
+  fit-fixed:  {type: placement, demands: fixed, failures: [a-cut]}
+  fit-pooled: {type: placement, demands: pooled, failures: [a-cut]}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}

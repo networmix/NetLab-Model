@@ -1,0 +1,28 @@
+
+# (invented): two connections of two circuits each, one of one.
+network:
+  nodes: {s1: {}, s2: {}, s3: {}, s4: {}}
+  links:
+    c12a: {ends: [s1, s2], capacity: 10}
+    c12b: {ends: [s1, s2], capacity: 10}
+    c23a: {ends: [s2, s3], capacity: 10}
+    c23b: {ends: [s2, s3], capacity: 10}
+    c34:  {ends: [s3, s4], capacity: 10}
+domains:
+  conn12: {links: [c12a, c12b], failure: {}}
+  conn23: {links: [c23a, c23b], failure: {}}
+failures:
+  single_link_failure:
+    attrs.description: Fails one random circuit per draw; on a core connection, one of its two circuits
+    links: '**'
+    any: 1
+  single_connection_failure:
+    attrs.description: Fails one random core connection per draw, both circuits of its pair (the loss of its 1992 DS-3)
+    domains: '**'
+    any: 1
+  assumed_random_failures:
+    attrs.description: >-
+      Assumed rates, not taken from a 1992 source: in each draw every circuit fails
+      independently with probability 0.001 and every site with probability 0.0005.
+    modes:
+      - {weight: 1, failures: [{links: '**', probability: 0.001}, {nodes: '**', probability: 0.0005}]}

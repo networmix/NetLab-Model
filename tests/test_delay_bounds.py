@@ -1,0 +1,693 @@
+"""Placement delay bounds read measurements, without reconstructing the paths."""
+
+import json
+from copy import deepcopy
+from dataclasses import replace
+from fractions import Fraction as F
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import yaml
+from test_answers_contract import run
+from test_answers_document import VERSIONS, placement_row, totals, units
+from test_ask_base import gated, result
+
+import netlab_model as n
+
+EXAMPLE = Path(__file__).parent / "data/delay-bound.yaml"
+
+
+def snapshot(
+    request: n.Request,
+    offered: list[tuple[int, ...]],
+    delivered: list[tuple[int, ...]],
+    counts: tuple[tuple[int | n.DelayRefusal, ...] | None, ...] | None,
+    *,
+    excused: list[tuple[int, ...]] | None = None,
+    failed: dict[int, n.ForwardingFailure] | None = None,
+    histogram: dict[int, tuple[n.OutputRow[n.DeliveredByPathDelay], ...]] | None = None,
+) -> n.Result[n.ResultStudy]:
+    plan = request.studies[0]
+    o, d = (np.array(rows, dtype=object) for rows in (offered, delivered))
+    e = np.array(excused, dtype=object) if excused is not None else np.zeros_like(o)
+    zero = np.zeros_like(o)
+    rates = tuple(int(rate) for rate in request.demands.rate.values())
+    columns = [leaf.demand for leaf in request.leaves]
+    assert len(set(columns)) == len(rates) == len(columns)
+    evidence = tuple(
+        None
+        if failed and i in failed
+        else n.CaseEvidence(
+            tuple(placement_row(offers[j], sent[j]) for j in columns),
+            totals(sum(offers), sum(sent)),
+            n.OutputUnavailable("scope"),
+        )
+        for i, (offers, sent) in enumerate(zip(offered, delivered, strict=True))
+    )
+    amounts = dict(offered=o, delivered=d, lost_capacity=o - d, lost_path=zero, excused=e)
+    study = n.ResultStudy(
+        plan.name,
+        tuple("failed" if failed and i in failed else "ok" for i in range(len(o))),
+        o,
+        d,
+        o - d,
+        zero,
+        e,
+        None,
+        None,
+        rates,
+        rates,
+        (0,) * len(rates),
+        (None,) * len(rates),
+        state=plan.state,
+        kind=plan.kind,
+        leaves=request.leaves,
+        evidence=evidence,
+        leaf_amounts={name: grid[:, columns] for name, grid in amounts.items()},
+        delay_within=counts,
+        case_outputs=n.CaseOutputs(
+            len(o),
+            failures={i: failure for i, failure in (failed or {}).items()},
+            delay_distribution={i: bins for i, bins in (histogram or {}).items()},
+        ),
+    )
+    return n.Result(request.token, F(1), (study,), evidence=units(F(1)))
+
+
+def histogram(*bins: tuple[int | F, int], position: int = 0) -> n.OutputRow[n.DeliveredByPathDelay]:
+    return n.OutputRow(position, 0, n.DeliveredByPathDelay(tuple(n.PathDelayBin(*entry) for entry in bins)))
+
+
+def verdict(answer: n.Answer[n.Study]) -> list[tuple[int, str, str | None, int | F, int | F]]:
+    return [(v.case, v.bound, v.demands, v.value, v.limit) for v in answer.violating]
+
+
+def example(request: n.Request) -> n.Result[n.ResultStudy]:
+    return snapshot(
+        request,
+        [(80,)] * 8,
+        [(d,) for d in (80, 80, 80, 0, 80, 80, 80, 80)],
+        tuple((w,) for w in (80, 80, 80, 0, 80, 40, 0, 80)),
+        histogram={
+            0: (histogram((F(13, 2), 80)),),
+            1: (histogram((F(13, 2), 80)),),
+            2: (histogram((F(34, 5), 80)),),
+            3: (histogram(),),
+            4: (histogram((F(13, 2), 80)),),
+            5: (histogram((F(34, 5), 40), (F(25, 2), 40)),),
+            6: (histogram((F(25, 2), 80)),),
+            7: (histogram((F(13, 2), 80)),),
+        },
+    )
+
+
+def test_ny_chi_summary_and_ordinary_document(tmp_path: Path) -> None:
+    model = n.read_model(EXAMPLE)
+    request = n.ask(model, "ny-chi-10ms")
+    assert request.delay_bounds == (n.DelayBound("ny-chi", 10, (0,)),)
+    assert request.delay_percentile == 95 and request.network.units.time == "ms"
+    assert request.studies[0].cases.chances == tuple(
+        F(w, 125000) for w in (117649, 2401, 49, 1, 49, 2401, 49, 2401)
+    )
+    answer = n.attach(model, request, example(request))
+    assert answer.verdict == "violated"
+    assert verdict(answer) == [
+        (i, "max_delay", "ny-chi", value, F(1, 20)) for i, value in ((3, 1), (5, F(1, 2)), (6, 1))
+    ]
+    (study,) = answer.studies
+    assert [study.delay_within(i) for i in range(8)] == [
+        (n.DelayWithin("ny-chi", 10, w, d, 80),)
+        for w, d in ((80, 80), (80, 80), (80, 80), (0, 0), (80, 80), (40, 80), (0, 80), (80, 80))
+    ]
+    doc = n.project_answers(model, [answer], versions=VERSIONS)
+    row = doc["answers"][0]
+    assert row["verdict"] == "violated"
+    assert [(v["case"], v["value"], v["limit"]) for v in row["violations"]] == [
+        (3, 1, "1/20"),
+        (5, "1/2", "1/20"),
+        (6, 1, "1/20"),
+    ]
+    view = row["result"]
+    assert view["delay_bounds"] == [{"key": "ny-chi", "limit": 10, "demands": ["ny-chi"]}]
+    assert view["time_unit"] == "ms" and view["delay_percentile"] == 95
+    case = view["studies"][0]["cases"][5]
+    assert case["delay_within"] == [{"key": "ny-chi", "within": 40, "delivered": 80, "offered": 80}]
+    assert case["rows"][0]["delay_distribution"] == {
+        "kind": "delivered_by_path_delay",
+        "bins": [{"delay": "34/5", "delivered_units": 40}, {"delay": "25/2", "delivered_units": 40}],
+    }
+    path = tmp_path / "answer.json"
+    path.write_text(json.dumps(doc))
+    assert n.read_answers(path) == doc
+    case["delay_within"][0]["within"] = 80
+    with pytest.raises(ValueError, match="delay counts disagree with the bins"):
+        n.build_answers(doc)
+
+
+def simple(**fields: object) -> dict[str, Any]:
+    return {
+        "units": {"resolution": 1},
+        "network": {
+            "nodes": {"a": {}, "b": {}},
+            "links": {"ab": {"ends": ["a", "b"], "delay": 10, "capacity": 100}},
+        },
+        "domains": {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths"}}},
+        "demands": {"d": {"source": "a", "destination": "b", "rate": 100}},
+        "questions": {"q": {"type": "placement", "demands": "d", **fields}},
+    }
+
+
+@pytest.mark.parametrize(
+    ("offered", "delivered", "within", "percentile", "share", "break_value"),
+    [
+        (100, 94, 94, 95, F(47, 50), F(3, 50)),
+        (100, 95, 95, 95, F(19, 20), None),
+        (100, 99, 99, None, F(99, 100), F(1, 100)),
+        (80, 80, 76, 95, F(19, 20), None),
+        (0, 0, 0, 95, None, None),
+        (100, 100, 95, 95.01, F(19, 20), F(1, 20)),
+    ],
+)
+def test_offered_volume_includes_loss_and_excludes_excuse(
+    offered: int,
+    delivered: int,
+    within: int,
+    percentile: int | float | None,
+    share: F | None,
+    break_value: F | None,
+) -> None:
+    model = n.build_model(
+        simple(max_delay=10, **({} if percentile is None else {"delay_percentile": percentile}))
+    )
+    request = n.ask(model, "q")
+    supplied = snapshot(request, [(offered,)], [(delivered,)], ((within,),), excused=[(100 - offered,)])
+    answer = n.attach(model, request, supplied)
+    groups = answer.studies[0].delay_within(0)
+    assert groups is not None
+    (group,) = groups
+    assert isinstance(group, n.DelayWithin)
+    assert group == n.DelayWithin(None, 10, within, delivered, offered) and group.share == share
+    limit = 1 - F(str(percentile if percentile is not None else 100)) / 100
+    assert request.delay_percentile == 100 * (1 - limit)
+    assert answer.verdict == ("held" if break_value is None else "violated")
+    assert verdict(answer) == ([] if break_value is None else [(0, "max_delay", None, break_value, limit)])
+
+
+@pytest.mark.parametrize(
+    ("z_priority", "names", "a_position"),
+    [(1, ("z", "a"), 1), (2, ("a", "z"), 0)],
+    ids=["reordered", "unchanged"],
+)
+def test_named_bound_follows_final_demand_order(
+    z_priority: int, names: tuple[str, str], a_position: int
+) -> None:
+    doc = simple(max_delay={"a": 2}, demands="**")
+    doc["units"]["time"] = "ms"
+    doc["network"] = {
+        "nodes": {name: {} for name in ("S", "A", "Z")},
+        "links": {
+            "sa": {"ends": ["S", "A"], "capacity": 10, "delay": 9},
+            "sz": {"ends": ["S", "Z"], "capacity": 10, "delay": 1},
+        },
+    }
+    doc["demands"] = {
+        "a": {"source": "S", "destination": "A", "rate": 7, "priority": 2},
+        "z": {"source": "S", "destination": "Z", "rate": 3, "priority": z_priority},
+    }
+    model = n.build_model(doc)
+    request = n.ask(model, "q")
+    assert tuple(model.demands.address(request.demands.rows)) == names
+    assert request.delay_bounds == (n.DelayBound("a", 2, (a_position,)),)
+
+    deliveries = {"a": (9, 7), "z": (1, 3)}
+    amounts = [tuple(deliveries[name][1] for name in names)]
+    bins = {0: tuple(histogram(deliveries[name], position=i) for i, name in enumerate(names))}
+    supplied = snapshot(request, amounts, amounts, ((0,),), histogram=bins)
+    answer = n.attach(model, request, supplied)
+    assert answer.studies[0].delay_within(0) == (n.DelayWithin("a", 2, 0, 7, 7),)
+    assert answer.verdict == "violated"
+    assert verdict(answer) == [(0, "max_delay", "a", 1, 0)]
+    row = n.project_answers(model, [answer], versions=VERSIONS)["answers"][0]
+    assert row["verdict"] == "violated"
+    result_view = row["result"]
+    assert result_view["delay_bounds"] == [{"key": "a", "limit": 2, "demands": ["a"]}]
+    assert result_view["studies"][0]["cases"][0]["delay_within"] == [
+        {"key": "a", "within": 0, "delivered": 7, "offered": 7}
+    ]
+    with pytest.raises(ValueError, match="delay_within disagrees with the delay bins for group 'a'"):
+        n.attach(model, request, snapshot(request, amounts, amounts, ((3,),), histogram=bins))
+
+
+def test_overlapping_groups_follow_address_order_through_request_and_document() -> None:
+    doc = simple(max_delay={"gold": 10, "gold/ny-chi": 13}, delay_percentile=95)
+    doc["demands"] = {
+        "gold": {
+            "demands": {
+                "ny-chi": {"source": "a", "destination": "b", "rate": 80, "priority": 2},
+                "ny-cle": {"source": "a", "destination": "b", "rate": 10, "priority": 1},
+            }
+        }
+    }
+    doc["questions"]["q"]["demands"] = "gold"
+    other = deepcopy(doc["questions"]["q"])
+    other["max_delay"] = {"gold/ny-chi": 13, "gold": 10}
+    doc["questions"]["other"] = other
+    model = n.build_model(doc)
+    request = n.ask(model, "q")
+    assert tuple(model.demands.address(request.demands.rows)) == ("gold/ny-cle", "gold/ny-chi")
+    groups = (n.DelayBound("gold", 10, (0, 1)), n.DelayBound("gold/ny-chi", 13, (1,)))
+    assert request.delay_bounds == groups
+    assert n.ask(model, "other").delay_bounds == groups
+    assert n.ask(n.build_model(yaml.safe_load(n.write_model(model))), "other").delay_bounds == groups
+    swapped = deepcopy(doc)
+    swapped["questions"]["q"]["max_delay"] = other["max_delay"]
+    assert n.build_model(swapped) == model
+    bins = {
+        0: (
+            histogram((F(93, 10), 5), (15, 5)),
+            histogram((F(34, 5), 40), (F(25, 2), 40), position=1),
+        )
+    }
+    answer = n.attach(model, request, snapshot(request, [(10, 80)], [(10, 80)], ((45, 80),), histogram=bins))
+    assert answer.studies[0].delay_within(0) == (
+        n.DelayWithin("gold", 10, 45, 90, 90),
+        n.DelayWithin("gold/ny-chi", 13, 80, 80, 80),
+    )
+    assert verdict(answer) == [(0, "max_delay", "gold", F(1, 2), F(1, 20))]
+    doc = n.project_answers(model, [answer], versions=VERSIONS)
+    view = doc["answers"][0]["result"]
+    assert view["delay_bounds"] == [
+        {"key": "gold", "limit": 10, "demands": ["gold/ny-cle", "gold/ny-chi"]},
+        {"key": "gold/ny-chi", "limit": 13, "demands": ["gold/ny-chi"]},
+    ]
+    case = view["studies"][0]["cases"][0]
+    assert case["delay_within"] == [
+        {"key": "gold", "within": 45, "delivered": 90, "offered": 90},
+        {"key": "gold/ny-chi", "within": 80, "delivered": 80, "offered": 80},
+    ]
+    case["delay_within"].reverse()
+    with pytest.raises(ValueError, match="delay readings must be in bound group order"):
+        n.build_answers(doc)
+
+
+def test_refused_or_missing_case_has_no_verdict_only_when_judged(tmp_path: Path) -> None:
+    doc = simple(max_delay=10, failures="cut")
+    doc["failures"] = {"cut": {"links": "ab", "probability": 0.5}}
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(doc))
+    model = n.read_model(path)
+    request = n.ask(model, "q")
+    refused = n.DelayRefusal("ambiguous", 0, "both 40 and 50 fit")
+    amounts = [(100,)] * 2
+    for supplies, failure, diagnostic in (
+        (((100,), (refused,)), {}, ", demand 'd': ambiguous: both 40 and 50 fit"),
+        (
+            ((100,), (n.DelayRefusal("not-covered", 0, "no path records"),)),
+            {},
+            ", demand 'd': not-covered: no path records",
+        ),
+        (
+            ((100,), None),
+            {1: n.ForwardingFailure("reaction", "run did not converge")},
+            ": run did not converge",
+        ),
+    ):
+        with pytest.raises(n.BoundRefused) as exc:
+            measured_counts = [(100,), (0,)] if failure else amounts
+            n.attach(
+                model, request, snapshot(request, measured_counts, measured_counts, supplies, failed=failure)
+            )
+        (issue,) = exc.value.refusals
+        assert issue.rule == "engine-refused" and issue.places
+        assert issue.message == "question 'q', state (), study 'cut', case 1" + diagnostic
+        assert exc.value.cases == ((0, 1),)
+        assert exc.value.studies[0].delay_within(1) == supplies[1]
+
+    # The usual exact planner prunes zero-probability outcomes. Keep this cut
+    # on the request axis with zero weight to exercise the attachment rule itself.
+    (planned,) = request.studies
+    request = replace(
+        request, studies=(replace(planned, cases=replace(planned.cases, chances=(F(1), F(0)))),)
+    )
+    for entry in ((refused,), None, (0,)):
+        answer = n.attach(model, request, snapshot(request, amounts, amounts, ((100,), entry)))
+        assert answer.verdict == "held" and answer.violating == ()
+        assert answer.studies[0].delay_within(1) == (
+            (n.DelayWithin(None, 10, 0, 100, 100),) if entry == (0,) else entry
+        )
+        saved = n.project_answers(model, [answer], versions=VERSIONS)
+        measured = saved["answers"][0]["result"]["studies"][0]["cases"][1]
+        if entry == (refused,):
+            assert measured["delay_within"] == [
+                {"kind": "ambiguous", "demand": 0, "message": "both 40 and 50 fit"}
+            ]
+        elif entry is None:
+            assert "delay_within" not in measured
+
+
+@pytest.mark.parametrize(
+    ("fields", "rule"),
+    [
+        ({"max_delay": -1}, "range"),
+        ({"max_delay": {"d": -0.5}}, "range"),
+        ({"max_delay": 1, "delay_percentile": 0}, "range"),
+        ({"max_delay": 1, "delay_percentile": 100.01}, "range"),
+        ({"delay_percentile": 95}, "presence"),
+        ({"max_delay": {"none": 1}}, "selection-finds-nothing"),
+        ({"type": "max_scale", "max_delay": 1}, "rule-refused"),
+        ({"type": "loss_over_time", "max_delay": 1, "horizon": 1}, "rule-refused"),
+    ],
+)
+def test_language_refusals(fields: dict[str, object], rule: str) -> None:
+    with pytest.raises(n.Refused) as exc:
+        n.build_model(simple(**fields))
+    assert any(issue.rule == rule for issue in exc.value.refusals)
+
+
+def test_rule_can_set_exact_bound_and_percentile() -> None:
+    doc = simple()
+    doc["rules"] = [{"questions": "q", "set": {"max_delay": {"d": 0.3}, "delay_percentile": 0.01}}]
+    request = n.ask(n.build_model(doc), "q")
+    assert request.delay_bounds == (n.DelayBound("d", F(3, 10), (0,)),)
+    assert request.delay_percentile == F(1, 100)
+
+
+@pytest.mark.parametrize("delay_limit", [0, 10])
+def test_bounded_request_checks_every_forwarding_direction_before_engine(delay_limit: int) -> None:
+    doc = simple(max_delay=delay_limit)
+    doc["network"]["nodes"].update(c={}, d={})
+    doc["network"]["links"]["unused"] = {"ends": ["c", "d"], "capacity": 100}
+    doc["questions"]["unbounded"] = {"type": "placement", "demands": "d"}
+    model = n.build_model(doc)
+    assert n.ask(model, "unbounded").delay_bounds == ()
+    with pytest.raises(n.Refused) as exc:
+        n.ask(model, "q")
+    assert [(issue.rule, issue.elements) for issue in exc.value.refusals] == [
+        ("missing-fact", ("unused (c, d)", sender)) for sender in ("c", "d")
+    ]
+
+
+def test_attach_checks_counts_histograms_and_group_axes() -> None:
+    model = n.build_model(simple(max_delay=10))
+    request = n.ask(model, "q")
+    good = snapshot(request, [(100,)], [(90,)], ((80,),), histogram={0: (histogram((10, 80), (11, 10)),)})
+    (base,) = good.studies
+    assert verdict(n.attach(model, request, good)) == [(0, "max_delay", None, F(1, 5), 0)]
+    for counts, message in (
+        (None, "requires delay_within"),
+        ((), "case and bound axes"),
+        (((80, 90),), "match the bound groups"),
+        (((91,),), "0 <= within <= delivered <= offered"),
+        (((-1,),), "nonnegative integer"),
+        (((True,),), "nonnegative integer"),
+        (((F(3, 2),),), "nonnegative integer"),
+        (((79,),), "disagrees with the delay bins"),
+        (((n.DelayRefusal("not-covered", 1, "no data"),),), "invalid delay refusal"),
+        (((n.DelayRefusal("not-covered", 0, "no data"),),), "contradicts a bound refusal"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            n.attach(model, request, replace(good, studies=(replace(base, delay_within=counts),)))  # type: ignore[arg-type]
+    for bins, message in (
+        ((histogram((10, 79), (11, 10)),), "sum to the leaf"),
+        ((histogram((10, 80), (10, 10)),), "distinct and ascending"),
+        ((histogram((10, 80), (11, 0), (12, 10)),), "a delay bin must deliver units"),
+        ((histogram((-1, 90)),), "nonnegative"),
+        ((), "name each delivery leaf once"),
+        ((histogram((10, 90), position=1),), "name each delivery leaf once"),
+        ((histogram((10, 90)), histogram((10, 90))), "name each delivery leaf once"),
+    ):
+        bad = replace(base, case_outputs=n.CaseOutputs(1, delay_distribution={0: bins}))
+        with pytest.raises(ValueError, match=message):
+            n.attach(model, request, replace(good, studies=(bad,)))
+    # An unsealed document checks arithmetic, not authenticity.
+    supplied = replace(good, studies=(replace(base, case_outputs=None),))
+    doc = n.project_answers(model, [n.attach(model, request, supplied)], versions=VERSIONS)
+    measure = doc["answers"][0]["result"]["studies"][0]["cases"][0]["delay_within"][0]
+    measure["within"] = 79
+    with pytest.raises(ValueError, match="delay violations disagree with the measured delay counts"):
+        n.build_answers(doc)
+    measure["within"] = 80
+    measure["delivered"] = 88
+    with pytest.raises(ValueError, match="delivered units disagree with the demands"):
+        n.build_answers(doc)
+
+
+def test_recorded_table_answers_keep_counts_and_optional_bins() -> None:
+    doc = simple(max_delay=10, delay_percentile=95, forwarding={"table": "recorded"})
+    model = n.build_model(doc)
+    recorded = n.build_results(
+        {
+            "results": {
+                "recorded": {
+                    "model": {"digest": n.view_digest(model)},
+                    "case": {},
+                    "forwarding": [
+                        {"node": "a", "domain": "net", "destination": "b", "next_hops": [{"link": "ab"}]},
+                        {"node": "b", "domain": "net", "destination": "b", "action": "receive"},
+                    ],
+                }
+            }
+        }
+    )
+    request = n.ask(model, "q", results=recorded)
+    supplied = result(request, [100], rate=100)
+    (raw,) = supplied.studies
+    zero = np.zeros((1, 1), dtype=np.int64)
+    outputs = n.CaseOutputs(1, delay_distribution={0: (histogram((10, 90), (12, 10)),)})
+    study = replace(
+        raw,
+        delay_within=((90,),),
+        case_outputs=outputs,
+        from_a=np.full((1, 1), 100, dtype=np.int64),
+        from_b=zero,
+        scope_from_a=np.full((1, 1, 1), 100, dtype=np.int64),
+        scope_from_b=zero[:, None, :],
+        load_scopes=(("domain", "net"),),
+    )
+    answer = n.attach(model, request, replace(supplied, studies=(study,)))
+    assert verdict(answer) == [(0, "max_delay", None, F(1, 10), F(1, 20))]
+    saved = n.project_answers(model, [answer], versions=VERSIONS)
+    projected = saved["answers"][0]["result"]
+    assert projected["kind"] == "replay"
+    case = projected["studies"][0]["cases"][0]
+    assert case["delay_within"] == [{"key": None, "within": 90, "delivered": 100, "offered": 100}]
+    assert case["pairs"][0]["delay_distribution"]["bins"] == [
+        {"delay": 10, "delivered_units": 90},
+        {"delay": 12, "delivered_units": 10},
+    ]
+
+
+def test_delay_gate_rejects_counts_inconsistent_with_its_share_key_and_percentile() -> None:
+    from test_answers_confirmation import scheduled_row
+    from test_answers_contract import time_document
+
+    def delays(doc: dict[str, Any]) -> None:
+        del doc["questions"]["operating"]["questions"]["g"]["max_loss"]
+        for link in doc["network"]["links"].values():
+            link["delay"] = 5
+
+    model, time = gated({"max_delay": {"d": 10, "/d": 13}, "delay_percentile": 95}, delays)
+    request = n.ask(model, "operating/g", base=n.TimeCaseResolver(model).resolve(()))
+    supplied = result(request, [10], rate=10)
+    answer = n.attach(
+        model, request, replace(supplied, studies=(replace(supplied.studies[0], delay_within=((10, 9),)),))
+    )
+    check = n.gate_violations(answer)
+    assert check["violations"] == [
+        {
+            "state": [],
+            "study": None,
+            "case": 0,
+            "bound": "max_delay",
+            "demands": "d",
+            "value": "1/10",
+            "limit": "1/20",
+            "within": 9,
+            "delivered": 10,
+            "offered": 10,
+        }
+    ]
+    row = scheduled_row(time, 5)
+    row["events"][-1]["reason"] = n.gate_reason((check,))
+    saved = run(time_document(time, row))
+    assert saved["events"][-1]["reason"]["checks"] == [check]
+    for field, value, message in (
+        ("within", 8, "violation contradicts the gate delay counts"),
+        ("delivered", 8, "0 <= within <= delivered <= offered"),
+        ("demands", "unknown", "has no delay bound for these demands"),
+        ("limit", "1/40", "limit differs from the gate question's bound"),
+    ):
+        bad = deepcopy(row)
+        bad["events"][-1]["reason"]["checks"][0]["violations"][0][field] = value
+        with pytest.raises(ValueError, match=message):
+            time_document(time, bad)
+
+
+def test_zero_weight_base_is_judged_in_exact_and_drawn_studies() -> None:
+    for draw in (False, True):
+        doc = simple(max_delay=10, failures="cut", **({"iterations": 4, "seed": 1} if draw else {}))
+        doc["failures"] = {"cut": {"links": "ab", "probability": 1}}
+        model = n.build_model(doc)
+        request = n.ask(model, "q")
+        cases = request.studies[0].cases
+        assert (cases.occurrences if draw else cases.chances) == ((0, 4) if draw else (0, 1))
+        answer = n.attach(
+            model, request, snapshot(request, [(100,), (100,)], [(100,), (100,)], ((99,), (100,)))
+        )
+        assert verdict(answer) == [(0, "max_delay", None, F(1, 100), 0)]
+
+
+def test_delay_bins_cover_expansions_and_keep_wide_counts_at_non_unit_quantum() -> None:
+    from test_leaf_results import _solution  # pyright: ignore[reportPrivateUsage]
+
+    amount = 2**62
+    doc = simple(max_delay=10, delay_percentile=51)
+    doc["network"]["nodes"]["c"] = {}
+    doc["network"]["links"]["ac"] = {"ends": ["a", "c"], "delay": 12, "capacity": amount}
+    doc["demands"]["d"].update(destination=["b", "c"], mode="pairwise", rate=amount)
+    # An automatic resolution, so the solver may answer at q = 1/2.
+    del doc["units"]
+    model = n.build_model(doc)
+    request = n.ask(model, "q")
+    supplied = _solution(request.leaves, [amount, amount], [2 * amount])
+    delivered = np.int64(amount)
+    bins = [n.PathDelayBin(10, delivered)]  # type: ignore[arg-type]
+    outputs = n.CaseOutputs(
+        1,
+        delay_distribution={
+            0: (
+                n.OutputRow(0, 0, n.DeliveredByPathDelay(bins)),  # type: ignore[arg-type]
+                n.OutputRow(0, 1, n.DeliveredByPathDelay((n.PathDelayBin(12, amount),))),
+            )
+        },
+    )
+    counts = [[amount]]
+    raw = replace(
+        supplied,
+        declared=(amount,),
+        resolved=(amount,),
+        delay_within=counts,
+        case_outputs=outputs,  # type: ignore[arg-type]
+    )
+    answer = n.attach(model, request, n.Result(request.token, F(1, 2), (raw,)))
+    counts[0][0] = 0
+    bins.clear()
+    (study,) = answer.studies
+    assert study.delay_within(0) == (n.DelayWithin(None, 10, amount, 2 * amount, 2 * amount),)
+    assert study.output("delay_distribution", 0) == (
+        n.OutputRow(0, 0, n.DeliveredByPathDelay((n.PathDelayBin(10, amount),))),
+        n.OutputRow(0, 1, n.DeliveredByPathDelay((n.PathDelayBin(12, amount),))),
+    )
+    assert verdict(answer) == [(0, "max_delay", None, F(1, 2), F(49, 100))]
+
+
+def test_histogram_can_be_kept_without_a_bound() -> None:
+    model = n.build_model(simple())
+    request = n.ask(model, "q")
+    supplied = snapshot(request, [(100,)], [(100,)], None, histogram={0: (histogram((10, 100)),)})
+    (study,) = supplied.studies
+    answer = n.attach(model, request, supplied)
+    assert answer.verdict is None and answer.violating == () and answer.studies[0].delay_within(0) is None
+    doc = n.project_answers(model, [answer], versions=VERSIONS)
+    view = doc["answers"][0]["result"]
+    assert view["time_unit"] == "s" and "delay_bounds" not in view and "delay_percentile" not in view
+    assert "delay_within" not in view["studies"][0]["cases"][0]
+    with pytest.raises(ValueError, match="case and bound axes"):
+        n.attach(model, request, replace(supplied, studies=(replace(study, delay_within=((100,),)),)))
+
+
+def test_delay_violation_after_loss_and_utilization_in_same_case() -> None:
+    model = n.build_model(simple(max_delay=10, delay_percentile=90, max_loss=0, max_utilization=0.8))
+    request = n.ask(model, "q")
+    supplied = snapshot(request, [(100,)], [(85,)], ((75,),))
+    (base,) = supplied.studies
+    edge = (int(request.network.link_rows[0]), int(request.network.a[0]))
+    study = replace(base, fullest=(n.Fullest(edge, 85, 100),))
+    measured = n.attach(model, request, replace(supplied, studies=(study,)))
+    assert verdict(measured) == [
+        (0, "max_loss", None, 15, 0),
+        (0, "max_utilization", None, F(17, 20), F(4, 5)),
+        (0, "max_delay", None, F(1, 4), F(1, 10)),
+    ]
+
+
+def test_delay_groups_and_answers_do_not_read_rule_order() -> None:
+    doc = simple(delay_percentile=95)
+    doc["demands"] = {"voice": {"count": 10, "source": "a", "destination": "b", "rate": 100}}
+    two, ten = "voice[2]", "voice[10]"
+    doc["questions"]["q"]["demands"] = [two, ten]
+    rules = [{"questions": "q", "set": {"max_delay": {key: limit}}} for key, limit in ((two, 10), (ten, 15))]
+    first = n.build_model(doc | {"rules": rules})
+    second = n.build_model(doc | {"rules": rules[::-1]})
+    assert first == second
+    documents: list[dict[str, Any]] = []
+    for model in (first, second):
+        request = n.ask(model, "q")
+        assert request.delay_bounds == (n.DelayBound(two, 10, (0,)), n.DelayBound(ten, 15, (1,)))
+        answer = n.attach(model, request, snapshot(request, [(100, 100)], [(100, 100)], ((80, 90),)))
+        assert answer.verdict == "violated"
+        assert answer.studies[0].delay_within(0) == (
+            n.DelayWithin(two, 10, 80, 100, 100),
+            n.DelayWithin(ten, 15, 90, 100, 100),
+        )
+        assert verdict(answer) == [
+            (0, "max_delay", two, F(1, 5), F(1, 20)),
+            (0, "max_delay", ten, F(1, 10), F(1, 20)),
+        ]
+        documents.append(n.project_answers(model, [answer], versions=VERSIONS))
+    assert documents[0] == documents[1]
+
+
+def test_held_delay_document_needs_judged_counts_and_the_whole_scalar_roster() -> None:
+    doc = simple(max_delay=10, delay_percentile=95)
+    doc["demands"]["e"] = {"source": "a", "destination": "b", "rate": 20}
+    doc["questions"]["q"]["demands"] = "**"
+    model = n.build_model(doc)
+    request = n.ask(model, "q")
+    supplied = snapshot(request, [(100, 0)], [(100, 0)], ((100,),), excused=[(0, 20)])
+    answer = n.attach(model, request, supplied)
+    saved = n.project_answers(model, [answer], versions=VERSIONS)
+    assert saved["answers"][0]["verdict"] == "held"
+    assert n.build_answers(saved) == saved
+
+    missing = deepcopy(saved)
+    del missing["answers"][0]["result"]["studies"][0]["cases"][0]["delay_within"]
+    with pytest.raises(ValueError, match="delay bound needs a reading for each judged case"):
+        n.build_answers(missing)
+
+    refused = deepcopy(saved)
+    refused["answers"][0]["result"]["studies"][0]["cases"][0]["delay_within"] = [
+        {"kind": "ambiguous", "demand": 0, "message": "both counts fit"}
+    ]
+    with pytest.raises(ValueError, match="invalid delay refusal for this case and group"):
+        n.build_answers(refused)
+
+    omitted = deepcopy(saved)
+    # Dropping the excused demand does not change any count, but a scalar group still covers it.
+    omitted["answers"][0]["result"]["delay_bounds"][0]["demands"] = ["d"]
+    with pytest.raises(ValueError, match="scalar delay bound must cover the whole roster"):
+        n.build_answers(omitted)
+
+
+@pytest.mark.parametrize(
+    "fields", [{"max_loss": {}}, {"max_delay": {}}, {"max_delay": {}, "delay_percentile": 95}]
+)
+def test_an_empty_demand_bound_map_states_no_bound(fields: dict[str, object]) -> None:
+    model = n.build_model(simple(**fields))
+    request = n.ask(model, "q")
+    assert not request.max_loss and not request.delay_bounds and request.delay_percentile is None
+    answer = n.attach(model, request, snapshot(request, [(100,)], [(90,)], None))
+    assert answer.verdict is None and answer.violating == () and answer.studies[0].delay_within(0) is None
+
+
+@pytest.mark.parametrize("percentile", [0, 101])
+def test_delay_percentile_range_names_both_ends(percentile: int) -> None:
+    with pytest.raises(n.Refused) as refused:
+        n.build_model(simple(max_delay=10, delay_percentile=percentile))
+    (issue,) = refused.value.refusals
+    assert (issue.rule, issue.message) == (
+        "range",
+        "question 'q' delay_percentile must be a number above 0 and at most 100",
+    )

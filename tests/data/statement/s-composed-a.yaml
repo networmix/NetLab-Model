@@ -1,0 +1,3 @@
+# STATEMENT: a class stated in two files (section 6): this file writes its priority only (invented).
+demands:
+  gold: {priority: 0}

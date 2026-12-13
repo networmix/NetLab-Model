@@ -1,0 +1,6 @@
+# Bounds on specific recorded-table placements; read together with s-table.yaml.
+questions:
+  healthy-replay: {type: placement, demands: traffic, forwarding: {table: healthy}, max_loss: 2}
+  on-the-cut: {type: placement, demands: traffic, forwarding: {table: cut}, max_loss: 4}
+  on-the-study: {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy, cut]}, max_loss: 4}
+  tighter: {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy, cut]}, max_loss: 2}

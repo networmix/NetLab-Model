@@ -1,0 +1,32 @@
+# STATEMENT: parallel wires (section 6; invented), with s-parallel-b.yaml: two records joining s and t, wide (10) here and
+# thin (1) there; an equal split of 3 at q = 1 takes the remainder on the first, by the records' addresses: thin.
+units: {resolution: 1}
+network:
+  nodes: {s: {}, t: {}}
+  links:
+    wide: {ends: [s, t], capacity: 10}
+domains:
+  one: {nodes: [s, t], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  three: {source: s, destination: t, rate: 3}
+results:
+  both:
+    model:
+      digest: sha256:7ad6f87ede358040523dccd3f1420a6c681dbd2a7d3ea09a43746d41491f8991
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: one
+      destination: t
+      next_hops:
+      - link: wide
+      - link: thin
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+questions:
+  lossless: {type: placement, demands: three, forwarding: {table: both}}
+  lossy:    {type: placement, demands: three, forwarding: {table: both}}

@@ -1,0 +1,58 @@
+- id: node-parent-True-own-False-rule-False
+  model:
+    network:
+      links:
+        line:
+          capacity: 10
+          ends:
+          - site/device
+          - peer
+      nodes:
+        peer: {}
+        site:
+          disabled: true
+          nodes:
+            device:
+              disabled: false
+        spare: {}
+- id: node-parent-True-own-False-rule-True
+  model:
+    network:
+      links:
+        line:
+          capacity: 10
+          ends:
+          - site/device
+          - peer
+      nodes:
+        peer: {}
+        site:
+          disabled: true
+          nodes:
+            device:
+              disabled: false
+        spare: {}
+    rules:
+    - nodes: spare
+      set:
+        disabled: true
+- id: node-parent-True-own-None-rule-True
+  model:
+    network:
+      links:
+        line:
+          capacity: 10
+          ends:
+          - site/device
+          - peer
+      nodes:
+        peer: {}
+        site:
+          disabled: true
+          nodes:
+            device: {}
+        spare: {}
+    rules:
+    - nodes: spare
+      set:
+        disabled: true

@@ -1,0 +1,5 @@
+# STATEMENT: ladder-3/rung-10/racks-parity.yaml in a counting form taken (22:20): `every 2nd from $p` is gone; no `variant`.
+blueprints:
+  hall:
+    links:
+      rack-spine-parity: {ends: ['rack[position $p in cycles of 2]', 'spine[position $p in cycles of 2]'], capacity: 50}

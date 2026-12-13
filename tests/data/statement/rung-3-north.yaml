@@ -1,0 +1,13 @@
+# STATEMENT: uniform/ladder/rung-3-north.yaml; dc1-dc2's detailed links are written at rung 10, ending at DC2's devices.
+network:
+  nodes:
+    DC1:
+      nodes: {bldg: {count: 2, blueprint: building}}
+  links:                                                # a link that leaves a place is written where both ends show
+    dc1-pop1: {links: {edge: {ends: ['DC1/bldg[1]/edge', PoP1], capacity: 150}}}
+blueprints:
+  building:
+    nodes: {pod: {count: 4}, spine: {count: 4}, edge: {count: 2}}
+    links:                                              # inside a place: both ends inside it
+      pod-spine:  {ends: [pod, spine], capacity: 100}
+      spine-edge: {ends: [spine, edge], capacity: 100}

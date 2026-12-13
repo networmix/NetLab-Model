@@ -1,0 +1,969 @@
+{
+  "format": 1,
+  "classes": {
+    "Absent": {
+      "module": "_columns",
+      "inline": true,
+      "fields": {}
+    },
+    "Addresses": {
+      "module": "_addressing",
+      "fields": {
+        "patterns": {
+          "home": "value"
+        },
+        "codes": {
+          "home": "value"
+        },
+        "local": {
+          "home": "value"
+        },
+        "_forest": {
+          "home": "cache",
+          "note": "the address forest, built on first use"
+        }
+      }
+    },
+    "Axis": {
+      "module": "_members",
+      "fields": {
+        "values": {
+          "home": "value"
+        },
+        "codes": {
+          "home": "value"
+        },
+        "ranks": {
+          "home": "value"
+        },
+        "index": {
+          "home": "value"
+        },
+        "places": {
+          "home": "value"
+        }
+      }
+    },
+    "AxisIndex": {
+      "module": "_members",
+      "fields": {
+        "keys": {
+          "home": "value"
+        },
+        "ranks": {
+          "home": "value"
+        },
+        "numbers": {
+          "home": "value"
+        },
+        "consecutive": {
+          "home": "value"
+        },
+        "countable": {
+          "home": "value"
+        }
+      }
+    },
+    "BoundAddress": {
+      "module": "_projections",
+      "fields": {
+        "parts": {
+          "home": "value"
+        },
+        "axes": {
+          "home": "value"
+        }
+      }
+    },
+    "CircuitCarrier": {
+      "module": "_tables",
+      "fields": {
+        "named": {
+          "home": "value"
+        },
+        "candidates": {
+          "home": "value"
+        },
+        "count": {
+          "home": "value"
+        }
+      }
+    },
+    "Coordinates": {
+      "module": "_columns",
+      "fields": {
+        "family": {
+          "home": "value"
+        },
+        "coord": {
+          "home": "value"
+        },
+        "coord_kind": {
+          "home": "value"
+        },
+        "coord_rank": {
+          "home": "value"
+        },
+        "exact": {
+          "home": "value"
+        },
+        "pool": {
+          "home": "value"
+        }
+      }
+    },
+    "CountingForm": {
+      "module": "_records",
+      "fields": {
+        "ordinal": {
+          "home": "value"
+        },
+        "size": {
+          "home": "value"
+        },
+        "cyclic": {
+          "home": "value"
+        },
+        "count_limit": {
+          "home": "value"
+        }
+      }
+    },
+    "DirectedFailure": {
+      "module": "_link_directions",
+      "fields": {
+        "selected": {
+          "home": "value"
+        },
+        "wires": {
+          "home": "value"
+        }
+      }
+    },
+    "DirectedLink": {
+      "module": "_link_directions",
+      "fields": {
+        "link": {
+          "home": "value"
+        },
+        "from_": {
+          "home": "value"
+        }
+      }
+    },
+    "Effective": {
+      "module": "_columns",
+      "fields": {
+        "value": {
+          "home": "value"
+        },
+        "source": {
+          "home": "value"
+        },
+        "places": {
+          "home": "value"
+        },
+        "source_kind": {
+          "home": "value"
+        }
+      }
+    },
+    "Entry": {
+      "module": "_records",
+      "fields": {
+        "value": {
+          "home": "value"
+        },
+        "place": {
+          "home": "value"
+        },
+        "address": {
+          "home": "value"
+        },
+        "ends": {
+          "home": "value"
+        },
+        "others": {
+          "home": "value"
+        },
+        "agreement": {
+          "home": "value"
+        },
+        "suppliers": {
+          "home": "value"
+        },
+        "alternative": {
+          "home": "value"
+        },
+        "key_address": {
+          "home": "value"
+        }
+      }
+    },
+    "ExactCoordinates": {
+      "module": "_columns",
+      "fields": {
+        "codes": {
+          "home": "value"
+        },
+        "kinds": {
+          "home": "value"
+        },
+        "pool": {
+          "home": "value"
+        }
+      }
+    },
+    "ExactValues": {
+      "module": "_columns",
+      "fields": {
+        "codes": {
+          "home": "value"
+        },
+        "pool": {
+          "home": "value"
+        }
+      }
+    },
+    "FailureMode": {
+      "module": "_failures",
+      "fields": {
+        "weight": {
+          "home": "value"
+        },
+        "failures": {
+          "home": "value"
+        },
+        "effect": {
+          "home": "value"
+        }
+      }
+    },
+    "FailurePolicy": {
+      "module": "_failures",
+      "fields": {
+        "expand_groups": {
+          "home": "value"
+        },
+        "modes": {
+          "home": "value"
+        }
+      }
+    },
+    "FailureRecords": {
+      "module": "_failures",
+      "fields": {
+        "sets": {
+          "home": "value"
+        },
+        "policies": {
+          "home": "value"
+        },
+        "studies": {
+          "home": "value"
+        }
+      }
+    },
+    "FailureSet": {
+      "module": "_failures",
+      "fields": {
+        "kind": {
+          "home": "value"
+        },
+        "pool": {
+          "home": "value"
+        },
+        "pick": {
+          "home": "value"
+        },
+        "amount": {
+          "home": "value"
+        },
+        "weights": {
+          "home": "value"
+        },
+        "directed": {
+          "home": "value"
+        },
+        "effect": {
+          "home": "value"
+        }
+      }
+    },
+    "Families": {
+      "module": "_addressing",
+      "fields": {
+        "patterns": {
+          "home": "value"
+        },
+        "ends": {
+          "home": "value"
+        }
+      }
+    },
+    "FlagColumn": {
+      "module": "_columns",
+      "fields": {
+        "state": {
+          "home": "value"
+        },
+        "place": {
+          "home": "value"
+        },
+        "values": {
+          "home": "value"
+        },
+        "statements": {
+          "home": "value"
+        }
+      }
+    },
+    "Index": {
+      "module": "_records",
+      "inline": true,
+      "fields": {
+        "position": {
+          "home": "value"
+        }
+      }
+    },
+    "JoinedPool": {
+      "module": "_projections",
+      "fields": {
+        "parts": {
+          "home": "value"
+        },
+        "ends": {
+          "home": "value"
+        }
+      }
+    },
+    "LinkAddresses": {
+      "module": "_addressing",
+      "fields": {
+        "members": {
+          "home": "value"
+        },
+        "codes": {
+          "home": "value"
+        }
+      }
+    },
+    "LinkTable": {
+      "module": "_tables",
+      "fields": {
+        "kind": {
+          "home": "value"
+        },
+        "_addresses": {
+          "home": "value"
+        },
+        "families": {
+          "home": "value"
+        },
+        "coordinates": {
+          "home": "value"
+        },
+        "_columns": {
+          "home": "value"
+        },
+        "_effective": {
+          "home": "value"
+        },
+        "_relations": {
+          "home": "value"
+        },
+        "_attr_bundles": {
+          "home": "value"
+        },
+        "_attr_place_codes": {
+          "home": "value"
+        },
+        "_written_collisions": {
+          "home": "value"
+        },
+        "_agreed_places": {
+          "home": "value"
+        },
+        "_bound_hardware_keys": {
+          "home": "value"
+        },
+        "_bound_carrier_keys": {
+          "home": "value"
+        },
+        "_direction_bindings": {
+          "home": "cache"
+        },
+        "_circuit_carriers": {
+          "home": "value"
+        }
+      }
+    },
+    "MemberSpace": {
+      "module": "_members",
+      "fields": {
+        "names": {
+          "home": "value"
+        },
+        "axes": {
+          "home": "value"
+        },
+        "aliases": {
+          "home": "value"
+        },
+        "alias_places": {
+          "home": "value"
+        },
+        "counting_aliases": {
+          "home": "value"
+        },
+        "count_suppliers": {
+          "home": "value"
+        },
+        "_lookup": {
+          "home": "cache",
+          "note": "the coordinate lookup, built on first use"
+        },
+        "_axis_rows": {
+          "home": "value"
+        }
+      }
+    },
+    "Model": {
+      "module": "_model",
+      "fields": {
+        "nodes": {
+          "home": "value"
+        },
+        "links": {
+          "home": "value"
+        },
+        "link_members": {
+          "home": "value"
+        },
+        "demands": {
+          "home": "value"
+        },
+        "questions": {
+          "home": "value"
+        },
+        "physical": {
+          "home": "value"
+        },
+        "domains": {
+          "home": "value"
+        },
+        "failures": {
+          "home": "value"
+        },
+        "components": {
+          "home": "value"
+        },
+        "results": {
+          "home": "value"
+        },
+        "units": {
+          "home": "value"
+        },
+        "_places": {
+          "home": "value"
+        },
+        "_sources": {
+          "home": "value"
+        },
+        "_units_place": {
+          "home": "value"
+        },
+        "_failure_records": {
+          "home": "value"
+        },
+        "_demand_labels": {
+          "home": "value"
+        },
+        "_table_ingress": {
+          "home": "value"
+        },
+        "_statements": {
+          "home": "snapshot"
+        },
+        "_named_reads": {
+          "home": "value"
+        },
+        "_document_digest": {
+          "home": "cache",
+          "note": "the hash of the written document or the refusal to write it"
+        },
+        "_digest_lock": {
+          "home": "cache",
+          "note": "guards the first document digest computation"
+        },
+        "_view_digest": {
+          "home": "cache",
+          "note": "the hash of the canonical network and domain view"
+        },
+        "maintenance": {
+          "home": "value"
+        },
+        "_maintenance_plans": {
+          "home": "value"
+        }
+      }
+    },
+    "NamedFailureSets": {
+      "module": "_failures",
+      "fields": {
+        "table": {
+          "home": "value"
+        },
+        "weights": {
+          "home": "value"
+        },
+        "directions": {
+          "home": "value"
+        }
+      }
+    },
+    "NumericColumn": {
+      "module": "_columns",
+      "fields": {
+        "state": {
+          "home": "value"
+        },
+        "place": {
+          "home": "value"
+        },
+        "path": {
+          "home": "value"
+        },
+        "ints": {
+          "home": "value"
+        },
+        "floats": {
+          "home": "value"
+        },
+        "exact": {
+          "home": "value"
+        }
+      }
+    },
+    "PhysicalEndsColumn": {
+      "module": "_columns",
+      "fields": {
+        "state": {
+          "home": "value"
+        },
+        "place": {
+          "home": "value"
+        },
+        "first": {
+          "home": "value"
+        },
+        "second": {
+          "home": "value"
+        },
+        "addresses": {
+          "home": "value"
+        }
+      }
+    },
+    "Place": {
+      "module": "_records",
+      "inline": true,
+      "fields": {
+        "source": {
+          "home": "value"
+        },
+        "line": {
+          "home": "value"
+        },
+        "column": {
+          "home": "value"
+        },
+        "key_path": {
+          "home": "value"
+        }
+      }
+    },
+    "PlaceTable": {
+      "module": "_columns",
+      "fields": {
+        "sources": {
+          "home": "value"
+        },
+        "source": {
+          "home": "value"
+        },
+        "line": {
+          "home": "value"
+        },
+        "column": {
+          "home": "value"
+        },
+        "paths": {
+          "home": "value"
+        }
+      }
+    },
+    "ReferenceColumn": {
+      "module": "_columns",
+      "fields": {
+        "state": {
+          "home": "value"
+        },
+        "place": {
+          "home": "value"
+        },
+        "targets": {
+          "home": "value"
+        },
+        "target_kind": {
+          "home": "value"
+        },
+        "_target_addresses": {
+          "home": "value"
+        }
+      }
+    },
+    "Refusal": {
+      "module": "_records",
+      "inline": true,
+      "fields": {
+        "rule": {
+          "home": "value"
+        },
+        "message": {
+          "home": "value"
+        },
+        "places": {
+          "home": "value"
+        },
+        "elements": {
+          "home": "value"
+        },
+        "missing_rule": {
+          "home": "value"
+        },
+        "owner": {
+          "home": "value"
+        }
+      }
+    },
+    "Relation": {
+      "module": "_columns",
+      "fields": {
+        "offsets": {
+          "home": "value"
+        },
+        "state": {
+          "home": "value"
+        },
+        "places": {
+          "home": "value"
+        },
+        "pool": {
+          "home": "value"
+        },
+        "target_kind": {
+          "home": "value"
+        },
+        "_targets": {
+          "home": "value"
+        },
+        "_packed": {
+          "home": "value"
+        }
+      }
+    },
+    "Stated": {
+      "module": "_model",
+      "inline": true,
+      "fields": {
+        "value": {
+          "home": "value"
+        },
+        "place": {
+          "home": "value"
+        }
+      }
+    },
+    "Table": {
+      "module": "_tables",
+      "fields": {
+        "kind": {
+          "home": "value"
+        },
+        "_addresses": {
+          "home": "value"
+        },
+        "families": {
+          "home": "value"
+        },
+        "coordinates": {
+          "home": "value"
+        },
+        "_columns": {
+          "home": "value"
+        },
+        "_effective": {
+          "home": "value"
+        },
+        "_relations": {
+          "home": "value"
+        },
+        "_attr_bundles": {
+          "home": "value"
+        },
+        "_attr_place_codes": {
+          "home": "value"
+        },
+        "_written_collisions": {
+          "home": "value"
+        },
+        "_agreed_places": {
+          "home": "value"
+        },
+        "_bound_hardware_keys": {
+          "home": "value"
+        },
+        "_bound_carrier_keys": {
+          "home": "value"
+        }
+      }
+    },
+    "TableIngress": {
+      "module": "_question_reading",
+      "fields": {
+        "nodes": {
+          "home": "value"
+        },
+        "domain": {
+          "home": "value"
+        },
+        "place": {
+          "home": "value"
+        }
+      }
+    },
+    "TemplatePool": {
+      "module": "_projections",
+      "fields": {
+        "template": {
+          "home": "value"
+        },
+        "axes": {
+          "home": "value"
+        },
+        "addresses": {
+          "home": "value"
+        },
+        "size": {
+          "home": "value"
+        },
+        "path": {
+          "home": "value"
+        }
+      }
+    },
+    "Units": {
+      "module": "_model",
+      "fields": {
+        "rate": {
+          "home": "value"
+        },
+        "resolution": {
+          "home": "value"
+        },
+        "precision": {
+          "home": "value"
+        },
+        "length": {
+          "home": "value"
+        },
+        "time": {
+          "home": "value"
+        }
+      }
+    },
+    "ValueColumn": {
+      "module": "_columns",
+      "fields": {
+        "state": {
+          "home": "value"
+        },
+        "place": {
+          "home": "value"
+        },
+        "codes": {
+          "home": "value"
+        },
+        "pool": {
+          "home": "value",
+          "note": "Recorded readings keep binary64 identity; model facts use decimal identity"
+        },
+        "entries": {
+          "home": "value"
+        },
+        "entry_places": {
+          "home": "value"
+        }
+      }
+    },
+    "_EquipmentLinkTable": {
+      "module": "_equipment_tables",
+      "fields": {
+        "kind": {
+          "home": "value"
+        },
+        "_addresses": {
+          "home": "value"
+        },
+        "families": {
+          "home": "value"
+        },
+        "coordinates": {
+          "home": "value"
+        },
+        "_columns": {
+          "home": "value"
+        },
+        "_effective": {
+          "home": "value"
+        },
+        "_relations": {
+          "home": "value"
+        },
+        "_attr_bundles": {
+          "home": "value"
+        },
+        "_attr_place_codes": {
+          "home": "value"
+        },
+        "_written_collisions": {
+          "home": "value"
+        },
+        "_agreed_places": {
+          "home": "value"
+        },
+        "_bound_hardware_keys": {
+          "home": "value"
+        },
+        "_bound_carrier_keys": {
+          "home": "value"
+        },
+        "_direction_bindings": {
+          "home": "cache"
+        },
+        "_circuit_carriers": {
+          "home": "value"
+        }
+      }
+    },
+    "_EquipmentTable": {
+      "module": "_equipment_tables",
+      "fields": {
+        "kind": {
+          "home": "value"
+        },
+        "_addresses": {
+          "home": "value"
+        },
+        "families": {
+          "home": "value"
+        },
+        "coordinates": {
+          "home": "value"
+        },
+        "_columns": {
+          "home": "value"
+        },
+        "_effective": {
+          "home": "value"
+        },
+        "_relations": {
+          "home": "value"
+        },
+        "_attr_bundles": {
+          "home": "value"
+        },
+        "_attr_place_codes": {
+          "home": "value"
+        },
+        "_written_collisions": {
+          "home": "value"
+        },
+        "_agreed_places": {
+          "home": "value"
+        },
+        "_bound_hardware_keys": {
+          "home": "value"
+        },
+        "_bound_carrier_keys": {
+          "home": "value"
+        }
+      }
+    },
+    "_Source": {
+      "module": "_model",
+      "fields": {
+        "name": {
+          "home": "value"
+        },
+        "data": {
+          "home": "value"
+        },
+        "producer": {
+          "home": "value"
+        },
+        "library": {
+          "home": "value"
+        },
+        "overrides": {
+          "home": "value"
+        },
+        "part": {
+          "home": "value"
+        }
+      }
+    },
+    "_StatementSnapshot": {
+      "module": "_model",
+      "fields": {
+        "comparison": {
+          "home": "value"
+        },
+        "authored": {
+          "home": "value",
+          "note": "model facts use shortest-decimal identities"
+        },
+        "write_refusals": {
+          "home": "value"
+        }
+      }
+    },
+    "MaintenancePlan": {
+      "module": "_maintenance",
+      "fields": {
+        "kind": {
+          "home": "value"
+        },
+        "drain": {
+          "home": "value"
+        },
+        "targets": {
+          "home": "value"
+        },
+        "limits": {
+          "home": "value"
+        }
+      }
+    }
+  },
+  "caches_only": [
+    "_Forest",
+    "_Branch",
+    "CoordinateLookup"
+  ],
+  "replaced": {
+    "_StatementInputs": "_StatementSnapshot"
+  }
+}

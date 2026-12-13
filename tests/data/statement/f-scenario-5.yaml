@@ -1,0 +1,14 @@
+
+# on a link's two names, `^S\|A1$` and `^S\|A[12]$`, are the link's ends; on a toy network (invented).
+network:
+  nodes: {S: {}, A1: {}, A2: {}, T: {}}
+  links:
+    in1:  {ends: [S, A1], capacity: 10}
+    in2:  {ends: [S, A2], capacity: 10}
+    out1: {ends: [A1, T], capacity: 10}
+    out2: {ends: [A2, T], capacity: 10}
+failures:
+  branch:
+    modes:
+      - {weight: 1, failures: [{links: '**', match: {ends: [S, A1]}, any: all}]}
+      - {weight: 1, failures: [{links: '**', match: [{ends: [S, A1]}, {ends: [S, A2]}], any: all}]}

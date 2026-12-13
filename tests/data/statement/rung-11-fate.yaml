@@ -1,0 +1,13 @@
+# STATEMENT: uniform/ladder/rung-11-fate.yaml, dc2's part named in rung 4; `**` draws the domains that can fail.
+domains:
+  feed:       {count: 2, failure: {}}                        # a power feed, no physical facts: a failure domain
+  'feed[1]':  {nodes: ['DC2/hall/spine[1]', 'DC2/hall/spine[3]']}
+  'feed[2]':  {nodes: ['DC2/hall/spine[2]', 'DC2/hall/spine[4]']}
+  substation: {domains: [feed], failure: {}}
+  plane:
+    expand: {vars: [{k: [1, 2, 3, 4]}]}
+    nodes: 'DC2/plane[$k]/dev'
+    transit: false
+    failure: {}
+failures:
+  any-shared: {domains: '**', any: 1}                         # working: failure sets in the key form

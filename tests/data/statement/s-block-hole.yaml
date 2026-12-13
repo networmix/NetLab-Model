@@ -1,0 +1,34 @@
+# STATEMENT: a block member with no local next hop (section 6; invented): pod's row names xt, a wire of x only; y is
+# diagnosed when the table is read; a question from x answers, labelled with its scope; one from y is refused.
+network:
+  nodes:
+    pod: {nodes: {x: {}, y: {}}}
+    t: {}
+  links:
+    xt: {ends: [pod/x, t], capacity: 4}
+    yt: {ends: [pod/y, t], capacity: 4}
+domains:
+  one: {nodes: [pod, t], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  from-x: {source: pod/x, destination: t, rate: 2}
+  from-y: {source: pod/y, destination: t, rate: 2}
+results:
+  half:
+    model:
+      digest: sha256:cc20ec9eb45e42037deec6ab4d79eb1729cffc5dc1f74784f089fa7d93aab476
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: pod
+      domain: one
+      destination: t
+      next_hops:
+      - link: xt
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+questions:
+  x-asks: {type: placement, demands: from-x, forwarding: {table: half}}
+  y-asks: {type: placement, demands: from-y, forwarding: {table: half}}

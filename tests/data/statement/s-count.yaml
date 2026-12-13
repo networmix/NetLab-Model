@@ -1,0 +1,5 @@
+# STATEMENT: a variable in a counted record (invented, on rung 10's DC2): plane k's domain takes plane k's devices; with
+# nested counts, the holder's number is bound where its member records are keyed (`'plane[$p]'`).
+domains:
+  plane:       {count: 4, failure: {}}
+  'plane[$p]': {nodes: 'DC2/plane[$p]/dev', domains: {dev: {count: 2, failure: {}}, 'dev[$d]': {nodes: 'DC2/plane[$p]/dev[$d]'}}}

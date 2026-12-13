@@ -1,0 +1,20 @@
+# STATEMENT: `disabled` and `active_only` (sections 2, 4, 5, 6; invented).
+network:
+  nodes:
+    A: {}
+    B: {disabled: true}
+    C: {}
+    S: {disabled: true, nodes: {s1: {}, s2: {}}}
+  links:
+    ab: {ends: [A, B], capacity: 10}
+    bc: {ends: [B, C], capacity: 10}
+    ac: {ends: [A, C], capacity: 10}
+    as: {ends: [A, S/s1], capacity: 10}
+    cd: {ends: [C, S/s2], disabled: false, capacity: 10}
+domains:
+  F: {disabled: true, domains: {G: {links: ac}}}
+demands:
+  d:     {source: [A, B], destination: C, rate: 10, mode: combine}
+  d-all: {source: {nodes: [A, B], active_only: false}, destination: C, rate: 10, mode: combine}
+failures:
+  one-node: {nodes: [A, B, C], choice: 1}

@@ -1,0 +1,20 @@
+# STATEMENT: uniform/ladder/rung-15-power.yaml, places by the `physical` key; a component's power in NetGraph's words.
+components:
+  CoreRouter:  {attrs.kind: chassis, capex: 90000, attrs.ports: 36, attrs.port_capacity: 400, power: 2400, power_max: 3600}
+  Switch64:    {attrs.kind: chassis, capex: 30000, attrs.ports: 64, attrs.port_capacity: 100, power: 600, power_max: 900}
+  Optic100:    {power: 4, power_max: 5}
+  Dwdm25:      {power: 6, power_max: 8}
+  Coherent800: {power: 22, power_max: 28}
+physical:
+  DC2: {power_kw: 60, physical: {core-room: {power_kw: 18}, hall-room: {power_kw: 24}}}   # the most each place supplies
+rules:
+  - {nodes: DC2/plane/dev, set: {hardware: {component: CoreRouter, default_optic: Optic100}}}
+  - {nodes: [DC2/hall/spine, DC2/hall/rack, DC2/agg], set: {hardware: {component: Switch64, default_optic: Optic100}}}
+plan:
+  candidates:
+    dc2-border:                                            # two more routers in DC2, standing in core room 1
+      network: {nodes: {DC2: {nodes: {border: {count: 2, hardware: {component: CoreRouter}}}}}}
+      rules: [{nodes: DC2/border, set: {location: 'DC2/core-room[1]'}}]
+  steps:
+    later: {after: next, build: [dc2-border]}              # proposed: built at this step, no choice
+  ask: {questions: [power-space], requirements: [power-fits]}

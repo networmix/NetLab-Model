@@ -1,0 +1,16 @@
+
+# records are what `count` says: 2 demands of 10, each failure set cuts its own link, each question reads its own.
+network:
+  nodes:
+    A: {count: 2}
+    B: {count: 2}
+  links:
+    ab: {expand: {vars: [{k: [1, 2]}]}, ends: ['A[$k]', 'B[$k]'], capacity: 10}
+demands:
+  d:      {count: 2}
+  'd[$k]': {source: 'A[$k]', destination: 'B[$k]', rate: 10}
+failures:
+  cut: {expand: {vars: [{k: [1, 2]}]}, links: 'ab[$k]'}
+questions:
+  q: {expand: {vars: [{k: [1, 2]}]}, type: placement, demands: 'd[$k]', failures: 'cut[$k]', max_loss: 0}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}

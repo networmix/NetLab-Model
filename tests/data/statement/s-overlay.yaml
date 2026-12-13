@@ -1,0 +1,7 @@
+# STATEMENT: `*` as an index (section 4) and an overlay read with each member's own values (sentence 4); the overlay is
+# in s-overlay-2.yaml (invented): long zips (north, a), (north, b), (south, b).
+physical:
+  A: {}
+  B: {}
+  feed: {expand: {vars: [{h: [a, b]}]}, ends: [A, B]}
+  long: {expand: {vars: [{s: [north, north, south]}, {h: [a, b, b]}], mode: zip}, ends: [A, B], physical: {rail: {}}}

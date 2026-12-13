@@ -1,0 +1,10 @@
+# STATEMENT: one named value read as a link's ends and a domain's nodes
+# (invented).
+vars:
+  pair: [A, B]
+network:
+  nodes: {A: {}, B: {}, C: {}}
+  links:
+    ab: {ends: $pair, capacity: 10}
+domains:
+  d: {nodes: $pair, failure: {}}

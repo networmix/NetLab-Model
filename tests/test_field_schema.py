@@ -1,0 +1,439 @@
+"""Independent schema properties exercised through written model declarations."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+import yaml
+from _composition_inputs import compose_records
+
+from netlab_model import (
+    Answer,
+    Cases,
+    Refused,
+    Stated,
+    Table,
+    Units,
+    ask,
+    build_model,
+    read_model,
+    write_model,
+)
+
+_DATA = Path(__file__).parent / "data"
+_SCHEMA = cast(dict[str, Any], yaml.safe_load((_DATA / "FIELDS.yaml").read_text()))
+_RUNTIME = Path(__file__).parents[1] / "src" / "netlab_model" / "FIELDS.json"
+Cells = dict[str, Any]
+Address = tuple[str | int, ...]
+
+
+def _expand(p: Cells) -> Cells:
+    return {**_expand(_SCHEMA["types"][p["use"]]), **p} if "use" in p else p
+
+
+@dataclass(frozen=True)
+class Position:
+    section: str
+    path: Address
+    cells: Cells
+
+    @property
+    def id(self) -> str:
+        return self.section + "/" + "/".join(map(str, self.path))
+
+
+def _fields() -> Iterator[Position]:
+    def visit(section: str, path: Address, raw: Cells) -> Iterator[Position]:
+        p = _expand(raw)
+        yield Position(section, path, p)
+        if p.get("con") == "Record":
+            for name, child in cast(dict[str, Cells], p.get("fields", {})).items():
+                yield from visit(section, (*path, name), child)
+        elif p.get("con") == "Seq":
+            yield from visit(section, (*path, 0), p["item"])
+        elif p.get("con") == "OneOf":
+            for alt in cast(list[Cells], p["alternatives"]):
+                if alt["shape"] != "map_by_end":
+                    yield from visit(section, path, alt["type"])
+
+    for row in cast(dict[str, Cells], _SCHEMA["kinds"]).values():
+        fields = cast(dict[str, Cells], {**row.get("fields", {}), **row.get("refers", {})})
+        for key, raw in fields.items():
+            yield from visit(row["section"], (key,), raw)
+
+
+def _insert(record: dict[str, Any], path: Address, value: object) -> None:
+    for step in reversed(path[1:]):
+        value = {step: value} if isinstance(step, str) else [value]
+    root = path[0]
+    assert isinstance(root, str)
+    record[root] = value
+
+
+def _base(section: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    nodes: dict[str, Any] = {"a": {}, "b": {}}
+    doc: dict[str, Any] = {"network": {"nodes": nodes}, "physical": {"p": {}}}
+    record: dict[str, Any]
+    if section == "network.nodes":
+        record = {}
+        nodes["w"] = record
+    elif section == "network.links":
+        record = {"ends": ["a", "b"], "capacity": 10}
+        doc["network"]["links"] = {"w": record}
+    elif section == "demands":
+        record = {"source": "a", "destination": "b", "rate": 1}
+        doc[section] = {"w": record}
+    elif section == "questions":
+        record = {"type": "placement"}
+        doc[section] = {"w": record}
+    else:
+        record = {}
+        doc.setdefault(section, {})["w"] = record
+    return doc, record
+
+
+def _typed_equal(actual: object, expected: object, at: tuple[str, ...] = ()) -> None:
+    assert type(actual) is type(expected), (".".join(at), actual, expected)
+    if isinstance(actual, dict):
+        left = cast(Cells, actual)
+        right = cast(Cells, expected)
+        assert left.keys() == right.keys(), (".".join(at), left.keys() ^ right.keys())
+        for key in left:
+            _typed_equal(left[key], right[key], (*at, key))
+    elif isinstance(actual, list):
+        left_list = cast(list[object], actual)
+        right_list = cast(list[object], expected)
+        assert len(left_list) == len(right_list), ".".join(at)
+        for i, (a, b) in enumerate(zip(left_list, right_list, strict=True)):
+            _typed_equal(a, b, (*at, str(i)))
+    else:
+        assert actual == expected, (".".join(at), actual, expected)
+
+
+def test_shipped_schema_matches_the_statement_table() -> None:
+    _typed_equal(json.loads(_RUNTIME.read_bytes()), _SCHEMA)
+
+
+# The kinds whose records are facts or questions a model holds.
+# Rules, blueprints, vars and the plan are writing, not facts.
+_STATED_KINDS = (
+    "node",
+    "link",
+    "physical",
+    "domain",
+    "demand",
+    "failure",
+    "question",
+    "component",
+    "result",
+    "units",
+)
+_UNWRITTEN_KEYS = ("default", "absent", "unwritten")
+
+
+def _unwritten_positions() -> Iterator[tuple[str, Cells]]:
+    def visit(at: str, position: Cells) -> Iterator[tuple[str, Cells]]:
+        if position.get("read_as") == "refused":
+            return
+        yield at, position
+        if position.get("con") == "Record":
+            for name, child in cast(dict[str, Cells], position.get("fields", {})).items():
+                yield from visit(f"{at}.{name}", child)
+
+    for kind in _STATED_KINDS:
+        row = cast(Cells, _SCHEMA["kinds"][kind])
+        for name, position in cast(
+            dict[str, Cells], {**row.get("fields", {}), **row.get("refers", {})}
+        ).items():
+            yield from visit(f"{kind}/{name}", position)
+        for name, position in cast(dict[str, Cells], row.get("derived", {})).items():
+            if "use" in position or "con" in position:
+                yield f"{kind}/{name}", position
+
+
+def test_every_field_says_what_its_unwritten_value_is() -> None:
+    for at, position in _unwritten_positions():
+        stated = [key for key in _UNWRITTEN_KEYS if key in position]
+        assert len(stated) == 1, (at, stated)
+        assert "unknown" not in position, at
+        if "absent" in position:
+            meaning = position["absent"]
+            assert isinstance(meaning, str) and meaning.strip(), at
+        state = position.get("unwritten")
+        if isinstance(state, dict):
+            rule = cast(Cells, state)
+            assert set(rule) == {"derived", "else"}, at
+            assert isinstance(rule["derived"], str) and rule["derived"].strip(), at
+            assert rule["else"] in {"refused", "absent"}, at
+        elif "unwritten" in position:
+            assert state in {"refused"}, at
+
+
+def test_public_types_describe_the_model_and_request() -> None:
+    model = build_model(
+        {
+            "units": {"rate": "Mb/s"},
+            "network": {
+                "nodes": {"a": {}, "b": {}},
+                "links": {"w": {"ends": ["a", "b"], "capacity": 1}},
+            },
+            "questions": {"q": {"type": "max_flow", "source": "a", "destination": "b"}},
+        }
+    )
+    assert isinstance(model.units, Units)
+    assert isinstance(model.units.rate, Stated) and model.units.rate.value == "Mb/s"
+    assert isinstance(ask(model, "q").studies[0].cases, Cases)
+    assert not hasattr(Answer, "partial")
+    for method in ("with_fields", "include_agreement", "statement_places", "pattern_rows"):
+        assert not hasattr(Table, method)
+    assert model.nodes.address(model.nodes.rows(["a"])) == ["a"]
+
+
+_ROOT_REFERENCES = [
+    p
+    for p in _fields()
+    if p.cells.get("con") == "Ref"
+    and p.cells.get("scope") == "root"
+    and (
+        p.cells.get("read_as") == "kept"
+        or (p.cells.get("read_as") == "resolved" and p.cells.get("population") == "component")
+    )
+    and p.section in {"network.nodes", "network.links", "routing.peers", "physical", "questions"}
+]
+
+
+@pytest.mark.parametrize("position", _ROOT_REFERENCES, ids=lambda p: p.id)
+@pytest.mark.parametrize(("short", "full"), [("p", "/p"), ("x[2]", "/x[02]")])
+def test_kept_root_position_agrees_on_parsed_steps(
+    position: Position, short: str, full: str, tmp_path: Path
+) -> None:
+    left, a = _base(position.section)
+    right, b = _base(position.section)
+    if position.cells.get("population") == "component":
+        for doc in (left, right):
+            doc["components"] = {"p": {}, "x": {"count": 2}}
+    if (position.section, position.path) == ("network.links", ("via",)):
+        for doc in (left, right):
+            doc["physical"] = {
+                "P": {},
+                "Q": {},
+                "p": {"ends": ["P", "Q"]},
+                "x": {"count": 2, "ends": ["P", "Q"]},
+            }
+            doc["network"]["nodes"] = {"a": {"location": "P"}, "b": {"location": "Q"}}
+    _insert(a, position.path, short)
+    _insert(b, position.path, full)
+    if position.section == "questions" and position.path[0] == "exclude":
+        for record in (a, b):
+            record.update(type="max_flow", source="a", destination="b")
+            item = record["exclude"][0]
+            if isinstance(item, dict):
+                capture = cast(dict[str, Any], item)
+                capture["links"] = "w"
+                if "ends" in capture:
+                    cast(list[str], capture["ends"]).append("b")
+                if "to" in capture:
+                    capture["from"] = "a"
+    expected = build_model(left)
+    assert expected == build_model(right)
+    for first, second in ((left, right), (right, left)):
+        model = compose_records(first, second)
+        assert model == expected
+        written = tmp_path / "written.yaml"
+        written.write_text(write_model(model))
+        assert read_model(written) == expected
+
+
+def _scalar_position(p: Position) -> Position:
+    if p.cells.get("con") == "OneOf":
+        for arm in p.cells["alternatives"]:
+            if arm["shape"] == "number":
+                return replace(p, cells={**p.cells, **_expand(arm["type"])})
+    return p
+
+
+_SCALARS = [
+    p
+    for p in map(_scalar_position, _fields())
+    if p.cells.get("con") == "Scalar"
+    and p.cells.get("type") in {"flag", "number", "integer", "enum"}
+    and (p.cells.get("column", {}).get("form") in {"column", "effective"} or p.cells.get("read_as") == "own")
+    and len(p.path) == 1
+    and p.section in {"network.nodes", "network.links", "physical", "domains", "demands", "questions"}
+]
+
+
+@pytest.mark.parametrize("position", _SCALARS, ids=lambda p: p.id)
+@pytest.mark.parametrize("provider", ("written", "blueprint", "parameter"))
+def test_receiving_position_governs_direct_and_supplied_values(position: Position, provider: str) -> None:
+    doc, record = _base(position.section)
+    (key,) = position.path
+    assert isinstance(key, str)
+    if position.section == "physical" and key == "delay":
+        doc["physical"]["peer"] = {}
+        record["ends"] = ["p", "peer"]
+    scalar = position.cells["type"]
+    if scalar == "enum":
+        value = position.cells["allowed"][0]
+    elif scalar == "flag":
+        value = True
+    else:
+        value = max(1, position.cells.get("range", {}).get("min", 1))
+    record.pop(key, None)
+    if provider == "written":
+        record[key] = value
+        path = (*position.section.split("."), "w", key)
+    else:
+        record["blueprint"] = "B"
+        if provider == "parameter":
+            doc["blueprints"] = {"B": {"params": {key: value}}}
+            path = ("blueprints", "B", "params", key)
+        else:
+            doc["blueprints"] = {"B": {key: value}}
+            path = ("blueprints", "B", key)
+
+    if position.cells.get("read_as") == "own":
+        with pytest.raises(Refused) as error:
+            build_model(doc)
+        (refusal,) = error.value.refusals
+        assert refusal.rule == position.cells["refusal"]
+        assert [site.key_path for site in refusal.places] == [path]
+        return
+    model = build_model(doc)
+    table = model.tables()[position.section.split(".")[-1]]
+    column = table.column(position.cells["column"].get("name", key))
+    assert column.decode(table.rows(["w"])) == [value]
+
+
+_HOLDER_FIELDS = {
+    ("network.links", ("ends", 0)),
+    ("physical", ("ends", 0)),
+    ("physical", ("segments", 0)),
+    ("domains", ("domains",)),
+    ("domains", ("routing", "prefer", 0)),
+}
+_HOLDER_POSITIONS = [p for p in _fields() if (p.section, p.path) in _HOLDER_FIELDS and p.cells.get("scope")]
+
+
+@pytest.mark.parametrize("position", _HOLDER_POSITIONS, ids=lambda p: p.id)
+def test_holder_scope_uses_the_local_names_with_a_root_decoy(position: Position) -> None:
+    assert position.cells["scope"] == "holder"
+    kind = position.section.split(".")[-1]
+    field = position.path[0]
+    if kind == "links":
+        model = build_model(
+            {
+                "network": {
+                    "nodes": {
+                        "x": {},
+                        "y": {},
+                        "h": {
+                            "count": 2,
+                            "nodes": {"x": {}, "y": {}},
+                            "links": {"w": {"ends": ["x", "y"], "capacity": 10}},
+                        },
+                    }
+                }
+            }
+        )
+        table = model.links
+        rows = table.rows(["h/w"])
+        assert table.column("end_a").decode(rows) == ["h[1]/x", "h[2]/x"]
+        return
+    if field == "ends":
+        writer: dict[str, object] = {"ends": ["x", "y"]}
+    else:
+        writer = {}
+        _insert(writer, position.path, "x")
+    if kind == "physical" and field == "segments":
+        model = build_model(
+            {
+                "physical": {
+                    "P": {},
+                    "Q": {},
+                    "x": {"ends": ["P", "Q"]},
+                    "h": {
+                        "count": 2,
+                        "ends": ["P", "Q"],
+                        "physical": {"x": {"segments": ["/x"]}, "w": writer},
+                    },
+                }
+            }
+        )
+    else:
+        target: dict[str, object] = {"routing": {}} if kind == "domains" and field == "routing" else {}
+        model = build_model(
+            {kind: {"x": target, "y": {}, "h": {"count": 2, kind: {"x": target, "y": {}, "w": writer}}}}
+        )
+    table = model.tables()[kind]
+    rows = table.rows(["h/w"])
+    expected = ["h[1]/x", "h[2]/x"]
+    if field == "ends":
+        assert table.column("end_a").decode(rows) == expected
+    elif field == "routing":
+        assert table.column("routing.prefer").decode(rows) == [(name,) for name in expected]
+    else:
+        targets = [table.address(table.relation(str(field)).targets_at(int(row))) for row in rows]
+        assert targets == [[name] for name in expected]
+
+
+def _derived_positions() -> Iterator[Position]:
+    for row in cast(dict[str, Cells], _SCHEMA["kinds"]).values():
+        if row["section"] not in {"network.nodes", "network.links", "questions", "demands", "failures"}:
+            continue
+        columns = {**_SCHEMA["columns"]["common"], **row.get("derived", {})}
+        for name, meta in cast(dict[str, Cells], columns).items():
+            if name not in _SCHEMA["generic"]["fields"] and meta["form"] in {"column", "frozen", "effective"}:
+                cells = _expand(row.get("fields", {}).get(name, {}))
+                yield Position(row["section"], (name,), cells)
+    for name in _SCHEMA["columns"]["link_members"]:
+        yield Position("link_members", (name,), {})
+
+
+@pytest.mark.parametrize("position", list(_derived_positions()), ids=lambda p: p.id)
+def test_a_derived_column_name_cannot_be_written(position: Position) -> None:
+    kind = position.section.split(".")[-1]
+    doc, record = _base(position.section if kind != "link_members" else "network.links")
+    if kind == "failures":
+        record["nodes"] = "a"
+    name = str(position.path[0])
+    clean = build_model(doc).tables()[kind]
+    assert clean.address(clean.rows(["w"])) == ["w"]
+    record[name] = "spoof"
+    with pytest.raises(Refused) as error:
+        build_model(doc)
+    (refusal,) = error.value.refusals
+    expected = "rule-refused" if position.cells.get("read_as") == "refused" else "unknown-key"
+    assert refusal.rule == expected
+    assert [place.key_path for place in refusal.places] == [
+        (*("network.links" if kind == "link_members" else position.section).split("."), "w", name)
+    ]
+
+
+@pytest.mark.parametrize("form", ("plain", "list", "wrapper"))
+def test_shared_free_link_index_relates_the_ends(form: str) -> None:
+    def end(family: str) -> object:
+        address = f"{family}[$k]"
+        if form == "list":
+            return [address]
+        if form == "wrapper":
+            return {"nodes": address}
+        return address
+
+    wire: dict[str, object] = {"ends": [end("a"), end("b")], "capacity": 10}
+    document = {"network": {"nodes": {"a": {"count": 2}, "b": {"count": 2}}, "links": {"l": wire}}}
+    uncounted = build_model(document)
+    assert [uncounted.links.identity(row) for row in range(len(uncounted.links))] == [
+        "l (a[1], b[1])",
+        "l (a[2], b[2])",
+    ]
+    wire["count"] = 2
+    model = build_model(document)
+    assert [model.links.identity(row) for row in range(len(model.links))] == [
+        f"l[{member}] (a[{node}], b[{node}])" for member in (1, 2) for node in (1, 2)
+    ]

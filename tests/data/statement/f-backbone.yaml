@@ -1,0 +1,36 @@
+
+# network (invented): one node with no node_type, one dc_to_pop link with no target_capacity.
+network:
+  nodes:
+    dc1:    {attrs.node_type: dc_region}
+    dc2:    {attrs.node_type: dc_region}
+    pop1:   {attrs.node_type: pop}
+    pop2:   {attrs.node_type: pop}
+    pop3:   {attrs.node_type: pop}
+    leaf1:  {attrs.node_type: leaf}
+    leaf2:  {attrs.node_type: leaf}
+    spine1: {attrs.node_type: spine}
+    spine2: {attrs.node_type: spine}
+    mgmt:   {}
+  links:
+    d1p1: {ends: [dc1, pop1], attrs: {link_type: dc_to_pop, target_capacity: 400}, capacity: 400}
+    d1p2: {ends: [dc1, pop2], attrs: {link_type: dc_to_pop, target_capacity: 200}, capacity: 200}
+    d2p2: {ends: [dc2, pop2], attrs: {link_type: dc_to_pop, target_capacity: 200}, capacity: 200}
+    d2p3: {ends: [dc2, pop3], attrs: {link_type: dc_to_pop, target_capacity: 0}, capacity: 200}
+    p1p2: {ends: [pop1, pop2], attrs.link_type: pop_to_pop, capacity: 400}
+    l1s1: {ends: [leaf1, spine1], attrs.link_type: leaf_spine, capacity: 100}
+    l1s2: {ends: [leaf1, spine2], attrs.link_type: leaf_spine, capacity: 100}
+    l2s1: {ends: [leaf2, spine1], attrs.link_type: leaf_spine, capacity: 100}
+    l2s2: {ends: [leaf2, spine2], attrs.link_type: leaf_spine, capacity: 100}
+domains:
+  corridor-a: {links: [d1p1, d1p2], failure: {}}
+  corridor-b: {links: [d2p2, d2p3], failure: {}}
+  corridor-c: {links: p1p2, failure: {}}
+failures:
+  weighted_modes:
+    attrs.description: One risk group, three DC-to-PoP links, one PoP node, or four leaf-spine links
+    modes:
+      - {weight: 0.3,  failures: [{domains: '**', any: 1}]}
+      - {weight: 0.35, failures: [{links: '**', match: {attrs.link_type: dc_to_pop}, any: 3, weight_by: attrs.target_capacity}]}
+      - {weight: 0.25, failures: [{nodes: '**', match: {attrs.node_type: {not: dc_region}}, any: 1}]}
+      - {weight: 0.1,  failures: [{links: '**', match: {attrs.link_type: leaf_spine}, any: 4}]}

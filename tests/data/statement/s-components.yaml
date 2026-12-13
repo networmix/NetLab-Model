@@ -1,0 +1,16 @@
+# STATEMENT: a component holds components; power in NetGraph's words; hardware at a link's ends, a map by end where they
+# differ (section 7; invented).
+components:
+  Chassis48:
+    attrs.kind: chassis
+    capex: 40000
+    power: 300
+    power_max: 400
+    components: {optic: {attrs.kind: optic, count: 48, capex: 800, power: 4, power_max: 5}}
+  Optic100: {attrs.kind: optic, capex: 800, power: 4, power_max: 5}
+network:
+  nodes:
+    A: {hardware: {component: Chassis48, count: 2}}
+    B: {hardware: {component: Chassis48}}
+  links:
+    ab: {ends: [A, B], hardware: {A: {component: Optic100}, B: {component: Optic100, count: 2}}, capacity: 10}

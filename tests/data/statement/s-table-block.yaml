@@ -1,0 +1,39 @@
+# STATEMENT: a block row and a device row reaching one key (section 6; invented): pod's row stands for x and y, each
+# taking its own wire of the two named; x's own row reaches the key (pod/x, one, t) again.
+network:
+  nodes:
+    pod: {nodes: {x: {}, y: {}}}
+    t: {}
+  links:
+    xt: {ends: [pod/x, t], capacity: 4}
+    yt: {ends: [pod/y, t], capacity: 4}
+domains:
+  one: {nodes: ['pod/*', t], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  from-x: {source: pod/x, destination: t, rate: 2}
+  from-y: {source: pod/y, destination: t, rate: 2}
+results:
+  block:
+    model:
+      digest: sha256:8bc1baa6866e5c81fcf873b2429b073884a3ae02447e2f64d4fae7240cc252b7
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: pod
+      domain: one
+      destination: t
+      next_hops:
+      - link: xt
+      - link: yt
+    - node: pod/x
+      domain: one
+      destination: t
+      action: drop
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+questions:
+  through-x: {type: placement, demands: from-x, forwarding: {table: block}}
+  through-y: {type: placement, demands: from-y, forwarding: {table: block}}

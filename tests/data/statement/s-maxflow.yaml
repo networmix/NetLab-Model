@@ -1,0 +1,14 @@
+# STATEMENT: a `max_flow` question naming a forwarding model (section 6): two equal-cost exits of capacity 1 and 3
+# (invented); NetGraph's own MaxFlow gives each answer.
+network:
+  nodes: {S: {}, A: {}, B: {}, T: {}}
+  links:
+    sa: {ends: [S, A], capacity: 1}
+    at: {ends: [A, T], capacity: 10}
+    sb: {ends: [S, B], capacity: 3}
+    bt: {ends: [B, T], capacity: 10}
+questions:
+  any-way: {type: max_flow, source: S, destination: T}
+  ecmp:    {type: max_flow, source: S, destination: T}
+  sp-max:  {type: max_flow, source: S, destination: T}
+  te:      {type: max_flow, source: S, destination: T}

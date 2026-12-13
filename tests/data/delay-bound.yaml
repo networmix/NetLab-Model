@@ -1,0 +1,36 @@
+units: {time: ms, resolution: 1}
+physical:
+  NYC: {}
+  CLE: {}
+  PIT: {}
+  ATL: {}
+  CHI: {}
+  NYC-CLE: {ends: [NYC, CLE], length: 800}
+  CLE-CHI: {ends: [CLE, CHI], length: 500}
+  NYC-PIT: {ends: [NYC, PIT], length: 600}
+  PIT-CHI: {ends: [PIT, CHI], length: 760}
+  NYC-ATL: {ends: [NYC, ATL], length: 1400}
+  ATL-CHI: {ends: [ATL, CHI], length: 1100}
+rules:
+  - {physical: '**', set: {delay_per_length: 0.005}}
+network:
+  nodes:
+    ny: {location: NYC}
+    cle: {location: CLE}
+    pit: {location: PIT}
+    atl: {location: ATL}
+    chi: {location: CHI}
+  links:
+    ny-cle: {ends: [ny, cle], capacity: 100, metric: 10, via: NYC-CLE}
+    cle-chi: {ends: [cle, chi], capacity: 100, metric: 10, via: CLE-CHI}
+    ny-pit: {ends: [ny, pit], capacity: 100, metric: 15, via: NYC-PIT}
+    pit-chi: {ends: [pit, chi], capacity: 100, metric: 15, via: PIT-CHI}
+    ny-atl: {ends: [ny, atl], capacity: 100, metric: 15, via: NYC-ATL}
+    atl-chi: {ends: [atl, chi], capacity: 100, metric: 15, via: ATL-CHI}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+demands:
+  ny-chi: {source: ny, destination: chi, rate: 80}
+failures:
+  cable-cut: {physical: [NYC-CLE, NYC-PIT, NYC-ATL], probability: 0.02}
+questions:
+  ny-chi-10ms: {type: placement, demands: '**', failures: cable-cut, max_delay: {ny-chi: 10}, delay_percentile: 95}

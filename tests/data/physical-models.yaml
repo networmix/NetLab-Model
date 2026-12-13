@@ -1,0 +1,506 @@
+- id: bound-carrier-rule
+  model:
+    physical:
+      a: {}
+      b: {}
+      f:
+        ends:
+        - a
+        - b
+        count: 2
+        length: 8
+    rules:
+    - links: l[$i]
+      set:
+        via: f[$i]
+    network:
+      nodes:
+        tx:
+          location: a
+        rx:
+          location: b
+      links:
+        l:
+          capacity: 10
+          ends:
+          - tx
+          - rx
+          count: 2
+  expected:
+    status: read
+    links:
+      l[1]:
+        via: f[1]
+        runs_over:
+        - f[1]
+        via.length: 8
+      l[2]:
+        via: f[2]
+        runs_over:
+        - f[2]
+        via.length: 8
+- id: missing-bound-carrier
+  model:
+    physical:
+      a: {}
+      b: {}
+      f:
+        ends:
+        - a
+        - b
+        count: 2
+        length: 8
+    rules:
+    - links: l[$i]
+      set:
+        via: absent[$i]
+    network:
+      nodes:
+        tx: {}
+        rx: {}
+      links:
+        l:
+          capacity: 10
+          ends:
+          - tx
+          - rx
+          count: 2
+  expected:
+    status: refused
+    word: name-does-not-resolve
+- id: length-match-after-carrier-rule
+  model:
+    physical:
+      a: {}
+      b: {}
+      f:
+        ends:
+        - a
+        - b
+        count: 2
+        length: 8
+    rules:
+    - links: l
+      match:
+        via.length:
+          '>': 1
+      set:
+        attrs.far: true
+    - links: l[$i]
+      set:
+        via: f[$i]
+    network:
+      nodes:
+        tx:
+          location: a
+        rx:
+          location: b
+      links:
+        l:
+          capacity: 10
+          ends:
+          - tx
+          - rx
+          count: 2
+  expected:
+    status: read
+    links:
+      l[1]:
+        via: f[1]
+        runs_over:
+        - f[1]
+        attrs.far: true
+        via.length: 8
+      l[2]:
+        via: f[2]
+        runs_over:
+        - f[2]
+        attrs.far: true
+        via.length: 8
+- id: unknown-ends-taken-from-holder
+  model:
+    physical:
+      sheath:
+        length: 9
+        physical:
+          core: {}
+        ends:
+        - a
+        - b
+      a: {}
+      b: {}
+    network:
+      nodes:
+        tx:
+          location: a
+        rx:
+          location: b
+      links:
+        line:
+          capacity: 10
+          ends:
+          - tx
+          - rx
+          via: sheath/core
+  expected:
+    status: read
+    links:
+      line:
+        runs_over:
+        - sheath/core
+        via.length: 9
+- id: location-names-carriers-child
+  model:
+    physical:
+      sheath:
+        length: 9
+        physical:
+          core: {}
+        ends:
+        - a
+        - b
+      a: {}
+      b: {}
+    network:
+      nodes:
+        tx:
+          location: a
+        rx:
+          location: b
+        reader:
+          location: sheath/core
+      links:
+        line:
+          capacity: 10
+          ends:
+          - tx
+          - rx
+          via: sheath/core
+  expected:
+    status: refused
+    issues:
+    - - wrong-kind
+      - - network
+        - nodes
+        - reader
+        - location
+- id: whole-float-circuit-count
+  model:
+    physical:
+      p: {}
+      q: {}
+      f:
+        ends:
+        - p
+        - q
+        length: 8
+    network:
+      nodes:
+        tx:
+          location: p
+        rx:
+          location: q
+      links:
+        line:
+          ends:
+          - tx
+          - rx
+          capacity: 14
+          via:
+            f: 2.0
+  expected:
+    status: read
+    links:
+      line:
+        runs_over:
+        - f
+        capacity: 14
+- id: whole-float-circuit-count-by-rule
+  model:
+    physical:
+      p: {}
+      q: {}
+      f:
+        ends:
+        - p
+        - q
+        length: 8
+    rules:
+    - links: line
+      set:
+        capacity: 14
+        via:
+          f: 2.0
+    network:
+      nodes:
+        tx:
+          location: p
+        rx:
+          location: q
+      links:
+        line:
+          ends:
+          - tx
+          - rx
+  expected:
+    status: read
+    links:
+      line:
+        runs_over:
+        - f
+        capacity: 14
+- id: open-end-revisits-junction
+  model:
+    physical:
+      a: {}
+      j: {}
+      b: {}
+      k: {}
+      s:
+        ends:
+        - a
+        - j
+      t:
+        ends:
+        - j
+        - b
+      u: {}
+      r:
+        ends:
+        - a
+        - j
+        segments:
+        - s
+        - t
+        - u
+  expected:
+    status: refused
+    issues:
+    - - wrong-kind
+      - - physical
+        - r
+        - segments
+        - 2
+    say: a segment names a place
+- id: open-end-has-an-unused-place
+  model:
+    physical:
+      a: {}
+      j: {}
+      b: {}
+      k: {}
+      s:
+        ends:
+        - a
+        - j
+      t:
+        ends:
+        - j
+        - b
+      u: {}
+      r:
+        ends:
+        - a
+        - k
+        segments:
+        - s
+        - t
+        - u
+  expected:
+    status: refused
+    issues:
+    - - wrong-kind
+      - - physical
+        - r
+        - segments
+        - 2
+    say: a segment names a place
+- id: unsurveyed-fibre-reached-twice
+  model:
+    physical:
+      a: {}
+      b: {}
+      f:
+        length: 5
+        ends:
+        - a
+        - b
+      s:
+        segments:
+        - f
+      t:
+        segments:
+        - f
+      r:
+        segments:
+        - s
+        - t
+  expected:
+    status: refused
+    issues:
+    - - broken-chain
+      - - physical
+        - r
+        - segments
+- id: only-one-free-end-known
+  model:
+    physical:
+      a: {}
+      j: {}
+      b: {}
+      k: {}
+      s:
+        ends:
+        - a
+        - j
+      t:
+        ends:
+        - j
+        - b
+      u: {}
+      r:
+        segments:
+        - u
+        - s
+        - t
+  expected:
+    status: refused
+    issues:
+    - - wrong-kind
+      - - physical
+        - r
+        - segments
+        - 0
+    say: a segment names a place
+- id: broken-chain-under-a-carrier
+  model:
+    physical:
+      L:
+        physical:
+          A: {}
+          B: {}
+      R: {}
+      f:
+        ends:
+        - L/A
+        - R
+      path:
+        ends:
+        - L
+        - R
+        physical:
+          r:
+            ends:
+            - /L/B
+            - /R
+            segments:
+            - /f
+    network:
+      nodes:
+        tx:
+          location: L/A
+        rx:
+          location: R
+      links:
+        line:
+          capacity: 10
+          ends:
+          - tx
+          - rx
+          via: path
+  expected:
+    status: refused
+    issues:
+    - - broken-chain
+      - - physical
+        - path
+        - physical
+        - r
+        - segments
+- id: domain-missing-step
+  model:
+    network:
+      nodes:
+        north:
+          nodes:
+            rack:
+              nodes:
+                port: {}
+        south:
+          nodes:
+            rack:
+              nodes:
+                other: {}
+    domains:
+      d:
+        nodes: '*/rack/port'
+  expected:
+    status: read
+    roster:
+      table: domains
+      row: d
+      nodes:
+      - north/rack/port
+    reports:
+    - - branch-lacks-step
+      - - domains
+        - d
+        - nodes
+      - - south
+- id: failure-set-missing-step
+  model:
+    network:
+      nodes:
+        north:
+          nodes:
+            rack:
+              nodes:
+                port: {}
+        south:
+          nodes:
+            rack:
+              nodes:
+                other: {}
+    failures:
+      f:
+        nodes: '*/rack/port'
+        any: all
+  expected:
+    status: read
+    roster:
+      table: failures
+      row: f
+      nodes:
+      - north/rack/port
+    reports:
+    - - branch-lacks-step
+      - - failures
+        - f
+        - nodes
+      - - south
+- id: rule-missing-step
+  model:
+    network:
+      nodes:
+        north:
+          nodes:
+            rack:
+              nodes:
+                port: {}
+        south:
+          nodes:
+            rack:
+              nodes:
+                other: {}
+    rules:
+    - nodes: '*/rack/port'
+      set:
+        attrs.chosen: true
+  expected:
+    status: read
+    reports:
+    - - branch-lacks-step
+      - - rules
+        - 0
+        - nodes
+      - - south

@@ -1,0 +1,13 @@
+# NOT THE STATEMENT: added to q-fabric.yaml: DC2's inside written as one node, joined to each door by a link as wide as
+# that door's uplink (it limits nothing the door does not); the demands end at it, one leaf, so no `mode`.
+network:
+  nodes:
+    DC2: {nodes: {fabric: {attrs.role: inside}}}
+  links:
+    fabric-1: {ends: [DC2/fabric, 'DC2/dev[1..2]'], capacity: 40}
+    fabric-2: {ends: [DC2/fabric, 'DC2/dev[3..4]'], capacity: 20}
+demands:
+  inside:
+    demands:
+      dc2-pop1:    {source: DC2/fabric, destination: PoP1, rate: 100}
+      pods-inside: {source: DC1/pod, destination: DC2/fabric, rate: 40, mode: pairwise}

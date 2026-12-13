@@ -1,0 +1,13 @@
+
+# and the assignments must agree: link x matches with k = 1 and with k = 2, both setting metric 2.
+physical:
+  P:    {}
+  Q:    {}
+  rail: {count: 2, ends: [P, Q]}
+network:
+  nodes:
+    plane: {count: 2}
+  links:
+    x: {ends: ['plane[1]', 'plane[2]'], capacity: 10}
+rules:
+  - {links: '**', match: {ends: ['plane[$k]', plane]}, set: {metric: 2}}

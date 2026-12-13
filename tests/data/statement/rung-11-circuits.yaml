@@ -1,0 +1,8 @@
+# STATEMENT: uniform/ladder/rung-11-circuits.yaml, `via` for what runs over.
+physical:
+  dc2-dc3-path-a: {attrs.kind: fiber_path, ends: [DC2, DC3]}
+  dc2-dc3-path-b: {attrs.kind: fiber_path, ends: [DC2, DC3]}
+rules:
+  - {links: dc2-dc3/planes, set: {capacity: 75, via: {dc2-dc3-path-a: 2, dc2-dc3-path-b: 1}}}
+failures:
+  any-dc2-dc3-path: {physical: [dc2-dc3-path-a, dc2-dc3-path-b], any: 1}              # working: failure sets in the key form

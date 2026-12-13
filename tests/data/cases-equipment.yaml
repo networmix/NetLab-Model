@@ -1,0 +1,1282 @@
+cases:
+- id: A01-a-component-that-does-not-resolve
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {Box: {}}
+    network: {nodes: {a: {hardware: {component: Bx}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: name-does-not-resolve, at: ['1:network/nodes/a/hardware/component']}
+- id: A01-twin-the-component-it-names
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {Box: {}}
+    network: {nodes: {a: {hardware: {component: Box}}}}
+  expect:
+  - {read: ok}
+  - cell: {table: nodes, address: a, column: hardware.component, state: stated, value: Box, place: '1:network/nodes/a/hardware/component'}
+- id: A02-a-default-optic-that-does-not-resolve
+  use: ordinary
+  rules: [s8-063]
+  docs:
+  - |-
+    components: {Box: {}, O: {}}
+    network: {nodes: {a: {hardware: {component: Box, default_optic: Q}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: name-does-not-resolve, at: ['1:network/nodes/a/hardware/default_optic']}
+- id: A03-an-end-optic-that-does-not-resolve
+  use: ordinary
+  rules: [s7-018, s7-020]
+  docs:
+  - |-
+    components: {O: {}}
+    network: {nodes: {A: {}, B: {}}, links: {ab: {ends: [A, B], capacity: 10, hardware: {A: {component: O}, B: {component: Q}}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: name-does-not-resolve, at: ['1:network/links/ab/hardware/B/component']}
+- id: A03-twin-one-value-that-does-not-resolve
+  use: ordinary
+  rules: [s7-019]
+  docs:
+  - |-
+    components: {O: {}}
+    network: {nodes: {A: {}, B: {}}, links: {ab: {ends: [A, B], capacity: 10, hardware: {component: Q, count: 3}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: name-does-not-resolve, at: ['1:network/links/ab/hardware/component']}
+- id: A04-a-physical-component-that-does-not-resolve
+  use: ordinary
+  rules: [s7-031]
+  docs:
+  - |-
+    components: {Fiber: {capex_per_length: 20}}
+    physical: {path: {length: 10, hardware: {component: Fibre}}}
+  expect:
+  - read:
+      refused:
+      - {rule: name-does-not-resolve, at: ['1:physical/path/hardware/component']}
+- id: A05-a-selector-naming-one-component
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {Box: {attrs.kind: chassis}, O: {attrs.kind: optic}}
+    network: {nodes: {a: {hardware: {component: {components: '*', match: {attrs.kind: chassis}}}}}}
+  expect:
+  - {read: ok}
+  - digest:
+      texts:
+      - |-
+        components: {Box: {attrs.kind: chassis}, O: {attrs.kind: optic}}
+        network: {nodes: {a: {hardware: {component: Box}}}}
+      equal: true
+- id: A05-twin-a-selector-naming-two
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {O: {attrs.kind: optic}, P: {attrs.kind: optic}}
+    network: {nodes: {a: {hardware: {component: {components: '*', match: {attrs.kind: optic}}}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: names-two, at: ['1:network/nodes/a/hardware/component']}
+- id: A05-twin-a-selector-naming-none
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {O: {attrs.kind: optic}}
+    network: {nodes: {a: {hardware: {component: {components: '*', match: {attrs.kind: chassis}}}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: selection-finds-nothing, at: ['1:network/nodes/a/hardware/component']}
+- id: A06-a-family-of-components-named-whole
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {C: {count: 2}}
+    network: {nodes: {a: {hardware: {component: C}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: names-two, at: ['1:network/nodes/a/hardware/component']}
+- id: A06-twin-one-member-of-the-family
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {C: {count: 2}}
+    network: {nodes: {a: {hardware: {component: 'C[1]'}}}}
+  expect:
+  - {read: ok}
+  - cell: {table: nodes, address: a, column: hardware.component, state: stated, value: 'C[1]', place: '1:network/nodes/a/hardware/component'}
+- id: A07-a-component-with-two-prices
+  use: ordinary
+  rules:
+  - s7-035
+  docs:
+  - 'components: {F: {capex: 100, capex_per_length: 20}}'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:components/F/capex
+        - 1:components/F/capex_per_length
+- id: A07-twin-a-rule-adds-the-second-price
+  use: ordinary
+  rules:
+  - s7-035
+  docs:
+  - "components: {F: {capex: 100}}\nrules:\n  - {components: F, set: {capex_per_length: 20}}"
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:components/F/capex
+        - 1:rules/[0]/set/capex_per_length
+- id: A07-twin-a-held-component-with-two-prices
+  use: ordinary
+  rules:
+  - s7-035
+  docs:
+  - 'components: {X: {components: {F: {capex: 1, capex_per_length: 2}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:components/X/components/F/capex
+        - 1:components/X/components/F/capex_per_length
+- id: A09-two-statements-naming-one-component
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {O: {attrs.kind: optic}}
+    network: {nodes: {n: {count: 1, hardware: {component: O}}, 'n[1]': {hardware: {component: {components: '*', match: {attrs.kind: optic}}}}}}
+  expect:
+  - {read: ok}
+  - cell: {table: nodes, address: 'n[1]', column: hardware.component, state: stated, value: O}
+- id: A07-twin-a-price-by-length-alone
+  use: ordinary
+  rules: [s7-035]
+  docs: ["components: {F: {capex_per_length: 20}}"]
+  expect:
+  - {read: ok}
+- id: A08-twin-the-optic-as-a-component-of-its-own
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {Chassis48: {components: {optic: {count: 48, capex: 800}}}, Optic: {capex: 800}}
+    network: {nodes: {a: {hardware: {component: Optic}}}}
+  expect:
+  - {read: ok}
+- id: A09-twin-two-statements-naming-two
+  use: ordinary
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {O: {}, P: {}}
+    network: {nodes: {n: {count: 1}, 'n[1]': {hardware: {component: O}}, 'n[01]': {hardware: {component: P}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: stated-twice, at: ['1:network/nodes/n[1]/hardware/component', '1:network/nodes/n[01]/hardware/component']}
+- id: A10-hardware-keyed-by-source-and-target
+  use: ordinary
+  rules:
+  - s7-022
+  - s8-059
+  docs:
+  - 'components: {O: {}}
+
+    network: {nodes: {A: {}, B: {}}, links: {ab: {ends: [A, B], capacity: 10, hardware: {source: {component: O}, B: {component: O}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: not-its-end
+        at:
+        - 1:network/links/ab/hardware/source
+        say: link end
+- id: A10-twin-a-map-by-end
+  use: ordinary
+  rules: [s7-020]
+  docs:
+  - |-
+    components: {O: {}}
+    network: {nodes: {A: {}, B: {}}, links: {ab: {ends: [A, B], capacity: 10, hardware: {A: {component: O}, B: {component: O, count: 2}}}}}
+  expect:
+  - {read: ok}
+- id: A11-hardware-as-a-list-in-the-order-of-ends
+  use: ordinary
+  rules: [s7-023, s8-064]
+  docs:
+  - |-
+    components: {O: {}}
+    network: {nodes: {A: {}, B: {}}, links: {ab: {ends: [A, B], capacity: 10, hardware: [{component: O}, {component: O}]}}}
+  expect:
+  - read:
+      refused:
+      - {rule: type, at: ['1:network/links/ab/hardware']}
+- id: A11-twin-one-value-at-both-ends
+  use: ordinary
+  rules: [s7-019]
+  docs:
+  - |-
+    components: {O: {}}
+    network: {nodes: {A: {}, B: {}}, links: {ab: {ends: [A, B], capacity: 10, hardware: {component: O, count: 3}}}}
+  expect:
+  - {read: ok}
+- id: A12-a-links-optic-is-gone
+  use: ordinary
+  rules: [s7-024, s8-063]
+  docs:
+  - |-
+    components: {O: {}}
+    network: {nodes: {A: {}, B: {}}, links: {ab: {ends: [A, B], capacity: 10, optic: O}}}
+  expect:
+  - read:
+      refused:
+      - {rule: unknown-key, at: ['1:network/links/ab/optic']}
+- id: A13-children-is-gone
+  use: ordinary
+  rules: [s8-058]
+  docs: ['components: {X: {children: {O: {}}}}']
+  expect:
+  - read:
+      refused:
+      - {rule: unknown-key, at: ['1:components/X/children']}
+- id: A13-twin-a-component-holds-components
+  use: ordinary
+  rules: [s8-058, s7-017]
+  docs: ["components: {X: {power: 300, power_max: 400, components: {optic: {count: 48, power: 4}}}}"]
+  expect:
+  - {read: ok}
+- id: A14-power-w-is-gone
+  use: ordinary
+  rules: [s8-056]
+  docs: ['components: {X: {power_w: {typical: 1, max: 2}}}']
+  expect:
+  - read:
+      refused:
+      - {rule: unknown-key, at: ['1:components/X/power_w']}
+- id: A15-an-end-written-as-a-selection-takes-no-key
+  use: ordinary
+  rules:
+  - s7-201
+  docs:
+  - 'components: {O: {}}
+
+    network: {nodes: {a: {attrs.r: x}, b: {}}, links: {l: {ends: [{nodes: ''*'', match: {attrs.r: x}}, b], capacity: 1, hardware: {b:
+    {component: O}}}}}'
+  expect:
+  - read: ok
+  - write:
+      reread: equal
+- id: A15-twin-one-value-said
+  use: ordinary
+  rules: [s7-201]
+  docs:
+  - |-
+    components: {O: {}}
+    network: {nodes: {a: {attrs.r: x}, b: {}}, links: {l: {ends: [{nodes: '*', match: {attrs.r: x}}, b], capacity: 1, hardware: {component: O}}}}
+  expect:
+  - {read: ok}
+- id: A16-a-key-no-written-end-spells
+  use: ordinary
+  rules:
+  - s7-021
+  docs:
+  - 'components: {O: {}}
+
+    network: {nodes: {A: {}, B: {}}, links: {ab: {ends: [A, B], capacity: 10, hardware: {A: {component: O}, D: {component: O}}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: not-its-end
+        at:
+        - 1:network/links/ab/hardware/D
+        say: link end
+- id: A17-the-cost-example-reads
+  use: ordinary
+  rules:
+  - s7-001
+  - s7-013
+  - s7-031
+  docs:
+  - "components:\n  Chassis:\n    attrs.kind: chassis\n    capex: 10000\n    power: 200\n    power_max: 300\n    components:\n      card:\n\
+    \        attrs.kind: card\n        count: 2\n        capex: 1000\n        power: 50\n        power_max: 60\n    attrs.ports: 16\n\
+    \    attrs.port_capacity: 100\n  Box:\n    attrs.kind: chassis\n    capex: 4000\n    power: 80\n    power_max: 100\n    attrs.ports:\
+    \ 8\n    attrs.port_capacity: 100\n  O10:\n    attrs.kind: optic\n    capex: 100\n    power: 2\n    power_max: 3\n    attrs.capacity:\
+    \ 100\n  O40:\n    attrs.kind: optic\n    capex: 400\n    power: 5\n    power_max: 6\n    attrs.capacity: 100\n  O100:\n    attrs.kind:\
+    \ optic\n    capex: 900\n    power: 9\n    power_max: 12\n    attrs.capacity: 100\n  Fiber:\n    attrs.kind: fiber\n    capex_per_length:\
+    \ 20\nnetwork:\n  nodes:\n    site:\n      nodes:\n        a:\n          hardware:\n            component: Chassis\n            count:\
+    \ 2\n            default_optic: O100\n        b:\n          hardware:\n            component: Box\n            default_optic: O10\n\
+    \        c:\n          hardware:\n            component: Box\n            default_optic: O10\n        d: {}\n      links:\n      \
+    \  ab:\n          ends:\n          - a\n          - b\n          capacity: 10\n          hardware:\n            component: O40\n \
+    \           count: 2\n        ac:\n          ends:\n          - a\n          - c\n          capacity: 10\n          hardware:\n  \
+    \          a:\n              component: O100\n              count: 3\n            c:\n              component: O10\n        bc:\n\
+    \          ends:\n          - b\n          - c\n          capacity: 10\n        ad:\n          ends:\n          - a\n          - d\n\
+    \          capacity: 10\n          hardware:\n            d:\n              component: O40\nphysical:\n  path:\n    length: 10\n \
+    \   hardware:\n      component: Fiber\n"
+  expect:
+  - read: ok
+- id: A18-each-ends-optic-by-a-rule-on-its-nodes
+  use: ordinary
+  rules: [s9-019]
+  docs:
+  - |-
+    components: {Box: {}, O: {}, P: {}}
+    network:
+      nodes: {l1: {attrs.role: leaf, hardware: {component: Box}}, l2: {attrs.role: leaf, hardware: {component: Box}}, s1: {attrs.role: spine, hardware: {component: Box}}}
+      links:
+        up: {ends: [{nodes: '*', match: {attrs.role: leaf}}, {nodes: '*', match: {attrs.role: spine}}], capacity: 10}
+    rules:
+      - {nodes: '*', match: {attrs.role: leaf}, set: {hardware.default_optic: O}}
+      - {nodes: '*', match: {attrs.role: spine}, set: {hardware.default_optic: P}}
+  expect:
+  - {read: ok}
+  - cell: {table: nodes, address: l1, column: hardware.default_optic, state: stated, value: O}
+  - cell: {table: nodes, address: s1, column: hardware.default_optic, state: stated, value: P}
+- id: A19-a-links-component-stated-twice-names-the-link
+  use: ordinary
+  rules: [s4-072, s7-002]
+  docs:
+  - |-
+    components: {O100: {capex: 1}, O400: {capex: 2}}
+    network: {nodes: {a: {}, b: {}}, links: {ab: {ends: [a, b], capacity: 10, hardware: {component: O100}}}}
+    rules: [{links: ab, set: {hardware.component: O400}}]
+  expect:
+  - read:
+      refused:
+      - {rule: stated-twice, at: ['1:network/links/ab/hardware/component', '1:rules/[0]/set/hardware/component'], elements: ['ab (a, b)']}
+- id: A19-twin-a-links-component-by-end-stated-twice-names-the-link
+  use: ordinary
+  rules: [s4-072, s7-002]
+  docs:
+  - |-
+    components: {O100: {capex: 1}, O400: {capex: 2}}
+    network: {nodes: {a: {}, b: {}}, links: {ab: {ends: [a, b], capacity: 10, hardware: {a: {component: O100}}}}}
+    rules: [{links: ab, set: {hardware.a.component: O400}}]
+  expect:
+  - read:
+      refused:
+      - {rule: stated-twice, at: ['1:network/links/ab/hardware/a/component', '1:rules/[0]/set/hardware/a/component'], elements: ['ab (a, b)']}
+- id: B01-the-cost-example
+  use: ordinary
+  rules:
+  - s7-005
+  - s7-006
+  - s7-007
+  - s7-008
+  - s7-009
+  - s7-011
+  - s7-036
+  - s7-037
+  - s8-073
+  - s8-083
+  - s8-211
+  docs:
+  - "components:\n  Chassis:\n    attrs.kind: chassis\n    capex: 10000\n    power: 200\n    power_max: 300\n    components:\n      card:\n        attrs.kind: card\n        count: 2\n        capex: 1000\n        power: 50\n        power_max: 60\n    attrs:\n      ports: 16\n      port_capacity: 100\n  Box:\n    attrs.kind: chassis\n    capex: 4000\n    power: 80\n    power_max: 100\n    attrs:\n      ports: 8\n      port_capacity: 100\n  O10:\n    attrs.kind: optic\n    capex: 100\n    power: 2\n    power_max: 3\n    attrs:\n      capacity: 100\n  O40:\n    attrs.kind: optic\n    capex: 400\n    power: 5\n    power_max: 6\n    attrs:\n      capacity: 100\n  O100:\n    attrs.kind: optic\n    capex: 900\n    power: 9\n    power_max: 12\n    attrs:\n      capacity: 100\n  Fiber:\n    attrs.kind: fiber\n    capex_per_length: 20\n    power: 0\n    power_max: 0\nnetwork:\n  nodes:\n    site:\n      nodes:\n        a:\n          hardware:\n            component: Chassis\n            count: 2\n\
+    \            default_optic: O100\n        b:\n          hardware:\n            component: Box\n            default_optic: O10\n        c:\n          hardware:\n            component: Box\n            default_optic: O10\n        d: {}\n      links:\n        ab:\n          ends:\n          - a\n          - b\n          capacity: 10\n          hardware:\n            component: O40\n            count: 2\n        ac:\n          ends:\n          - a\n          - c\n          capacity: 10\n          hardware:\n            a:\n              component: O100\n              count: 3\n            c:\n              component: O10\n        bc:\n          ends:\n          - b\n          - c\n          capacity: 10\n        ad:\n          ends:\n          - a\n          - d\n          capacity: 10\n          hardware:\n            d:\n              component: O40\nphysical:\n  path:\n    length: 10\n    hardware:\n      component: Fiber\n"
+  expect:
+  - cost:
+      rows:
+      - - 0
+        - ''
+        - 32000
+        - 760
+        - 1040
+        - 5500
+        - 62
+        - 81
+      - - 1
+        - site
+        - 32000
+        - 760
+        - 1040
+        - 5500
+        - 62
+        - 81
+      - - 2
+        - site/a
+        - 24000
+        - 600
+        - 840
+        - 4400
+        - 46
+        - 60
+      - - 2
+        - site/b
+        - 4000
+        - 80
+        - 100
+        - 900
+        - 12
+        - 15
+      - - 2
+        - site/c
+        - 4000
+        - 80
+        - 100
+        - 200
+        - 4
+        - 6
+      - - 2
+        - site/d
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+        - 0
+      apart:
+      - - - site/ad
+          - site/a
+          - site/d
+        - site/d
+        - O40
+        - 1
+        - 400
+        - 5
+        - 6
+      physical:
+      - - path
+        - Fiber
+        - 10
+        - 200
+      capex: 37700
+      power: 822
+      power_max: 1121
+- id: B01-twin-disabled-included-at-level-1
+  use: ordinary
+  rules:
+  - s7-006
+  - s7-011
+  docs:
+  - "components:\n  Chassis:\n    attrs.kind: chassis\n    capex: 10000\n    power: 200\n    power_max: 300\n    components:\n      card:\n        attrs.kind: card\n        count: 2\n        capex: 1000\n        power: 50\n        power_max: 60\n    attrs.ports: 16\n    attrs.port_capacity: 100\n  Box:\n    attrs.kind: chassis\n    capex: 4000\n    power: 80\n    power_max: 100\n    attrs.ports: 8\n    attrs.port_capacity: 100\n  O10:\n    attrs.kind: optic\n    capex: 100\n    power: 2\n    power_max: 3\n    attrs.capacity: 100\n  O40:\n    attrs.kind: optic\n    capex: 400\n    power: 5\n    power_max: 6\n    attrs.capacity: 100\n  O100:\n    attrs.kind: optic\n    capex: 900\n    power: 9\n    power_max: 12\n    attrs.capacity: 100\n  Fiber:\n    attrs.kind: fiber\n    capex_per_length: 20\nnetwork:\n  nodes:\n    site:\n      nodes:\n        a:\n          hardware:\n            component: Chassis\n            count: 2\n            default_optic: O100\n        b:\n          hardware:\n\
+    \            component: Box\n            default_optic: O10\n        c:\n          hardware:\n            component: Box\n            default_optic: O10\n        d: {}\n        e:\n          hardware:\n            component: Box\n            default_optic: O10\n          disabled: true\n      links:\n        ab:\n          ends:\n          - a\n          - b\n          capacity: 10\n          hardware:\n            component: O40\n            count: 2\n        ac:\n          ends:\n          - a\n          - c\n          capacity: 10\n          hardware:\n            a:\n              component: O100\n              count: 3\n            c:\n              component: O10\n        bc:\n          ends:\n          - b\n          - c\n          capacity: 10\n        ad:\n          ends:\n          - a\n          - d\n          capacity: 10\n          hardware:\n            d:\n              component: O40\n        ae:\n          ends:\n          - a\n          - e\n          capacity: 10\n\
+    \          hardware:\n            component: O10\nphysical:\n  path:\n    length: 10\n    hardware:\n      component: Fiber\nquestions:\n  cost:\n    type: placement\n    include_disabled: true"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/site/nodes/e/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:questions/cost/include_disabled
+        say: "undeclared field 'include_disabled'"
+- id: B02-an-optic-where-its-node-has-hardware-is-counted
+  use: ordinary
+  rules: [s7-008, s7-036]
+  docs:
+  - |-
+    components:
+      Chassis:
+        attrs.kind: chassis
+        capex: 10000
+        power: 200
+        power_max: 300
+        attrs: {ports: 16, port_capacity: 100}
+        components: {card: {attrs.kind: card, count: 2, capex: 1000, power: 50, power_max: 60}}
+      Box:   {attrs.kind: chassis, capex: 4000, power: 80, power_max: 100, attrs: {ports: 8, port_capacity: 100}}
+      O10:   {attrs.kind: optic, capex: 100, power: 2, power_max: 3, attrs.capacity: 100}
+      O40:   {attrs.kind: optic, capex: 400, power: 5, power_max: 6, attrs.capacity: 100}
+      O100:  {attrs.kind: optic, capex: 900, power: 9, power_max: 12, attrs.capacity: 100}
+      Fiber: {attrs.kind: fiber, capex_per_length: 20, power: 0, power_max: 0}
+    network:
+      nodes:
+        site:
+          nodes:
+            a: {hardware: {component: Chassis, count: 2, default_optic: O100}}
+            b: {hardware: {component: Box, default_optic: O10}}
+            c: {hardware: {component: Box, default_optic: O10}}
+            d: {hardware: {component: Box}}
+            e: {hardware: {component: Box, default_optic: O10}}
+          links:
+            ab: {ends: [a, b], capacity: 10, hardware: {component: O40, count: 2}}
+            ac: {ends: [a, c], capacity: 10, hardware: {a: {component: O100, count: 3}, c: {component: O10}}}
+            bc: {ends: [b, c], capacity: 10}
+            ad: {ends: [a, d], capacity: 10, hardware: {d: {component: O40}}}
+            ae: {ends: [a, e], capacity: 10, hardware: {component: O10}}
+    physical:
+      path: {length: 10, hardware: {component: Fiber}}
+  expect:
+  - cost:
+      rows:
+      - [0, '', 40000, 920, 1240, 6100, 71, 93]
+      - [1, site, 40000, 920, 1240, 6100, 71, 93]
+      - [2, site/a, 24000, 600, 840, 4500, 48, 63]
+      - [2, site/b, 4000, 80, 100, 900, 12, 15]
+      - [2, site/c, 4000, 80, 100, 200, 4, 6]
+      - [2, site/d, 4000, 80, 100, 400, 5, 6]
+      - [2, site/e, 4000, 80, 100, 100, 2, 3]
+      apart: []
+      physical: [[path, Fiber, 10, 200]]
+      capex: 46300
+      power: 991
+      power_max: 1333
+- id: B03-what-each-end-carries
+  use: ordinary
+  rules:
+  - s7-016
+  - s7-025
+  - s7-026
+  - s7-027
+  - s7-028
+  - s7-030
+  - s9-016
+  docs:
+  - "components:\n  Box:\n    capex: 1000\n    power: 100\n    power_max: 150\n  O25:\n    capex: 100\n    power: 6\n    power_max:\
+    \ 8\n  O100:\n    capex: 300\n    power: 4\n    power_max: 5\nnetwork:\n  nodes:\n    A:\n      hardware:\n        component:\
+    \ Box\n        default_optic: O100\n    B:\n      hardware:\n        component: Box\n        default_optic: O100\n   \
+    \ C:\n      hardware:\n        component: Box\n        default_optic: O100\n  links:\n    same:\n      ends:\n      -\
+    \ A\n      - B\n      hardware:\n        component: O25\n        count: 3\n      capacity: 10\n    two:\n      ends:\n\
+    \      - A\n      - C\n      hardware:\n        A:\n          component: O25\n          count: 2\n        C:\n       \
+    \   component: O100\n          count: 0.5\n          exclusive: true\n      capacity: 10\n    half:\n      ends:\n   \
+    \   - B\n      - C\n      hardware:\n        B:\n          component: O25\n      capacity: 10\n    none:\n      ends:\n\
+    \      - A\n      - C\n      capacity: 10\n"
+  expect:
+  - cost:
+      installed:
+      - - A
+        - null
+        - Box
+        - 1
+        - 1
+        - hardware
+      - - B
+        - null
+        - Box
+        - 1
+        - 1
+        - hardware
+      - - C
+        - null
+        - Box
+        - 1
+        - 1
+        - hardware
+      - - B
+        - - half
+          - B
+          - C
+        - O25
+        - 1
+        - 1
+        - hardware
+      - - C
+        - - half
+          - B
+          - C
+        - O100
+        - 1
+        - 1
+        - default_optic
+      - - A
+        - - none
+          - A
+          - C
+        - O100
+        - 1
+        - 1
+        - default_optic
+      - - C
+        - - none
+          - A
+          - C
+        - O100
+        - 1
+        - 1
+        - default_optic
+      - - A
+        - - same
+          - A
+          - B
+        - O25
+        - 3
+        - 3
+        - hardware
+      - - B
+        - - same
+          - A
+          - B
+        - O25
+        - 3
+        - 3
+        - hardware
+      - - A
+        - - two
+          - A
+          - C
+        - O25
+        - 2
+        - 2
+        - hardware
+      - - C
+        - - two
+          - A
+          - C
+        - O100
+        - '0.5'
+        - 1
+        - hardware
+      rows:
+      - - 0
+        - ''
+        - 3000
+        - 300
+        - 450
+        - 1950
+        - 68
+        - '89.5'
+      - - 1
+        - A
+        - 1000
+        - 100
+        - 150
+        - 800
+        - 34
+        - 45
+      - - 1
+        - B
+        - 1000
+        - 100
+        - 150
+        - 400
+        - 24
+        - 32
+      - - 1
+        - C
+        - 1000
+        - 100
+        - 150
+        - 750
+        - 10
+        - '12.5'
+      apart: []
+      capex: 4950
+      power: 368
+      power_max: '539.5'
+- id: B04-one-default-optic-whatever-the-capacity
+  use: ordinary
+  rules:
+  - s9-016
+  - s7-025
+  docs:
+  - "components:\n  Box:\n    capex: 1000\n    power: 10\n    power_max: 10\n    attrs:\n      ports: 2\n      port_capacity:\
+    \ 100\n  O:\n    capex: 8\n    power: 1\n    power_max: 1\nnetwork:\n  nodes:\n    A:\n      hardware:\n        component:\
+    \ Box\n        default_optic: O\n    B:\n      hardware:\n        component: Box\n        default_optic: O\n  links:\n\
+    \    ab:\n      ends:\n      - A\n      - B\n      capacity: 200\n"
+  expect:
+  - cost:
+      installed:
+      - - A
+        - null
+        - Box
+        - 1
+        - 1
+        - hardware
+      - - B
+        - null
+        - Box
+        - 1
+        - 1
+        - hardware
+      - - A
+        - - ab
+          - A
+          - B
+        - O
+        - 1
+        - 1
+        - default_optic
+      - - B
+        - - ab
+          - A
+          - B
+        - O
+        - 1
+        - 1
+        - default_optic
+      rows:
+      - - 0
+        - ''
+        - 2000
+        - 20
+        - 20
+        - 16
+        - 2
+        - 2
+      - - 1
+        - A
+        - 1000
+        - 10
+        - 10
+        - 8
+        - 1
+        - 1
+      - - 1
+        - B
+        - 1000
+        - 10
+        - 10
+        - 8
+        - 1
+        - 1
+      capex: 2016
+- id: B05-a-component-holds-components
+  use: ordinary
+  rules:
+  - s7-016
+  - s7-017
+  - s7-030
+  docs:
+  - "components:\n  Chassis48:\n    attrs.kind: chassis\n    capex: 40000\n    power: 300\n    power_max: 400\n    components:\n\
+    \      optic:\n        attrs.kind: optic\n        count: 48\n        capex: 800\n        power: 4\n        power_max:\
+    \ 5\n  Optic100:\n    attrs.kind: optic\n    capex: 800\n    power: 4\n    power_max: 5\nnetwork:\n  nodes:\n    A:\n\
+    \      hardware:\n        component: Chassis48\n        count: 2\n    B:\n      hardware:\n        component: Chassis48\n\
+    \  links:\n    ab:\n      ends:\n      - A\n      - B\n      hardware:\n        A:\n          component: Optic100\n  \
+    \      B:\n          component: Optic100\n          count: 2\n      capacity: 10\n"
+  expect:
+  - cost:
+      installed:
+      - - A
+        - null
+        - Chassis48
+        - 2
+        - 2
+        - hardware
+      - - B
+        - null
+        - Chassis48
+        - 1
+        - 1
+        - hardware
+      - - A
+        - - ab
+          - A
+          - B
+        - Optic100
+        - 1
+        - 1
+        - hardware
+      - - B
+        - - ab
+          - A
+          - B
+        - Optic100
+        - 2
+        - 2
+        - hardware
+      rows:
+      - - 0
+        - ''
+        - 235200
+        - 1476
+        - 1920
+        - 2400
+        - 12
+        - 15
+      - - 1
+        - A
+        - 156800
+        - 984
+        - 1280
+        - 800
+        - 4
+        - 5
+      - - 1
+        - B
+        - 78400
+        - 492
+        - 640
+        - 1600
+        - 8
+        - 10
+      capex: 237600
+      power: 1488
+      power_max: 1935
+- id: B06-physical-elements-priced-by-their-length-once
+  use: ordinary
+  rules:
+  - s7-009
+  - s7-032
+  - s7-033
+  - s7-034
+  - s8-082
+  - s1-073
+  docs:
+  - "components:\n  Fiber:\n    attrs.kind: fiber\n    capex_per_length: 20\n    power: 0\n    power_max: 0\nphysical:\n \
+    \ A: {}\n  B: {}\n  J: {}\n  seg:\n    ends:\n    - A\n    - J\n    length: 10\n    hardware:\n      component: Fiber\n\
+    \  other:\n    ends:\n    - J\n    - B\n    length: 10\n    hardware:\n      component: Fiber\n  r1:\n    ends:\n    -\
+    \ A\n    - B\n    segments:\n    - seg\n    - other\n  r2:\n    ends:\n    - A\n    - B\n    segments:\n    - seg\n  \
+    \  - other\n  pair:\n    count: 2\n    ends:\n    - A\n    - B\n    length: 5\n    hardware:\n      component: Fiber\n\
+    \  loose:\n    ends:\n    - A\n    - B\n    hardware:\n      component: Fiber\n"
+  expect:
+  - cost:
+      missing:
+      - - loose
+        - length
+- id: B06-twin-a-length-in-metres
+  use: ordinary
+  rules:
+  - s7-032
+  docs:
+  - |
+    units:
+      length: m
+    components:
+      Fiber:
+        capex_per_length: 0.02
+        power: 0
+        power_max: 0
+    physical:
+      A: {}
+      B: {}
+      seg:
+        ends:
+        - A
+        - B
+        length: 2500
+        hardware:
+          component: Fiber
+  expect:
+  - cost:
+      physical:
+      - - seg
+        - Fiber
+        - 2500
+        - 50
+      capex: 50
+- id: B07-a-price-by-length-with-an-unknown-length
+  use: ordinary
+  rules:
+  - s1-073
+  - s7-034
+  docs:
+  - |
+    components:
+      Fiber:
+        capex_per_length: 2
+        power: 0
+        power_max: 0
+    physical:
+      seg:
+        count: 3
+        hardware:
+          component: Fiber
+      seg[1]:
+        length: 3
+      seg[2]:
+        length: 5
+  expect:
+  - cost:
+      missing:
+      - - seg[3]
+        - length
+- id: B08-a-component-with-no-price-keeps-its-count
+  use: ordinary
+  rules:
+  - s7-010
+  - s7-204
+  - s8-211
+  docs:
+  - "components:\n  Box:\n    capex: 1000\n    power: 10\n    power_max: 12\n  P:\n    power: 5\n    power_max: 6\nnetwork:\n\
+    \  nodes:\n    a:\n      hardware:\n        component: Box\n    b:\n      hardware:\n        component: P\n        count:\
+    \ 2\n    c: {}\n"
+  expect:
+  - cost:
+      missing:
+      - - P
+        - capex
+- id: B08-twin-a-bare-leaf-costs-nothing
+  use: ordinary
+  rules:
+  - s8-211
+  docs:
+  - "components:\n  Box:\n    capex: 1000\n    power: 10\n    power_max: 12\n  P:\n    power: 5\n    power_max: 6\nnetwork:\n\
+    \  nodes:\n    a:\n      hardware:\n        component: Box\n    b:\n      hardware:\n        component: P\n        count:\
+    \ 2\n"
+  expect:
+  - cost:
+      missing:
+      - - P
+        - capex
+- id: B09-power-stated-by-none
+  use: ordinary
+  rules:
+  - s7-011
+  - s1-073
+  docs:
+  - |
+    components:
+      Box:
+        capex: 1000
+    network:
+      nodes:
+        a:
+          hardware:
+            component: Box
+  expect:
+  - cost:
+      missing:
+      - - Box
+        - power
+      - - Box
+        - power_max
+- id: B10-a-count-above-zero
+  use: ordinary
+  rules:
+  - s7-028
+  docs:
+  - |
+    components:
+      Box:
+        capex: 1
+    network:
+      nodes:
+        a:
+          hardware:
+            component: Box
+            count: 0
+  expect:
+  - cost:
+      refused:
+      - rule: range
+        at:
+        - 1:network/nodes/a/hardware/count
+- id: B11-the-question-type-capex-is-gone
+  use: ordinary
+  rules: [s7-012, s8-074]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    questions: {cost: {type: capex}}
+  expect:
+  - read:
+      refused:
+      - {rule: type, at: ['1:questions/cost/type']}
+- id: B15-an-optic-apart-states-no-price
+  use: ordinary
+  rules:
+  - s1-146
+  - s7-036
+  - s7-037
+  docs:
+  - "components:\n  Box:\n    capex: 1000\n    power: 10\n    power_max: 12\n  O1:\n    power: 2\n    power_max: 3\n  O2:\n    capex:\
+    \ 50\nnetwork:\n  nodes:\n    a:\n      hardware:\n        component: Box\n    d: {}\n  links:\n    ad:\n      ends:\n      - a\n\
+    \      - d\n      capacity: 10\n      hardware:\n        d:\n          component: O1\n    ad2:\n      ends:\n      - a\n      - d\n\
+    \      capacity: 10\n      hardware:\n        d:\n          component: O2\n"
+  expect:
+  - cost:
+      missing:
+      - - O1
+        - capex
+      - - O2
+        - power
+      - - O2
+        - power_max
+- id: B16-a-held-member-with-no-price-keeps-its-holders-count
+  use: ordinary
+  rules:
+  - s7-010
+  - s7-204
+  docs:
+  - "components:\n  Chassis:\n    capex: 100\n    power: 1\n    power_max: 1\n    components:\n      part:\n        count:\
+    \ 2\n        power: 1\n        power_max: 1\nnetwork:\n  nodes:\n    n:\n      hardware:\n        component: Chassis\n\
+    \        count: 3\n"
+  expect:
+  - cost:
+      missing:
+      - - Chassis/part[1]
+        - capex
+      - - Chassis/part[2]
+        - capex
+- id: B17-an-optic-apart-on-a-disabled-link-is-outside-the-view
+  use: ordinary
+  rules:
+  - s7-006
+  - s7-036
+  docs:
+  - "components:\n  Box:\n    capex: 1000\n    power: 10\n    power_max: 12\n  O4:\n    capex: 400\n    power: 5\n    power_max:\
+    \ 6\nnetwork:\n  nodes:\n    a:\n      hardware:\n        component: Box\n    d: {}\n  links:\n    ad:\n      ends:\n\
+    \      - a\n      - d\n      capacity: 10\n      disabled: true\n      hardware:\n        d:\n          component: O4\n\
+    "
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/ad/disabled
+        say: "undeclared field 'disabled'"
+- id: B17-twin-with-the-disabled-included-it-is-listed
+  use: ordinary
+  rules: [s7-006, s7-036]
+  docs:
+  - |-
+    components:
+      Box: {capex: 1000, power: 10, power_max: 12}
+      O4: {capex: 400, power: 5, power_max: 6}
+    network:
+      nodes: {a: {hardware: {component: Box}}, d: {}}
+      links: {ad: {ends: [a, d], capacity: 10, disabled: true, hardware: {d: {component: O4}}}}
+    questions: {cost: {type: placement, include_disabled: true}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/ad/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:questions/cost/include_disabled
+        say: "undeclared field 'include_disabled'"
+- id: B18-a-disabled-bare-leaf-is-outside-the-view
+  use: ordinary
+  rules:
+  - s7-006
+  - s7-010
+  docs:
+  - "components:\n  Box:\n    capex: 1000\n    power: 10\n    power_max: 12\nnetwork:\n  nodes:\n    a:\n      hardware:\n\
+    \        component: Box\n    d: {}\n    e:\n      disabled: true\n"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/e/disabled
+        say: "undeclared field 'disabled'"
+- id: B18-twin-with-the-disabled-included-it-is-listed
+  use: ordinary
+  rules: [s7-006, s7-010]
+  docs:
+  - |-
+    components: {Box: {capex: 1000, power: 10, power_max: 12}}
+    network: {nodes: {a: {hardware: {component: Box}}, d: {}, e: {disabled: true}}}
+    questions: {cost: {type: placement, include_disabled: true}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/e/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:questions/cost/include_disabled
+        say: "undeclared field 'include_disabled'"
+- id: C01-ports-is-not-said
+  use: ordinary
+  rules: [s7-014]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    questions: {q: {type: ports}}
+  expect:
+  - read: {refused: [{rule: type, at: ['1:questions/q/type']}]}
+- id: C02-reach-is-not-said
+  use: ordinary
+  rules: [s7-014]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    questions: {q: {type: reach}}
+  expect:
+  - read: {refused: [{rule: type, at: ['1:questions/q/type']}]}
+- id: C03-power-space-is-not-said
+  use: ordinary
+  rules: [s7-014, s7-203]
+  docs: ['questions: {power-space: {type: power_space}}']
+  expect:
+  - read: {refused: [{rule: type, at: ['1:questions/power-space/type']}]}
+- id: C04-a-candidate-is-its-own-model-file
+  use: ordinary
+  rules: [s7-003, s7-038]
+  docs:
+  - |-
+    network:
+      nodes: {DC2: {nodes: {dev: {count: 2}}}, DC3: {}}
+      links:
+        dc2-dc3: {ends: [DC2, DC3], links: {plane: {ends: ['DC2/dev[1]', DC3], capacity: 100}}}
+        dc2-dc3-2: {ends: [DC2, DC3], links: {plane: {ends: ['DC2/dev[2]', DC3], capacity: 200}}}
+  expect:
+  - {read: ok}
+  - digest: {text: '{"domains":[],"links":[["dc2-dc3",{"wires":[]}],["dc2-dc3/plane",{"capacity":100,"wires":[["DC2/dev[1]","DC3"]]}],["dc2-dc3-2",{"wires":[]}],["dc2-dc3-2/plane",{"capacity":200,"wires":[["DC2/dev[2]","DC3"]]}]],"nodes":[["DC2",{}],["DC2/dev[1]",{}],["DC2/dev[2]",{}],["DC3",{}]]}',
+      value: 'sha256:8f31ee6f0e6633688831e0f184900b64c3916fdb9c080409fc45a20e1443eef4'}
+- id: C04-twin-the-model-with-its-candidate-unapplied
+  use: ordinary
+  rules: [s7-003]
+  docs:
+  - |-
+    network:
+      nodes: {DC2: {nodes: {dev: {count: 2}}}, DC3: {}}
+      links:
+        dc2-dc3: {ends: [DC2, DC3], links: {plane: {ends: ['DC2/dev[1]', DC3], capacity: 100}}}
+    plan:
+      candidates:
+        second-dc2-dc3: {network: {links: {dc2-dc3-2: {ends: [DC2, DC3], links: {plane: {ends: ['DC2/dev[2]', DC3], capacity: 200}}}}}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:plan
+        say: "undeclared section 'plan'"
+- id: C05-variant-is-refused
+  use: ordinary
+  rules: [s7-040]
+  docs: ['variant: {wiring: parity}']
+  expect:
+  - read:
+      refused:
+      - {rule: unknown-key, at: ['1:variant']}
+- id: C05-twin-a-results-variants
+  use: ordinary
+  rules: [s8-004]
+  docs: ['results: {r: {variants: [a]}}']
+  expect:
+  - read:
+      refused:
+      - {rule: unknown-key, at: ['1:results/r/variants']}
+- id: C06-steps-and-ask-read-as-written
+  use: ordinary
+  rules: [s7-003, s7-004]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    plan:
+      steps: {now: {}, later: {after: now, build: [c]}}
+      ask: {questions: [q], requirements: [r]}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:plan
+        say: "undeclared section 'plan'"
+- id: A08-a-held-component-named-as-hardware
+  use: corner
+  rules: [s7-002, s7-016]
+  docs:
+  - |-
+    components: {Chassis48: {components: {optic: {count: 48, capex: 800}}}}
+    network: {nodes: {a: {hardware: {component: Chassis48/optic}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: wrong-kind, at: ['1:network/nodes/a/hardware/component']}
+- id: B12-a-price-by-length-at-a-node
+  use: corner
+  rules: [s7-032]
+  docs:
+  - |-
+    components: {Fiber: {capex_per_length: 2}}
+    network: {nodes: {a: {hardware: {component: Fiber}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: rule-refused, at: ['1:network/nodes/a/hardware/component']}
+- id: B12-twin-a-unit-price-inside-a-price-by-length
+  use: corner
+  rules: [s7-032]
+  docs:
+  - |-
+    components: {Cable: {capex_per_length: 5, components: {tube: {capex: 1}}}}
+    physical:
+      seg: {length: 3, hardware: {component: Cable}}
+  expect:
+  - read:
+      refused:
+      - {rule: rule-refused, at: ['1:physical/seg/hardware/component']}
+- id: B12-twin-a-physical-kit-rolls-up-held-rates
+  use: ordinary
+  rules: [s7-005, s7-031]
+  docs:
+  - |-
+    units: {length: km}
+    components:
+      Cable:
+        capex_per_length: 0
+        power: 0
+        power_max: 0
+        components:
+          tube:
+            count: 3
+            capex_per_length: 0
+            power: 0
+            power_max: 0
+            components:
+              strand: {count: 2, capex_per_length: 2, power: 0, power_max: 0}
+    physical:
+      A: {}
+      B: {}
+      span: {ends: [A, B], length: 3, hardware: {component: Cable}}
+  expect:
+  - cost:
+      physical: [[span, Cable, 3, 36]]
+      capex: 36
+      power: 0
+      power_max: 0
+- id: B13-hardware-on-a-node-that-holds-nodes
+  use: corner
+  rules: [s7-002]
+  docs:
+  - |-
+    components: {Box: {capex: 1}}
+    network: {nodes: {site: {nodes: {a: {}}, hardware: {component: Box}}}}
+  expect:
+  - read:
+      refused:
+      - {rule: rule-refused, at: ['1:network/nodes/site/hardware']}
+- id: B13-twin-hardware-on-a-link-that-holds-links
+  use: corner
+  rules: [s7-018]
+  docs:
+  - |-
+    components: {O: {capex: 1}}
+    network:
+      nodes: {a: {}, b: {}}
+      links: {h: {ends: [a, b], links: {p: {capacity: 1}}, hardware: {component: O}}}
+  expect:
+  - read:
+      refused:
+      - {rule: rule-refused, at: ['1:network/links/h/hardware']}
+- id: R4-06-each-nested-leaf-placed-at-its-own-statement
+  docs:
+    - "components: {Box: {}, O: {}}\nnetwork: {nodes: {n: {count: 1, hardware: {component: Box}}, 'n[1]': {hardware: {default_optic: O}}}}"
+  expect:
+    - cell: {table: nodes, address: 'n[1]', column: hardware.component, state: stated, value: Box, place: '1:network/nodes/n/hardware/component'}
+    - cell: {table: nodes, address: 'n[1]', column: hardware.default_optic, state: stated, value: O, place: '1:network/nodes/n[1]/hardware/default_optic'}
+- id: R4-10-a-map-by-end-on-ends-written-alike
+  docs:
+  - 'components: {O: {}}
+
+    network: {nodes: {sw: {count: 2}}, links: {l: {ends: [sw, sw], capacity: 1, hardware: {sw: {component: O}}}}}'
+  expect:
+  - read: ok
+  - write:
+      reread: equal
+- id: R4-10-twin-one-value-on-ends-written-alike
+  docs:
+    - "components: {O: {}}\nnetwork: {nodes: {sw: {count: 2}}, links: {l: {ends: [sw, sw], capacity: 1, hardware: {component: O}}}}"
+  expect:
+    - read: ok

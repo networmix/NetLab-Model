@@ -1,0 +1,19 @@
+# NOT THE STATEMENT: the coordinator's question (messages/20261117-160512, 5), run small on an invented network. DC2's
+# devices are doors to an inside not written (`combine`); DC1's pods are where the traffic is.
+network:
+  nodes:
+    DC1:  {nodes: {pod: {count: 4}}}
+    DC2:  {nodes: {dev: {count: 4}}}
+    PoP1: {attrs.role: pop}
+    PoP2: {attrs.role: pop}
+  links:
+    pod-up:    {ends: [DC1/pod, PoP1], capacity: 100}
+    door-pop1: {ends: ['DC2/dev[1..2]', PoP1], capacity: 40}
+    door-pop2: {ends: ['DC2/dev[3..4]', PoP2], capacity: 20}
+    pop1-pop2: {ends: [PoP1, PoP2], capacity: 200}
+demands:
+  doors:
+    demands:
+      dc2-pop1:   {source: DC2/dev, destination: PoP1, rate: 100, mode: combine}
+      pods-doors: {source: DC1/pod, destination: DC2/dev, rate: 40, mode: pairwise}
+  transit: {demands: {pop1-pop2: {source: PoP1, destination: PoP2, rate: 50}}}

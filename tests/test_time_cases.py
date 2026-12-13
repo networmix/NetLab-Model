@@ -1,0 +1,375 @@
+"""Resolve timed changes and test the independent renewal streams."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Mapping
+from fractions import Fraction
+from math import sqrt
+from pathlib import Path
+from random import Random
+from typing import Any
+
+import pytest
+from test_time_questions import time_document
+
+import netlab_model as n
+
+
+def draw(doc: dict[str, Any]) -> tuple[n.Request, tuple[tuple[n.TimedFault, ...], ...]]:
+    request = n.ask(n.build_model(doc), "q")
+    (study,) = request.studies
+    time = request.time
+    assert time is not None
+    assert study.kind == "drawn" and study.iterations == 2 and study.seed == 3
+    assert study.cases.occurrences == (2,) and study.cases.chances is None
+    control, *runs = study.time_runs
+    assert control.control and control.initial.causes == () and control.occurrence is None
+    assert control.count == 0 and not tuple(control.process_faults(request.model, time))
+    assert [(run.case, run.occurrence, run.count, run.control) for run in runs] == [
+        (0, 0, 1, False),
+        (0, 1, 1, False),
+    ]
+    return request, tuple(tuple(item.process_faults(request.model, time)) for item in runs)
+
+
+def link_process(uptime: Mapping[str, object], repair: Mapping[str, object]) -> dict[str, Any]:
+    doc = time_document()
+    doc["network"]["links"]["ab"].update(time_to_failure=uptime, time_to_repair=repair)
+    doc["questions"]["q"].update(random_failures={"links": "**"}, seed=3, iterations=2)
+    return doc
+
+
+_MODE_NODES = ("C", "D", "E", "F")
+
+
+def _initial_mode_studies() -> dict[str, Any]:
+    # A renewal process makes the time study retain every draw, not just case counts and first traces.
+    doc = link_process({"mean": 100}, {"mean": 10})
+    doc["network"]["nodes"].update({node: {"detection_time": 0} for node in _MODE_NODES})
+    doc["failures"] = {
+        "p": {"modes": [{"weight": 1, "failures": [{"nodes": node}]} for node in _MODE_NODES]},
+    }
+    doc["questions"]["q"].update(failures="p", iterations=999, seed=11)
+    doc["questions"]["exact"] = {"type": "placement", "demands": "d", "failures": "p"}
+    return doc
+
+
+def _drawn_nodes(model: n.Model) -> list[str]:
+    (study,) = n.ask(model, "q").studies
+    control, *runs = study.time_runs
+    assert control.control and control.occurrence is None
+    assert [run.occurrence for run in runs] == list(range(999))
+    return [study.cases.causes[run.case][0][1] for run in runs]
+
+
+def test_adjacent_study_seeds_draw_independent_modes(tmp_path: Path) -> None:
+    doc = _initial_mode_studies()
+    model = n.build_model(doc)
+    first = _drawn_nodes(model)
+    doc["questions"]["q"]["seed"] = 12
+    second = _drawn_nodes(n.build_model(doc))
+
+    for left in (first, first[1:]):
+        pairs = list(zip(left, second[: len(left)], strict=True))
+        matches = sum(a == b for a, b in pairs)
+        # Independent equal-weight modes match with probability 4 * (1/4)**2 = 1/4.
+        mean = len(pairs) / 4
+        sigma = sqrt(len(pairs) * (1 / 4) * (3 / 4))
+        assert abs(matches - mean) <= 4 * sigma, (len(pairs), matches, mean)
+
+    for seed, observed in [(11, first), (12, second)]:
+        # The first uniform falls in one of four intervals of width 1/4.
+        expected = [_MODE_NODES[int(4 * Random(f"[{seed},{i}]".encode()).random())] for i in range(999)]
+        assert observed == expected
+
+    assert _drawn_nodes(model) == first
+    path = tmp_path / "study.yaml"
+    path.write_text(n.write_model(model), encoding="utf-8")
+    script = """
+import json
+import sys
+import netlab_model as n
+
+assert n.__file__ == sys.argv[2]
+study, = n.ask(n.read_model(sys.argv[1]), "q").studies
+print(json.dumps([study.cases.causes[run.case][0][1] for run in study.time_runs if not run.control]))
+"""
+    assert n.__file__ is not None
+    for hash_seed in ("1", "2"):
+        output = subprocess.check_output(
+            [sys.executable, "-c", script, str(path), n.__file__],
+            env={**os.environ, "PYTHONHASHSEED": hash_seed},
+            text=True,
+            timeout=5,
+        )
+        assert json.loads(output) == first
+
+
+def test_exact_study_needs_no_draw_stream() -> None:
+    model = n.build_model(_initial_mode_studies())
+    (study,) = n.ask(model, "exact").studies
+    assert (study.kind, study.seed, study.iterations) == ("exact", None, None)
+    assert study.cases.chances == (0, *(Fraction(1, 4) for _ in _MODE_NODES))
+    assert study.cases.occurrences is None and study.cases.traces is None
+    assert tuple(model.nodes.address(study.cases.nodes.targets_at(i)) for i in range(5)) == (
+        [],
+        *([node] for node in _MODE_NODES),
+    )
+
+
+@pytest.mark.parametrize("horizon", [250, 210])
+def test_constant_process_has_two_faults_then_restores_the_case(horizon: int) -> None:
+    doc = link_process(
+        {"mean": 100, "distribution": "constant"},
+        {"mean": 10, "distribution": "constant"},
+    )
+    doc["questions"]["q"]["horizon"] = horizon
+    request, histories = draw(doc)
+    resolver = n.TimeCaseResolver(request.model)
+    intact = resolver.resolve(())
+    assert intact == n.EffectiveTimeCase(n.CaseRows(), n.PlanState())
+    expected = [(100, 110, (("down", ("ab", "links", 0)),))]
+    if horizon == 250:
+        expected.append((210, 220, (("down", ("ab", "links", 0)),)))
+    for history in histories:
+        assert [(fault.start, fault.end, fault.causes) for fault in history] == expected
+        for fault in history:
+            assert resolver.resolve((fault,)) == n.EffectiveTimeCase(n.CaseRows(links=(0,)), n.PlanState())
+            assert resolver.resolve(()) == intact
+
+
+def test_physical_process_only_cuts_two_of_three_circuits() -> None:
+    doc = time_document()
+    doc["physical"] = {
+        "A-site": {},
+        "B-site": {},
+        "P": {
+            "ends": ["A-site", "B-site"],
+            "time_to_failure": {"mean": 100, "distribution": "constant"},
+            "time_to_repair": {"mean": 10, "distribution": "constant"},
+        },
+        "Q": {"ends": ["A-site", "B-site"]},
+    }
+    doc["network"]["nodes"]["A"]["location"] = "A-site"
+    doc["network"]["nodes"]["B"]["location"] = "B-site"
+    doc["network"]["links"]["ab"].update(capacity=75, via={"P": 2, "Q": 1})
+    doc["demands"]["d"]["rate"] = 50
+    doc["questions"]["q"].update(random_failures={"physical": "P"}, seed=3, iterations=2)
+    request, histories = draw(doc)
+    resolver = n.TimeCaseResolver(request.model)
+    for history in histories:
+        for fault, period in zip(history, [(100, 110), (210, 220)], strict=True):
+            assert (fault.start, fault.end) == period
+            effect, (_, kind, row) = fault.causes[0]
+            assert effect == "down" and kind == "physical" and isinstance(row, int)
+            assert request.model.physical.addresses[row] == "P"
+            cut = resolver.resolve((fault,))
+            assert cut.failures == n.CaseRows(circuits=((0, row, 2),))
+            assert cut.drains == n.PlanState()
+            assert n.case_capacities(request, cut.failures.circuits) == {0: 25}
+        assert resolver.resolve(()).failures == n.CaseRows()
+
+
+_EXPONENTIAL = (
+    [(104.307803, 114.307803), (239.444555, 249.444555)],
+    [(129.949622, 139.949622), (143.924155, 153.924155)],
+)
+_WEIBULL_LOGNORMAL = (
+    [(54.400588, 65.069782)],
+    [(84.434522, 85.475093), (191.124959, 202.188012), (215.841225, 260.111015)],
+)
+
+
+@pytest.mark.parametrize(
+    ("uptime", "repair", "expected"),
+    [
+        ({"mean": 100}, {"mean": 10, "distribution": "constant"}, _EXPONENTIAL),
+        (
+            {"mean": 100, "distribution": "weibull", "shape": 1},
+            {"mean": 10, "distribution": "constant"},
+            _EXPONENTIAL,
+        ),
+        (
+            {"mean": 100, "distribution": "weibull", "shape": 0.5},
+            {"mean": 10, "distribution": "lognormal", "sigma": 1},
+            _WEIBULL_LOGNORMAL,
+        ),
+    ],
+)
+def test_reference_streams_survive_another_link(
+    uptime: dict[str, object],
+    repair: dict[str, object],
+    expected: tuple[list[tuple[float, float]], ...],
+) -> None:
+    doc = link_process(uptime, repair)
+    histories: list[tuple[tuple[n.TimedFault, ...], ...]] = []
+    for added in (False, True):
+        if added:
+            # Sort before ab so the original link is no longer at the same row.
+            doc["network"]["links"]["aa"] = {
+                "ends": ["A", "B"],
+                "capacity": 10,
+                "time_to_failure": uptime,
+                "time_to_repair": repair,
+            }
+        model, faults = draw(doc)
+        ab = model.model.links.addresses.index("ab")
+        picked = tuple(
+            tuple(fault for fault in history if fault.causes == (("down", ("ab", "links", ab)),))
+            for history in faults
+        )
+        assert (
+            tuple([(round(fault.start, 6), round(fault.end, 6)) for fault in run] for run in picked)
+            == expected
+        )
+        histories.append(picked)
+    assert tuple(tuple((item.start, item.end) for item in seq) for seq in histories[0]) == tuple(
+        tuple((item.start, item.end) for item in seq) for seq in histories[1]
+    )
+
+
+def test_shape_one_draws_exactly_the_exponential_up_times() -> None:
+    repair = {"mean": 10, "distribution": "constant"}
+    _, exp = draw(link_process({"mean": 100}, repair))
+    _, weibull = draw(link_process({"mean": 100, "distribution": "weibull", "shape": 1}, repair))
+    assert weibull == exp
+
+
+def test_empty_fault_intervals_advance_without_a_physical_change() -> None:
+    request, histories = draw(link_process({"mean": 100, "distribution": "constant"}, {"mean": 0}))
+    resolver = n.TimeCaseResolver(request.model)
+    for history in histories:
+        assert [(fault.start, fault.end) for fault in history] == [(100, 100), (200, 200)]
+        assert all(resolver.resolve((fault,)).failures == n.CaseRows() for fault in history)
+
+
+def test_process_refuses_positive_repair_below_clock_resolution() -> None:
+    doc = link_process({"mean": 100, "distribution": "constant"}, {"mean": 1e-20, "distribution": "constant"})
+    request = n.ask(n.build_model(doc), "q")
+    (study,) = request.studies
+    run = study.time_runs[1]
+    assert request.time is not None
+    with pytest.raises(n.Refused, match="time_to_repair cannot advance") as exc:
+        tuple(run.process_faults(request.model, request.time))
+    assert exc.value.refusals[0].elements == ("ab",)
+
+
+def test_active_down_supersedes_drop_until_the_down_cause_ends() -> None:
+    doc = time_document()
+    doc["network"]["links"]["ab"]["mitigation_time"] = "never"
+    doc["failures"] = {"drop": {"links": "ab", "effect": "drop"}, "cut": {"links": "ab"}}
+    doc["questions"]["q"]["outages"] = [
+        {"failures": "drop", "start": 0, "end": 10},
+        {"failures": "cut", "start": 0, "end": 5},
+    ]
+    request = n.ask(n.build_model(doc), "q")
+    assert request.time is not None
+    drop, cut = request.time.outages
+    resolve = n.TimeCaseResolver(request.model).resolve
+    assert resolve((drop, cut)).failures == resolve((cut, drop)).failures == n.CaseRows(links=(0,))
+    assert resolve((drop,)).failures == n.CaseRows(drop_links=(0,))
+    assert resolve(()).failures == n.CaseRows()
+
+
+def test_hard_mitigation_masks_soft_task_then_releases_only_itself() -> None:
+    doc = time_document()
+    doc["network"]["links"]["ab"]["mitigation_time"] = 1
+    doc["domains"]["net"]["drain"] = {"soft": {"metric": 10}, "hard": "exclude"}
+    doc["maintenance"] = {"p": {"select": {"links": "ab"}, "drain": "soft", "duration": 30}}
+    doc["failures"] = {"drop": {"links": "ab", "effect": "drop"}}
+    doc["questions"]["q"].update(maintenance=["p"], outages=[{"failures": "drop", "start": 5, "end": 10}])
+    request = n.ask(n.build_model(doc), "q")
+    assert request.time is not None
+    (drop,) = request.time.outages
+    (task,) = request.time.maintenance[0].tasks
+    resolver = n.TimeCaseResolver(request.model)
+    assert resolver.mitigation_time(drop, 0) == 1
+    both = resolver.resolve((drop,), tasks=(task,), mitigations=(drop,))
+    assert both.failures == n.CaseRows(drop_links=(0,))
+    assert both.drains.exclude == n.ActionTargets(links=(0,))
+    assert both.drains.metric == () and both.drains.soft == n.ActionTargets()
+    released = resolver.resolve((), tasks=(task,))
+    assert released.failures == n.CaseRows()
+    assert released.drains.tasks == (task.identity,)
+    assert released.drains.metric == ((0, 0, 11), (0, 1, 11))
+    assert released.drains.exclude == n.ActionTargets()
+
+
+def test_equal_effective_drops_retain_separate_initial_causes() -> None:
+    doc = time_document()
+    doc["network"]["links"]["ab"]["mitigation_time"] = 1
+    doc["failures"] = {
+        "one": {"links": "ab", "effect": "drop"},
+        "two": {"links": "ab", "effect": "drop"},
+        "policy": {"modes": [{"weight": 3, "failures": ["one"]}, {"weight": 1, "failures": ["two"]}]},
+    }
+    doc["questions"]["q"]["failures"] = ["policy"]
+    request = n.ask(n.build_model(doc), "q")
+    (study,) = request.studies
+    assert study.cases.chances == (0, Fraction(3, 4), Fraction(1, 4))
+    assert study.cases.causes == ((), (("one", "ab"),), (("two", "ab"),))
+    control, one, two = study.time_runs
+    assert control.control and control.chance == 0
+    assert not one.control and not two.control
+    assert one.initial.causes == (("drop", ("one", "links", 0)),)
+    assert two.initial.causes == (("drop", ("two", "links", 0)),)
+
+
+def test_expanded_wire_seed_includes_both_ends_in_typed_order() -> None:
+    doc = time_document()
+    doc["network"]["nodes"] = {"r": {"count": 10, "detection_time": 0}}
+    doc["network"]["links"] = {
+        "fan": {
+            "ends": [["r[10]", "r[3]"], "r[2]"],
+            "capacity": 10,
+            "time_to_failure": {"mean": 100},
+            "time_to_repair": {"mean": 10, "distribution": "constant"},
+        },
+    }
+    doc["demands"]["d"].update(source="r[2]", destination="r[3]")
+    doc["questions"]["q"].update(horizon=400, random_failures={"links": "fan"}, seed=3, iterations=2)
+    request, histories = draw(doc)
+    first: dict[str, float] = {}
+    for fault in histories[0]:
+        _, (_, kind, row) = fault.causes[0]
+        assert isinstance(row, int) and kind == "links"
+        first.setdefault(request.model.links.identity(row), round(float(fault.start), 6))
+    # Seed JSON ends with ["links","fan","r[2]","r[3]"] and with ["links","fan","r[2]","r[10]"].
+    assert first == {"fan (r[2], r[3])": 16.581154, "fan (r[2], r[10])": 348.921823}
+
+
+def test_group_expansion_of_initial_policy_does_not_spread_a_fixed_outage() -> None:
+    doc = time_document()
+    doc["network"]["nodes"].update({node: {"detection_time": 0} for node in ("C", "D", "E")})
+    doc["network"]["links"].update(
+        {
+            "bc": {"ends": ["B", "C"], "capacity": 10},
+            "cd": {"ends": ["C", "D"], "capacity": 10},
+            "de": {"ends": ["D", "E"], "capacity": 10},
+        }
+    )
+    doc["domains"].update(
+        {
+            "left": {"links": ["ab", "bc"], "failure": {}},
+            "right": {"links": ["cd", "de"], "failure": {}},
+        }
+    )
+    doc["failures"] = {
+        "left-cut": {"links": "ab"},
+        "right-cut": {"links": "cd"},
+        "policy": {"expand_groups": True, "modes": [{"weight": 1, "failures": ["left-cut"]}]},
+    }
+    doc["questions"]["q"].update(failures=["policy"], outages=[{"failures": "right-cut", "start": 10}])
+    request = n.ask(n.build_model(doc), "q")
+    assert request.time is not None
+    (outage,) = request.time.outages
+    (study,) = request.studies
+    _, picked = study.time_runs
+    resolve = n.TimeCaseResolver(request.model).resolve
+    assert request.model.links.address(resolve((picked.initial,)).failures.links) == ["ab", "bc"]
+    assert request.model.links.address(resolve((outage,)).failures.links) == ["cd"]
+    assert request.model.links.address(resolve((picked.initial, outage)).failures.links) == ["ab", "bc", "cd"]

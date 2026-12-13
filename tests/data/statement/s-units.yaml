@@ -1,0 +1,12 @@
+# STATEMENT: one unit of rate for a preparation (section 6): statement/s-demand-mode.yaml written in Mb/s (invented).
+units: {rate: Mb/s}
+network:
+  nodes: {A: {}, B: {}, T: {}}
+  links:
+    a-up: {ends: [A, T], capacity: 10000}
+    b-up: {ends: [B, T], capacity: 10000}
+demands:
+  fixed:  {source: [A, B], destination: T, rate: 10000, mode: pairwise}
+  pooled: {source: [A, B], destination: T, rate: 10000, mode: combine}
+failures:
+  a-cut: {links: a-up}

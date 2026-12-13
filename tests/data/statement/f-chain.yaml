@@ -1,0 +1,23 @@
+
+# (invented); N, q, r and K: a node's links go with it once, and the closure does not start again from them.
+network:
+  nodes: {U: {}, V: {}, N: {}}
+  links:
+    x: {ends: [U, V], capacity: 10}
+    y: {ends: [U, V], capacity: 10}
+    z: {ends: [U, V], capacity: 10}
+    w: {ends: [U, V], capacity: 10}
+    q: {ends: [N, U], capacity: 10}
+    r: {ends: [U, V], capacity: 10}
+domains:
+  P: {links: x, failure: {}, domains: {H: {links: y, failure: {}}}}
+  G: {links: [x, z], failure: {}}
+  J: {links: [z, w], failure: {}}
+  K: {links: [q, r], failure: {}}
+failures:
+  cut-x: {links: x}
+  cut-p: {domains: P}
+  cut-x-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-x]}]}
+  cut-p-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-p]}]}
+  cut-n: {nodes: N}
+  cut-n-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-n]}]}

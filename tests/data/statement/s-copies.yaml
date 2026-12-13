@@ -1,0 +1,8 @@
+
+# the copy's own number in a segment, the site's name as a tag, one copy overlaid (invented).
+physical:
+  A: {}
+  B: {}
+  duct: {count: 2, ends: [A, B]}
+  path: {expand: {vars: [{s: [north, north, south, south]}, {h: [a, a, b, b]}, {k: [1, 2, 1, 2]}], mode: zip}, segments: ['/duct[$k]'], attrs.site: $s}
+  'path[north][a][2]': {attrs.spare: true}

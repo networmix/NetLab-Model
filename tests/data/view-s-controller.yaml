@@ -1,0 +1,16 @@
+network:
+  nodes: {S: {}, A1: {}, A2: {}, A3: {}, A4: {}, T: {}}
+domains:
+  inside: {nodes: [A1, A2, A3, A4]}
+  border: {nodes: [S, T]}
+  carrying:
+    nodes: '**'
+    forwarding:
+      routing: wcmp_controller
+      scope: group
+      igp_domain: {nodes: [A1, A2, A3, A4]}
+      bgp_edge: {nodes: [S, T]}
+demands:
+  r30: {source: S, rate: 300, destination: T}
+questions:
+  fit: {type: placement, demands: r30}

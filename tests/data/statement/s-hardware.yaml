@@ -1,0 +1,16 @@
+# STATEMENT: a link's `hardware`, the one explicit place for an end's optic (section 7): one value where both ends carry
+# the same, a map by end where they differ; a node's `default_optic` where the link leaves an end unsaid (invented).
+components:
+  Box:  {capex: 1000, power: 100, power_max: 150}
+  O25:  {capex: 100, power: 6, power_max: 8}
+  O100: {capex: 300, power: 4, power_max: 5}
+network:
+  nodes:
+    A: {hardware: {component: Box, default_optic: O100}}
+    B: {hardware: {component: Box, default_optic: O100}}
+    C: {hardware: {component: Box, default_optic: O100}}
+  links:
+    same: {ends: [A, B], hardware: {component: O25, count: 3}, capacity: 10}
+    two:  {ends: [A, C], hardware: {A: {component: O25, count: 2}, C: {component: O100, count: 0.5, exclusive: true}}, capacity: 10}
+    half: {ends: [B, C], hardware: {B: {component: O25}}, capacity: 10}
+    none: {ends: [A, C], capacity: 10}

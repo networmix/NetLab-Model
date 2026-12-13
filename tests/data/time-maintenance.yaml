@@ -1,0 +1,54 @@
+units: {rate: Gb/s, time: s, resolution: 1}
+network:
+  nodes:
+    A: {}
+    B: {attrs: {rank: 1, site: west}}
+    C: {attrs: {rank: 2, site: west}}
+    E: {attrs: {rank: 3, site: east}}
+    D: {}
+  links:
+    A-B: {ends: [A, B], capacity: 10}
+    B-D: {ends: [B, D], capacity: 10}
+    A-C: {ends: [A, C], capacity: 10}
+    C-D: {ends: [C, D], capacity: 10, attrs: {kind: long}}
+    A-E: {ends: [A, E], capacity: 10}
+    E-D: {ends: [E, D], capacity: 10}
+demands:
+  gold: {source: A, destination: D, rate: 8}
+rules:
+  - nodes: {nodes: '**'}
+    set: {detection_time: 0.05, fib_update_time: 0.2, local_repair: true, mitigation_time: 30}
+  - links: {links: '**', match: {attrs.kind: long}}
+    set:
+      time_to_failure: {mean: 1000000}
+      time_to_repair: {mean: 7200}
+domains:
+  net: {nodes: '**', forwarding: {routing: shortest_paths, admission: none}, spf_delay: 0.05,
+        drain: {soft: {metric: 16777214}, hard: exclude}}
+failures:
+  any-link: {links: '**', any: 1}
+  carrier-cd: {links: C-D}
+maintenance:
+  upgrade:
+    select: {nodes: [B, C, E]}
+    drain: hard
+    limits: [{group_by: attrs.site, per_group: 1}]
+    duration: 1800
+    order: [attrs.rank]
+    windows: [{start: 0, end: 28800}, {start: 86400, end: 115200}]
+    gate: operating
+questions:
+  operating:
+    questions:
+      one-more-cut: {type: placement, demands: '**', failures: [any-link], max_loss: {gold: 0}}
+  each-cut:   {type: loss_over_time, demands: '**', failures: [any-link], horizon: 5}
+  each-task:  {type: loss_over_time, demands: '**', maintenance: {upgrade: {any: 1}}, horizon: 3600}
+  programme:
+    type: loss_over_time
+    demands: '**'
+    horizon: 172800
+    maintenance: [upgrade]
+    outages: [{failures: carrier-cd, start: 7200, end: 10800}]
+    random_failures: {links: '**', match: {attrs.kind: long}}
+    seed: 3
+    iterations: 10

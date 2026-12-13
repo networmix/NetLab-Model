@@ -1,0 +1,10 @@
+# STATEMENT: a question reads another question's answer by naming it (section 6; invented).
+network:
+  nodes: {A: {}, T: {}}
+  links: {at: {ends: [A, T], capacity: 25}}
+demands:
+  base: {source: A, destination: T, rate: 10}
+questions:
+  supported: {type: max_scale, demands: base}
+  fit:       {type: placement, demands: base, scale: supported}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}

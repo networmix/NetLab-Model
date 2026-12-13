@@ -1,0 +1,11 @@
+# STATEMENT: ladder-3/rung-4/routing.yaml, dc2 named by its members, as no `attach` is used.
+network:
+  links:
+    dc1-dc2: {attrs: {layer: regional}}                          # a tag: an attribute the link carries
+    dc2-dc3: {attrs: {layer: regional}}
+domains:
+  regional: {links: {match: {attrs.layer: regional}}, transit: true}   # working: attrs. qualified
+  longhaul:  {links: [dc1-pop1, dc2-pop1, dc2-pop2, dc3-pop2, pop1-pop2], nodes: [PoP1, PoP2], transit: true}
+  dc1: {nodes: DC1, transit: false}
+  dc2:  {nodes: [DC2/hall, DC2/agg], transit: false}            # DC2's own part: its halls and aggregation devices
+  dc3: {nodes: DC3, transit: false}

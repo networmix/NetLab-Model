@@ -1,0 +1,91 @@
+
+# sections a library defines besides its own `vars`.
+blueprints:
+  building:
+    nodes:
+      pod:
+        count: 4
+      spine:
+        count: 4
+      edge:
+        count: 2
+        hardware:
+          component: EdgeSwitch
+          default_optic: Optic100
+    links:
+      pod-spine:
+        ends:
+        - pod
+        - spine
+        capacity: 100
+      spine-edge:
+        ends:
+        - spine
+        - edge
+        capacity: 100
+  hall:
+    nodes:
+      spine:
+        count: 4
+      rack:
+        count: required
+    links:
+      rack-spine-parity:
+        ends:
+        - rack[position $p in cycles of 2]
+        - spine[position $p in cycles of 2]
+        capacity: 50
+components:
+  EdgeSwitch:
+    attrs.kind: chassis
+    capex: 40000
+    power: 500
+    power_max: 650
+    attrs.ports: 32
+    attrs.port_capacity: 100
+    attrs.capacity: 3200
+  Optic100:
+    attrs.kind: optic
+    capex: 800
+    attrs.capacity: 100
+    attrs.reach:
+      '100': 40
+    power: 4
+    power_max: 5
+  Fiber:
+    attrs.kind: fiber
+    capex_per_length: 50
+    power: 0
+    power_max: 0
+  Dwdm25:
+    attrs.kind: optic
+    capex: 1500
+    attrs.capacity: 25
+    attrs.reach:
+      '25': 120
+    power: 6
+    power_max: 8
+  Coherent800:
+    attrs.kind: optic
+    capex: 6000
+    attrs.capacity: 800
+    attrs.reach:
+      '800': 150
+      '600': 500
+      '400': 1500
+    power: 22
+    power_max: 28
+  CoreRouter:
+    attrs.kind: chassis
+    capex: 90000
+    attrs.ports: 36
+    attrs.port_capacity: 400
+    power: 2400
+    power_max: 3600
+  Switch64:
+    attrs.kind: chassis
+    capex: 30000
+    attrs.ports: 64
+    attrs.port_capacity: 100
+    power: 600
+    power_max: 900

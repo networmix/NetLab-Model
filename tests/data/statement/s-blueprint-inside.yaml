@@ -1,0 +1,5 @@
+
+blueprints:
+  pair: {physical: {rail: {count: 2, physical: {fibre: {}}}}}
+physical:
+  S: {physical: {p: {blueprint: pair}}}
