@@ -864,7 +864,7 @@ class Geometry:
                 if own >= 0 and own == parent:
                     for child in children.get(target, ()):
                         if kinds.carrier[child]:
-                            names = (self.table.addresses[child], self.table.addresses[row])
+                            names = (self.table.addresses[child], self.table.addresses[int(row)])
                             refusals.append(
                                 Refusal(
                                     "stated-twice",

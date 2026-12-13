@@ -110,6 +110,7 @@ from ._result_outputs import (
     TunnelFlow,
     TunnelPlan,
     TunnelSource,
+    all_python_ints,
     case_index,
     check_counts,
     check_failure,
@@ -168,7 +169,7 @@ def _count_grid(values: _CountGrid) -> _Counts:
 def _owned_load(counts: _Counts) -> _Counts:
     if counts.dtype == np.dtype(np.int64):
         result = immutable(counts, np.int64)
-    elif counts.dtype == np.dtype(np.object_) and all(type(value) is int for value in counts.flat):
+    elif counts.dtype == np.dtype(np.object_) and all_python_ints(counts.flat):
         result = counts.copy()
         result.setflags(write=False)
     else:
@@ -181,7 +182,7 @@ def _owned_load(counts: _Counts) -> _Counts:
 def _own_leaf_counts(values: _Counts) -> _Counts:
     if values.dtype == np.dtype(np.int64):
         return immutable(values, np.int64)
-    if values.dtype != np.dtype(object) or any(type(value) is not int for value in values.flat):
+    if values.dtype != np.dtype(object) or not all_python_ints(values.flat):
         raise ValueError("leaf counts must use int64 or exact Python integers")
     exact = values.copy()
     exact.setflags(write=False)
