@@ -1,5 +1,5 @@
 
-# network (invented): one node with no node_type, one dc_to_pop link with no target_capacity.
+# One node lacks node_type and one dc_to_pop link lacks target_capacity.
 network:
   nodes:
     dc1:    {attrs.node_type: dc_region}

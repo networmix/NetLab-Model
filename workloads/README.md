@@ -1,7 +1,7 @@
 # Fabric and dependency workloads
 
-Generate the two YAML spellings of the fabric and the dependency chains into a
-scratch directory.
+Run from the repository root with the development environment installed in `.venv`.
+Set `scratch` to a directory for the two fabric spellings and the dependency chains.
 
 ```sh
 .venv/bin/python -B workloads/generate.py "$scratch"
@@ -30,7 +30,9 @@ first pod's first rack to the last pod's first aggregation device.
 | `chain-1`, `chain-10`, `chain-40`, `chain-160` | Read a chain alternating a tag writer, a grouped column and a conditional end. |
 | `wide-N-one`, `wide-N-per-pod` | Read N independent conditional link records with one range rule or one rule per pod. N is 2, 8, 32 or 128. Both spellings produce the same four added wires per pod on the large fabric. |
 
-With a shared heavy-slot script, verify identities before measuring.
+The campaign runner reads macOS host statistics. Set `heavy_script` to a Bash script that runs
+its arguments in a shared job slot. Set `reference_src` to the directory containing the reference
+`netlab_model` package. Verify identities before measuring.
 
 ```sh
 workloads/run.sh "$heavy_script" campaign "$scratch" range --verify
@@ -45,8 +47,9 @@ fresh process. With a reference, the runner alternates reference and candidate
 five times, then takes one more reference sample. It prints the median time and
 maximum absolute process RSS of the first five samples per side, plus load,
 swap counters and power around each sample on macOS. The caller is responsible
-for qualifying the timing window. Set `--size small` or `--size medium` for the
-fabric rows other than the pinned large range rule.
+for qualifying the timing window. Set `--size small` or `--size medium` for
+smaller fabrics. `range`, `rule` and the `view-*` rows require `large`. A `wide-*` row needs at
+least as many pods as its width.
 
 The worker times the public call shown in the table. Import, fixture generation,
 the selection query's YAML parsing, identity checks and host-state recording
@@ -100,22 +103,7 @@ The order workload gives each holder two held links and assigns one
 capacity by rule. It checks both children, their parent and the
 three capacities after timing.
 
-## Checking a large model build
-
-Run the following command from the repository root with the study network in JSON.
-The input is external to this repository.
-
-```sh
-.venv/bin/python -m workloads.build_values /path/to/study.model.json
-```
-
-The check covers the full network and subsets keeping every 7th and every 23rd corridor
-with their segments, access lines and junctions. It drops rules for discarded carriers.
-It compares the first document read, the SHA-256 of the UTF-8 YAML, the document and
-view digests, and each stored model field, including the place table and the codes that
-refer to it. It also reads the full file through `read_model` and compares its document,
-written text and view to those of the mapping. The expected hashes are in
-[build_values.json](build_values.json).
+## Checking model builds in pytest
 
 [The compact input tests](../tests/test_flat_records.py) compare generated data with the
 same text read as a marked `Document`, including each file coordinate, the stored model
@@ -161,13 +149,23 @@ beside one rule on a device. Every port reads the ends of its route, and the
 route reads every segment. Both the number of ports and the number of segments
 grow.
 
-# Rule growth
+## Rule growth
 
-`python workloads/rule_growth.py` measures computed workloads against
-their stated-record forms. The script checks each model against the same
-hand-derived addresses, references or tag values. Use `--sizes`,
-`--repeat` or `--workload` to select the runs.
-The `--workload literal-dependencies` row uses a writer and a reader for
+Compare computed workloads with their stated-record forms. The script checks
+each model against the same hand-derived addresses, references or tag values.
+Run the default set, or choose a single workload with `--workload`.
+Use `--sizes` to set the input sizes and `--repeat` for the samples per size.
+
+```sh
+.venv/bin/python -B workloads/rule_growth.py
+.venv/bin/python -B workloads/rule_growth.py --workload keyed-blueprint-groups --sizes 8 --repeat 1
+.venv/bin/python -B workloads/rule_growth.py --workload family-dependencies --sizes 8 --repeat 1
+```
+
+The `keyed-blueprint-groups` row checks that each site's blueprint creates
+the rack named by that site's zone. The comparison model names each rack explicitly.
+
+Request the two dependency rows explicitly. The `--workload literal-dependencies` row uses a writer and a reader for
 each literal name.
 The `--workload family-dependencies` row uses a writer and a reader over
 `site[k]/**` for each member of one counted family. It checks every site
@@ -185,13 +183,12 @@ same maps stated on the links. It defaults to 1,000, 2,000 and 4,000 links.
 
 ## Domain containment
 
-`domains.py` times a complete read of the counted fabric with its metric rule.
-Each pod domain names the pod and holds one failure domain per rack.
-Verification checks all four relations against the fabric's known row ranks
-after the timed call.
-
-Run each shape at 63, 125 and 250 pods in serial fresh processes inside
-the shared heavy slot. The plain shape reads the same network and rule.
+Both workloads build the fabric with the same metric rule. The `domains`
+workload adds a routing domain for each pod and a failure domain for each
+rack inside it. The [member keys](../docs/language.md#2-records-families-and-blueprints)
+`pod[$p]` and `rack[$r]` bind the indices in `fab/pod[$p]/rack[$r]`.
+After the build, the script checks the node, link, physical and domain
+memberships. For a series, use 63, 125 and 250 pods in separate processes.
 
 ```sh
 .venv/bin/python -B workloads/domains.py plain 250
@@ -210,25 +207,20 @@ workloads/run.sh "$heavy_script" campaign "$scratch" view-records
 workloads/run.sh "$heavy_script" campaign "$scratch" view-domains-125
 ```
 
-The domain growth rows use 63, 125 and 250 pods. Each pod has a routing
-domain naming its node holder, with a held failure domain naming each
-rack. All rows use the large fabric's per-pod dimensions and check the
-result against the corresponding view digest.
+`view-domains-63`, `view-domains-125` and `view-domains-250` use the large
+fabric's per-pod dimensions and the domain memberships described above.
+Each row checks its own digest.
 
 ## Routing pairs and routers
 
-`routing.py` reads the same fabric with domains in one process and times
-decoding both pair columns and their reason over every wire. The timed
-interval also walks the router relation. The check compares each access
-wire's pair with its pod, every backbone wire with its unresolved reason,
-and each pod's router addresses with the aggregation and rack devices.
+`routing.py` decodes both ends of each wire's routing pair and the reason
+for it, then walks the router lists. Both ends of an access wire belong
+to its pod's routing domain. On a backbone wire only the aggregation end
+belongs to that domain. The spine has no routing domain, so the pair's
+reason is `unresolved-end`. Each pod's routers are its aggregation and rack devices.
 
 ```sh
 .venv/bin/python -B workloads/routing.py 63
 .venv/bin/python -B workloads/routing.py 125
 .venv/bin/python -B workloads/routing.py 250
 ```
-
-Add `--meetings` to walk the meeting relation for the same fabric after
-reading its pairs. The shape has one routing domain per pod and no
-meetings or exchanges.

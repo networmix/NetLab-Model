@@ -1,5 +1,5 @@
-# STATEMENT: a leaf with an empty body (decided 2026-11-17 22:53): `edge: {}` declares the leaf site/edge; `nodes: {}`
-# would hold none; a list or an address refers. Domains: G holds G/F (a map of names), H names F (a list).
+# An empty record declares a node. An empty nodes map declares no children.
+# A domain can hold another domain or reference it.
 network:
   nodes:
     site: {nodes: {edge: {}}}

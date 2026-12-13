@@ -1,7 +1,7 @@
-# STATEMENT: depth/d-sites.yaml with depth/d-year2.yaml, in the statement's form: a path holds its routes and its rails,
-# numbered in the path as the owner numbers them, each rail's course its route (`segments`), named from the holder, a
-# root thing with `/`; the demands name DC1's edge devices (leaves), their `mode` said on each; sorts are tags; a
-# condition is a match. Invented sizes.
+# Each path holds routes and numbered rails.
+# A rail names its route relative to the holder.
+# Absolute references start at the root.
+# The demands use DC1's edge devices.
 network:
   nodes:
     DC1:  {location: DC1, nodes: {edge: {count: 2}}}

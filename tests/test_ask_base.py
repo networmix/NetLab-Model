@@ -424,6 +424,59 @@ def test_gate_member_writes_nothing_beside_its_base(field: str) -> None:
     assert [place.key_path for place in issue.places] == [at]
 
 
+@pytest.mark.parametrize("field", ["max_loss", "max_delay"])
+@pytest.mark.parametrize("used", [False, True], ids=["declared", "scheduled"])
+def test_gate_rejects_an_empty_bound_at_its_field(field: str, used: bool) -> None:
+    doc = e10()
+    if not used:
+        del doc["questions"]["time"]
+    member = doc["questions"]["operating"]["questions"]["one-more"]
+    del member["max_loss"]
+    member[field] = {}
+    with pytest.raises(n.Refused) as refused:
+        n.build_model(doc)
+    (issue,) = refused.value.refusals
+    assert issue.rule == "invalid-question"
+    assert issue.message == f"Gate 'operating': '{GATE}' has an empty {field} map. Write at least one limit"
+    assert issue.elements == ("operating", GATE)
+    assert [place.key_path for place in issue.places] == [
+        ("questions", "operating", "questions", "one-more", field)
+    ]
+
+    for limit in (0, {"gold": 0}):
+        member[field] = limit
+        model = n.build_model(doc)
+        if used:
+            time = n.ask(model, "time").time
+            assert time is not None and time.maintenance[0].gate == (GATE,)
+
+
+def test_unused_gate_checks_nested_members_only_in_its_group() -> None:
+    doc = e10()
+    del doc["questions"]["time"]
+    doc["maintenance"]["upgrade"]["gate"] = "/operating"
+    groups = doc["questions"]
+    groups["operating-extra"] = deepcopy(groups["operating"])
+    groups["operating-extra"]["questions"]["one-more"]["max_loss"] = {}
+    member: dict[str, object] = {"type": "placement", "demands": "gold", "max_utilization": 0}
+    groups["operating"]["questions"]["nested"] = {"questions": {"check": member}}
+    n.build_model(doc)
+    member["max_delay"] = {}
+    with pytest.raises(n.Refused) as refused:
+        n.build_model(doc)
+    (issue,) = refused.value.refusals
+    assert issue.elements == ("/operating", "operating/nested/check")
+    assert issue.places[0].key_path == (
+        "questions",
+        "operating",
+        "questions",
+        "nested",
+        "questions",
+        "check",
+        "max_delay",
+    )
+
+
 def test_base_is_a_resolved_run_state_for_a_static_question() -> None:
     model = n.build_model(e10())
     healthy = n.TimeCaseResolver(model).resolve(())
@@ -1144,8 +1197,8 @@ def test_stopped_run_keeps_a_gate_that_stopped_at_case_generation() -> None:
 
 
 def test_measured_violation_is_read_on_the_case_the_gate_measured() -> None:
-    # B-D rides 2 circuits on P and 1 on Q. Dropping P alone drops only some of them, which this release
-    # refuses on an intact wire; on a state where Q is cut it drops the rest.
+    # B-D rides 2 circuits on P and 1 on Q. Dropping P alone is refused on an intact wire.
+    # With Q cut, dropping P affects every live circuit.
     def carriers(doc: dict[str, Any]) -> None:
         doc["physical"] = {"pb": {}, "pd": {}, "P": {"ends": ["pb", "pd"]}, "Q": {"ends": ["pb", "pd"]}}
         doc["network"]["nodes"]["B"]["location"] = "pb"

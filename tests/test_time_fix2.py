@@ -1,4 +1,4 @@
-"""Public boundary regressions from the second time-language confirmation."""
+"""Check time results, exact readings and captured forwarding tables."""
 
 from collections.abc import Mapping
 from dataclasses import replace

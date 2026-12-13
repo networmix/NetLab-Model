@@ -1,5 +1,5 @@
 
-# border b in amber, b and t in blue; sb 10, the primary p 6, the backup qlink 4; one demand of 8 at q = 1. Each
+# A demand of 8 crosses from amber to blue at b. The primary holds 6 and the backup holds 4.
 
 units: {resolution: 1}
 network:

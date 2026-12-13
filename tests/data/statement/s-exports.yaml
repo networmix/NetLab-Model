@@ -1,5 +1,5 @@
-# STATEMENT: `exports` a whole value (decided 2026-11-17 22:53). Domains a, b, c; b meets a on X2 and c on Y1 and passes
-# routes on (transit); its list lets it pass to a what it learned from c and its own, and nothing to c.
+# Domain b shares X2 with a and Y1 with c.
+# Only b permits transit.
 network:
   nodes: {X1: {}, X2: {}, Y1: {}, Y2: {}}
 domains:

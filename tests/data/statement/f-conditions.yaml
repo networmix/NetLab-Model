@@ -1,5 +1,5 @@
 
-# invented).
+# Select failure candidates by their attributes.
 network:
   nodes:
     n1: {attrs.tags: [red]}

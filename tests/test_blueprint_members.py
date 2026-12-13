@@ -1,4 +1,4 @@
-"""Exercise the fixes against their original regressions."""
+"""Check member blueprints, rule assignments and selections across table rebuilds."""
 
 from pathlib import Path
 from typing import cast

@@ -1,5 +1,5 @@
 
-# member by member, never condition by condition (the other file: s-united-2.yaml).
+# Combine the selected members with those in s-united-2.yaml.
 network:
   nodes:
     s-east: {attrs: {role: spine, site: east}}

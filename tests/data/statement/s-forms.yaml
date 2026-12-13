@@ -1,5 +1,5 @@
 
-# planes of four devices, six grids of eight leaves and a top each, six gateways.
+# The fabric has twelve planes, six grids and six gateways.
 network:
   nodes:
     F:

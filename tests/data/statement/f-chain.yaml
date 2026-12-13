@@ -1,5 +1,5 @@
 
-# (invented); N, q, r and K: a node's links go with it once, and the closure does not start again from them.
+# Failing a node also takes down its links. Those links do not restart the closure.
 network:
   nodes: {U: {}, V: {}, N: {}}
   links:

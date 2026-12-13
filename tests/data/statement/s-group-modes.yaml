@@ -1,5 +1,5 @@
-# STATEMENT: `group_mode` (section 6): one grouped end and each mode with two grouped ends, sources
-# and targets apart (invented).
+# Compare a grouped source with two grouped endpoints.
+# The two-end cases pair equal labels or different labels.
 network:
   nodes:
     a1: {attrs: {metro: m1, role: src}}

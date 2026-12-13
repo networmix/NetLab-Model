@@ -232,7 +232,7 @@ def routing_family(size: int) -> tuple[Document, Document, Oracle]:
 
 def keyed_blueprint_groups(size: int) -> tuple[Document, Document, Oracle]:
     family = {"count": size, "blueprint": "Site"}
-    grouped = {"vars": {"j": {"nodes": "seed", "group_by": "attrs.zone"}}}
+    grouped = {"vars": [{"j": {"nodes": "seed", "group_by": "attrs.zone"}}]}
     computed: dict[str, object] = {"site": family}
     written: dict[str, object] = {"site": {**family, "attrs.owner": "ops"}}
     expected: list[str] = []

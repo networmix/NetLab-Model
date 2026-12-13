@@ -1,5 +1,5 @@
-# STATEMENT: a block row and a device row reaching one key (section 6; invented): pod's row stands for x and y, each
-# taking its own wire of the two named; x's own row reaches the key (pod/x, one, t) again.
+# The block row covers both pod members.
+# The explicit row for pod/x repeats a forwarding key.
 network:
   nodes:
     pod: {nodes: {x: {}, y: {}}}

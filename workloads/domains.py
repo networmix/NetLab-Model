@@ -12,7 +12,7 @@ from time import perf_counter
 
 import numpy as np
 import yaml
-from generate import SIZES, write_blocks
+from generate import SIZES, pod_domains, write_blocks
 
 import netlab_model
 from netlab_model import Model, build_model
@@ -26,12 +26,7 @@ def document(size: dict[str, int], *, domains: bool) -> dict[str, object]:
     rule = yaml.safe_load(Path(__file__).with_name("rule.yaml").read_bytes())
     model = {"network": network, **rule}
     if domains:
-        model["domains"] = {
-            "pod": {"count": size["pods"], "nodes": "fab/pod[$k]", "transit": False},
-            "pod[$p]": {
-                "domains": {"rack": {"count": size["racks"], "nodes": "fab/pod[$p]/rack[$r]", "failure": {}}}
-            },
-        }
+        model["domains"] = pod_domains(size["pods"], size["racks"])
     return model
 
 

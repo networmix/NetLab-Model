@@ -1,5 +1,5 @@
 
-# and the assignments must agree: link x matches with k = 1 and with k = 2, both setting metric 2.
+# Both bindings of k match link x and assign metric 2.
 physical:
   P:    {}
   Q:    {}

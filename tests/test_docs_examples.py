@@ -3,13 +3,11 @@
 A YAML block on a page is a file: its first line is a comment naming it (``# fabric.yaml``),
 and it is written into a fresh directory with the page's other files. A Python block runs
 on its own in that directory. The ``text`` block right after it is its exact output; a
-Python block with no ``text`` block after it prints nothing. Every file is read by some
-Python block of its page, so a model that stops reading fails here.
+Python block with no ``text`` block after it prints nothing. Each file name must appear in a
+Python block on the same page.
 
-This suite checks the JSON syntax of the README's ``ngraph run`` excerpt. The
-end-to-end check belongs with ``test_three_node`` in NetGraph's
-``tests/frontend/test_documented_models.py``. A block that imports NetGraph runs
-where NetGraph is installed.
+This suite parses the README's JSON excerpt. It does not run shell commands or compare
+that excerpt with the CLI output. Python blocks that import NetGraph run where it is installed.
 """
 
 from __future__ import annotations

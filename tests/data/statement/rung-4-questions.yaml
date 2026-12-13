@@ -1,5 +1,5 @@
-# STATEMENT: ladder-3/rung-4/questions.yaml; `outputs` a map of flags, the language's own `forwarding: true` (the tables as
-# a result); shortest paths with equal splits, NetGraph's preset.
+# The first two placements use the domain's forwarding.
+# The last also checks loss under link and site failures.
 questions:
   configured: {type: placement, demands: base}       # forwarding as configured: unwritten
   bare:       {type: placement, demands: base}

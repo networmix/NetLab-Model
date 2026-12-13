@@ -1,5 +1,5 @@
-# STATEMENT: a component holds components; power in NetGraph's words; hardware at a link's ends, a map by end where they
-# differ (section 7; invented).
+# The chassis holds components of its own.
+# The two ends of ab use different optic counts.
 components:
   Chassis48:
     attrs.kind: chassis

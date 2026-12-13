@@ -1,5 +1,5 @@
-# STATEMENT: domains that hold or name one another (section 5; invented): with no cycle the containment reads; a cycle
-# is refused, naming it.
+# Domains can hold or reference other domains.
+# A cycle in these references is refused.
 network:
   nodes: {A: {}, B: {}, C: {}}
 domains:

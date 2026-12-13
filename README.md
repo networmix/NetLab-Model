@@ -7,7 +7,7 @@ bounds on questions. Tools that read, build or write such models use this librar
 
 ## Install
 
-Python 3.11 or newer. From a checkout of this repository:
+With Python 3.11 or newer, run the following from a checkout of this repository.
 
 ```sh
 python -m pip install .
@@ -16,7 +16,8 @@ python -m pip install .
 Reading YAML model, library and result files and writing model YAML require PyYAML built with libyaml.
 
 The library reads, checks, writes and stores models. It also computes equipment costs and walks recorded
-forwarding tables for replay. Install NetGraph to run placement and flow questions, replays included.
+forwarding tables for replay. To solve static questions, including the example below, install NetGraph
+(`python -m pip install ngraph`). NetLab-Sim runs time questions.
 
 ## A first model
 
@@ -52,13 +53,13 @@ print(model.demands.address(request.demands.rows), request.demands.rate.decode([
 To answer the question with NetGraph, run:
 
 ```sh
-ngraph run three_node.yaml --stdout
+ngraph run three_node.yaml --results -
 ```
 
-In the JSON output, the `converged` state of case 0 (the healthy network) includes this demand record:
+In the JSON output, `answers[0].result.studies[0].cases[0].demands` contains this record for the healthy network.
 
 ```json
-{"demand":"ac","asked_units":18432,"delivered_units":16384,"lost_capacity_units":2048,"lost_path_units":0,"excused_units":0}
+{"demand":"ac","offered_units":18432,"delivered_units":16384,"lost_capacity_units":2048,"lost_path_units":0,"excused_units":0}
 ```
 
 Each count is in units of the answer's `q`, here `"1/2048"` Gb/s. The equal split over the two A–B links admits
@@ -67,10 +68,10 @@ Each count is in units of the answer's `q`, here `"1/2048"` Gb/s. The equal spli
 
 ## Where to read next
 
-- [The language reference](docs/language.md): every section and field, with a small model for each part.
-- [Results and outcomes](docs/results.md): what each question returns, how to read the model's tables, and the
+- [The language reference](https://github.com/networmix/NetLab-Model/blob/v0.3.0/docs/language.md): every section and field, with a small model for each part.
+- [Results and outcomes](https://github.com/networmix/NetLab-Model/blob/v0.3.0/docs/results.md): what each question returns, how to read the model's tables, and the
   refusals.
-- [Known modelling limits](docs/limits.md): what release 1 does not do, and what to write instead.
+- [Known modelling limits](https://github.com/networmix/NetLab-Model/blob/v0.3.0/docs/limits.md) describes unsupported inputs and alternatives.
 
 ## Development
 

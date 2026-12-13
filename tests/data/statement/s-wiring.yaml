@@ -1,5 +1,5 @@
 
-# condition, a2, a4, a6, a8 and b1, b3, paired in order, the shorter side wrapping (invented).
+# The conditions select even a members and odd b members. The pattern field is unsupported.
 network:
   nodes:
     a: {count: 8}

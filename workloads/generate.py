@@ -10,6 +10,20 @@ SIZES = json.loads((ROOT / "sizes.json").read_text())
 WIDTHS = (2, 8, 32, 128)
 
 
+def pod_domains(pods: int, racks: int) -> dict[str, object]:
+    """Give each pod a routing domain containing one failure domain per rack."""
+    return {
+        "pod": {"count": pods, "transit": False},
+        "pod[$p]": {
+            "nodes": "fab/pod[$p]",
+            "domains": {
+                "rack": {"count": racks, "failure": {}},
+                "rack[$r]": {"nodes": "fab/pod[$p]/rack[$r]"},
+            },
+        },
+    }
+
+
 def write_blocks(path: Path, size: dict[str, int]) -> None:
     p, r, a, s, c = (size[key] for key in ("pods", "racks", "aggs", "spines", "copies"))
     with path.open("w") as out:

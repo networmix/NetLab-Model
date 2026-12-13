@@ -1,5 +1,5 @@
 
-# in every section.
+# Rules assign facts in several sections.
 network:
   nodes: {A: {}, B: {}}
   links: {ab: {ends: [A, B], capacity: 10}}

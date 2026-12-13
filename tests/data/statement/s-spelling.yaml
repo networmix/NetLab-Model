@@ -1,4 +1,4 @@
-# STATEMENT: which spelling is ordered (section 6; invented): s splits 2 at q = 1 over its wires to x[2], whose branch
+# The recorded split uses x[2] and xZ at q = 1.
 
 
 units: {resolution: 1}

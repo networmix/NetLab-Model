@@ -1,10 +1,10 @@
-# STATEMENT: uniform/ladder/rung-6-timing.yaml, as it stands.
+# The timing fields in milliseconds are undeclared.
 rules:
-  - {nodes: '**', match: {forwards: true}, set: {detect_ms: 50}}          # the one writing
+  - {nodes: '**', match: {forwards: true}, set: {detect_ms: 50}}
 domains:
   regional: {routing: {spf_delay_ms: 50, fib_ms: 100}}
   longhaul:  {routing: {spf_delay_ms: 200, fib_ms: 100}}
 failures:
-  dc2-dc3-cut: {links: dc2-dc3}                        # working: key form; no `any`: all at once
+  dc2-dc3-cut: {links: dc2-dc3}
 questions:
   blackout: {type: loss_over_time, demands: base, failures: [dc2-dc3-cut]}

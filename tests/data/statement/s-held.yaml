@@ -1,5 +1,5 @@
 
-# record's lone variable stays its own number: path 2's rail runs over trunk 2; its fibres 1 and 2 over strands 1, 2.
+# The rail and the fibres use indices from different levels of the family.
 physical:
   A:      {}
   B:      {}

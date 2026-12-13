@@ -1,5 +1,5 @@
 
-# holds of all: r1's segments are all x's, r2's are not.
+# All segments of r1 have owner x. One segment of r2 has owner y.
 physical:
   A:  {}
   B:  {}

@@ -1,17 +1,11 @@
-"""Check the stored values of a build and the first read and write of its document.
-
-Run with python -m workloads.build_values PATH_TO_STUDY_JSON.
-"""
+"""Compare stored model fields by value in the input and round-trip tests."""
 
 from __future__ import annotations
 
-import json
 import marshal
-import sys
 from collections.abc import Mapping
 from fractions import Fraction
 from hashlib import sha256
-from pathlib import Path
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -97,65 +91,3 @@ class StoredValues:
                 parts.extend((name.encode(), child.encode()))
             self.memo[identity] = digest(*parts)
         return self.memo[identity]
-
-
-def written_digest(model: n.Model) -> str:
-    written = n.write_model(model).encode()
-    result = "sha256:" + sha256(written).hexdigest()
-    assert model._answer_document_digest() == result  # pyright: ignore[reportPrivateUsage]
-    return result
-
-
-def subset(document: dict[str, Any], step: int) -> dict[str, Any]:
-    """Keep every kth corridor and its physical dependencies, in their original order."""
-    physical = document["physical"]
-    corridors = [key for key in physical if key.startswith("corridor-")]
-    keep = {key for key in physical if not key.startswith(("corridor-", "segment-", "access-", "junction-"))}
-    for key in corridors[::step]:
-        keep.add(key)
-        keep.update(physical[key]["segments"])
-        keep.update(end.lstrip("/") for end in physical[key]["ends"])
-    for key in list(keep):
-        if key.startswith(("access-", "segment-")):
-            keep.update(end.lstrip("/") for end in physical[key]["ends"])
-    dropped = set(corridors) - keep
-    return {
-        **document,
-        "physical": {key: value for key, value in physical.items() if key in keep},
-        "rules": [
-            rule
-            for rule in document["rules"]
-            if not any(path.split("/")[1] in dropped for path in rule["set"].get("via", {}))
-        ],
-    }
-
-
-def check_document(document: dict[str, Any], expected: dict[str, str]) -> None:
-    model = n.build_model(document)
-    snapshot = json.dumps(n.model_document(model), separators=(",", ":")).encode()
-    values = {
-        "document": sha256(snapshot).hexdigest(),
-        "written": written_digest(model),
-        "view": n.view_digest(model),
-        **StoredValues().fields(model),
-    }
-    for field in sorted(expected.keys() | values.keys()):
-        assert expected[field] == values[field], (field, expected[field], values[field])
-
-
-if __name__ == "__main__":
-    path = Path(sys.argv[1])
-    study = json.loads(path.read_bytes())
-    expectations = json.loads(Path(__file__).with_suffix(".json").read_bytes())
-    for step in (23, 7, 1):
-        check_document(study if step == 1 else subset(study, step), expectations[str(step)])
-        print(f"Every {step} corridor(s) passed", flush=True)
-    loaded = n.read_model(path)
-    full = expectations["1"]
-    assert (
-        sha256(json.dumps(n.model_document(loaded), separators=(",", ":")).encode()).hexdigest()
-        == full["document"]
-    )
-    assert written_digest(loaded) == full["written"]
-    assert n.view_digest(loaded) == full["view"]
-    print("Full model file passed", flush=True)

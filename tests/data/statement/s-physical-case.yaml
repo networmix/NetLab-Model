@@ -1,6 +1,6 @@
-# STATEMENT: a physical fact and a table's case (section 6, the view and a case; invented): p runs via path-a, q via
-# path-b; path-a's course is duct-1, path-b's duct-2; the failure duct-cut fails duct-1, so p. Two tables, healthy and
-# cut (p down); 8 offered at q = 1. The run moves path-a's and path-b's courses, the network and domains untouched.
+# Link p uses duct-1 through path-a. Link q uses duct-2 through path-b.
+# Cutting duct-1 takes down p.
+# The captures cover the healthy network and this cut.
 units: {resolution: 1}
 network:
   nodes: {s: {location: S}, t: {location: T}}

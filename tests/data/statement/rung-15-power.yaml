@@ -1,4 +1,4 @@
-# STATEMENT: uniform/ladder/rung-15-power.yaml, places by the `physical` key; a component's power in NetGraph's words.
+# The physical power_kw field and the plan section are unsupported.
 components:
   CoreRouter:  {attrs.kind: chassis, capex: 90000, attrs.ports: 36, attrs.port_capacity: 400, power: 2400, power_max: 3600}
   Switch64:    {attrs.kind: chassis, capex: 30000, attrs.ports: 64, attrs.port_capacity: 100, power: 600, power_max: 900}
@@ -16,5 +16,5 @@ plan:
       network: {nodes: {DC2: {nodes: {border: {count: 2, hardware: {component: CoreRouter}}}}}}
       rules: [{nodes: DC2/border, set: {location: 'DC2/core-room[1]'}}]
   steps:
-    later: {after: next, build: [dc2-border]}              # proposed: built at this step, no choice
+    later: {after: next, build: [dc2-border]}
   ask: {questions: [power-space], requirements: [power-fits]}

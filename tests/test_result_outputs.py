@@ -32,7 +32,7 @@ from netlab_model._columns import immutable
 
 @pytest.mark.parametrize("resolution", [0.125, 1])
 def test_six_units_and_sixteen_lsp_are_handed_to_engine(tmp_path: Path, resolution: float) -> None:
-    # Joint engine check: q=1/8 gives 16 tunnels of 3 quanta each and
+    # At q=1/8, the split gives 16 tunnels of 3 quanta each and
     # delivers 6; q=1 yields insufficient_resolution and delivers zero.
     document: dict[str, Any] = {
         "units": {"resolution": resolution},

@@ -1,6 +1,6 @@
-# STATEMENT: routers where the model says so (section 6; invented): red has x and b, blue b and t, green y; red's block
+# Red and blue both name b. Green names y.
 
-# yb, neither's member link, has no pair at b.
+# The unowned link yb has no unique routing domain at b.
 network:
   nodes:
     blk: {nodes: {x: {}, y: {}}}

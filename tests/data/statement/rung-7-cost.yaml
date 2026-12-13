@@ -1,4 +1,4 @@
-# STATEMENT: uniform/ladder/rung-7-cost.yaml; the cost question is NetGraph's `CostPower`, widened (section 7).
+# The component prices are model data. The ports and CostPower question types are unsupported.
 components:
   EdgeSwitch: {attrs.kind: chassis, capex: 40000, attrs.ports: 32, attrs.port_capacity: 100, attrs.capacity: 3200}
   Optic100:   {attrs.kind: optic, capex: 800, attrs.capacity: 100}

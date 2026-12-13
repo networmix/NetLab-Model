@@ -1,7 +1,7 @@
 # Results and outcomes
 
-This page is for a tool writer or a modeller reading what the library returns: the calls, the two outcomes of a
-call, the model's tables, and every answer a question gives, by question type. [The
+This page is for a tool writer or a modeller reading what the library returns: the calls, their possible
+errors, the model's tables, and every answer a question gives, by question type. [The
 language reference](language.md) says how to write the model each example reads.
 
 ## The calls
@@ -18,8 +18,9 @@ language reference](language.md) says how to write the model each example reads.
 | `save_model(model, path)`, `load_model(path)` | a model and a path; a path | nothing; the `Model`, with no source file read. A stored form of another version or a damaged one is refused (`stored-form`): rebuild the model from its source and save it again |
 | `select(model, selection)` | a selection with its section key | `Rows`: `kind`, `rows` (in the order of addresses) |
 | `failure_pool(model, selection)` | a [failure-set selection](language.md#10-failures-and-maintenance), without pick fields | `Rows` for the pool in address order, without changing the model |
-| `ask(model, name, *, answers=None, results=None)` | a question's name; the answers a `scale` reads; tables kept apart | a `Request` |
+| `ask(model, name, *, answers=None, results=None, base=None)` | a question address, any scale answers, separate tables and an optional [base state](#asking-a-question) | a `Request` |
 | `attach(model, request, result)` | the model, its request, a result | an `Answer` |
+| `installed_equipment(model)` | a model | platforms and wire-end optics by model row, including default optics, without needing prices or power |
 | `model_cost(model)` | a model | one set of exact cost and power totals, and the inventory by hierarchy level |
 | `model.vars` | — | the top-level [named values](language.md#2-records-families-and-blueprints) as `model_document` writes them, libraries' included, after `with_vars`; read-only |
 | `model.sources`, `results.sources` | — | a `Source(name, data, library, part, overrides)` for each input read, the model document first: its name, the bytes parsed (`None` for a producer's mapping), whether it is a library, the part read, and each value `with_vars` or `with_seed` supplied, by key path |
@@ -31,7 +32,7 @@ language reference](language.md) says how to write the model each example reads.
 | `forwarding_records(answer, names, *, producer=None)` | a replay answer and a name per (study index, case index) | a `results` document for `read_results` or `build_results` |
 | `read_results(path)`, `build_results(document)` | a document holding `results`, `time_runs` or both | `Results`, with recorded forwarding for `ask(..., results=...)` and readable time tables |
 | `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers/2` document |
-| `project_study(study)` | an attached static study | its plan state and cases as that document writes them, without readings, JSON-ready |
+| `project_study(study)` | an attached static study asked without `base` | its plan state and cases as that document writes them, without readings, JSON-ready |
 | `read_answers(path)`, `build_answers(document)` | a JSON file or a mapping in the same format | a checked, detached document, with exact amounts in their written form |
 
 When loading a stored model, each JSON member can nest up to 512 objects and arrays, including the root container.
@@ -39,15 +40,16 @@ Brackets inside strings do not count.
 
 ## The outcomes of a call
 
-A call returns its value, or raises one of two exceptions. Both are `ValueError`s.
+The library uses two `ValueError` subclasses for model refusals and missing inputs. Other errors,
+including invalid solver results and bad row numbers, can raise a plain `ValueError`.
 
 | Outcome | Raised by | What it carries | What it means |
 | --- | --- | --- | --- |
-| `Refused` | `read_model`, `build_model`, `read_document`, `load_model`, `Model.with_vars`, `Model.with_seed`, `write_model`, `model_document`, `select`, `failure_pool`, `failure_policy`, `ask`, `model_cost`, `view_digest`, `forwarding_records`, `Table.rows` | `refusals`: each a `Refusal(rule, message, places, elements, missing_rule)` | the input is not a model (for `read_document`, not a file the reading rules accept), or an argument names nothing in it |
+| `Refused` | `read_model`, `build_model`, `read_document`, `read_results`, `build_results`, `load_model`, `Model.with_vars`, `Model.with_seed`, `write_model`, `model_document`, `select`, `failure_pool`, `failure_policy`, `ask`, `attach` (including `BoundRefused`), `model_cost`, `view_digest`, `forwarding_records`, `Table.rows` | `refusals`: each a `Refusal(rule, message, places, elements, missing_rule)` | the input, reference or requested operation fails a check |
 | `MissingInput` | `ask`, `forwarding_records` | `names` | the caller has not given an input the call reads |
 
-- A **refusal**'s `rule` is a short stable word ([the list](language.md#17-refusals)). Its `message` says what is wrong
-  and what to write. Its `places` are `Place(source, line, column, key_path)`, printed as `file:line:column`; a
+- A **refusal**'s `rule` is a short stable word ([the list](language.md#17-refusals)). Its `message` describes the problem.
+  Its `places`, when known, are `Place(source, line, column, key_path)`, printed as `file:line:column`; a
   mapping given to `build_model` is placed by its key path (`<records#1>/network/links/l`), a `Document` at its
   file's lines. `elements` names the model elements involved, and `missing_rule` names the rule the language lacks
   where the word is `missing-rule`. A model with several faults is refused with all the faults of the first check
@@ -165,10 +167,10 @@ duplicate YAML key 'capacity' (twice.yaml:5:36, twice.yaml:5:50)
 
 ## The model's tables
 
-A read model is one immutable `Model`. Each section is a table of rows, one row an element, in the order of addresses
+A read model is one immutable `Model`. Its element tables have one row per element in address order
 ([part 3 of the reference](language.md#3-addresses-and-selections)): `model.nodes`, `links`, `link_members` (one row
-for each link record and member), `physical`, `domains`, `demands`, `failures`, `questions`,
-`components` and `results`. `model.tables()` gives them by name, and `model.units` holds the units, each a
+for each link record and member), `physical`, `domains`, `demands`, `failures`, `maintenance`, `questions`,
+`components` and `results`. `model.tables()` gives them by name in `model.kinds` order, and `model.units` holds the units, each a
 `Stated(value, place)` or `Absent()`.
 
 The tables belong to one model and cannot be replaced individually. Model arrays are read-only.
@@ -205,10 +207,10 @@ reference, `Absent()` where nothing is stated.
 
 **`column` or `effective`.** `column(name)` is the stated value: what a record or a rule writes, and where. Read it to
 see or edit what is written. `effective(name)` is the value the model uses: the stated value, or what a holder gives,
-a default, a holder link's sum, or the capacity of a link's live circuits. Read it for every computation. An
-`Effective` has `value` (a column), `source` (the row whose statement gives the value, `-1`
+a default or a holder link's sum. For a partial cut, use `case_capacities` on the request and its circuit losses.
+An `Effective` has `value` (a column), `source` (the row whose statement gives the value, `-1`
 for a default, an absent value or a value resting on several statements), `source_kind` (the table that row is in, by its
-position from 0 in the list of tables above; `-1` with no source) and `places` (a relation: every statement the value
+position from 0 in `model.kinds`; `-1` with no source) and `places` (a relation: every statement the value
 rests on).
 
 **A relation** has `targets_at(row)`, the target rows of one row, and `offsets` and `targets` for all rows at once,
@@ -256,7 +258,9 @@ capacity set by a rule make two unequal models with equal tables. To compare val
 
 ## Asking a question
 
-`ask(model, name)` builds a `Request` for a question. With NetGraph installed, `ngraph run MODEL` answers the model's questions in dependency order.
+`ask(model, name)` builds a `Request` for a question. For a model of static questions,
+`ngraph run MODEL.yaml` solves them in dependency order and writes `MODEL.answers.json` for `MODEL.yaml`.
+Use `--results -` to send JSON to standard output.
 From Python, pass a request with `solver == "netgraph"`, a recorded-table replay included, to
 `ngraph.frontend.run(request, outputs=...)`. `attach(model, request, result)` checks that the result belongs to
 the request.
@@ -272,13 +276,13 @@ whose answers they need, each once. Of those ready to run, the earliest typed ad
 Unknown addresses and question groups are refused.
 For `fit` with `scale: most`, first ask and attach `most`, then pass its answer to
 `ask(model, "fit", answers={"most": answer})`. The answer must come from the grid that `most` states, its
-`resolution` and `up_to`; an answer searched on another grid is refused at `fit`'s `scale`, and `most` is
-asked again. A `forwarding: {from: healthy}` reads no answer of
-`healthy`, so `kept` follows only the `max_scale` question that its shared scale names. The consumer uses
+`resolution` and `up_to`; an answer searched on another grid is refused at `fit`'s `scale`, so ask `most` again on that grid.
+A placement `kept` with `forwarding: {from: healthy}` reads no answer from `healthy`.
+Only the `max_scale` question that supplies their shared scale must run before `kept`. The consumer uses
 the producer's recipe, not its stored answer, and installs the forwarding on the target plan state's base
 before the target's failures.
 
-Set the worker budget with `frontend.run(request, workers=n)` or `ngraph run --workers`. A maximum scale
+Set the worker budget with `frontend.run(request, workers=n)` or `ngraph run MODEL.yaml --workers 2`. A maximum scale
 question's grid is its `resolution` and `up_to` fields, read from `Request.scale_resolution` and
 `Request.scale_up_to`. The model states no worker budget or output flags. Drawn studies keep the first draw behind each case without a retention option.
 
@@ -312,11 +316,12 @@ but requests on them differ when their causes differ. A based answer is gate evi
 | `rate_unit` | the unit of every rate in the answer (`Gb/s` unless the model says otherwise) |
 | `load_basis` | `traffic`, measured on the same basis as the model's rates |
 | `q` | the quantum used to count traffic |
-| `studies` | for each plan state, one `Study` for each named failure record in order, or one healthy study if none are named |
+| `request`, `evidence` | the attached request and any question-wide solver evidence |
+| `studies` | static `Study` or timed `TimeStudy` records in request order. Each plan state has one per named failure record or one unnamed study |
 | `verdict` | `held` or `violated` for a bounded question; `None` if no bounds |
 | `violating` | every violation, in plan state, study, case and bound order; empty if none |
 | `scalar` | the least maximum among the limited eligible cases of a `max_scale` question, or `None` if an eligible case has no feasible factor. A case in which every multiple fits without `up_to` is omitted from the minimum |
-| `native` | NetGraph's own result object, for the types NetGraph answers |
+| `native` | optional solver-specific data. Use the attached studies for per-case readings |
 | `producer`, `table` | a replay's tables' producer, and the name of the table when one table is selected |
 
 A time request has `solver == "netlab-sim"` and `time` holding the horizon, model time unit, outages,
@@ -369,7 +374,7 @@ studies follow plan-state order. Use non-Boolean integer case indices. Python an
 | `scope_of` | each demand position’s index in `scopes` |
 | `loads(case, rows, *, pair=None, scope=None, basis="traffic")` | one map per forwarding link row, keyed by the sending node row. Pick a capacity pair by index or read a placement's loads for one scope or the whole placement |
 | `load_rows(case, rows, *, scope=None, basis="traffic")` | a placement's directed load rows, including their context, scope, link record address and both concrete ends |
-| `loaded(case)` | a replay's loaded links, the most loaded first |
+| `loaded(case)` | a replay's nonzero loads by sending direction, largest first |
 | `leaves`, `leaf_value(name, case)` | a computed or replayed placement's resolved leaf identities and exact quantities, in request-tree order. This includes leaves with zero offer and excludes discarded branches |
 | `delivery(case)` | a placement's delivery rows, with their context and whole counts in units of `q` |
 | `table(case)` | a replay's recorded table for that case |
@@ -378,9 +383,9 @@ studies follow plan-state order. Use non-Boolean integer case indices. Python an
 `as_float=True` gives floats. A failed case has no quantities. Read `failure(case)` for its diagnostic.
 
 Optional outputs include `residual`, `edge_reservations`, `saturated_boundary_edges`, `min_cut`,
-`cost_distribution`, `plan`, `by_tunnel`, `by_source` and `drops_by_edge`. Ask for the mesh plan, individual
+`cost_distribution`, `delay_distribution`, `plan`, `by_tunnel`, `by_source` and `drops_by_edge`. Ask for the mesh plan, individual
 tunnels, source traffic or edge drops with the corresponding flag on `Outputs` passed to
-`frontend.run(request, outputs=...)`. The CLI uses the same names as flags, such as `--plan`. For directional
+`frontend.run(request, outputs=...)`. Use hyphens in CLI flags, for example `--by-tunnel` for `by_tunnel`. For directional
 loads, set `loads` and read `Study.loads`. Residuals and reservations give a `DenseReading`
 in units of q. Its array has one column per forwarding link in `RequestNetwork.link_rows` order. A holder
 has no column. Pass a cut's `DirectedEdge.link` to `reading.link(row)` to get both directions. Pool
@@ -500,20 +505,23 @@ st t 0 Gb/s traffic True
 
 ## Quantities, by question type
 
-**Placement.** `value` takes five names, each an amount a demand in the rate unit:
+**Computed placement.** Read these quantities per demand in the rate unit with `value(name, case)`.
+[Recorded tables](language.md#15-recorded-forwarding-tables) also distinguish admission from delivery.
 
 | Quantity | Means |
 | --- | --- |
-| `offered` | what the demand asks in this case: its resolved rate less what is excused |
+| `offered` | the rounded offer after splitting and removing discarded and excused shares |
 | `delivered` | what reaches the targets |
-| `lost_capacity` | what a path exists for but no capacity is left for |
-| `lost_path` | what no path is left for |
+| `lost_capacity` | traffic lost to insufficient capacity |
+| `lost_path` | traffic lost to missing paths or to a `drop` failure |
 | `excused` | the share of a demand whose own end failed in this case |
 
-`delivered + lost_capacity + lost_path` is `offered`, and `offered + excused` is the demand's `resolved` rate. The
-accounts are the same in every case: `declared` is the rate times its scale, `resolved` what the roster places, and
-`discarded` the rest, with its reason: `self_pair` for a leaf to itself, `filtered` where grouping leaves no pair.
-NetGraph keeps loads only when requested with `run(request, outputs=...)` or the matching `ngraph run` option.
+For a computed placement, `delivered + lost_capacity + lost_path` equals `offered`.
+`account` gives rates before rounding, the same in every case. `declared` includes the applicable scales,
+`resolved` is the share assigned to the roster, and `discarded` is the rest. Reasons include `self_pair`
+for a leaf to itself and `filtered` where grouping leaves no pair. At `q = 1`, a demand of `0.375` with one
+live source and one distinct live destination has `resolved = 3/8` and `offered = 1`.
+For a computed placement, request loads with `run(request, outputs=Outputs(loads=True))` or `ngraph run MODEL.yaml --loads`.
 `loads` gives them for the model's link rows in the caller's order.
 
 A computed placement with no path permitted by the demand's exclusion reads `lost_path`. Replaying an
@@ -593,7 +601,7 @@ A verdict judges the successful placements in the eligible cases. If forwarding 
 `attach` raises `BoundRefused` with rule `engine-refused` and the case's diagnostic. Read successful cases
 through its `studies`. A `max_scale` answer needs every eligible case in the same way: a failed case leaves
 the largest scale unknown, and `attach` raises `BoundRefused` instead of publishing one. A case whose search
-could not finish fails with kind `search`, and the refusal names the ways out: write `up_to` or a coarser
+could not finish fails with kind `search`. Try `up_to` or a coarser
 `resolution`. A failed case has no loss reading. For example, a measured loss of 72 at a limit of 60
 violates the bound and a measured loss of 48 holds.
 
@@ -631,7 +639,8 @@ in the capture is `unadmitted`, not `lost_path`. Under admission `none` it is se
 A bound on loss compares offered with delivered. Read the applicable quantities with `leaf_value` in
 request-tree order, even when the table replay evaluated them in a different order.
 `loaded(case)` lists carrying directions as (link row, sending node row, load, capacity),
-most loaded first. The [replay example](language.md#15-recorded-forwarding-tables) shows one such answer.
+most loaded first. Capacity here is the request's capacity before case-specific circuit losses.
+The [replay example](language.md#15-recorded-forwarding-tables) shows one such answer.
 
 ## For solver front ends
 
@@ -660,8 +669,8 @@ of both kinds of identifiers when translating to and from the solver.
 | `TableWalks` | `walks` follows `Request.pairs`: each pair's `TableVisit`s with its ingress row first and every visit before those it sends to, or `None` when the case leaves the pair unsent. `admission` follows `Request.demands.rows`. `live_directions` are the directions some walk sends on. `case` gives the case's rows. |
 | `TableVisit` | `action` and `context` (domain row, destination node row) of one row a walk reaches. Each of its `arcs` is (next visit, direction, weight). The next visit indexes the walk, or is -1 where the hop is down or drops. The direction is `2 * i + side` for `RequestNetwork.link_rows[i]`, `side` 1 when sent from end `b`, or -1 for `hand_to`. |
 | `RecordedOffers` | A capture's `q`, the `place` of that quantum, and `units`, its injections in units of `q` following `Request.pairs`. |
-| `Result` | The request `token`, exact `q`, `studies` and optional engine analysis `native`. A `UnitsReport` in `evidence` states the same exact `q`. |
-| `ResultStudy` | Required `state` is an index into `Request.states`. `name`, `kind` and `status` describe the study and each case; its cases are the request study's. A case that is not `ok` has exactly one `ForwardingFailure` in `case_outputs.failures`, of kind `reaction` or `loss_iteration` (or `search`, a `max_scale` search that could not finish) with a nonempty `message` and an `in_source` of `True` or `False`, and a status of `failed` or that kind; an `ok` case has none. `offered`, `delivered`, `lost_capacity`, `lost_path` and `excused` have case × demand axes in q units. `scale` gives a factor or no factor per max_scale case, as a sequence in case order that the study keeps as its own tuple; a case that is not `ok` gives no factor. `fullest` gives a `Fullest(edge, load, capacity)` in q units per case when utilization is bounded, whether or not loads are retained. The capacity of a reported direction is positive. If no direction can be ranked, its entry is `None`. `flow` has case × pair axes. `from_a` and `from_b` have case and link axes, with a pair axis before links for capacity. `scope_from_a` and `scope_from_b` place the scope axis after cases and identify it with `load_scopes`. The scope slices sum to the aggregate. `declared`, `resolved` and `discarded` use the rate unit. `discard_reason` goes by demand position. `pairs` names endpoints by address. |
+| `Result` | The request `token`, exact `q`, `studies` and optional engine analysis `native`. When `evidence.units_report` is a `UnitsReport`, it states the same exact `q`. |
+| `ResultStudy` | Required `state` is an index into `Request.states`. `name`, `kind` and `status` describe the study and each case; its cases are the request study's. A case that is not `ok` has exactly one `ForwardingFailure` in `case_outputs.failures`, of kind `reaction` or `loss_iteration` (or `search`, a `max_scale` search that could not finish) with a nonempty `message` and an `in_source` of `True` or `False`, and a status of `failed` or that kind; an `ok` case has none. `offered`, `delivered`, `lost_capacity`, `lost_path` and `excused` have case × demand axes in q units. `scale` gives a factor or no factor per `max_scale` case. Supply a list or tuple in case order. The study keeps a tuple; a case that is not `ok` gives no factor. `fullest` gives a `Fullest(edge, load, capacity)` in q units per case when utilization is bounded, whether or not loads are retained. The capacity of a reported direction is positive. If no direction can be ranked, its entry is `None`. `flow` has case × pair axes. `from_a` and `from_b` have case and link axes, with a pair axis before links for capacity. `scope_from_a` and `scope_from_b` place the scope axis after cases and identify it with `load_scopes`. The scope slices sum to the aggregate. `declared`, `resolved` and `discarded` use the rate unit. `discard_reason` goes by demand position. `pairs` names endpoints by address. |
 | `Leaf` | `demand` indexes `Request.demands.rows`, and `expansion` is the leaf's position within that demand's tree. `source` and `destination` are tuples of model node rows. A pool occupies one leaf, with every member of its group in the tuple. |
 | `ResultStudy.leaves`, `leaf_amounts` | For placement, supply the ordered keys in `Request.leaves` and case × leaf counts of `offered`, `delivered`, `excused`, `lost_capacity` and `lost_path`, even when the leaf axis is empty. A capacity or scale search uses empty keys and an empty mapping. |
 | `ReplayAmounts` | Demand quantities in q units with their capture `admission`. `ResultStudy.replay` and `tables` are indexed by case. |
@@ -847,7 +856,8 @@ complete window cannot use it as if it were complete. An empty covered interval 
 
 ## Answers documents
 
-Use `project_answers(model, answers, versions=...)` to export attached answers. Supply `ngraph`
+Use `project_answers(model, answers, versions=...)` to export answers attached to that same model object
+without `base`. Supply `ngraph`
 and `netgraph-core` versions for answers from NetGraph and `netlab-sim` for answers from NetLab-Sim.
 The module records its own version. Leave out engines that supplied no answer. NetGraph answers a
 recorded-table replay, also where a placement's `forwarding.from` installs a recorded table: the answer
@@ -960,12 +970,12 @@ the causes of the case with both links down.
 least once. For the failure `cut` above, case 1 is the record shown with `index: 1` and `chance: 1`. A tool that
 publishes its own readings of a case writes the case with this call, so its cases match the document's, and it
 needs no solver evidence: a run that kept no placement rows has the same cases as one that kept them.
-`project_answers` writes each static study from the same record and adds the readings. A study asked on a base is
-gate evidence, and a time study's cases are in its runs; the call refuses both.
+`project_answers` writes each static study from the same record and adds the readings. `project_study` refuses time studies and static studies asked on a base.
+`project_answers` accepts time answers and refuses answers asked on a base.
 
 For example, one surviving route of capacity 10 delivers 10 of an offer of 12. A `max_loss: {gold: 0}`
-bound on that case reads `value: 2, limit: 0`, even when the solver counts the six lost units at
-`q: "1/3"`. Fields ending in `_units` count quanta. Scope and capacity-pair `loads` give exact
+bound on that case reads `value: 2, limit: 0`, even when the solver counts eight lost units at
+`q: "1/4"`. Fields ending in `_units` count quanta. Scope and capacity-pair `loads` give exact
 amounts in the model's rate unit, with `load_basis: traffic`. The amount 2 is a JSON integer and one third is the string
 `"1/3"`. A directed wire is `{link, from}`, with `to` where needed to distinguish wires that share
 an address. An empty cut is `[]`. An unrequested cut is absent, an inapplicable cut carries its

@@ -1,5 +1,5 @@
-# STATEMENT: NetGraph's routing and analysis words where the table of section 6 puts them, and nowhere else (invented;
-# the reader takes them, it runs none).
+# The questions select the same network for different analyses.
+# The solver receives its output options at run time.
 network:
   nodes: {A: {}, T: {}}
   links: {at: {ends: [A, T], capacity: 10}}

@@ -1,5 +1,5 @@
-# STATEMENT: `*` as an index (section 4) and an overlay read with each member's own values (sentence 4); the overlay is
-# in s-overlay-2.yaml (invented): long zips (north, a), (north, b), (south, b).
+# The zipped coordinates are (north, a), (north, b) and (south, b).
+# The wildcard in s-overlay-2.yaml matches both northern members.
 physical:
   A: {}
   B: {}

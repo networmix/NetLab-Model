@@ -1,4 +1,4 @@
-# STATEMENT: a question reads another question's answer by naming it (section 6; invented).
+# One question names another question's answer as its scale.
 network:
   nodes: {A: {}, T: {}}
   links: {at: {ends: [A, T], capacity: 25}}

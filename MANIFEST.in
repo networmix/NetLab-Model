@@ -1,0 +1,3 @@
+include docs/language.md docs/results.md docs/limits.md
+prune tests
+include tests/data/delay-bound.yaml

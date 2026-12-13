@@ -1,5 +1,5 @@
 
-# the copy's own number in a segment, the site's name as a tag, one copy overlaid (invented).
+# Each path names its duct by index. One member has an extra tag.
 physical:
   A: {}
   B: {}

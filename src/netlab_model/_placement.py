@@ -343,7 +343,7 @@ class Request:
 
     @cached_property
     def pairs(self) -> ReplayPairs:
-        """The healthy placement pairs used to replay a forwarding table."""
+        """The healthy pairs of a placement or time question, before failures and drains."""
         if self.type not in {"placement", "loss_over_time"}:
             raise AttributeError("pairs are available on requests for placement or time")
         return prepare_pairs(self)
@@ -879,7 +879,7 @@ class Study:
     def loaded(
         self, case: SupportsIndex, *, basis: LoadBasis = "traffic"
     ) -> list[tuple[int, int, Exact, Exact]]:
-        """Read a replay's directed wire loads, largest first."""
+        """Return nonzero replay loads in descending order, with each direction's pre-failure capacity."""
         _load_basis(basis)
         if self._result.replay is None:
             raise ValueError("ordered directed loads require a table replay")
@@ -1516,7 +1516,7 @@ def ask(
         model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
         offered = (results,) if isinstance(results, Results) else tuple(results or ())
         if not isinstance(name, str):
-            raise refuse("invalid-question", "Use ask(model, name) for a question with a bound")
+            raise refuse("invalid-question", "Pass a question address as text to ask(model, name)")
         row = _question_row(model, name)
         asked = model.questions.addresses[row]
         _check_base(model, row, base)

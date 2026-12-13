@@ -1,6 +1,6 @@
-# STATEMENT: one order of addresses (section 6; invented): s splits 2 over x[2], x[10] and xZ, whose branch drops (zt, of
-# no capacity, stands for the drop in NetGraph's own run); and 3 over y[2], y[10], y[a] and y[b], an expanded family
-# whose one column holds numbers and names, y[10]'s branch dropping. q = 1.
+# Compare numeric and text indices at q = 1.
+# The first split uses x[2], x[10] and xZ.
+# The second split uses an expanded family with numeric and named members.
 units: {resolution: 1}
 network:
   nodes:

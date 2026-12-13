@@ -1,4 +1,4 @@
-# STATEMENT: the second file of s-parallel-a.yaml (section 6; invented): the thin record joining s and t.
+# The thin link runs parallel to the wide link of s-parallel-a.yaml.
 network:
   links:
     thin: {ends: [s, t], capacity: 1}

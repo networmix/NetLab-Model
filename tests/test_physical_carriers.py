@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import gc
 from fractions import Fraction
 from pathlib import Path
 from statistics import median
-from time import perf_counter
+from time import thread_time_ns
 from unittest.mock import patch
 
 import pytest
@@ -273,16 +274,25 @@ def test_physical_end_selection_waits_for_a_rule_writing_the_inherited_length() 
 )
 def test_entire_physical_read_growth(mode: Mode, sizes: tuple[int, int, int]) -> None:
     verify(build_model(document(mode, 2)), mode, 2)
-    times: list[float] = []
-    for size in sizes:
-        records = document(mode, size)
-        samples: list[float] = []
+    inputs = [document(mode, size) for size in sizes]
+    samples: list[list[int]] = [[] for _ in sizes]
+    # Charge Python and native work on this thread. Interleave sizes and keep
+    # cyclic collection of unrelated objects outside the measured builds.
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
         for _ in range(3):
-            start = perf_counter()
-            model = build_model(records)
-            samples.append(perf_counter() - start)
-            verify(model, mode, size)
-        times.append(median(samples))
+            for size, records, readings in zip(sizes, inputs, samples, strict=True):
+                start = thread_time_ns()
+                model = build_model(records)
+                readings.append(thread_time_ns() - start)
+                verify(model, mode, size)
+                del model
+    finally:
+        if collecting:
+            gc.enable()
+    times = [median(readings) for readings in samples]
+    assert min(times) > 0
     assert times[-1] <= 3.25 * times[-2] and times[-1] <= 7.5 * times[0], (mode, sizes, times)
 
 

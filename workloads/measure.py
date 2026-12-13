@@ -17,7 +17,7 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from generate import WIDTHS, write_blocks
+from generate import WIDTHS, pod_domains, write_blocks
 
 WORKLOADS = Path(__file__).resolve().parent
 SOURCE = WORKLOADS.parent / "src"
@@ -25,9 +25,9 @@ SIZES = json.loads((WORKLOADS / "sizes.json").read_text())
 VIEW_PINS = {
     "view-blocks": "13bdafac2720a2b5c17e01c8f2ec4b6f5cc5b2022d6c4563366768672000e1ed",
     "view-records": "8d3036ef995feadb03bc6043620bd3e90833f43bb33b6bf24b98bc9ee9ce35e4",
-    "view-domains-63": "768e51a7d73765b293b6852e1f0e32d92266c956512acf8bdcbf90201956cc51",
-    "view-domains-125": "6b08fde8fb1cb2c5d6ef4ac5695f405cffb33aaa19b1ca0e5e1cb30382ec8b15",
-    "view-domains-250": "f3a4c1e68d61b8ae19df631d55aeb26adba6c5be9656e7c28aa9db484e4a39fa",
+    "view-domains-63": "4fb577367bc5dd76fd25f4aa54f31146ce4cbd78f6e5665f1e97ce59d580f08a",
+    "view-domains-125": "02655d9bc8ac732ce296e873cc30b40b0d8d78416b50f6c7422fecb742b602bb",
+    "view-domains-250": "36800bf123b6536acf45626646838df5ac15c618d130a5a81ce024ee4841767a",
 }
 DOMAIN_VIEW_ROWS = {f"view-domains-{pods}": pods for pods in (63, 125, 250)}
 ROWS = (
@@ -151,12 +151,7 @@ def model_file(directory: Path, size: str, row: str) -> Path:
         base = directory / f"{row}-blocks.yaml"
         write_blocks(base, {**SIZES[size], "pods": pods})
         racks = SIZES[size]["racks"]
-        domains = (
-            "domains:\n"
-            f"  pod: {{count: {pods}, nodes: 'fab/pod[$k]', transit: false}}\n"
-            f"  pod[$p]: {{domains: {{rack: {{count: {racks}, "
-            "nodes: 'fab/pod[$p]/rack[$r]', failure: {}}}}\n"
-        ).encode()
+        domains = f"domains: {json.dumps(pod_domains(pods, racks))}\n".encode()
     model, extra = base.read_bytes(), addition.read_bytes()
     if extra.startswith(b"network:\n"):
         network, separator, tail = model.partition(b"\ndemands:\n")
@@ -182,7 +177,7 @@ def model_process(options: argparse.Namespace) -> None:
     assert Path(netlab_model.__file__).resolve() == source / "netlab_model/__init__.py"
     row, size = options.row, options.size
     path = model_file(options.directory, size, options.spelling if row == "stored" else row)
-    # The comparison runner also loads frozen packages with the older call.
+    # A reference package may take a list of paths or a model path and separate libraries.
     argument = path if "libraries" in signature(read_model).parameters else [path]
     if options.command == "save":
         netlab_model.save_model(read_model(argument), options.archive)

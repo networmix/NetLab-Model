@@ -1,5 +1,5 @@
 
-# site, their lengths set by a rule; two devices placed by a column of names (invented).
+# Columns supply device locations and lengths for the rule.
 network:
   nodes:
     x: {}

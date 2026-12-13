@@ -1,5 +1,5 @@
 
-# four nodes beside the indexed family of s-expand.yaml; a rack's own tors; the root after `/` (invented).
+# Address a rack's own devices or use / to start at the root.
 network:
   nodes:
     n1: {}
