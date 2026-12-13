@@ -1,0 +1,1040 @@
+"""Public model construction, equality, selection and serialization."""
+
+from __future__ import annotations
+
+import marshal
+import operator
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import InitVar, dataclass, field, replace
+from fractions import Fraction
+from hashlib import sha256
+from os import PathLike
+from pathlib import Path
+from threading import RLock
+from types import MappingProxyType
+from typing import Any, Generic, SupportsIndex, TypeVar, cast
+
+import numpy as np
+
+from ._assembly import assemble_tables
+from ._blueprints import check_blueprint_parameters, check_blueprints, member_index_scope
+from ._canonical import FlatComparison, authored_records, may_share_path, named_declarations
+from ._canonical import declarations as declaration_snapshot
+from ._columns import Absent, NumericColumn, PlaceIndex, PlaceTable, ValueColumn, immutable
+from ._composition import Composition
+from ._cost import equipment_refusals
+from ._dependencies import declaration_sections, grouped
+from ._evaluation import Evaluation
+from ._failures import FailureReader, FailureRecords, FailureSet
+from ._flat import json_entry, model_entry, records
+from ._flow_ends import grouped_flow_refusals
+from ._grammar import (
+    KINDS,
+    NAMED_VALUES,
+    NamedRead,
+    NamedValues,
+    _record,  # pyright: ignore[reportPrivateUsage]
+    conditional_selection,
+    failure_shape,
+    member_key,
+    named_value_read,
+    named_values,
+    normalize_document,
+    replacement_refusal,
+    report_named_read,
+    unreplaced_file_places,
+)
+from ._holding import capacity_presence
+from ._integer_text import model_number
+from ._link_directions import SelectedDirections
+from ._maintenance import MaintenancePlan, read_maintenance
+from ._members import check_expansion
+from ._projections import Projection, project
+from ._question_reading import TableIngress, question_refusals, unit_refusals
+from ._records import (
+    Document,
+    DocumentValue,
+    Entry,
+    FilePlaces,
+    Index,
+    KeyPath,
+    Place,
+    RecordValue,
+    Refusal,
+    Refused,
+    authored_values,
+    compose,
+    document_source,
+    fields,
+    file_places,
+    member_agreement_scope,
+    ordered_refusals,
+    owned_value,
+    parse_document,
+    part_entry,
+    place_order,
+    plain_value,
+    producer_entry,
+    read_entry,
+    refuse,
+    require_document_reader,
+    write_value,
+)
+from ._resolution import held
+from ._routing import mesh_selection_refusals, publish_routing
+from ._schema import LIBRARY, LIBRARY_SECTIONS, READING, mapping, record_role, relation_fields
+from ._schema import names as schema_names
+from ._sections import excluded_field_refusals, member_selection, projected_fields
+from ._selection import select_typed
+from ._tables import LinkTable, Rows, Table
+from ._time_results import TimeRunResult, TimeStudy, capture_records, read_time_rows, time_studies
+from ._traffic import DemandLabels, demand_labels
+
+T = TypeVar("T")
+
+
+@dataclass(frozen=True, slots=True)
+class Stated(Generic[T]):
+    value: T
+    place: Place
+
+
+@dataclass(frozen=True, slots=True)
+class Units:
+    rate: Stated[RecordValue] | Absent
+    resolution: Stated[RecordValue] | Absent
+    precision: Stated[RecordValue] | Absent
+    length: Stated[RecordValue] | Absent
+    time: Stated[RecordValue] | Absent = Absent()
+
+
+@dataclass(frozen=True, slots=True)
+class _Source:
+    name: str
+    data: bytes
+    producer: bool = False
+    library: bool = False
+    # Values supplied in place of written ones: the path in this document, a map key as text and a sequence
+    # position as a whole number, and the marshalled value.
+    overrides: tuple[tuple[tuple[str | int, ...], bytes], ...] = ()
+    part: KeyPath = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    """One input a model or its recorded results were read from, as the module parsed it.
+
+    `name` is the file's path, the name given to `read_document`, or `<records#N>` for a producer's mapping,
+    whose `data` is `None`. `data` is the bytes parsed, of which `part` is the key path read when a document
+    part was built. `overrides` gives each value supplied by `with_vars` or `with_seed`, at its key path, in
+    place of the written one.
+    """
+
+    name: str
+    data: bytes | None
+    library: bool
+    part: KeyPath
+    overrides: tuple[tuple[KeyPath, DocumentValue], ...]
+
+
+def _public_source(source: _Source) -> Source:
+    overrides = tuple(
+        (
+            tuple(Index(step) if isinstance(step, int) else step for step in path),
+            cast(DocumentValue, owned_value(marshal.loads(encoded))),
+        )
+        for path, encoded in source.overrides
+    )
+    return Source(
+        source.name, None if source.producer else source.data, source.library, source.part, overrides
+    )
+
+
+def _with_overrides(
+    entry: Entry, overrides: Iterable[tuple[tuple[str | int, ...], bytes]], refusals: list[Refusal]
+) -> Entry:
+    for path, encoded in overrides:
+        entry = _replaced(entry, path, marshal.loads(encoded), refusals)
+    return entry
+
+
+def _replaced(entry: Entry, path: tuple[str | int, ...], value: object, refusals: list[Refusal]) -> Entry:
+    if not path:
+        return producer_entry(value, entry.place, refusals)
+    step, rest = path[0], path[1:]
+    if isinstance(step, int):
+        items = cast(tuple[Entry, ...], entry.value)
+        changed = _replaced(items[step], rest, value, refusals)
+        return replace(entry, value=(*items[:step], changed, *items[step + 1 :]))
+    body = cast(dict[str, Entry], entry.value)
+    return replace(entry, value={**body, step: _replaced(body[step], rest, value, refusals)})
+
+
+def _unreached(entry: Entry, path: tuple[object, ...]) -> Entry | None:
+    """Return the entry that stops a walk down `path`, such as a variable read; None if `path` is written."""
+    for step in path:
+        value = entry.value
+        if isinstance(step, int) and isinstance(value, tuple) and step < len(value):
+            entry = value[step]
+        elif isinstance(step, str) and isinstance(value, dict) and step in value:
+            entry = value[step]
+        else:
+            return entry
+    return None
+
+
+def _source_entry(source: _Source, refusals: list[Refusal]) -> Entry:
+    if source.producer:
+        entry = producer_entry(marshal.loads(source.data), Place(source.name), refusals)  # pyright: ignore[reportAny]
+    else:
+        entry = part_entry(parse_document(source.data, source.name, refusals), source.part)
+    return _with_overrides(entry, source.overrides, refusals) if source.overrides else entry
+
+
+@dataclass(frozen=True, slots=True)
+class _StatementInputs:
+    documents: tuple[Entry, ...]
+    originals: Mapping[int, Entry]
+    compound_vars: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _WrittenStatements:
+    comparison: FlatComparison
+    authored: bytes
+    write_refusals: tuple[Refusal, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _StatementSnapshot:
+    comparison: bytes
+    authored: bytes
+    write_refusals: tuple[Refusal, ...]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Model:
+    _tables: InitVar[Mapping[str, Table]]
+    nodes: Table = field(init=False)
+    links: LinkTable = field(init=False)
+    link_members: Table = field(init=False)
+    demands: Table = field(init=False)
+    questions: Table = field(init=False)
+    physical: Table = field(init=False)
+    domains: Table = field(init=False)
+    failures: Table = field(init=False)
+    maintenance: Table = field(init=False)
+    components: Table = field(init=False)
+    results: Table = field(init=False)
+    units: Units
+    _places: PlaceTable
+    _sources: tuple[_Source, ...]
+    _units_place: Place | None
+    _failure_records: FailureRecords = field(repr=False)
+    _maintenance_plans: Mapping[int, MaintenancePlan] = field(repr=False)
+    _demand_labels: DemandLabels = field(repr=False)
+    _table_ingress: Mapping[int, tuple[TableIngress, ...]] = field(repr=False)
+    _statements: _StatementInputs | _WrittenStatements | _StatementSnapshot = field(repr=False)
+    _named_reads: tuple[NamedRead, ...] = field(repr=False)
+    _document_digest: str | tuple[Refusal, ...] | None = field(init=False, default=None, repr=False)
+    _digest_lock: RLock = field(init=False, default_factory=RLock, repr=False)
+    _view_digest: str | None = field(init=False, default=None, repr=False)
+
+    def __post_init__(self, _tables: Mapping[str, Table]) -> None:
+        # Tables are one assembly. They cannot be supplied or replaced separately.
+        for kind in KINDS:
+            object.__setattr__(self, kind, _tables[kind])
+
+    def _init_digest_cache(self) -> None:
+        """Initialize derived fields on a model restored without the constructor."""
+        object.__setattr__(self, "_document_digest", None)
+        object.__setattr__(self, "_digest_lock", RLock())
+        object.__setattr__(self, "_view_digest", None)
+
+    def _answer_document_digest(self) -> str:
+        cached = self._document_digest
+        if cached is None:
+            with self._digest_lock:
+                cached = self._document_digest
+                if cached is None:
+                    try:
+                        write_model(self)
+                    except Refused as error:
+                        first, *rest = error.refusals
+                        guidance = "An answer needs the written model's digest."
+                        object.__setattr__(
+                            self,
+                            "_document_digest",
+                            (replace(first, message=f"{first.message}. {guidance}"), *rest),
+                        )
+                    cached = self._document_digest
+                    assert cached is not None
+        if isinstance(cached, tuple):
+            raise Refused(cached)
+        return cached
+
+    @property
+    def sources(self) -> tuple[Source, ...]:
+        """Return the inputs the model was read from, the model document first."""
+        return tuple(_public_source(source) for source in self._sources)
+
+    @property
+    def places(self) -> tuple[Place, ...]:
+        """Return every place the declarations were read from, in place-ID order."""
+        return tuple(self._places[code] for code in range(len(self._places.source)))
+
+    @property
+    def vars(self) -> Mapping[str, DocumentValue]:
+        """Return the top-level named values as the composed declarations write them, read-only."""
+        with self._digest_lock:
+            snapshot = self._written_statements()
+        declared = cast(Mapping[str, RecordValue], authored_records(snapshot.authored))
+        return cast(Mapping[str, DocumentValue], owned_value(declared.get("vars", {})))
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        """Return the table kinds in model order."""
+        return KINDS
+
+    def tables(self) -> dict[str, Table]:
+        """Return the model tables keyed by kind."""
+        return {kind: cast(Table, getattr(self, kind)) for kind in KINDS}
+
+    def with_vars(self, changes: Mapping[str, object]) -> Model:
+        """Rebuild the model after replacing named values in their defining documents."""
+        if not changes:
+            return self
+        entries: list[Entry] = []
+        sources: list[_Source] = []
+        issues: list[Refusal] = []
+        pending = dict(changes)
+        for source in self._sources:
+            entry = _source_entry(source, issues)
+            body = fields(entry, "document")
+            if (section := body.get("vars")) is not None:
+                definitions = fields(section, "vars")
+                applied: dict[tuple[str | int, ...], bytes] = {}
+                for name in sorted(definitions.keys() & pending.keys()):
+                    issues_here: list[Refusal] = []
+                    try:
+                        supplied = producer_entry(pending.pop(name), definitions[name].place, issues_here)
+                    except Refused as error:
+                        issues.extend(
+                            replacement_refusal(issue, (name,)) for issue in (*issues_here, *error.refusals)
+                        )
+                        continue
+                    if issues_here:
+                        issues.extend(replacement_refusal(issue, (name,)) for issue in issues_here)
+                    else:
+                        applied["vars", name] = marshal.dumps(cast(Any, plain_value(supplied)))
+                if applied:
+                    entry = _with_overrides(entry, applied.items(), issues)
+                    source = replace(source, overrides=tuple({**dict(source.overrides), **applied}.items()))
+            sources.append(source)
+            entries.append(entry)
+        if pending:
+            names = ", ".join(f"${name}" for name in sorted(pending))
+            raise refuse("unbound-variable", f"no vars definition for {names}")
+        if issues:
+            raise Refused(issues)
+        return _load(entries, tuple(sources), issues)
+
+    def with_seed(self, question: str, seed: int) -> Model:
+        """Rebuild the model with a drawn question's written seed replaced by `seed`."""
+        hint = "with_seed: write seed as a whole number of 0 or more"
+        if isinstance(seed, bool):
+            raise refuse("type", hint)
+        try:
+            value = operator.index(cast(SupportsIndex, seed))
+        except TypeError:
+            raise refuse("type", hint) from None
+        if value < 0:
+            raise refuse("range", hint)
+        table = self.questions
+        if type(question) is not str:
+            raise refuse("type", "with_seed: name the question by its address (text)")
+        selected = table.rows((question,))
+        if len(selected) != 1:
+            raise refuse(
+                "invalid-question", f"with_seed: {question!r} must name one question", elements=(question,)
+            )
+        row = int(selected[0])
+        record = self.place(int(cast(NumericColumn, table.column("place")).ints[row]))
+        column = table.column("seed")
+        index = int(column.place[row])
+        if table.column("is_group").value_at(row) or index < 0:
+            raise refuse(
+                "invalid-question",
+                f"with_seed: question {question!r} writes no seed; only a drawn question has one",
+                record,
+                elements=(question,),
+            )
+        place = self.place(index)
+        written = cast(list[int], column.place.tolist())
+        sharing = tuple(
+            table.addresses[other] for other, at in enumerate(written) if at == index and other != row
+        )
+        if sharing:
+            names = ", ".join(repr(name) for name in sharing)
+            raise refuse(
+                "invalid-question",
+                f"with_seed: question {question!r} shares its written seed with {names}",
+                place,
+                elements=(question, *sharing),
+            )
+        # Only a seed field is replaced, on the question or in the rule that sets it: a variable's value may
+        # set other fields too. Expanded questions sharing one field were refused above.
+        steps = place.key_path
+        own = (place.source, steps) == (record.source, (*record.key_path, "seed"))
+        ruled = (
+            len(steps) == 4
+            and steps[0] == "rules"
+            and isinstance(steps[1], Index)
+            and steps[2:] == ("set", "seed")
+        )
+        if not own and not ruled:
+            raise refuse(
+                "invalid-question",
+                f"with_seed: question {question!r} reads its seed from a value other fields can read; "
+                "write seed on the question to replace it",
+                place,
+                elements=(question,),
+            )
+        if sum(source.name == place.source for source in self._sources) != 1:
+            raise refuse("invalid-question", f"with_seed: several sources are named {place.source!r}", place)
+        path = tuple(step.position if isinstance(step, Index) else step for step in place.key_path)
+        issues: list[Refusal] = []
+        entries: list[Entry] = []
+        sources: list[_Source] = []
+        for source in self._sources:
+            if source.name == place.source:
+                if (blocked := _unreached(_source_entry(source, issues), path)) is not None:
+                    raise refuse(
+                        "invalid-question",
+                        f"with_seed: question {question!r} is written through {blocked.value!r}; "
+                        "write seed on the question to replace it",
+                        blocked.place,
+                        elements=(question,),
+                    )
+                overrides = {**dict(source.overrides), path: marshal.dumps(value)}
+                source = replace(source, overrides=tuple(overrides.items()))
+            entries.append(_source_entry(source, issues))
+            sources.append(source)
+        if issues:
+            raise Refused(issues)
+        return _load(entries, tuple(sources), issues)
+
+    def _report_named_refusals(self, error: Refused) -> Refused:
+        if not self._named_reads:
+            return error
+        reported = tuple(report_named_read(issue, self._named_reads) for issue in error.refusals)
+        if reported == error.refusals:
+            return error
+        named = Refused(reported)
+        named.context = error.context
+        return named
+
+    def _file_places(self, places: Iterable[Place]) -> FilePlaces:
+        authored = unreplaced_file_places(file_places(places), self._named_reads)
+        if len(authored) <= 1:
+            return authored
+        order = {source.name: i for i, source in enumerate(self._sources)}
+        for place in authored:
+            order.setdefault(place.source, len(order))
+        return FilePlaces(sorted(authored, key=lambda place: place_order(place, order)))
+
+    def place(self, id: int) -> Place:
+        """Return the source place for a place ID."""
+        return self._places[id]
+
+    def link_capacity_place(self, link: int, sender: int) -> Place:
+        """Locate a forwarding wire's written capacity for its sending node."""
+        from ._link_directions import LinkDirections, resolved_maps
+
+        column = self.links.column("capacity")
+        site = self.place(int(column.place[link]))
+        if not isinstance(column, ValueColumn) or not isinstance(column.value_at(link), Mapping):
+            return site
+
+        def remember(wire: int, node: int, where: Place) -> None:
+            nonlocal site
+            if (wire, node) == (link, sender):
+                site = where
+
+        resolved_maps(
+            column,
+            "capacity",
+            LinkDirections(self.links, self.nodes),
+            self.link_members,
+            self.place,
+            [],
+            on_direction=remember,
+        )
+        return site
+
+    __hash__ = None  # pyright: ignore[reportAssignmentType]
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Model):
+            return NotImplemented
+        return (
+            self is other
+            or self._same_file_sources(other)
+            or self._statement_snapshot().comparison == other._statement_snapshot().comparison
+        )
+
+    def _same_file_sources(self, other: Model) -> bool:
+        return len(self._sources) == len(other._sources) and all(
+            not left.producer
+            and not right.producer
+            and left.library == right.library
+            and left.data == right.data
+            and left.overrides == right.overrides
+            and left.part == right.part
+            for left, right in zip(self._sources, other._sources, strict=True)
+        )
+
+    def _statement_snapshot(self) -> _StatementSnapshot:
+        with self._digest_lock:
+            written = self._written_statements()
+            if isinstance(written, _StatementSnapshot):
+                return written
+            snapshot = _StatementSnapshot(
+                written.comparison.complete(written.authored), written.authored, written.write_refusals
+            )
+            object.__setattr__(self, "_statements", snapshot)
+            return snapshot
+
+    def _written_statements(self) -> _WrittenStatements | _StatementSnapshot:
+        snapshot = self._statements
+        if isinstance(snapshot, _StatementInputs):
+            # Typing a blueprint can split a dotted key while building the
+            # snapshot. Carry its written value to the new place in this copy.
+            originals = dict(snapshot.originals) if self._named_reads else None
+            token = authored_values.set(originals)
+            try:
+                with member_index_scope():
+                    comparison, authored, refusals = declaration_snapshot(
+                        snapshot.documents, snapshot.originals if originals is None else originals
+                    )
+            finally:
+                authored_values.reset(token)
+            if snapshot.compound_vars:
+                assert isinstance(comparison, bytes)
+                issues: list[Refusal] = []
+                written = tuple(_source_entry(source, issues) for source in self._sources)
+                if issues:
+                    raise Refused(issues)
+                comparison, authored, refusals = named_declarations(written, comparison)
+            names = [source.name for source in self._sources]
+            ordered = ordered_refusals(refusals, names)
+            snapshot = (
+                _WrittenStatements(comparison, authored, ordered)
+                if isinstance(comparison, FlatComparison)
+                else _StatementSnapshot(comparison, authored, ordered)
+            )
+            # Publish the complete immutable result. Concurrent first calls may compute the same snapshot.
+            object.__setattr__(self, "_statements", snapshot)
+        return snapshot
+
+
+def _assemble(
+    declarations: Entry,
+    sources: tuple[_Source, ...],
+    names: Sequence[str],
+    statements: _StatementInputs,
+    dynamic: bool,
+    named: NamedValues,
+) -> Model:
+    sections = fields(declarations, "document")
+    places = PlaceIndex(names)
+    blueprints = held(sections, "blueprints")
+    refusals = check_blueprints(blueprints, (entry for _, _, entry in declaration_sections(declarations)))
+    refusals.extend(unit_refusals(held(sections, "units")))
+    check_blueprint_parameters(declarations, blueprints, refusals)
+    if refusals:
+        raise Refused(ordered_refusals(refusals, names))
+    composition = Composition(declarations, refusals)
+    planned = declarations
+    if blueprints or dynamic:
+        try:
+            planned = composition.document(declarations)
+        except Refused as error:
+            refusals.extend(error.refusals)
+        if not dynamic:
+            dynamic = _check_expansions(planned, refusals)
+        if refusals:
+            raise Refused(ordered_refusals(refusals, names))
+        dynamic |= composition.grouped_shapes
+    if dynamic:
+        evaluation = Evaluation(planned, places, names, composition)
+        state = evaluation.execute()
+    else:
+        state = assemble_tables(fields(planned, "document"), places, refusals)
+    if not refusals:
+        refusals.extend(excluded_field_refusals(state.tables, places))
+    if not refusals:
+        refusals.extend(equipment_refusals(state.tables, places))
+    if not refusals:
+        state.read_physical()
+        state.read_carriers(refusals)
+    if not refusals:
+        links = cast(LinkTable, state.tables["links"])
+        refusals.extend(capacity_presence(links, places))
+        state.sum_holders(refusals)
+        state.read_metric(refusals)
+        state.resolve_delay_keys(refusals)
+    if not refusals:
+        state.finish(refusals)
+    if not refusals:
+        state.contain_domains(refusals)
+    labels: DemandLabels = ({}, {})
+    ingress: dict[int, tuple[TableIngress, ...]] = {}
+    if not refusals:
+        labels = demand_labels(state.tables, places, refusals)
+        refusals.extend(question_refusals(state.tables, state.fills, state.layouts, places, ingress))
+        refusals.extend(grouped_flow_refusals(state.tables, places))
+    if not refusals:
+        publish_routing(state.tables, places, refusals)
+    maintenance: Mapping[int, MaintenancePlan] = MappingProxyType({})
+    failure_records = None
+    if not refusals:
+        failure_reader = FailureReader(state.tables, state.fills, state.layouts, refusals)
+        failure_records = failure_reader.read()
+        maintenance = read_maintenance(state.tables, state.fills, state.layouts, refusals)
+    if refusals:
+        cycles: set[Refusal] = set()
+        unique: list[Refusal] = []
+        for issue in ordered_refusals(refusals, names):
+            if issue.rule == "cycle":
+                if issue in cycles:
+                    continue
+                cycles.add(issue)
+            unique.append(issue)
+        raise Refused(unique)
+    assert failure_records is not None
+    tables = state.tables
+    units_fields = held(sections, "units")
+
+    def unit(name: str) -> Stated[RecordValue] | Absent:
+        entry = units_fields.get(name)
+        return Absent() if entry is None else Stated(owned_value(plain_value(entry)), entry.place)
+
+    units = Units(unit("rate"), unit("resolution"), unit("precision"), unit("length"), unit("time"))
+    units_entry = sections.get("units")
+    placement_units = any(
+        isinstance(value, Stated) for value in (units.rate, units.resolution, units.precision)
+    )
+    model = Model(
+        _tables=tables,
+        units=units,
+        _places=places.freeze(),
+        _failure_records=failure_records,
+        _maintenance_plans=maintenance,
+        _sources=sources,
+        _units_place=units_entry.place if placement_units and units_entry is not None else None,
+        _demand_labels=labels,
+        _table_ingress=MappingProxyType(ingress),
+        _statements=statements,
+        _named_reads=named.diagnostics(),
+    )
+    if issues := mesh_selection_refusals(model):
+        raise Refused(ordered_refusals(issues, names))
+    from ._time import time_model_refusals
+
+    if issues := time_model_refusals(model):
+        raise Refused(ordered_refusals(issues, names))
+    return model
+
+
+def _named_values(
+    entries: Iterable[Entry], sources: tuple[_Source, ...], refusals: list[Refusal]
+) -> NamedValues:
+    return named_values(
+        entries,
+        refusals,
+        libraries=frozenset(source.name for source in sources if source.library),
+        overrides=frozenset(
+            str(path[1]) for source in sources for path, _ in source.overrides if path[0] == "vars"
+        ),
+    )
+
+
+def _load(entries: list[Entry], sources: tuple[_Source, ...], refusals: list[Refusal]) -> Model:
+    names = [source.name for source in sources]
+    before = len(refusals)
+    named = _named_values(entries, sources, refusals)
+    if len(refusals) > before:
+        raise Refused(ordered_refusals(refusals, names))
+    binding = NAMED_VALUES.set(named if named.definitions else None)
+    originals: dict[int, Entry] = {}
+    authored = authored_values.set(originals)
+    try:
+        # Keep the written token for writing, but validate the supplied value.
+        for index, entry in enumerate(entries):
+            try:
+                if named.definitions and isinstance(entry.value, dict):
+                    entry = replace(
+                        entry,
+                        value={
+                            key: value if key == "vars" else named.supply(value)
+                            for key, value in entry.value.items()
+                        },
+                    )
+                entries[index] = normalize_document(entry, refusals, library=sources[index].library)
+            except Refused as error:
+                refusals.extend(error.refusals)
+        if not named.definitions:
+            authored_values.set(None)
+        if not refusals and any(source.library for source in sources):
+            _check_library_definitions(entries, sources, refusals)
+        if refusals:
+            raise Refused(ordered_refusals(refusals, names))
+        documents = iter(entries)
+        declarations = next(documents, Entry({}, Place("<records#1>")))
+        for entry in documents:
+            declarations = compose(declarations, entry, refusals=refusals)
+        dynamic = _check_expansions(declarations, refusals)
+        if refusals:
+            raise Refused(ordered_refusals(refusals, names))
+        statements = _StatementInputs(tuple(entries), originals, named.compound)
+        entries.clear()
+        with member_index_scope(), member_agreement_scope():
+            model = _assemble(declarations, sources, names, statements, dynamic, named)
+    except Refused as error:
+        if named.reads:
+            reads = named.diagnostics()
+            raise Refused(tuple(report_named_read(issue, reads) for issue in error.refusals)) from error
+        raise
+    finally:
+        authored_values.reset(authored)
+        NAMED_VALUES.reset(binding)
+    if statements.compound_vars or may_share_path(statements.documents):
+        snapshot = model._written_statements()  # pyright: ignore[reportPrivateUsage]
+        if snapshot.write_refusals:
+            raise Refused(snapshot.write_refusals)
+    return model
+
+
+def _check_expansions(entry: Entry, refusals: list[Refusal]) -> bool:
+    body = entry.value
+    if not isinstance(body, dict):
+        return False
+    rules = body.get("rules")
+    dynamic = rules is not None and rules.agreement == "rules" and bool(rules.value)
+    expand = body.get("expand")
+    if expand is not None and expand.agreement == "expansion":
+        dynamic |= bool(grouped(expand))
+        try:
+            check_expansion(expand, count=body.get("count"))
+        except Refused as error:
+            refusals.extend(error.refusals)
+    if (ends := body.get("ends")) is not None and ends.ends:
+        dynamic |= any(conditional_selection(item) for item in (ends, *ends.others))
+    for value in body.values():
+        if value.agreement in {"reference", "selection", "union"} and (
+            "match" in body or any(conditional_selection(item) for item in (value, *value.others))
+        ):
+            dynamic = True
+            break
+    for value in body.values():
+        if isinstance(value.value, dict) and (value is not expand or value.agreement != "expansion"):
+            dynamic |= _check_expansions(value, refusals)
+        elif value.agreement == "rules":
+            for rule in cast(tuple[Entry, ...], value.value):
+                _check_expansions(rule, refusals)
+    return dynamic
+
+
+def _check_library_definitions(
+    entries: Sequence[Entry], sources: Sequence[_Source], refusals: list[Refusal]
+) -> None:
+    definitions: dict[tuple[str, str], dict[int, list[Place]]] = {}
+    for index, (entry, source) in enumerate(zip(entries, sources, strict=True)):
+        if index and not source.library:
+            continue
+        for section, value in fields(entry, "document").items():
+            if section not in LIBRARY_SECTIONS or section == "vars":
+                continue
+            for name, record in fields(value, section).items():
+                family, _ = member_key(name, record)
+                definitions.setdefault((section, family), {}).setdefault(index, []).append(record.place)
+    for (section, family), owners in definitions.items():
+        if len(owners) > 1:
+            places = tuple(place for records in owners.values() for place in records)
+            refusals.append(
+                Refusal(str(LIBRARY["repeated"]), f"{section}.{family} is defined in several files", places)
+            )
+
+
+def read_model(path: str | PathLike[str], libraries: Iterable[str | PathLike[str]] = ()) -> Model:
+    """Read one YAML model and its libraries of definitions."""
+    return _read_documents((path, *libraries), libraries=True)
+
+
+def _read_documents(paths: Iterable[str | PathLike[str]], *, libraries: bool = False) -> Model:
+    entries: list[Entry] = []
+    sources: list[_Source] = []
+    refusals: list[Refusal] = []
+    paths = tuple(paths)
+    for index, written_path in enumerate(paths):
+        path = Path(written_path)
+        name = str(path)
+        library = libraries and index > 0
+        require_document_reader(name)
+        try:
+            entry, raw = read_entry(path, refusals, compact=json_entry if len(paths) == 1 else None)
+        except Refused as error:
+            entries.append(Entry({}, Place(name)))
+            sources.append(_Source(name, b"", library=library))
+            refusals.extend(error.refusals)
+        else:
+            entries.append(entry)
+            sources.append(_Source(name, raw, library=library))
+            del entry
+    return _load(entries, tuple(sources), refusals)
+
+
+def build_model(
+    document: Mapping[T, object] | Document, libraries: Iterable[Mapping[T, object]] = ()
+) -> Model:
+    """Build one model, from a producer's mapping or a read document, and its libraries of definitions."""
+    written = tuple(libraries)
+    if any(isinstance(library, Document) for library in written):
+        raise TypeError("libraries must be mappings: a Document is accepted only as the model document")
+    return _build((document, *written), libraries=True)
+
+
+@dataclass(frozen=True, slots=True)
+class Results:
+    """Recorded results read separately from the network they describe."""
+
+    _model: Model = field(repr=False)
+    time_runs: tuple[TimeRunResult, ...] = ()
+    _time_records: Mapping[str, RecordValue] = field(default_factory=dict[str, RecordValue], repr=False)
+
+    @property
+    def time_studies(self) -> tuple[TimeStudy, ...]:
+        """Group recorded time runs by model, question, study and task."""
+        return time_studies(self.time_runs, self._time_records)
+
+    @property
+    def results(self) -> Table:
+        """Return the table of recorded results."""
+        return self._model.results
+
+    @property
+    def sources(self) -> tuple[Source, ...]:
+        """Return the input the results were read from."""
+        return self._model.sources
+
+
+def _load_results(entry: Entry, source: _Source, issues: list[Refusal]) -> Results:
+    position = mapping(READING["results"])
+    allowed = schema_names(position["holds"])
+    for key, value in fields(entry, "results document").items():
+        if key not in allowed:
+            issues.append(
+                Refusal(
+                    str(position["refusal"]),
+                    f"Write only results in this document; remove {key!r}",
+                    (value.place,),
+                )
+            )
+    if issues:
+        raise Refused(ordered_refusals(issues, (source.name,)))
+    body = fields(entry, "results document")
+    forwarding = replace(entry, value={key: item for key, item in body.items() if key != "time_runs"})
+    model = _load([forwarding], (source,), issues)
+    timed = read_time_rows(body["time_runs"], model.results) if "time_runs" in body else ()
+    return Results(model, timed, capture_records(model.results, timed))
+
+
+def _diagnostic_null(place: Place) -> bool:
+    path = place.key_path
+    if len(path) < 5 or path[0] != "time_runs" or not isinstance(path[1], Index):
+        return False
+    return (
+        path[2] in {"run", "convergence"}
+        and path[3] == "reason"
+        or len(path) >= 6
+        and path[2] in {"events", "tables_at"}
+        and isinstance(path[3], Index)
+        and path[4] == "reason"
+    )
+
+
+def build_results(document: Mapping[T, object]) -> Results:
+    """Read a producer's recorded results without composing them into a model."""
+    source = "<results#1>"
+    issues: list[Refusal] = []
+
+    entry = producer_entry(document, Place(source), issues, nullable=_diagnostic_null)
+    return _load_results(entry, _Source(source, b"", producer=True), issues)
+
+
+def read_results(path: str | PathLike[str]) -> Results:
+    """Read a file holding recorded results."""
+    filename = Path(path)
+    require_document_reader(str(filename))
+    issues: list[Refusal] = []
+    entry, raw = read_entry(filename, issues, nullable=_diagnostic_null)
+    return _load_results(entry, _Source(str(filename), raw), issues)
+
+
+def _build(documents: Sequence[Mapping[T, object] | Document], *, libraries: bool = False) -> Model:
+    entries: list[Entry] = []
+    sources: list[_Source] = []
+    refusals: list[Refusal] = []
+    for index, document in enumerate(documents):
+        source = f"<records#{index + 1}>"
+        library = libraries and index > 0
+        if isinstance(document, Document):
+            entry, data, part = document_source(document)
+            entries.append(entry)
+            sources.append(_Source(entry.place.source, data, library=library, part=part))
+            del entry
+            continue
+        try:
+            reader = model_entry if len(documents) == 1 else producer_entry
+            entry = reader(document, Place(source), refusals)
+        except Refused as error:
+            entries.append(Entry({}, Place(source)))
+            sources.append(_Source(source, b"", producer=True, library=library))
+            refusals.extend(error.refusals)
+        else:
+            entries.append(entry)
+            sources.append(
+                _Source(
+                    source, marshal.dumps(cast(Any, records(entry, document))), producer=True, library=library
+                )
+            )
+            del entry
+    return _load(entries, tuple(sources), refusals)
+
+
+def model_document(model: Model) -> dict[str, DocumentValue]:
+    """Return the composed declarations as new plain maps, lists and scalars, as `write_model` writes them."""
+    with model._digest_lock:  # pyright: ignore[reportPrivateUsage]
+        snapshot = model._written_statements()  # pyright: ignore[reportPrivateUsage]
+    if snapshot.write_refusals:
+        raise Refused(snapshot.write_refusals)
+    return cast(dict[str, DocumentValue], authored_records(snapshot.authored))
+
+
+def write_model(model: Model) -> str:
+    """Write the composed declarations as one YAML document."""
+    with model._digest_lock:  # pyright: ignore[reportPrivateUsage]
+        text = write_value(cast(RecordValue, model_document(model)))
+        if model._document_digest is None:  # pyright: ignore[reportPrivateUsage]
+            object.__setattr__(
+                model, "_document_digest", "sha256:" + sha256(text.encode("utf-8")).hexdigest()
+            )
+        return text
+
+
+def select(model: Model, selection: object) -> Rows:
+    """Select rows from a declared table and evaluate its conditions."""
+    refusals: list[Refusal] = []
+    entry = producer_entry(selection, Place("<selection>"), refusals)
+    if refusals:
+        raise Refused(refusals)
+    return select_typed(model.tables(), entry)
+
+
+def failure_pool(model: Model, selection: object) -> Rows:
+    """Return the rows selected for a failure set on this model."""
+    place = Place("<selection>")
+    sources = model._sources  # pyright: ignore[reportPrivateUsage]
+    source_names = (place.source, *(source.name for source in sources))
+    refusals: list[Refusal] = []
+    named = None
+    token = NAMED_VALUES.set(None)
+    try:
+        entry = producer_entry(selection, place, refusals)
+        if refusals:
+            raise Refused(refusals)
+        if named_value_read(entry):
+            named = _named_values((_source_entry(source, refusals) for source in sources), sources, refusals)
+            if refusals:
+                raise Refused(refusals)
+            NAMED_VALUES.set(named)
+            entry = named.supply(entry)
+        body = fields(_record(entry, "failures", "failure pool", refusals=refusals), "failure pool")
+        if refusals:
+            raise Refused(refusals)
+        keys = relation_fields("failures")
+        for field in sorted(body.keys() - {*keys, "match", "from"}):
+            raise refuse("unknown-key", f"{field} is not a selection field", body[field].place)
+        operands: dict[str, RecordValue] = {}
+        for field in projected_fields("failures", body):
+            operand = project(body[field], None, field, kind="failures")
+            assert not isinstance(operand, Projection)
+            operands[field] = operand
+        role = record_role("failures", body, False, name="set")
+        if issues := failure_shape(body, role, entry.place, "failure pool"):
+            raise Refused(issues)
+        (kind,) = (key for key in keys if key in body)
+        rows = member_selection("failures", kind, None, body, body[kind], model.tables(), {}, {})
+        if sender := body.get("from"):
+            SelectedDirections(model.links, model.nodes).resolve(rows, sender, operands["from"])
+        return Rows(kind, immutable(rows, np.int64))
+    except Refused as error:
+        issues = ordered_refusals(error.refusals, source_names)
+        if named is not None and named.reads:
+            reads = named.diagnostics()
+            issues = tuple(report_named_read(issue, reads, record=place) for issue in issues)
+        raise Refused(issues) from error
+    finally:
+        NAMED_VALUES.reset(token)
+
+
+@dataclass(frozen=True, slots=True)
+class PolicySet:
+    """A failure set that a mode of a policy fails, as the model resolved it.
+
+    `pick` is `"any"` or `"probability"` with its `amount`, or `None` when every member fails. `effect` is
+    `None` when the set takes its mode's effect.
+    """
+
+    members: Rows
+    pick: str | None
+    amount: int | Fraction | str | None
+    effect: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyMode:
+    """One mode of a failure policy: its exact weight, its effect and the sets it fails, in written order."""
+
+    weight: int | Fraction
+    effect: str
+    failures: tuple[PolicySet, ...]
+
+
+def failure_policy(model: Model, name: str) -> tuple[PolicyMode, ...]:
+    """Return the modes of a failure policy as the model resolved them, in written order."""
+    if type(name) is not str:
+        raise refuse("type", "failure_policy: name the policy by its address (text)")
+    table = model.failures
+    selected = table.rows((name,))
+    records = model._failure_records  # pyright: ignore[reportPrivateUsage]
+    row = int(selected[0]) if len(selected) == 1 else -1
+    if row not in records.policies:
+        places = (model.place(int(cast(NumericColumn, table.column("place")).ints[row])),) if row >= 0 else ()
+        raise refuse(
+            "wrong-kind", f"failure_policy: {name!r} names no failure policy", *places, elements=(name,)
+        )
+
+    def resolved(written: int | FailureSet) -> PolicySet:
+        failure = records.sets[written] if isinstance(written, int) else written
+        amount = failure.amount
+        exact = model_number(amount) if isinstance(amount, (int, float, Fraction)) else amount
+        # A fresh read-only array each time: the caller cannot reshape the model's own pool.
+        members = immutable(np.array(failure.pool, dtype=np.int64), np.int64)
+        return PolicySet(Rows(failure.kind, members), failure.pick, exact, failure.effect)
+
+    return tuple(
+        PolicyMode(model_number(mode.weight), mode.effect, tuple(resolved(item) for item in mode.failures))
+        for mode in records.policies[row].modes
+    )

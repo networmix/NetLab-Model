@@ -1,0 +1,34 @@
+# STATEMENT: a rule's tag and a wire's pair (section 6, the view and the pair; invented): u, v and w; trunk takes the
+# links tagged `layer: trunk`, vw so far; red names u, blue names v; uv, unowned, is red's at u and blue's at v. The run
+# adds one rule tagging uv.
+units: {resolution: 1}
+network:
+  nodes: {u: {}, v: {}, w: {}}
+  links:
+    uv: {ends: [u, v], capacity: 3}
+    vw: {ends: [v, w], capacity: 3, attrs: {layer: trunk}}
+domains:
+  red:   {nodes: [u], transit: false, forwarding: {routing: shortest_paths}}
+  blue:  {nodes: [v], transit: false, forwarding: {routing: shortest_paths}}
+  trunk: {links: {match: {attrs.layer: trunk}}, transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  four: {source: u, destination: v, rate: 4}
+results:
+  cross:
+    model:
+      digest: sha256:3ca87db5f707b1e41613690cb0d9261e6bafc968cd4c6e8d16680c22d61655cc
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: u
+      domain: red
+      destination: v
+      next_hops:
+      - link: uv
+    - node: v
+      domain: blue
+      destination: v
+      action: receive
+questions:
+  lossless: {type: placement, demands: four, forwarding: {table: cross}}

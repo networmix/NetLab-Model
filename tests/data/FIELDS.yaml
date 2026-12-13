@@ -1,0 +1,1568 @@
+# The field registry for the NetLab modelling language.
+
+schema: 3
+statement: {version: 46c, sha256: d7042f725d7dfaa64d1b53b45f0523e39a503edd0fb51c7097fd7305b14d99fc}
+
+reading:
+  dotted_key: {as: nested}
+  library: {holds: [blueprints, components, vars], refusal: unknown-key, repeated: stated-twice}
+  results: {holds: [results, time_runs], refusal: unknown-key, repeated: stated-twice}
+  nesting: {limit: 100, refusal: too-deep}
+  binding_sources:
+    column: {stands_as: [whole_scalar, address, condition], refusal: binding-not-allowed}
+    selection_variable: {stands_as: [index, condition], refusal: binding-not-allowed}
+    free_variable: {stands_as: [index], relates: places, refusal: unbound-variable}
+    key_number: {stands_as: [index, condition], refusal: binding-not-allowed}
+  placeholder: {refusal: placeholder}
+  settable: {refusal: not-settable}
+  order: {refusal: cycle}
+  view: {sections: [domains, network.links, network.nodes], without: [count, expand, blueprint, params, ends]}
+  keyed_member: {refusal: stated-twice}
+  undeclared_key: {refusal: unknown-key}
+
+registry:
+  row: {reads: [{kind: same, field: members, over: itself}, {kind: same, field: inside, over: itself}]}
+  entries:
+    effective_capacity: {computes: {kind: link, value: capacity, form: effective}, reads: [{kind: link, field: capacity, over: itself}, {kind: link, field: holder_sum, over: itself, when: capacity_unwritten}]}
+    held_field: {computes: {kind: any, value: held, form: effective}, reads: [{kind: same, field: same, over: itself}, {kind: same, field: same, over: holders}]}
+    effective_scale: {computes: {kind: demand, value: scale, form: effective}, reads: [{kind: same, field: same, over: itself}, {kind: same, field: same, over: holders}]}
+    wires: {computes: {kind: link, value: wires}, reads: [{kind: link, field: members, over: itself}, {kind: link, field: inside, over: itself}, {kind: link, field: ends, over: itself}, {kind: node, field: selection, over: ends}, {kind: node, field: forwards, over: ends, when: leaves}, {kind: link, field: ends, over: holders, when: ends_unwritten}]}
+    held_by: {computes: {kind: link, value: held_by}, reads: [{kind: link, field: wires, over: itself}, {kind: link, field: wires, over: holders}]}
+    holder_sum: {computes: {kind: link, value: holder_sum}, reads: [{kind: link, field: held_by, over: held}, {kind: link, field: capacity, over: held}, {kind: link, field: capacity, over: itself}, {kind: link, field: holder_sum, over: held, when: capacity_unwritten}]}
+    physical_ends: {computes: {kind: physical, value: ends, form: effective}, reads: [{kind: physical, field: segments, over: itself}, {kind: physical, field: ends, form: effective, over: target}, {kind: physical, field: ends, form: effective, over: holders, when: from_holder}]}
+    physical_length: {computes: {kind: physical, value: length, form: effective}, reads: [{kind: physical, field: length, over: itself}, {kind: physical, field: segments, over: itself}, {kind: physical, field: length, form: effective, over: target}, {kind: physical, field: ends, form: effective, over: target}, {kind: physical, field: length, form: effective, over: holders, when: from_holder}]}
+    courses: {computes: {kind: physical, value: courses}, reads: [{kind: physical, field: segments, over: held}, {kind: physical, field: segments, over: itself}]}
+    runs_over: {computes: {kind: link, value: runs_over}, reads: [{kind: link, field: via, over: itself}, {kind: node, field: location, form: effective, over: ends}, {kind: physical, field: ends, form: effective, over: carriers}, {kind: physical, field: segments, over: carriers}]}
+    selection: {computes: {kind: any, value: selection}, reads: [{kind: selected, field: members, over: selected}, {kind: link, field: wires, over: selected}, {kind: selected, field: match, over: selected}, {kind: selected, field: relation, over: selected, when: match_on_selection}, {kind: selected, field: weight_by, over: selected, when: weight_by}, {kind: domain, field: failure, over: selected, when: failure_draws}]}
+    relation: {computes: {kind: any, value: relation}, reads: [{kind: same, field: same, over: itself}, {kind: same, field: selection, over: itself}, {kind: node, field: forwards, over: selected, when: leaves}]}
+    path: {computes: {kind: any, value: path}, reads: [{kind: same, field: reference, form: effective, over: itself}, {kind: same, field: relation, over: itself}, {kind: target, field: rest, over: target}]}
+    assignments: {computes: {kind: rule, value: assignments}, reads: [{kind: rule, field: selector, over: itself}, {kind: selected, field: selection, over: selected}, {kind: rule, field: expand, over: itself}, {kind: column, field: selection, over: column}, {kind: column, field: group_by, over: column}, {kind: target, field: members, over: target}]}
+    forwards: {computes: {kind: any, value: forwards}, reads: [{kind: same, field: members, over: held}, {kind: same, field: inside, over: itself}]}
+    members: {computes: {kind: any, value: members}, reads: [{kind: same, field: count, over: itself}, {kind: same, field: expand, over: itself}, {kind: column, field: selection, over: column}, {kind: column, field: group_by, over: column}, {kind: same, field: inside, over: holders}]}
+    inside: {computes: {kind: any, value: inside}, reads: [{kind: same, field: members, over: itself}, {kind: same, field: keyed, over: itself}, {kind: same, field: blueprint, over: itself}, {kind: same, field: params, over: itself}, {kind: same, field: variables, over: holders}]}
+    roster: {computes: {kind: demand, value: roster}, reads: [{kind: demand, field: relation, over: itself}, {kind: node, field: group_by, over: selected}]}
+    branches: {computes: {kind: demand, value: pair}, reads: [{kind: demand, field: roster, over: itself}, {kind: demand, field: mode, over: itself}, {kind: demand, field: group_mode, over: itself}, {kind: demand, field: rate, over: itself}, {kind: demand, field: scale, form: effective, over: itself}, {kind: demand, field: priority, form: effective, over: itself}]}
+    containment: {computes: {kind: domain, value: containment}, reads: [{kind: domain, field: nodes, over: itself}, {kind: domain, field: links, over: itself}, {kind: domain, field: physical, over: itself}, {kind: domain, field: domains, over: itself}, {kind: domain, field: relation, over: itself}, {kind: selected, field: inside, over: selected}, {kind: link, field: held_by, over: selected_held}, {kind: domain, field: containment, over: held}, {kind: domain, field: containment, over: target}]}
+    consequences: {computes: {kind: failure, value: case}, reads: [{kind: failure, field: relation, over: itself}, {kind: failure, field: modes, over: itself}, {kind: failure, field: expand_groups, over: itself}, {kind: node, field: inside, over: selected}, {kind: node, field: location, form: effective, over: selected}, {kind: link, field: ends, over: selected}, {kind: link, field: held_by, over: selected_held}, {kind: link, field: runs_over, over: selected}, {kind: physical, field: ends, form: effective, over: selected}, {kind: physical, field: segments, over: selected}, {kind: physical, field: inside, over: selected}, {kind: domain, field: containment, over: selected}, {kind: domain, field: relation, over: selected}, {kind: domain, field: failure, over: selected}]}
+    chances: {computes: {kind: failure, value: chance}, reads: [{kind: failure, field: modes, over: itself}, {kind: failure, field: relation, over: itself}, {kind: failure, field: any, over: itself}, {kind: failure, field: probability, over: itself}, {kind: failure, field: weight_by, over: itself}, {kind: selected, field: weight_by, over: selected, when: weight_by}, {kind: failure, field: case, over: itself}]}
+    routers: {computes: {kind: domain, value: routers}, reads: [{kind: domain, field: forwarding, over: itself}, {kind: domain, field: meshes, over: itself}, {kind: domain, field: drain, over: itself}, {kind: domain, field: transit, over: itself}, {kind: domain, field: containment, over: itself}, {kind: node, field: forwards, over: selected}, {kind: link, field: forwards, over: selected}, {kind: link, field: ends, over: selected}]}
+    pair: {computes: {kind: link, value: pair}, reads: [{kind: link, field: forwards, over: itself}, {kind: link, field: ends, over: itself}, {kind: domain, field: forwarding, over: containing}, {kind: domain, field: meshes, over: containing}, {kind: domain, field: drain, over: containing}, {kind: domain, field: transit, over: containing}, {kind: domain, field: containment, over: containing}]}
+    routing_inside: {computes: {kind: domain, value: routing_inside}, reads: [{kind: domain, field: forwarding, over: itself}, {kind: domain, field: meshes, over: itself}, {kind: domain, field: drain, over: itself}, {kind: domain, field: transit, over: itself}, {kind: domain, field: containment, over: itself}]}
+    given_table: {computes: {kind: result, value: binding}, reads: [{kind: result, field: model, over: itself}, {kind: result, field: offers, over: itself}, {kind: result, field: case, over: itself}, {kind: result, field: forwarding, over: itself}, {kind: node, field: inside, over: selected}, {kind: link, field: wires, over: selected}, {kind: link, field: held_by, over: selected}, {kind: domain, field: forwarding, over: selected}, {kind: domain, field: meshes, over: selected}, {kind: domain, field: drain, over: selected}, {kind: domain, field: transit, over: selected}]}
+    table_routers: {computes: {kind: result, value: routers}, reads: [{kind: result, field: forwarding, over: itself}, {kind: domain, field: routers, over: selected}, {kind: link, field: pair, over: selected}, {kind: node, field: inside, over: selected}]}
+
+columns:
+  common:
+    address: {form: column, name: address}
+    holder: {form: column, name: holder}
+    place: {form: column, name: place}
+    coordinates: {form: column, name: coordinates}
+    attrs: {form: column, name: "attrs.<path>"}
+  link_members:
+    record_place: {form: column, name: record_place}
+    node_holder: {form: column, name: node_holder}
+    link_holder: {form: column, name: link_holder}
+
+defaults:
+  held: false
+  defining: false
+  binding: [whole_scalar]
+  authority: modeller
+  standing: sentence
+
+types:
+  Timer: {con: Scalar, type: number, range: {min: 0}}
+  PositiveTime: {con: Scalar, type: number, range: {min: 0, min_exclusive: true}}
+  TimeToFailure:
+    con: Record
+    override: whole
+    fields:
+      mean: {use: PositiveTime, required: true, unwritten: refused}
+      distribution: {con: Scalar, type: enum, allowed: [exponential, constant, lognormal, weibull], default: exponential}
+      sigma: {use: PositiveTime, absent: required only for lognormal}
+      shape: {use: PositiveTime, absent: required only for weibull}
+  TimeToRepair:
+    use: TimeToFailure
+    fields:
+      mean: {use: Timer, required: true, unwritten: refused}
+      distribution: {con: Scalar, type: enum, allowed: [exponential, constant, lognormal, weibull], default: exponential}
+      sigma: {use: PositiveTime, absent: required only for lognormal}
+      shape: {use: PositiveTime, absent: required only for weibull}
+  MitigationTime:
+    con: OneOf
+    alternatives:
+    - {shape: number, type: {use: Timer}}
+    - {shape: string, type: {con: Scalar, type: enum, allowed: [never]}}
+  TimeIndex: {con: Scalar, type: integer, range: {min: 0}}
+  TimeAmount: {con: Scalar, type: time_amount}
+  PositiveTimeAmount: {use: TimeAmount, positive: true}
+  TimePeriod: {con: Seq, order: kept, length: 2, item: {use: TimeAmount}}
+  TimeLeaf:
+    con: Record
+    fields:
+      demand: {con: Scalar, type: text, required: true}
+      expansion: {use: TimeIndex, required: true}
+  TimeRunResults:
+    con: Seq
+    order: kept
+    item:
+      con: Record
+      fields:
+        context:
+          con: Record
+          required: true
+          fields:
+            model:
+              con: Record
+              required: true
+              fields:
+                digest: {con: Scalar, type: sha256, required: true}
+                document_digest: {con: Scalar, type: sha256, required: true}
+            question: {con: Scalar, type: text, required: true}
+            study: {con: Scalar, type: text}
+            case: {use: TimeIndex, required: true}
+            occurrence: {use: TimeIndex}
+            task: {con: Opaque}
+            control: {use: Flag}
+        run:
+          con: Record
+          required: true
+          fields:
+            status: {con: Scalar, type: enum, allowed: [converged, deadline_exceeded, budget_exceeded, incomplete_baseline, gate_refused], required: true}
+            reason: {con: Opaque}
+            horizon: {use: PositiveTimeAmount, required: true}
+            covered: {use: TimePeriod, required: true}
+            time_unit: {con: Scalar, type: enum, allowed: [s, ms], required: true}
+            rate_unit: {con: Scalar, type: enum, allowed: [kb/s, Mb/s, Gb/s, Tb/s], required: true}
+            precision: {use: PositiveTimeAmount, required: true}
+            quiet_time: {use: TimeAmount, required: true}
+            requested_tables: {con: Seq, order: kept, item: {use: TimeAmount}}
+        loss:
+          con: Seq
+          order: kept
+          required: true
+          item:
+            con: Record
+            fields:
+              period: {use: TimePeriod, required: true}
+              leaf: {use: TimeLeaf, required: true}
+              volume: {use: TimeAmount, required: true}
+        downtime:
+          con: Seq
+          order: kept
+          required: true
+          item:
+            con: Record
+            fields:
+              period: {use: TimePeriod, required: true}
+              demand: {con: Scalar, type: text, required: true}
+              duration: {use: TimeAmount, required: true}
+        delivery:
+          con: Seq
+          order: kept
+          item:
+            con: Record
+            fields:
+              interval: {use: TimePeriod, required: true}
+              leaf: {use: TimeLeaf, required: true}
+              offered: {use: TimeAmount, required: true}
+              delivered: {use: TimeAmount, required: true}
+              excused: {use: TimeAmount, required: true}
+              loss: {con: Map, key: {con: Scalar, type: name}, value: {use: TimeAmount}, required: true}
+        peak:
+          con: Record
+          fields:
+            utilization: {use: TimeAmount, required: true}
+            start: {use: TimeAmount, required: true}
+            directions:
+              con: Seq
+              order: kept
+              required: true
+              item:
+                con: Record
+                fields:
+                  link: {con: Scalar, type: text, required: true}
+                  from: {con: Scalar, type: text, required: true}
+                  to: {con: Scalar, type: text}
+        convergence:
+          con: Record
+          required: true
+          fields:
+            start: {use: TimeAmount}
+            reason: {con: Opaque}
+            last_fib_update: {use: TimeAmount}
+        events:
+          con: Seq
+          order: kept
+          required: true
+          item:
+            con: Record
+            fields:
+              instant: {use: TimeAmount, required: true}
+              position: {use: TimeIndex, required: true}
+              element: {con: Opaque, required: true}
+              kind: {con: Scalar, type: text, required: true}
+              cause: {con: Opaque}
+              change: {con: Opaque}
+              batch: {use: TimeIndex}
+              reason: {con: Opaque}
+        tables_at:
+          con: Seq
+          order: kept
+          item:
+            con: Record
+            fields:
+              instant: {use: TimeAmount, required: true}
+              table: {con: Scalar, type: text}
+              reason: {con: Opaque}
+  Exclusion: {con: Seq, singleton: true, combine: deferred_union, item: {use: CaptureTarget}}
+  CaptureTarget:
+    con: OneOf
+    alternatives:
+    - shape: string
+      type:
+        use: Reference
+        target:
+        - network.nodes
+        - network.links
+        population: down
+        takes: one
+        scope: root
+        effect: itself
+        empty: refused
+        unit: member
+        read_as: kept
+    - shape: map_spec
+      type:
+        con: Record
+        fields:
+          links:
+            use: Selection
+            target: network.links
+            population: any
+            takes: many
+            scope: root
+            effect: itself
+            empty: refused
+            unit: member
+            read_as: kept
+            draws: what_fails
+          ends:
+            con: Seq
+            order: kept
+            length: 2
+            item:
+              use: Reference
+              target: network.nodes
+              population: any
+              takes: one
+              scope: root
+              effect: itself
+              empty: refused
+              read_as: kept
+          from:
+            use: Reference
+            target: network.nodes
+            population: any
+            takes: one
+            scope: root
+            effect: itself
+            empty: refused
+            unit: member
+            read_as: kept
+          to:
+            use: Reference
+            target: network.nodes
+            population: any
+            takes: one
+            scope: root
+            effect: itself
+            empty: refused
+            unit: member
+            read_as: kept
+    - shape: map_selector
+      type:
+        use: Selection
+        target:
+        - network.nodes
+        - network.links
+        population: down
+        draws: what_fails
+        takes: many
+        scope: root
+        effect: itself
+        empty: refused
+        unit: member
+        read_as: kept
+  Name: {con: Scalar, type: name}
+  Text: {con: Scalar, type: text}
+  Path: {con: Scalar, type: path, binding: []}
+  Flag: {con: Scalar, type: flag}
+  Count: {con: Scalar, type: integer, range: {min: 0}}
+  Quantity: {con: Scalar, type: number, range: {min: 0}}
+  Number: {con: Scalar, type: number}
+  Digest: {con: Scalar, type: digest_value}
+  Attrs: {con: Free}
+  ConditionMap:
+    con: Map
+    key: {use: Path}
+    value: {con: Scalar, type: any}
+  Condition:
+    con: OneOf
+    operand_scope: holder
+    read_as: resolved
+    alternatives:
+      - {shape: map, type: {use: ConditionMap}}
+      - {shape: list, type: {con: Seq, order: kept, item: {use: ConditionMap}}}
+  Selection:
+    con: Sel
+    identity: written
+    combine: equal
+    canonical: steps
+    options: {match: {use: Condition}}
+    binding: [address]
+  Reference:
+    con: Ref
+    identity: target
+    canonical: steps
+    binding: [address]
+  Studies:
+    con: OneOf
+    identity: written
+    alternatives:
+      - {shape: string, type: {use: Reference, target: failures, population: failure_set_or_policy, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: resolved}}
+      - {shape: list, type: {con: Seq, order: kept, item: {use: Reference, target: failures, population: failure_set_or_policy, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: resolved}}}
+  EquipmentSpec:
+    con: Record
+    requires_sibling: {count: component, exclusive: component}
+    fields:
+      component: {use: Reference, target: components, population: component, price_bases: [capex], takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: resolved}
+      count: {use: Quantity, standing: delegated}
+      exclusive: {use: Flag, standing: delegated}
+  ForwardingEdge:
+    con: Record
+    fields:
+      link: {con: Scalar, type: string, required: true}
+      from: {con: Scalar, type: string, required: true}
+      to: {con: Scalar, type: string}
+  ForwardingRoute:
+    con: Record
+    fields:
+      head: {con: Scalar, type: string}
+      nodes: {con: Seq, order: kept, item: {con: Scalar, type: string}}
+      support: {use: Name}
+      weight: {con: Scalar, type: integer, standing: delegated}
+      links:
+        con: Seq
+        order: kept
+        item:
+          use: ForwardingLink
+  ForwardingSupport:
+    con: Record
+    fields:
+      edges: {con: Seq, order: kept, item: {use: ForwardingEdge}}
+  ForwardingWeight:
+    con: Record
+    fields:
+      entries:
+        con: Seq
+        order: kept
+        item:
+          con: Record
+          fields:
+            {router: {con: Scalar, type: string, required: true}, link: {use: ForwardingLink, required: true}, value: {con: Scalar, type: integer, range: {min: 0}, required: true}}
+  ForwardingGroup:
+    con: Record
+    fields:
+      router: {con: Scalar, type: string, required: true}
+      groups:
+        con: Seq
+        order: kept
+        item:
+          use: ControllerGroup
+  ForwardingModel:
+    con: Record
+    fields:
+      {routing: {con: Scalar, type: enum, allowed: [shortest_paths, centralized_te, pinned, wcmp_controller, distributed_te], required: true, unwritten: refused}, admission: {con: Scalar, type: enum, allowed: [controlled, none], default: controlled}, allocation: {con: Scalar, type: enum, allowed: [equal, weighted, optimized], absent: equal under shortest_paths or pinned}, source_allocation: {con: Scalar, type: enum, allowed: [equal, optimized, weighted], absent: 'optimized under optimized shortest_paths or centralized_te, equal under other shortest_paths'}, tie_break: {con: Scalar, type: enum, allowed: [fewer_hops, higher_capacity, higher_available_capacity, higher_headroom], absent: fewer_hops under shortest_paths}, multipath: {use: Flag, absent: true under shortest_paths}, parallel_edges: {use: Flag, absent: true under shortest_paths}, edge_weights: {use: Name, absent: use capacities for weighted allocation}, scope: {con: Scalar, type: enum, allowed: [next_hop, group, all_routers], absent: next_hop under wcmp_controller}, igp_domain: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, bgp_edge: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, routes: {con: Map, key: {use: Name}, value: {use: ForwardingRoute}, absent: required under pinned}, supports: {con: Map, key: {use: Name}, value: {use: ForwardingSupport}, absent: no supports}, weights: {con: Map, key: {use: Name}, value: {use: ForwardingWeight}, absent: no weight vectors}, forwarding_groups: {con: Map, key: {use: Name}, value: {use: ForwardingGroup}, absent: no forwarding groups}, prefer_headroom: {use: Flag, absent: not available outside a mesh}}
+  TableModel:
+    con: Record
+    fields:
+      table:
+        con: OneOf
+        identity: written
+        alternatives:
+          - {shape: string, type: {use: Reference, target: results, population: result_forwarding, takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: kept}}
+          - {shape: list, type: {con: Seq, order: kept, item: {use: Reference, target: results, population: result_forwarding, takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: kept}}}
+      domain:
+        con: Map
+        key: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, read_as: kept}
+        value: {use: Reference, target: domains, population: routing_domain, takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: kept}
+        override: whole
+  FailureSetBody:
+    con: Record
+    kind: failure
+    role: set
+
+  Expand:
+    con: Record
+    compare: expansion
+    defining: true
+    binding: []
+    fields:
+      vars:
+        con: Seq
+        order: kept
+        item:
+          con: Map
+          order: kept
+          key: {use: Name}
+          value:
+            con: OneOf
+            alternatives:
+              - {shape: list, type: {con: Seq, order: kept, item: {con: OneOf, refusal: invalid-expand, alternatives: [{shape: string, type: {use: Name}}, {shape: number, type: {con: Scalar, type: integer}}]}}}
+              - {shape: map_selector, type: {use: Selection, target: any, population: any, draws: any_record, takes: many, scope: holder, effect: itself, empty: refused, unit: member, options: {match: {use: Condition}, group_by: {use: Path}}, required_options: [group_by], read_as: own}}
+      mode: {con: Scalar, type: enum, allowed: [cartesian, zip], default: cartesian, binding: []}
+  ForwardingLink:
+    con: OneOf
+    alternatives:
+    - shape: string
+      type:
+        con: Scalar
+        type: string
+    - shape: map
+      type:
+        con: Record
+        fields:
+          link:
+            con: Scalar
+            type: string
+            required: true
+          from:
+            con: Scalar
+            type: string
+          to:
+            con: Scalar
+            type: string
+  ControllerGroup:
+    con: Record
+    fields:
+      share:
+        con: Scalar
+        type: number
+        range:
+          min: 0
+      link:
+        use: ForwardingLink
+      children:
+        con: Seq
+        order: kept
+        item:
+          use: ControllerGroup
+  Mesh:
+    con: Record
+    fields:
+      demands:
+        use: Selection
+        target: demands
+        population: demands
+        draws: every_demand
+        takes: many
+        scope: root
+        effect: set_expands
+        empty: refused
+        unit: member
+        read_as: resolved
+        required: true
+      count:
+        con: OneOf
+        alternatives:
+        - shape: number
+          type:
+            con: Scalar
+            type: integer
+            range:
+              min: 1
+              max: 10000
+        - shape: map
+          type:
+            con: Record
+            fields:
+              up_to:
+                con: Scalar
+                type: integer
+                range:
+                  min: 1
+                  max: 10000
+                required: true
+        required: true
+      routing:
+        con: Scalar
+        type: enum
+        allowed:
+        - centralized_te
+        - distributed_te
+        required: true
+      admission:
+        con: Scalar
+        type: enum
+        allowed:
+        - controlled
+        - none
+        default: controlled
+      source_allocation:
+        con: Scalar
+        type: enum
+        allowed:
+        - equal
+        - optimized
+        - weighted
+        absent: optimized under optimized shortest_paths or centralized_te, equal under
+          other shortest_paths
+      prefer_headroom:
+        use: Flag
+        default: false
+      max_metric:
+        con: Scalar
+        type: integer
+        range:
+          min: 0
+      max_stretch:
+        con: Scalar
+        type: number
+        range:
+          min: 1
+      min_unreserved_bandwidth:
+        use: Quantity
+      tie_break:
+        con: Scalar
+        type: enum
+        allowed:
+        - fewer_hops
+        - higher_capacity
+        - higher_available_capacity
+        - higher_headroom
+        absent: fewer_hops under shortest_paths
+      parallel_edges:
+        use: Flag
+generic:
+  applies: [node, link, physical, domain, demand, failure, question, component, result]
+  fields:
+    attrs: {use: Attrs, column: {form: column, name: "attrs.<path>"}}
+    count:
+      use: Count
+      defining: true
+      required: true
+      binding: []
+      out_of_range: missing-rule
+      beside_expand: {allowed: [one_column, zip], refusal: count-beside-product}
+    expand: {use: Expand}
+    blueprint: {use: Reference, target: blueprints, population: blueprint, takes: one, scope: root, effect: itself, empty: refused, unit: member, binding: [], defining: true, read_as: resolved}
+    params:
+      con: Map
+      defining: true
+      binding: []
+      key: {use: Path}
+      value: {con: Scalar, type: any}
+
+kinds:
+  node:
+    section: network.nodes
+    holds: {nodes: node, links: link}
+    derived: {is_leaf: {form: column, name: is_leaf}, forwards: {form: column, name: forwards}, subtree_end: {form: frozen, name: subtree_end}}
+    fields:
+      time_to_failure: {use: TimeToFailure, absent: no process}
+      time_to_repair: {use: TimeToRepair, absent: no process}
+      mitigation_time: {use: MitigationTime, absent: refused when the element is dropped}
+      detection_time: {use: Timer, absent: refused when detection is needed}
+      fib_update_time: {use: Timer, absent: refused when its table changes}
+      local_repair: {use: Flag, absent: "not stated; required where it changes local delivery"}
+      switchover: {use: Flag, absent: "not stated; required where it changes mesh delivery"}
+      location: {use: Reference, target: physical, population: place, takes: one, scope: root, effect: itself, empty: refused, unit: member, held: true, absent: "stands in no place", read_as: resolved, column: {form: effective, name: location}}
+      hardware:
+        absent: "no equipment"
+        leaf_only: true
+        con: Record
+        requires_sibling: {count: component}
+        fields:
+          component: {use: Reference, target: components, population: component, price_bases: [capex], takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: resolved, absent: "no component"}
+          count: {use: Quantity, standing: delegated, absent: "NetGraph's count, one"}
+          default_optic: {use: Reference, target: components, population: component, price_bases: [capex], takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: resolved, absent: "no optic"}
+      forwards: {use: Flag, read_as: refused, refusal: rule-refused, binding: []}
+  link:
+    section: network.links
+    holds: {links: link}
+    derived: {member: {form: column, name: member}, end_a: {form: column, name: end_a}, end_b: {form: column, name: end_b}, held_by: {form: column, name: held_by}, forwards: {form: column, name: forwards}, runs_over: {form: relation, name: runs_over}, pair_a: {form: column, name: pair_a}, pair_b: {form: column, name: pair_b}, pair_reason: {form: column, name: pair_reason}, pair_owners: {form: relation, name: pair_owners}, pair_names_a: {form: relation, name: pair_names_a}, pair_names_b: {form: relation, name: pair_names_b}}
+    view_only: [wires]
+    roles:
+      - {role: holder, when: holds_records, requires: []}
+      - {role: forwarding, when: otherwise, requires: [stated_capacity]}
+    fields:
+      time_to_failure: {use: TimeToFailure, absent: no process}
+      time_to_repair: {use: TimeToRepair, absent: no process}
+      mitigation_time: {use: MitigationTime, absent: refused when the element is dropped}
+      ends:
+        unwritten: {derived: "a held link's: its holder's ends", else: refused}
+        con: Seq
+        compare: ends
+        order: ignored
+        length: 2
+        defining: true
+        held: true
+        binding: [address]
+        item: {use: Selection, target: network.nodes, population: leaves_if_forwarding, draws: leaves, takes: many, scope: holder, effect: names_leaves, empty: refused, unit: member, read_as: resolved, reads_field: {reads: [match], depth: any}}
+        column: {form: column, name: [end_a, end_b]}
+      capacity:
+        con: OneOf
+        otherwise: number
+        standing: draft
+        column: {form: effective, name: capacity}
+        unwritten: {derived: "a holder's: the sum of what it holds", else: refused}
+        alternatives:
+          - {shape: number, type: {use: Quantity}}
+          - {shape: map, type: {con: Map, override: whole, key: {use: Reference, target: network.nodes, scope: holder}, value: {use: Quantity}}}
+      metric:
+        con: OneOf
+        otherwise: number
+        held: true
+        default: 1
+        standing: draft
+        column: {form: effective, name: metric}
+        alternatives:
+          - {shape: number, type: {use: Count}}
+          - {shape: map, type: {con: Map, override: whole, key: {use: Reference, target: network.nodes, scope: holder}, value: {use: Count}}}
+      delay:
+        con: OneOf
+        otherwise: number
+        standing: draft
+        column: {form: column, name: delay}
+        unwritten: {derived: "its carriers' shared delay, else its holder's", else: absent}
+        alternatives:
+          - {shape: number, type: {use: Quantity}}
+          - {shape: map, type: {con: Map, override: whole, key: {use: Reference, target: network.nodes, scope: holder}, value: {use: Quantity}}}
+      via:
+        con: OneOf
+        read_as: kept
+        absent: "runs over nothing"
+        column: {form: column, name: via}
+        alternatives:
+          - {shape: string, type: {use: Reference, target: physical, population: with_ends, takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: kept}}
+          - {shape: map_selector, type: {use: Reference, target: physical, population: with_ends, takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: kept}}
+          - {shape: list, type: {use: Reference, target: physical, population: with_ends, takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: kept}}
+          - {shape: map, type: {con: Map, key: {use: Reference, target: physical, population: with_ends, takes: one, scope: root, effect: itself, empty: refused, unit: member}, value: {use: Count}, override: whole}}
+      hardware:
+        absent: "no equipment"
+        con: OneOf
+        alternatives:
+          - {shape: map_spec, type: {use: EquipmentSpec}}
+          - {shape: map_by_end, type: {con: Map, key: {use: Reference, target: network.nodes, population: any, takes: one, scope: holder, view: end_address}, value: {use: EquipmentSpec}}}
+        leaf_only: true
+      forwards: {use: Flag, read_as: refused, refusal: rule-refused, binding: []}
+  physical:
+    section: physical
+    holds: {physical: physical}
+    derived: {end_a: {form: column, name: end_a}, end_b: {form: column, name: end_b}}
+    fields:
+      time_to_failure: {use: TimeToFailure, absent: no process}
+      time_to_repair: {use: TimeToRepair, absent: no process}
+      mitigation_time: {use: MitigationTime, absent: refused when the element is dropped}
+      ends:
+        unwritten: {derived: "its chain's ends or its holder's; else the record is a place", else: absent}
+        con: Seq
+        order: kept
+        length: 2
+        defining: true
+        held: true
+        binding: [address]
+        item: {use: Reference, target: physical, population: place, takes: one, scope: holder, effect: itself, empty: refused, unit: member, read_as: resolved}
+        column: {form: column, name: [end_a, end_b]}
+      segments:
+        absent: "consists of nothing"
+        con: Seq
+        order: kept
+        item: {use: Reference, target: physical, population: with_ends, takes: one, scope: holder, effect: itself, empty: refused, unit: member, read_as: resolved, selector: {read_as: refused, refusal: missing-rule}}
+        column: {form: ordered_relation, name: segments}
+      delay: {use: Quantity, unwritten: {derived: "over measured pieces and the remaining length", else: absent}, standing: draft, column: {form: column, name: delay}}
+      delay_per_length: {use: Quantity, held: true, unwritten: {derived: "its holder's", else: absent}, standing: draft, column: {form: column, name: delay_per_length}}
+      length: {use: Quantity, held: true, unwritten: {derived: "the sum of its segments, or its holder's length if it has no segments", else: absent}, standing: draft, column: {form: effective, name: length}}
+      hardware: {con: Record, fields: {component: {use: Reference, target: components, population: component, price_bases: [capex, capex_per_length], takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: resolved, absent: "no component"}}, absent: "no equipment"}
+  domain:
+    section: domains
+    holds: {domains: domain}
+    refers:
+      domains: {use: Selection, combine: union, target: domains, population: domain, draws: any_record, takes: many, scope: holder, effect: with_contents, empty: stated_empty, unit: contribution, read_as: resolved, column: {form: relation, name: domains}, absent: "no domains"}
+    derived: {contains_nodes: {form: relation, name: contains_nodes}, contains_links: {form: relation, name: contains_links}, contains_physical: {form: relation, name: contains_physical}, contains_domains: {form: relation, name: contains_domains}, routers: {form: relation, name: routers}}
+    fields:
+      spf_delay: {use: Timer, absent: refused when routing changes}
+      nodes: {use: Selection, combine: union, target: network.nodes, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: nodes}, read_as: resolved, absent: "no nodes"}
+      links: {use: Selection, combine: union, target: network.links, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: links}, read_as: resolved, absent: "no links"}
+      physical: {use: Selection, combine: union, target: physical, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: physical}, read_as: resolved, absent: "no physical elements"}
+      failure: {con: Record, fields: {}, absent: "no failure facet"}
+      forwarding:
+        use: ForwardingModel
+        absent: no default forwarding
+        column:
+          form: column
+          name: forwarding
+      meshes:
+        con: Map
+        key:
+          use: Name
+        value:
+          use: Mesh
+        absent: no meshes
+        column:
+          form: column
+          name: meshes
+      drain:
+        con: Record
+        fields:
+          soft:
+            con: OneOf
+            alternatives:
+            - shape: string
+              type:
+                con: Scalar
+                type: enum
+                allowed:
+                - last_resort
+            - shape: map
+              type:
+                con: Record
+                fields:
+                  metric:
+                    con: Scalar
+                    type: integer
+                    range:
+                      min: 0
+                    required: true
+            absent: no realization for this drain
+          hard:
+            con: Scalar
+            type: enum
+            allowed:
+            - exclude
+            absent: no realization for this drain
+        absent: no drain policy
+        column:
+          form: column
+          name: drain
+      transit:
+        use: Flag
+        default: false
+        column:
+          form: column
+          name: transit
+  demand:
+    section: demands
+    holds: {demands: demand}
+    derived: {is_set: {form: column, name: is_set}, source_group_by: {form: column, name: source_group_by}, destination_group_by: {form: column, name: destination_group_by}}
+    roles:
+      [{role: set, when: holds_records, requires: [], states: [demands, priority, scale, exclude]}, {role: leaf, when: otherwise, requires: [source, destination, rate]}]
+    fields:
+      source: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: demand_end, unit: member, defining: true, options: {match: {use: Condition}, group_by: {use: Path}}, column: {form: relation, name: source}, read_as: resolved, unwritten: refused}
+      rate: {use: Quantity, defining: true, standing: draft, column: {form: column, name: rate}, unwritten: refused}
+      mode: {con: Scalar, type: enum, allowed: [pairwise, combine], defining: true, absent: "ends of one leaf each; with several leaves at an end, refused at read"}
+      group_mode: {con: Scalar, type: enum, allowed: [per_group, group_pairwise], defining: true, absent: refused if both ends are grouped; otherwise no group_mode}
+      priority: {con: Scalar, type: integer, out_of_range: missing-rule, held: true, absent: "no order where none of a question's demands states one", column: {form: effective, name: priority}}
+      scale: {use: Number, range: {min: 0}, default: 1, column: {form: effective, name: scale}}
+      exclude: {use: Exclusion, absent: nothing excluded, column: {form: column, name: exclude}}
+      destination:
+        use: Selection
+        target: network.nodes
+        population: leaves
+        draws: leaves
+        takes: many
+        scope: root
+        effect: names_leaves
+        empty: demand_end
+        unit: member
+        defining: true
+        options:
+          match:
+            use: Condition
+          group_by:
+            use: Path
+        column:
+          form: relation
+          name: destination
+        read_as: resolved
+        unwritten: refused
+  failure:
+    section: failures
+    holds: {failures: failure}
+    derived: {failure_kind: {form: column, name: failure_kind}}
+    roles:
+      - {role: group, when: holds_records, requires: []}
+      - {role: policy, when: has_modes, requires: [modes], states: [modes, expand_groups]}
+      - {role: set, when: otherwise, requires: [one_selection, one_pick_or_singleton], picks: [any, probability]}
+    fields:
+      nodes: {use: Selection, target: network.nodes, population: any, draws: leaves, takes: many, scope: root, effect: fails_with, empty: failure_pick, unit: member, defining: true, record_options: true, column: {form: relation, name: nodes}, read_as: resolved, absent: "no nodes"}
+      links: {use: Selection, target: network.links, population: any, draws: forwarding_links, takes: many, scope: root, effect: fails_with, empty: failure_pick, unit: member, defining: true, record_options: true, column: {form: relation, name: links}, read_as: resolved, absent: "no links"}
+      physical: {use: Selection, target: physical, population: any, draws: every_level, takes: many, scope: root, effect: fails_with, empty: failure_pick, unit: member, defining: true, record_options: true, column: {form: relation, name: physical}, read_as: resolved, absent: "no physical elements"}
+      domains: {use: Selection, target: domains, population: any, draws: failure_domains, takes: many, scope: root, effect: fails_with, empty: failure_pick, unit: member, defining: true, record_options: true, column: {form: relation, name: domains}, read_as: resolved, absent: "no domains"}
+      match: {use: Condition, defining: true, absent: "no condition"}
+      from: {use: Reference, target: network.nodes, population: any, takes: one, scope: root, effect: itself, empty: refused, unit: member, defining: true, read_as: kept, absent: "whole links"}
+      any:
+        absent: "no such pick"
+        con: OneOf
+        defining: true
+        alternatives:
+          - {shape: number, type: {con: Scalar, type: integer, range: {min: 1}}}
+          - {shape: string, type: {con: Scalar, type: enum, allowed: [all]}}
+      probability: {con: Scalar, type: number, range: {min: 0, max: 1}, defining: true, absent: "no such pick"}
+      weight_by: {use: Path, defining: true, absent: "equal weights"}
+      expand_groups: {use: Flag, default: false}
+      modes:
+        absent: "a set, not a policy"
+        con: Seq
+        order: kept
+        defining: true
+        item:
+          con: Record
+          fields:
+            weight: {use: Number, range: {min: 0}, required: true}
+            effect: {con: Scalar, type: enum, allowed: [down, drop], defining: true, absent: down}
+            failures:
+              con: Seq
+              order: kept
+              required: true
+              item:
+                con: OneOf
+                alternatives:
+                  - {shape: string, type: {use: Reference, target: failures, population: failure_set, takes: one, scope: holder, effect: itself, empty: refused, unit: member, read_as: resolved}}
+                  - {shape: map, type: {use: FailureSetBody}}
+        column: {form: subtable, name: modes}
+      effect: {con: Scalar, type: enum, allowed: [down, drop], defining: true, absent: "inherit the mode; otherwise down"}
+  maintenance:
+    section: maintenance
+    roles:
+    - role: plan
+      when: otherwise
+      requires: []
+    fields:
+      duration: {use: PositiveTime, absent: refused when the plan is used in time}
+      order: {con: Seq, order: kept, item: {use: Path}, absent: refused for competing tasks}
+      windows:
+        con: Seq
+        order: kept
+        absent: any start before the horizon
+        item:
+          con: Record
+          fields:
+            start: {use: Timer, required: true}
+            end: {use: PositiveTime, required: true}
+      gate: {con: Scalar, type: text, absent: no gate}
+      select:
+        con: Record
+        defining: true
+        unwritten: refused
+        fields:
+          nodes:
+            use: Selection
+            target: network.nodes
+            population: any
+            draws: leaves
+            takes: many
+            scope: root
+            effect: itself
+            empty: refused
+            unit: member
+            defining: true
+            record_options: true
+            read_as: resolved
+            absent: no nodes
+          links:
+            use: Selection
+            target: network.links
+            population: any
+            draws: forwarding_links
+            takes: many
+            scope: root
+            effect: itself
+            empty: refused
+            unit: member
+            defining: true
+            record_options: true
+            read_as: resolved
+            absent: no links
+          domains:
+            use: Selection
+            target: domains
+            population: any
+            draws: every_level
+            takes: many
+            scope: root
+            effect: itself
+            empty: refused
+            unit: member
+            defining: true
+            record_options: true
+            read_as: resolved
+            absent: no domains
+          match:
+            use: Condition
+            defining: true
+            absent: no condition
+          from:
+            use: Reference
+            target: network.nodes
+            population: any
+            takes: one
+            scope: root
+            effect: itself
+            empty: refused
+            unit: member
+            defining: true
+            read_as: kept
+            absent: whole links
+      drain:
+        con: Scalar
+        type: enum
+        allowed:
+        - soft
+        - hard
+        defining: true
+        unwritten: refused
+      limits:
+        con: Seq
+        order: kept
+        absent: tasks may run together
+        item:
+          con: Record
+          fields:
+            group_by:
+              use: Path
+              required: true
+            per_group:
+              con: Scalar
+              type: integer
+              range:
+                min: 1
+              required: true
+  question:
+    section: questions
+    holds:
+      questions: question
+    derived:
+      is_group:
+        form: column
+        name: is_group
+      source_group_by:
+        form: column
+        name: source_group_by
+      destination_group_by:
+        form: column
+        name: destination_group_by
+    roles:
+    - role: group
+      when: holds_records
+      requires: []
+      states:
+      - questions
+    - role: answering
+      when: otherwise
+      requires:
+      - type
+      requires_by_type:
+        max_flow:
+        - source
+        - destination
+      fields_by_type:
+        placement:
+        - demands
+        - failures
+        - iterations
+        - seed
+        - maintenance
+        - forwarding
+        - scale
+        - max_loss
+        - max_utilization
+        - max_delay
+        - delay_percentile
+        max_flow:
+        - source
+        - destination
+        - exclude
+        - mode
+        - group_mode
+        - failures
+        - iterations
+        - seed
+        - maintenance
+        loss_over_time:
+        - demands
+        - failures
+        - iterations
+        - seed
+        - maintenance
+        - horizon
+        - quiet_time
+        - outages
+        - random_failures
+        max_scale:
+        - demands
+        - failures
+        - iterations
+        - seed
+        - maintenance
+        - resolution
+        - up_to
+    fields:
+      exclude: {use: Exclusion, absent: nothing excluded, column: {form: column, name: exclude}}
+      type:
+        con: Scalar
+        type: enum
+        allowed:
+        - placement
+        - max_flow
+        - max_scale
+        - loss_over_time
+        defining: true
+        column:
+          form: column
+          name: type
+        unwritten: refused
+      horizon: {use: PositiveTime, unwritten: refused}
+      quiet_time: {use: Timer, absent: "0: any covered stretch after the last event settles the run"}
+      outages:
+        con: Seq
+        order: kept
+        absent: none
+        item:
+          con: Record
+          fields:
+            failures: {con: Scalar, type: text, required: true, unwritten: refused}
+            start: {use: Timer, required: true, unwritten: refused}
+            end: {use: PositiveTime, absent: ends at the horizon}
+      random_failures:
+        con: Record
+        absent: no processes
+        fields:
+            nodes: {use: Selection, target: network.nodes, population: any, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: kept, absent: not selected}
+            links: {use: Selection, target: network.links, population: any, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: kept, absent: not selected}
+            physical: {use: Selection, target: physical, population: any, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: kept, absent: not selected}
+            match: {use: Condition, absent: no condition}
+      demands:
+        use: Selection
+        target: demands
+        population: demands
+        draws: every_demand
+        takes: many
+        scope: root
+        effect: set_expands
+        empty: refused
+        unit: member
+        column:
+          form: relation
+          name: demands
+        read_as: resolved
+        absent: no demands; a placement's is refused at ask
+      source:
+        use: Selection
+        target: network.nodes
+        population: leaves
+        draws: leaves
+        takes: many
+        scope: root
+        effect: names_leaves
+        empty: question_end
+        unit: member
+        options:
+          match:
+            use: Condition
+          group_by:
+            use: Path
+        column:
+          form: relation
+          name: source
+        read_as: resolved
+        absent: none; a max_flow's is refused at read
+      mode:
+        con: Scalar
+        type: enum
+        allowed:
+        - combine
+        - pairwise
+        default: combine
+      group_mode:
+        con: Scalar
+        type: enum
+        allowed:
+        - per_group
+        - group_pairwise
+        absent: refused if both ends are grouped; otherwise no group_mode
+      failures:
+        use: Studies
+        absent: the healthy case only
+      iterations:
+        use: Count
+        absent: an exact study
+      seed:
+        con: Scalar
+        type: integer
+        range:
+          min: 0
+        absent: an exact study
+      forwarding:
+        con: OneOf
+        absent: the routing domain computes forwarding
+        alternatives:
+        - shape: map_table
+          type:
+            use: TableModel
+        - shape: map
+          type:
+            con: Record
+            fields:
+              from:
+                con: Scalar
+                type: text
+                required: true
+      scale:
+        absent: no scaling
+        con: OneOf
+        alternatives:
+        - shape: number
+          type:
+            use: Number
+            range:
+              min: 0
+              min_exclusive: true
+        - shape: string
+          type:
+            con: Scalar
+            type: text
+      maintenance:
+        con: OneOf
+        absent: no tasks
+        alternatives:
+        - shape: list
+          type:
+            con: Seq
+            order: kept
+            item:
+              use: Reference
+              target: maintenance
+              population: any
+              takes: one
+              scope: root
+              effect: itself
+              empty: refused
+              unit: member
+              read_as: kept
+        - shape: map
+          type:
+            con: Map
+            key:
+              use: Reference
+              target: maintenance
+              population: any
+              takes: one
+              scope: root
+              effect: itself
+              empty: refused
+              unit: member
+              read_as: kept
+            value:
+              con: Record
+              fields:
+                any:
+                  con: Scalar
+                  type: integer
+                  range:
+                    min: 1
+                    max: 1
+                  required: true
+        read_as: own
+      destination:
+        use: Selection
+        target: network.nodes
+        population: leaves
+        draws: leaves
+        takes: many
+        scope: root
+        effect: names_leaves
+        empty: question_end
+        unit: member
+        options:
+          match:
+            use: Condition
+          group_by:
+            use: Path
+        column:
+          form: relation
+          name: destination
+        read_as: resolved
+        absent: none; a max_flow's is refused at read
+      max_loss:
+        con: OneOf
+        absent: no bound
+        alternatives:
+        - shape: number
+          type:
+            use: Number
+            range:
+              min: 0
+        - shape: map
+          type:
+            con: Map
+            key:
+              con: Scalar
+              type: text
+            value:
+              use: Number
+              range:
+                min: 0
+      max_utilization:
+        use: Number
+        range:
+          min: 0
+        absent: no bound
+      max_delay:
+        con: OneOf
+        absent: no bound
+        alternatives:
+        - shape: number
+          type:
+            use: Number
+            range:
+              min: 0
+        - shape: map
+          type:
+            con: Map
+            key:
+              con: Scalar
+              type: text
+            value:
+              use: Number
+              range:
+                min: 0
+      delay_percentile:
+        use: Number
+        range:
+          min: 0
+          min_exclusive: true
+          max: 100
+        absent: 100 when max_delay is stated
+      resolution:
+        use: Number
+        range:
+          min: 0
+          min_exclusive: true
+        absent: refused when a max_scale question is asked
+      up_to:
+        use: Number
+        range:
+          min: 0
+          min_exclusive: true
+        absent: no bound
+  component:
+    section: components
+    holds: {components: component}
+    fields:
+      capex: {use: Quantity, excludes: [capex_per_length], absent: "no fact stated; required when priced", standing: delegated}
+      capex_per_length: {use: Quantity, excludes: [capex], absent: "no fact stated; required when priced", standing: delegated}
+      power: {use: Quantity, standing: delegated, absent: "no fact stated; required when priced"}
+      power_max: {use: Quantity, standing: delegated, absent: "no fact stated; required when priced"}
+  result:
+    section: results
+    authority: producer
+    fields:
+      model:
+        con: Record
+        fields:
+          digest:
+            con: Scalar
+            type: sha256
+            required: true
+            unwritten: refused
+          producer:
+            use: Text
+            absent: no producer stated
+        absent: no model named
+      case:
+        con: Record
+        fields:
+          down:
+            con: Seq
+            item:
+              use: CaptureTarget
+            order: ignored
+            absent: no nodes, links or directions down
+          circuits:
+            con: Seq
+            item:
+              con: Record
+              fields:
+                link:
+                  con: OneOf
+                  alternatives:
+                  - shape: string
+                    type:
+                      use: Reference
+                      target: network.links
+                      population: any
+                      takes: one
+                      scope: root
+                      effect: itself
+                      empty: refused
+                      unit: member
+                      read_as: kept
+                  - shape: map
+                    type:
+                      con: Record
+                      fields:
+                        link:
+                          use: Reference
+                          target: network.links
+                          population: any
+                          takes: one
+                          scope: root
+                          effect: itself
+                          empty: refused
+                          unit: member
+                          read_as: kept
+                          required: true
+                        from:
+                          use: Reference
+                          target: network.nodes
+                          population: any
+                          takes: one
+                          scope: root
+                          effect: itself
+                          empty: refused
+                          unit: member
+                          read_as: kept
+                        to:
+                          use: Reference
+                          target: network.nodes
+                          population: any
+                          takes: one
+                          scope: root
+                          effect: itself
+                          empty: refused
+                          unit: member
+                          read_as: kept
+                  required: true
+                carriers:
+                  con: Map
+                  key:
+                    use: Reference
+                    target: physical
+                    population: any
+                    takes: one
+                    scope: root
+                    effect: itself
+                    empty: refused
+                    unit: member
+                    read_as: kept
+                  value:
+                    use: Count
+                  required: true
+            order: ignored
+            absent: no circuits down
+          drain:
+            con: Record
+            fields:
+              soft:
+                con: Seq
+                item:
+                  use: CaptureTarget
+                order: ignored
+                absent: no soft drains
+              hard:
+                con: Seq
+                item:
+                  use: CaptureTarget
+                order: ignored
+                absent: no hard drains
+            absent: no drains in force
+        absent: a healthy capture
+      offers:
+        con: Record
+        fields:
+          q:
+            con: OneOf
+            alternatives:
+            - shape: string
+              type:
+                use: Text
+            - shape: number
+              type:
+                use: Quantity
+            required: true
+            unwritten: refused
+          rows:
+            con: Seq
+            item:
+              con: Record
+              fields:
+                demand:
+                  use: Reference
+                  target: demands
+                  population: any
+                  takes: one
+                  scope: root
+                  effect: itself
+                  empty: refused
+                  unit: member
+                  read_as: kept
+                  required: true
+                expansion:
+                  use: Count
+                  required: true
+                sources:
+                  con: Seq
+                  item:
+                    con: Record
+                    fields:
+                      node:
+                        use: Reference
+                        target: network.nodes
+                        population: any
+                        takes: one
+                        scope: root
+                        effect: itself
+                        empty: refused
+                        unit: member
+                        read_as: kept
+                        required: true
+                      units:
+                        use: Count
+                        required: true
+                  required: true
+            order: ignored
+            required: true
+            unwritten: refused
+        absent: admit in the capture case
+      forwarding:
+        con: Seq
+        item:
+          con: Record
+          fields:
+            node:
+              use: Selection
+              target: network.nodes
+              population: any
+              draws: leaves
+              takes: many
+              scope: root
+              effect: with_contents
+              empty: refused
+              unit: member
+              read_as: kept
+            domain:
+              use: Reference
+              target: domains
+              population: routing_domain
+              takes: one
+              scope: root
+              effect: itself
+              empty: refused
+              unit: member
+              read_as: kept
+            destination:
+              use: Selection
+              target: network.nodes
+              population: any
+              draws: leaves
+              takes: many
+              scope: root
+              effect: with_contents
+              empty: refused
+              unit: member
+              read_as: kept
+            next_hops:
+              con: Seq
+              item:
+                con: Record
+                fields:
+                  link:
+                    use: Reference
+                    target: network.links
+                    population: any
+                    takes: one
+                    scope: root
+                    effect: itself
+                    empty: refused
+                    unit: member
+                    read_as: kept
+                    required: true
+                  from:
+                    use: Reference
+                    target: network.nodes
+                    population: any
+                    takes: one
+                    scope: root
+                    effect: itself
+                    empty: refused
+                    unit: member
+                    read_as: kept
+                  to:
+                    use: Reference
+                    target: network.nodes
+                    population: any
+                    takes: one
+                    scope: root
+                    effect: itself
+                    empty: refused
+                    unit: member
+                    read_as: kept
+                  weight:
+                    use: Count
+              order: ignored
+            hand_to:
+              use: Reference
+              target: domains
+              population: routing_domain
+              takes: one
+              scope: root
+              effect: itself
+              empty: refused
+              unit: member
+              read_as: kept
+            action:
+              con: Scalar
+              type: enum
+              allowed:
+              - drop
+              - receive
+        order: ignored
+        absent: no table
+  vars:
+    section: vars
+    definitions:
+      con: Map
+      authority: modeller
+      key: {use: Name}
+      value: {con: Opaque, binding: []}
+  blueprint:
+    section: blueprints
+    holds_like: instance
+    fields:
+      params: {con: Map, defining: true, binding: [], key: {use: Path}, value: {con: Scalar, type: any}}
+  rule:
+    section: rules
+    item_of: list
+    fields:
+      selector: {use: Selection, target: selected, population: any, draws: any_record, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: own, keys: [nodes, links, physical, domains, demands, failures, questions, components, results], not_said_keys: {keys: [blueprints, rules], refusal: rule-refused}}
+      match: {use: Condition, read_as: own}
+      set: {con: Record, kind: selected, settable_only: true, makes_records: refused, read_as: own}
+      expand: {use: Expand, read_as: own}
+      count: {use: Count, read_as: refused, refusal: rule-refused}
+  units:
+    section: units
+    fields:
+      rate: {con: Scalar, type: enum, allowed: [kb/s, Mb/s, Gb/s, Tb/s], default: Gb/s}
+      resolution: {con: Scalar, type: any, default: auto, standing: delegated}
+      precision: {con: Scalar, type: any, standing: delegated, default: 0.001}
+      length: {con: Scalar, type: enum, allowed: [m, km], default: km}
+      time: {con: Scalar, type: enum, allowed: [s, ms], default: s}
+
+ask:
+  question: {"requires": ["demands"], "type": ["placement", "max_flow", "max_scale", "loss_over_time"], "consumed": "by_type", "studies_certain": ["one_element", "any_all", "policy_of_one_mode"], "studies": ["exact", "drawn"], "exact_ceiling": 1000000, "answers": {"placement": "studies", "max_flow": "flows", "max_scale": "scale", "loss_over_time": "time"}}
+  set: {applies: every_holding_set, consumed: [demands, priority, scale, exclude, attrs, count, expand]}
+  leaf: {applies: every_leaf_read, consumed: [source, destination, rate, mode, group_mode, priority, scale, exclude, attrs, count, expand], ends: many, ends_distinct: false, end_options_absent: [], end_options_not_said: []}
+  joint: [priority_stated_for_all_or_none]
+  refusal: {rule: presence}

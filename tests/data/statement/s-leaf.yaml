@@ -1,0 +1,12 @@
+# STATEMENT: a leaf with an empty body (decided 2026-11-17 22:53): `edge: {}` declares the leaf site/edge; `nodes: {}`
+# would hold none; a list or an address refers. Domains: G holds G/F (a map of names), H names F (a list).
+network:
+  nodes:
+    site: {nodes: {edge: {}}}
+    PoP:  {}
+  links:
+    up: {ends: [site/edge, PoP], capacity: 10}
+domains:
+  F: {nodes: PoP}
+  G: {domains: {F: {nodes: site/edge}}}
+  H: {domains: [F]}

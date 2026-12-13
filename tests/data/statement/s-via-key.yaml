@@ -1,0 +1,15 @@
+
+# counts for one link and carrier agree or are refused.
+physical:
+  A:    {}
+  B:    {}
+  rail: {count: 2, ends: [A, B]}
+network:
+  nodes:
+    A: {location: A}
+    B: {location: B}
+  links:
+    L: {count: 2, ends: [A, B]}
+rules:
+  - {links: 'L[$r]', set: {capacity: 20, via: {'rail[$r]': 2}}}
+  - {links: 'L[2]', set: {via: {'rail[2]': 2}}}

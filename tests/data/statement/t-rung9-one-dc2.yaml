@@ -1,0 +1,114 @@
+
+
+results:
+  tables-b:
+    model:
+      digest: sha256:5a41cc22c53a88aeca4ba12f4abc5cf61ffdc1980e0bf4d3b134ee40f0e7dd8d
+      producer: local fixture
+    case:
+      down:
+      - dc2-dc3
+    forwarding:
+    - node: DC1/bldg/pod
+      domain: dc1
+      destination:
+      - DC2
+      - DC3
+      next_hops:
+      - link: DC1/bldg/pod-spine
+    - node: DC1/bldg/spine
+      domain: dc1
+      destination:
+      - DC2
+      - DC3
+      next_hops:
+      - link: DC1/bldg/spine-edge
+    - node: DC1/bldg/edge
+      domain: dc1
+      destination:
+      - DC2
+      - DC3
+      hand_to: regional
+    - node: DC1/bldg/edge
+      domain: regional
+      destination:
+      - DC2
+      - DC3
+      next_hops:
+      - link: dc1-dc2
+    - node: DC2
+      domain: regional
+      destination:
+      - DC2
+      - DC3
+      hand_to: dc2
+    - node: DC3
+      domain: regional
+      destination: DC2
+      action: drop
+    - node: DC3
+      domain: regional
+      destination: DC3
+      hand_to: dc3
+    - node: DC1/bldg[1]/edge
+      domain: longhaul
+      destination:
+      - DC2
+      - DC3
+      next_hops:
+      - link: dc1-pop1/edge
+    - node: PoP1
+      domain: longhaul
+      destination: DC2
+      next_hops:
+      - link: dc2-pop1
+    - node: PoP1
+      domain: longhaul
+      destination: DC3
+      next_hops:
+      - link: dc2-pop1
+      - link: pop1-pop2
+    - node: DC2
+      domain: longhaul
+      destination: DC2
+      hand_to: dc2
+    - node: DC2
+      domain: longhaul
+      destination: DC3
+      next_hops:
+      - link: dc2-pop2
+    - node: PoP2
+      domain: longhaul
+      destination: DC2
+      next_hops:
+      - link: dc2-pop2
+    - node: PoP2
+      domain: longhaul
+      destination: DC3
+      next_hops:
+      - link: dc3-pop2
+    - node: DC3
+      domain: longhaul
+      destination: DC2
+      next_hops:
+      - link: dc3-pop2
+    - node: DC3
+      domain: longhaul
+      destination: DC3
+      hand_to: dc3
+    - node: DC2
+      domain: dc2
+      destination: DC2
+      action: receive
+    - node: DC2
+      domain: dc2
+      destination: DC3
+      hand_to: longhaul
+    - node: DC3
+      domain: dc3
+      destination: DC2
+      hand_to: longhaul
+    - node: DC3
+      domain: dc3
+      destination: DC3
+      action: receive

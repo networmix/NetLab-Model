@@ -1,0 +1,9 @@
+# STATEMENT: ladder-3/rung-14/at-reach.yaml; a set holds its demands under `demands` (one node at each end: no `mode`).
+# way C (LANGUAGE.md 16, not ruled): the stated rates stay facts; a question may ask at the rates the reach holds
+demands:
+  pops: {demands: {pop1-pop2: {source: PoP1, destination: PoP2, rate: 500}}}
+failures:
+  dc2-pop2-cut: {links: dc2-pop2}
+questions:
+  pops-fit:          {type: placement, demands: pops, failures: [dc2-pop2-cut]}
+  pops-fit-at-reach: {type: placement, demands: pops, failures: [dc2-pop2-cut], capacities: reach}

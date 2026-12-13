@@ -1,0 +1,18 @@
+# STATEMENT: a demand's and a question's ends and the disabled (section 6): left out of the roster; an end of disabled
+# leaves only, reported apart (invented).
+network:
+  nodes:
+    A: {}
+    B: {disabled: true}
+    C: {disabled: true}
+    T: {}
+  links:
+    at: {ends: [A, T], capacity: 10}
+    bt: {ends: [B, T], capacity: 10}
+    ct: {ends: [C, T], capacity: 10}
+demands:
+  part:    {source: [A, B], destination: T, rate: 10, mode: combine}
+  all-off: {source: [B, C], destination: T, rate: 10, mode: combine}
+questions:
+  cap:     {type: max_flow, source: [A, B], destination: T}
+  cap-all: {type: max_flow, source: {nodes: [A, B], active_only: false}, destination: T}

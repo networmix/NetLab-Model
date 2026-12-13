@@ -1,0 +1,3 @@
+# STATEMENT: gap 14, the second file of s-united.yaml (invented).
+domains:
+  D: {nodes: {match: {attrs.site: west}}}

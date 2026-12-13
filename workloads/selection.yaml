@@ -1,0 +1,2 @@
+links: 'fab/**'
+match: {attrs.kind: edge, ends: ['fab/pod[1]/rack', 'fab/pod[1]/agg']}

@@ -1,0 +1,11 @@
+
+# its own number and kind are checked after (a location is one place).
+physical:
+  site:
+    physical:
+      room:      {count: 2}
+      'room[1]': {attrs.side: east}
+      'room[2]': {attrs.side: west}
+network:
+  nodes:
+    dev: {location: {match: {attrs.side: east}}}

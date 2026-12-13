@@ -1,0 +1,34 @@
+# STATEMENT: c-cost.yaml written by hand as a NetGraph scenario (no converter), for NetGraph's own CostPower. Each line
+# says the line of c-cost.yaml it stands for. NetGraph has no node `default_optic` and no physical element: the ends
+# bc leaves unsaid, and ad's end at a, carry the optic the node's default gives; the fibre has no line.
+components:
+  Chassis:                                     # Chassis; its `components` are NetGraph's `children`
+    component_type: chassis
+    capex: 10000
+    power: 200
+    power_max: 300
+    ports: 16
+    capacity: 1600
+    children: {card: {component_type: card, count: 2, capex: 1000, power: 50, power_max: 60}}
+  Box:  {component_type: chassis, capex: 4000, power: 80, power_max: 100, ports: 8, capacity: 800}
+  O10:  {component_type: optic, capex: 100, power: 2, power_max: 3, capacity: 100}
+  O40:  {component_type: optic, capex: 400, power: 5, power_max: 6, capacity: 100}
+  O100: {component_type: optic, capex: 900, power: 9, power_max: 12, capacity: 100}
+network:
+  nodes:
+    site/a: {attrs: {hardware: {component: Chassis, count: 2}}}      # site/a
+    site/b: {attrs: {hardware: {component: Box}}}                    # site/b
+    site/c: {attrs: {hardware: {component: Box}}}                    # site/c
+    site/d: {}                                                       # site/d, no hardware
+    site/e: {disabled: true, attrs: {hardware: {component: Box}}}    # site/e, disabled
+  links:
+    - {source: site/a, target: site/b, capacity: 10, attrs: {hardware: {source: {component: O40, count: 2}, target: {component: O40, count: 2}}}}   # ab, one value
+    - {source: site/a, target: site/c, capacity: 10, attrs: {hardware: {source: {component: O100, count: 3}, target: {component: O10}}}}            # ac, a map by end
+    - {source: site/b, target: site/c, capacity: 10, attrs: {hardware: {source: {component: O10}, target: {component: O10}}}}                      # bc, the nodes' defaults
+    - {source: site/a, target: site/d, capacity: 10, attrs: {hardware: {source: {component: O100}, target: {component: O40}}}}                    # ad: a's default, d's stated optic
+    - {source: site/a, target: site/e, capacity: 10, attrs: {hardware: {source: {component: O10}, target: {component: O10}}}}                     # ae, one value
+workflow:
+  - {type: CostPower, name: enabled-site, include_disabled: false, aggregation_level: 1}
+  - {type: CostPower, name: all-site, include_disabled: true, aggregation_level: 1}
+  - {type: CostPower, name: enabled-leaf, include_disabled: false, aggregation_level: 2}
+  - {type: CostPower, name: all-leaf, include_disabled: true, aggregation_level: 2}

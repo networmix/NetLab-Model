@@ -1,0 +1,13 @@
+
+# its own.
+network:
+  nodes: {A: {}, B: {}}
+  links: {ab: {ends: [A, B], capacity: 10}}
+demands:
+  base: {source: A, destination: B, rate: 5}
+failures:
+  one: {links: ab}
+questions:
+  night:
+    questions:
+      fit: {type: placement, demands: base, failures: one, max_loss: 0}

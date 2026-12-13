@@ -1,0 +1,24 @@
+units: {resolution: 1}
+network:
+  nodes: {A: {}, B: {}, M: {}, T: {}}
+  links:
+    am: {ends: [A, M], capacity: 10001}
+    bm: {ends: [B, M], capacity: 10001}
+    mt: {ends: [M, T], capacity: 10001}
+domains:
+  inside: {nodes: [M]}
+  border: {nodes: [A, B, T]}
+  carrying:
+    nodes: '**'
+    forwarding:
+      routing: wcmp_controller
+      scope: all_routers
+      igp_domain: {nodes: [M]}
+      bgp_edge: {nodes: [A, B, T]}
+demands:
+  d:
+    demands:
+      a: {source: A, rate: 1000, destination: T}
+      b: {source: B, rate: 0.1, destination: T}
+questions:
+  fit: {type: placement, demands: d}

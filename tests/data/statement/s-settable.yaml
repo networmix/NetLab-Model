@@ -1,0 +1,22 @@
+
+# in every section.
+network:
+  nodes: {A: {}, B: {}}
+  links: {ab: {ends: [A, B], capacity: 10}}
+demands:
+  base: {source: A, destination: B, rate: 5}
+failures:
+  one: {links: ab}
+questions:
+  fit: {type: placement, demands: base}
+  gold:
+    questions:
+      a: {type: placement, demands: base, failures: one}
+      b: {type: placement, demands: base, failures: one}
+components:
+  Optic: {attrs.kind: optic, capex: 800}
+rules:
+  - {questions: 'gold/*', set: {max_loss: 0}}
+  - {questions: fit, set: {attrs.owner: planning}}
+  - {components: Optic, set: {attrs.vendor: v1}}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}

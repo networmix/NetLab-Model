@@ -1,0 +1,43 @@
+# STATEMENT: one network written two ways (section 6, the view's digest; invented): a site of two devices, a hub, two
+# copies of a link from each device to the hub; one routing domain. The run writes it again with the domain's members
+# by name instead of `*` and the copies' fields under their key, then changes one copy.
+network:
+  nodes:
+    site: {nodes: {a: {}, b: {}}}
+    hub: {}
+  links:
+    up: {count: 2, ends: ['site/*', hub], capacity: 5}
+domains:
+  one: {nodes: ['site/*', hub], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  four: {source: site/a, destination: hub, rate: 4}
+results:
+  given:
+    model:
+      digest: sha256:4cf1277d17ee0d0a15196d2c9ef7a8873add04699bb66212c3d48e3f67c8f2c9
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: site
+      domain: one
+      destination: hub
+      next_hops:
+      - link: up[1]
+        from: site/a
+        to: hub
+      - link: up[1]
+        from: site/b
+        to: hub
+      - link: up[2]
+        from: site/a
+        to: hub
+      - link: up[2]
+        from: site/b
+        to: hub
+    - node: hub
+      domain: one
+      destination: hub
+      action: receive
+questions:
+  lossless: {type: placement, demands: four, forwarding: {table: given}}

@@ -1,0 +1,14 @@
+# STATEMENT: a question naming several policies (section 6): each its own study, exact and drawn (invented).
+network:
+  nodes: {P: {}, Q: {}}
+  links:
+    c: {ends: [P, Q], capacity: 10}
+    o: {ends: [P, Q], capacity: 10}
+failures:
+  cut:    {links: c}
+  other:  {links: o}
+  even:   {modes: [{weight: 1, failures: [cut]}, {weight: 1, failures: [other]}]}
+  skewed: {modes: [{weight: 3, failures: [cut]}, {weight: 1, failures: [other]}]}
+questions:
+  exact: {type: placement, failures: [even, skewed]}
+  drawn: {type: placement, failures: [even, skewed], iterations: 2000, seed: 3}

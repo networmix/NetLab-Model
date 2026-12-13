@@ -1,0 +1,9 @@
+
+# member by member, never condition by condition (the other file: s-united-2.yaml).
+network:
+  nodes:
+    s-east: {attrs: {role: spine, site: east}}
+    l-west: {attrs: {role: leaf, site: west}}
+    l-east: {attrs: {role: leaf, site: east}}
+domains:
+  D: {nodes: {match: {attrs.role: spine}}}

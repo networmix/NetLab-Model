@@ -1,0 +1,1936 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://netgraph.dev/schemas/netlab-answers/2",
+  "title": "NetLab answers version 2",
+  "type": "object",
+  "properties": {
+    "schema": {"const": "netlab-answers/2"},
+    "provenance": {"$ref": "#/$defs/Provenance"},
+    "answers": {"type": "array", "items": {"$ref": "#/$defs/Answer"}}
+  },
+  "required": ["schema", "provenance", "answers"],
+  "additionalProperties": false,
+  "$defs": {
+    "PoolIngress": {
+      "type": "object",
+      "properties": {
+        "sources": {"type": "array", "items": {"type": "string"}},
+        "source": {"type": "string"},
+        "tail": {"$ref": "#/$defs/Address"}
+      },
+      "required": ["sources", "source", "tail"],
+      "additionalProperties": false
+    },
+    "EdgeAmount": {
+      "type": "object",
+      "properties": {
+        "edge": {"anyOf": [{"$ref": "#/$defs/DirectedLink"}, {"$ref": "#/$defs/PoolIngress"}]},
+        "units": {"type": "integer", "minimum": 0}
+      },
+      "required": ["edge", "units"],
+      "additionalProperties": false
+    },
+    "PoolIngressAmount": {
+      "type": "object",
+      "properties": {"edge": {"$ref": "#/$defs/PoolIngress"}, "units": {"type": "integer", "minimum": 0}},
+      "required": ["edge", "units"],
+      "additionalProperties": false
+    },
+    "Pool": {
+      "type": "object",
+      "properties": {"sources": {"type": "array", "items": {"type": "string"}}},
+      "required": ["sources"],
+      "additionalProperties": false
+    },
+    "NodeHead": {
+      "type": "object",
+      "properties": {"node": {"type": "string"}},
+      "required": ["node"],
+      "additionalProperties": false
+    },
+    "PoolHead": {
+      "type": "object",
+      "properties": {"sources": {"type": "array", "items": {"type": "string"}}},
+      "required": ["sources"],
+      "additionalProperties": false
+    },
+    "PlacementTotals": {
+      "type": "object",
+      "properties": {
+        "reference_request_units": {"type": "integer", "minimum": 0},
+        "delivered_units": {"type": "integer", "minimum": 0},
+        "unadmitted_units": {"type": "integer", "minimum": 0},
+        "source_drop_units": {"type": "integer", "minimum": 0},
+        "edge_drop_units": {"type": "integer", "minimum": 0},
+        "reference_shortfall_units": {"type": "integer", "minimum": 0},
+        "delivery_ratio": {"$ref": "#/$defs/Rational"},
+        "feasible": {"type": "boolean"}
+      },
+      "required": [
+        "reference_request_units",
+        "delivered_units",
+        "unadmitted_units",
+        "source_drop_units",
+        "edge_drop_units",
+        "reference_shortfall_units",
+        "delivery_ratio",
+        "feasible"
+      ],
+      "additionalProperties": false
+    },
+    "PathCostBin": {
+      "type": "object",
+      "properties": {
+        "cost": {"type": "integer", "minimum": 0},
+        "physical_path_cost": {"type": "integer", "minimum": 0},
+        "delivered_units": {"type": "integer", "minimum": 0}
+      },
+      "required": ["cost", "physical_path_cost", "delivered_units"],
+      "additionalProperties": false
+    },
+    "PathDelayBin": {
+      "type": "object",
+      "properties": {
+        "delay": {"$ref": "#/$defs/NonnegativeAmount"},
+        "delivered_units": {"type": "integer", "minimum": 1}
+      },
+      "required": ["delay", "delivered_units"],
+      "additionalProperties": false
+    },
+    "DeliveredByPathDelay": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "delivered_by_path_delay"},
+        "bins": {"type": "array", "items": {"$ref": "#/$defs/PathDelayBin"}}
+      },
+      "required": ["kind", "bins"],
+      "additionalProperties": false
+    },
+    "DelayKey": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+    "DelayBound": {
+      "type": "object",
+      "properties": {
+        "key": {"$ref": "#/$defs/DelayKey"},
+        "limit": {"$ref": "#/$defs/NonnegativeAmount"},
+        "demands": {"type": "array", "items": {"$ref": "#/$defs/Address"}}
+      },
+      "required": ["key", "limit", "demands"],
+      "additionalProperties": false
+    },
+    "DelayCounts": {
+      "type": "object",
+      "properties": {
+        "within": {"type": "integer", "minimum": 0},
+        "delivered": {"type": "integer", "minimum": 0},
+        "offered": {"type": "integer", "minimum": 0}
+      },
+      "required": ["within", "delivered", "offered"]
+    },
+    "DelayWithin": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "allOf": [
+              {"$ref": "#/$defs/DelayCounts"},
+              {"properties": {"key": {"$ref": "#/$defs/DelayKey"}}, "required": ["key"]}
+            ],
+            "unevaluatedProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {"enum": ["ambiguous", "not-covered"]},
+              "demand": {"type": "integer", "minimum": 0},
+              "message": {"type": "string", "minLength": 1}
+            },
+            "required": ["kind", "demand", "message"],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "MarginalCostBin": {
+      "type": "object",
+      "properties": {"marginal_cost": {"type": "integer", "minimum": 0}, "units": {"type": "integer", "minimum": 0}},
+      "required": ["marginal_cost", "units"],
+      "additionalProperties": false
+    },
+    "DeliveredByPathCost": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "delivered_by_path_cost"},
+        "cost_domain": {"enum": ["physical_network", "analysis_graph"]},
+        "bins": {"type": "array", "items": {"$ref": "#/$defs/PathCostBin"}}
+      },
+      "required": ["kind", "cost_domain", "bins"],
+      "additionalProperties": false
+    },
+    "MarginalCurve": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "marginal_curve"},
+        "cost_domain": {"enum": ["physical_network", "analysis_graph"]},
+        "bins": {"type": "array", "items": {"$ref": "#/$defs/MarginalCostBin"}}
+      },
+      "required": ["kind", "cost_domain", "bins"],
+      "additionalProperties": false
+    },
+    "TunnelHeadUnits": {
+      "type": "object",
+      "properties": {
+        "head": {"anyOf": [{"$ref": "#/$defs/NodeHead"}, {"$ref": "#/$defs/PoolHead"}]},
+        "units": {"type": "integer", "minimum": 0}
+      },
+      "required": ["head", "units"],
+      "additionalProperties": false
+    },
+    "TunnelPlan": {
+      "type": "object",
+      "properties": {
+        "tunnels_per_head": {"type": "integer", "minimum": 0},
+        "design_demand_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "design_by_head": {"type": "array", "items": {"$ref": "#/$defs/TunnelHeadUnits"}},
+        "total_reserved_bandwidth_units": {"type": "integer", "minimum": 0},
+        "heads_with_capacity": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {"anyOf": [{"$ref": "#/$defs/NodeHead"}, {"$ref": "#/$defs/PoolHead"}]}
+            },
+            {"type": "null"}
+          ]
+        },
+        "insufficient_resolution": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
+        "max_fractional_bandwidth_per_tunnel": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
+        "max_bandwidth_per_tunnel_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "planned_bandwidth_per_tunnel_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "total_planned_bandwidth_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "max_lossless_offer_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "headroom_penalty": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]}
+      },
+      "required": [
+        "tunnels_per_head",
+        "design_demand_units",
+        "design_by_head",
+        "total_reserved_bandwidth_units",
+        "heads_with_capacity",
+        "insufficient_resolution",
+        "max_fractional_bandwidth_per_tunnel",
+        "max_bandwidth_per_tunnel_units",
+        "planned_bandwidth_per_tunnel_units",
+        "total_planned_bandwidth_units",
+        "max_lossless_offer_units",
+        "headroom_penalty"
+      ],
+      "additionalProperties": false
+    },
+    "SourceFlow": {
+      "type": "object",
+      "properties": {
+        "source": {"anyOf": [{"$ref": "#/$defs/NodeHead"}, {"$ref": "#/$defs/PoolHead"}]},
+        "offered_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "admitted_units": {"type": "integer", "minimum": 0},
+        "delivered_units": {"type": "integer", "minimum": 0},
+        "source_drop_units": {"type": "integer", "minimum": 0},
+        "total_edge_drop_units": {"type": "integer", "minimum": 0}
+      },
+      "required": [
+        "source",
+        "offered_units",
+        "admitted_units",
+        "delivered_units",
+        "source_drop_units",
+        "total_edge_drop_units"
+      ],
+      "additionalProperties": false
+    },
+    "TunnelFlow": {
+      "type": "object",
+      "properties": {
+        "entry_id": {"type": "integer", "minimum": 0},
+        "head": {"anyOf": [{"$ref": "#/$defs/NodeHead"}, {"$ref": "#/$defs/PoolHead"}]},
+        "status": {"type": "string"},
+        "assigned_units": {"type": "integer", "minimum": 0},
+        "delivered_units": {"type": "integer", "minimum": 0},
+        "total_edge_drop_units": {"type": "integer", "minimum": 0}
+      },
+      "required": ["entry_id", "head", "status", "assigned_units", "delivered_units", "total_edge_drop_units"],
+      "additionalProperties": false
+    },
+    "Demand": {
+      "type": "object",
+      "properties": {
+        "demand": {"type": "string"},
+        "delivered_units": {"type": "integer", "minimum": 0},
+        "lost_capacity_units": {"type": "integer", "minimum": 0},
+        "lost_path_units": {"type": "integer", "minimum": 0},
+        "excused_units": {"type": "integer", "minimum": 0},
+        "offered_units": {"type": "integer", "minimum": 0}
+      },
+      "required": [
+        "demand",
+        "offered_units",
+        "delivered_units",
+        "lost_capacity_units",
+        "lost_path_units",
+        "excused_units"
+      ],
+      "additionalProperties": false
+    },
+    "DeadCap": {
+      "type": "object",
+      "properties": {
+        "destination": {"type": "string"},
+        "router": {"type": "string"},
+        "forwarding_group": {"type": "string"},
+        "group": {"type": "integer", "minimum": 0},
+        "cap": {"$ref": "#/$defs/Rational"}
+      },
+      "required": ["destination", "router", "forwarding_group", "group", "cap"],
+      "additionalProperties": false
+    },
+    "ReplayDemand": {
+      "type": "object",
+      "properties": {
+        "demand": {"type": "string"},
+        "delivered_units": {"type": "integer", "minimum": 0},
+        "excused_units": {"type": "integer", "minimum": 0},
+        "admitted_units": {"type": "integer", "minimum": 0},
+        "unadmitted_units": {"type": "integer", "minimum": 0},
+        "dropped_units": {"type": "integer", "minimum": 0},
+        "offered_units": {"type": "integer", "minimum": 0}
+      },
+      "required": ["demand", "offered_units", "delivered_units", "excused_units"],
+      "additionalProperties": false
+    },
+    "ReplayPair": {
+      "type": "object",
+      "properties": {
+        "delay_distribution": {"$ref": "#/$defs/DeliveredByPathDelay"},
+        "demand": {"type": "string"},
+        "sources": {"type": "array", "items": {"type": "string"}},
+        "targets": {"type": "array", "items": {"type": "string"}},
+        "delivered_units": {"type": "integer", "minimum": 0},
+        "excused_units": {"type": "integer", "minimum": 0},
+        "admitted_units": {"type": "integer", "minimum": 0},
+        "unadmitted_units": {"type": "integer", "minimum": 0},
+        "dropped_units": {"type": "integer", "minimum": 0},
+        "offered_units": {"type": "integer", "minimum": 0}
+      },
+      "required": ["demand", "sources", "targets", "offered_units", "delivered_units", "excused_units"],
+      "additionalProperties": false
+    },
+    "ReplayDigest": {
+      "type": "object",
+      "properties": {
+        "recorded_view": {"$ref": "#/$defs/Digest"},
+        "actual_view": {"$ref": "#/$defs/Digest"},
+        "verified": {"type": "boolean"},
+        "producer": {"type": "string"}
+      },
+      "required": ["recorded_view", "actual_view", "verified"],
+      "additionalProperties": false
+    },
+    "LoadedWire": {
+      "type": "object",
+      "properties": {
+        "link": {"$ref": "#/$defs/Address"},
+        "from": {"$ref": "#/$defs/Address"},
+        "load_units": {"type": "integer", "minimum": 0},
+        "capacity": {"$ref": "#/$defs/Rational"},
+        "to": {"$ref": "#/$defs/Address"}
+      },
+      "required": ["link", "from", "load_units", "capacity"],
+      "additionalProperties": false
+    },
+    "DiscardedShare": {
+      "type": "object",
+      "properties": {"label": {"type": "string"}, "units": {"type": "integer", "minimum": 0}, "reason": {"type": "string"}},
+      "required": ["label", "units", "reason"],
+      "additionalProperties": false
+    },
+    "Account": {
+      "type": "object",
+      "properties": {
+        "demand": {"type": "string"},
+        "declared": {"$ref": "#/$defs/Rational"},
+        "resolved": {"$ref": "#/$defs/Rational"},
+        "discarded": {"$ref": "#/$defs/Rational"},
+        "reason": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "discards": {"type": "array", "items": {"$ref": "#/$defs/DiscardedShare"}}
+      },
+      "required": ["demand", "declared", "resolved", "discarded", "reason"],
+      "additionalProperties": false
+    },
+    "SourceWeight": {
+      "type": "object",
+      "properties": {
+        "source": {"type": "string"},
+        "nominal_physical": {"$ref": "#/$defs/Rational"},
+        "weight": {"type": "integer", "minimum": 0}
+      },
+      "required": ["source", "nominal_physical", "weight"],
+      "additionalProperties": false
+    },
+    "MemberWeight": {
+      "type": "object",
+      "properties": {"edge": {"$ref": "#/$defs/DirectedLink"}, "weight": {"type": "integer", "minimum": 0}},
+      "required": ["edge", "weight"],
+      "additionalProperties": false
+    },
+    "ProgrammedRouter": {
+      "type": "object",
+      "properties": {"router": {"type": "string"}, "members": {"type": "array", "items": {"$ref": "#/$defs/MemberWeight"}}},
+      "required": ["router", "members"],
+      "additionalProperties": false
+    },
+    "ControllerTable": {
+      "type": "object",
+      "properties": {
+        "destination": {"type": "string"},
+        "programmed": {"type": "array", "items": {"$ref": "#/$defs/ProgrammedRouter"}},
+        "source_weights": {"anyOf": [{"type": "array", "items": {"$ref": "#/$defs/SourceWeight"}}, {"type": "null"}]}
+      },
+      "required": ["destination", "programmed", "source_weights"],
+      "additionalProperties": false
+    },
+    "Trace": {
+      "type": "object",
+      "properties": {
+        "draw": {"type": "integer", "minimum": 0},
+        "mode": {"type": "integer", "minimum": 0},
+        "causes": {"type": "array", "items": {"$ref": "#/$defs/Cause"}}
+      },
+      "required": ["draw", "mode", "causes"],
+      "additionalProperties": false
+    },
+    "CircuitLoss": {
+      "type": "object",
+      "properties": {
+        "link": {"$ref": "#/$defs/Link"},
+        "carrier": {"type": "string"},
+        "down": {"type": "integer", "minimum": 0}
+      },
+      "required": ["link", "carrier", "down"],
+      "additionalProperties": false
+    },
+    "ProbeRows": {
+      "type": "object",
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "rows": {"type": "array", "items": {"$ref": "#/$defs/PlacementRow"}}
+      },
+      "required": ["index", "rows"],
+      "additionalProperties": false
+    },
+    "InputBound": {
+      "type": "object",
+      "properties": {
+        "label": {"type": "string"},
+        "amount": {"$ref": "#/$defs/Rational"},
+        "q_upper_bound": {"$ref": "#/$defs/Rational"},
+        "met": {"type": "boolean"},
+        "link": {"$ref": "#/$defs/Link"},
+        "demand": {"type": "string"},
+        "question": {"type": "string"}
+      },
+      "required": ["label", "amount", "q_upper_bound", "met"],
+      "additionalProperties": false
+    },
+    "SplitBound": {
+      "type": "object",
+      "properties": {
+        "capacity": {"$ref": "#/$defs/Rational"},
+        "nodes": {"type": "integer", "minimum": 0},
+        "directed_links": {"type": "integer", "minimum": 0},
+        "group": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {"question": {"type": "string"}},
+              "required": ["question"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {"demands": {"type": "array", "items": {"type": "string"}}},
+              "required": ["demands"],
+              "additionalProperties": false
+            },
+            {"type": "null"}
+          ]
+        },
+        "demands": {"type": "integer", "minimum": 0},
+        "tunnels": {"type": "integer", "minimum": 0},
+        "count": {"$ref": "#/$defs/Rational"},
+        "q_upper_bound": {"$ref": "#/$defs/Rational"},
+        "met": {"type": "boolean"},
+        "link": {"$ref": "#/$defs/Link"},
+        "capacity_label": {"type": "string"}
+      },
+      "required": ["capacity", "nodes", "directed_links", "group", "demands", "tunnels", "count", "q_upper_bound", "met"],
+      "additionalProperties": false
+    },
+    "RangeConstraint": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["capacity_sum", "cost_sum", "amount"]},
+        "label": {"type": "string"},
+        "tested_q": {"$ref": "#/$defs/Rational"},
+        "units_value": {"type": "integer", "minimum": 0},
+        "exclusive_limit": {"type": "integer", "minimum": 0},
+        "met": {"type": "boolean"},
+        "link": {"$ref": "#/$defs/Link"},
+        "demand": {"type": "string"},
+        "question": {"type": "string"}
+      },
+      "required": ["kind", "label", "tested_q", "units_value", "exclusive_limit", "met"],
+      "additionalProperties": false
+    },
+    "WeightApproximation": {
+      "type": "object",
+      "properties": {"label": {"type": "string"}, "max_relative_error": {"$ref": "#/$defs/Rational"}},
+      "required": ["label", "max_relative_error"],
+      "additionalProperties": false
+    },
+    "UnitsReport": {
+      "type": "object",
+      "properties": {
+        "q": {"$ref": "#/$defs/PositiveAmount"},
+        "mode": {"enum": ["auto", "manual"]},
+        "precision": {"$ref": "#/$defs/PositiveAmount"},
+        "target_met": {"type": "boolean"},
+        "limited_by": {"enum": ["input", "split_count", "range", "resolution_floor", "declared", "unbounded"]},
+        "achieved_precision": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
+        "input_bound": {"anyOf": [{"$ref": "#/$defs/InputBound"}, {"type": "null"}]},
+        "split_bound": {"anyOf": [{"$ref": "#/$defs/SplitBound"}, {"type": "null"}]},
+        "range_limit": {"anyOf": [{"$ref": "#/$defs/RangeConstraint"}, {"type": "null"}]},
+        "augmented_capacity_sum_units": {"type": "integer", "minimum": 0},
+        "augmented_cost_sum": {"type": "integer", "minimum": 0},
+        "weight_approximations": {"type": "array", "items": {"$ref": "#/$defs/WeightApproximation"}}
+      },
+      "required": [
+        "q",
+        "mode",
+        "precision",
+        "target_met",
+        "limited_by",
+        "achieved_precision",
+        "input_bound",
+        "split_bound",
+        "range_limit",
+        "augmented_capacity_sum_units",
+        "augmented_cost_sum",
+        "weight_approximations"
+      ],
+      "additionalProperties": false
+    },
+    "ManualReplayUnits": {
+      "type": "object",
+      "properties": {
+        "q": {"$ref": "#/$defs/PositiveAmount"},
+        "mode": {"const": "manual"},
+        "precision": {"$ref": "#/$defs/PositiveAmount"},
+        "unavailable": {"const": "engine_preparation"}
+      },
+      "required": ["q", "mode", "precision", "unavailable"],
+      "additionalProperties": false
+    },
+    "Address": {"type": "string", "minLength": 1},
+    "Digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "Rational": {"anyOf": [{"type": "integer"}, {"type": "string", "pattern": "^-?(0|[1-9][0-9]*)/[1-9][0-9]*$"}]},
+    "NonnegativeAmount": {
+      "anyOf": [{"type": "integer", "minimum": 0}, {"type": "string", "pattern": "^[1-9][0-9]*/[1-9][0-9]*$"}]
+    },
+    "PositiveAmount": {
+      "anyOf": [{"type": "integer", "minimum": 1}, {"type": "string", "pattern": "^[1-9][0-9]*/[1-9][0-9]*$"}]
+    },
+    "Unavailable": {
+      "type": "object",
+      "properties": {
+        "unavailable": {
+          "enum": [
+            "inapplicable",
+            "failed",
+            "controller_table",
+            "mixed_cost_dag",
+            "unsupported_model",
+            "scope",
+            "engine_preparation"
+          ]
+        }
+      },
+      "required": ["unavailable"],
+      "additionalProperties": false
+    },
+    "Failure": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["loss_iteration", "reaction", "search"]},
+        "message": {"type": "string"},
+        "in_source": {"type": "boolean"}
+      },
+      "required": ["kind", "message", "in_source"],
+      "additionalProperties": false
+    },
+    "Link": {
+      "type": "object",
+      "properties": {
+        "link": {"$ref": "#/$defs/Address"},
+        "ends": {
+          "type": "array",
+          "prefixItems": [{"$ref": "#/$defs/Address"}, {"$ref": "#/$defs/Address"}],
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": ["link"],
+      "additionalProperties": false
+    },
+    "DirectedLink": {
+      "type": "object",
+      "properties": {
+        "link": {"$ref": "#/$defs/Address"},
+        "from": {"$ref": "#/$defs/Address"},
+        "to": {"$ref": "#/$defs/Address"}
+      },
+      "required": ["link", "from"],
+      "additionalProperties": false
+    },
+    "Cause": {
+      "type": "object",
+      "properties": {
+        "failure": {"$ref": "#/$defs/Address"},
+        "effect": {"enum": ["down", "drop"]},
+        "element": {"$ref": "#/$defs/Element"}
+      },
+      "required": ["failure", "effect", "element"],
+      "additionalProperties": false
+    },
+    "DirectedUnit": {
+      "type": "object",
+      "properties": {"from": {"$ref": "#/$defs/Address"}, "to": {"$ref": "#/$defs/Address"}, "units": {"type": "integer", "minimum": 0}},
+      "required": ["from", "to", "units"],
+      "additionalProperties": false
+    },
+    "DirectedLoad": {
+      "type": "object",
+      "properties": {
+        "from": {"$ref": "#/$defs/Address"},
+        "to": {"$ref": "#/$defs/Address"},
+        "value": {"$ref": "#/$defs/NonnegativeAmount"}
+      },
+      "required": ["from", "to", "value"],
+      "additionalProperties": false
+    },
+    "PhysicalUnits": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+          {"type": "array", "items": {"$ref": "#/$defs/DirectedUnit"}}
+        ]
+      }
+    },
+    "Loads": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {"type": "object", "additionalProperties": {"$ref": "#/$defs/NonnegativeAmount"}},
+          {"type": "array", "items": {"$ref": "#/$defs/DirectedLoad"}}
+        ]
+      }
+    },
+    "Task": {
+      "anyOf": [
+        {
+          "type": "array",
+          "prefixItems": [{"$ref": "#/$defs/Address"}, {"enum": ["nodes", "domains"]}, {"$ref": "#/$defs/Address"}],
+          "minItems": 3,
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "prefixItems": [
+            {"$ref": "#/$defs/Address"},
+            {"const": "links"},
+            {
+              "anyOf": [{"$ref": "#/$defs/Address"}, {"$ref": "#/$defs/Link"}, {"$ref": "#/$defs/DirectedLink"}]
+            }
+          ],
+          "minItems": 3,
+          "maxItems": 3
+        }
+      ]
+    },
+    "Targets": {
+      "type": "object",
+      "properties": {
+        "nodes": {"type": "array", "items": {"$ref": "#/$defs/Address"}},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/Link"}},
+        "edges": {"type": "array", "items": {"$ref": "#/$defs/DirectedLink"}}
+      },
+      "required": ["nodes", "links", "edges"],
+      "additionalProperties": false
+    },
+    "Drained": {
+      "type": "object",
+      "properties": {"soft": {"$ref": "#/$defs/Targets"}, "hard": {"$ref": "#/$defs/Targets"}},
+      "required": ["soft", "hard"],
+      "additionalProperties": false
+    },
+    "Scope": {
+      "type": "object",
+      "properties": {"kind": {"enum": ["domain", "mesh"]}, "address": {"$ref": "#/$defs/Address"}},
+      "required": ["kind", "address"],
+      "additionalProperties": false
+    },
+    "ScopeReading": {
+      "type": "object",
+      "properties": {
+        "scope": {"$ref": "#/$defs/Scope"},
+        "offered_units": {"type": "integer", "minimum": 0},
+        "delivered_units": {"type": "integer", "minimum": 0},
+        "lost_capacity_units": {"type": "integer", "minimum": 0},
+        "lost_path_units": {"type": "integer", "minimum": 0},
+        "loads": {"$ref": "#/$defs/Loads"}
+      },
+      "required": ["scope", "offered_units", "delivered_units", "lost_capacity_units", "lost_path_units"],
+      "additionalProperties": false
+    },
+    "DirectionalUnits": {
+      "type": "object",
+      "properties": {
+        "links": {"$ref": "#/$defs/PhysicalUnits"},
+        "pool_ingress": {"type": "array", "items": {"$ref": "#/$defs/PoolIngressAmount"}}
+      },
+      "required": ["links"],
+      "additionalProperties": false
+    },
+    "DeliveryCore": {
+      "type": "object",
+      "properties": {
+        "requested_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "offered_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "unadmitted_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "total_cost": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "admitted_units": {"type": "integer", "minimum": 0},
+        "delivered_units": {"type": "integer", "minimum": 0},
+        "source_drop_units": {"type": "integer", "minimum": 0},
+        "edge_drop_units": {"type": "integer", "minimum": 0},
+        "termination": {"type": "string"}
+      },
+      "required": [
+        "requested_units",
+        "offered_units",
+        "unadmitted_units",
+        "total_cost",
+        "admitted_units",
+        "delivered_units",
+        "source_drop_units",
+        "edge_drop_units",
+        "termination"
+      ]
+    },
+    "DeliveryDetails": {
+      "type": "object",
+      "properties": {
+        "call_delivered_units": {"type": "integer", "minimum": 0},
+        "delivery_delta_units": {"type": "integer"},
+        "call_source_drop_units": {"type": "integer", "minimum": 0},
+        "call_undelivered_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "call_edge_drops": {"type": "array", "items": {"$ref": "#/$defs/EdgeAmount"}},
+        "edge_drops": {"type": "array", "items": {"$ref": "#/$defs/EdgeAmount"}},
+        "by_source": {"type": "array", "items": {"$ref": "#/$defs/SourceFlow"}},
+        "by_tunnel": {"type": "array", "items": {"$ref": "#/$defs/TunnelFlow"}},
+        "plan": {"anyOf": [{"$ref": "#/$defs/Inapplicable"}, {"$ref": "#/$defs/TunnelPlan"}]}
+      }
+    },
+    "Inapplicable": {
+      "type": "object",
+      "properties": {"unavailable": {"const": "inapplicable"}},
+      "required": ["unavailable"],
+      "additionalProperties": false
+    },
+    "DiagonalDetails": {
+      "type": "object",
+      "properties": {
+        "call_delivered_units": {"$ref": "#/$defs/Inapplicable"},
+        "delivery_delta_units": {"$ref": "#/$defs/Inapplicable"},
+        "call_source_drop_units": {"$ref": "#/$defs/Inapplicable"},
+        "call_undelivered_units": {"$ref": "#/$defs/Inapplicable"},
+        "call_edge_drops": {"$ref": "#/$defs/Inapplicable"},
+        "edge_drops": {"$ref": "#/$defs/Inapplicable"},
+        "by_source": {"$ref": "#/$defs/Inapplicable"},
+        "by_tunnel": {"$ref": "#/$defs/Inapplicable"},
+        "plan": {"$ref": "#/$defs/Inapplicable"}
+      }
+    },
+    "Delivery": {
+      "allOf": [{"$ref": "#/$defs/DeliveryCore"}, {"$ref": "#/$defs/DeliveryDetails"}],
+      "unevaluatedProperties": false
+    },
+    "DiagonalDelivery": {
+      "allOf": [{"$ref": "#/$defs/DeliveryCore"}, {"$ref": "#/$defs/DiagonalDetails"}],
+      "unevaluatedProperties": false
+    },
+    "UnavailableDistribution": {
+      "type": "object",
+      "properties": {"unavailable": {"enum": ["controller_table", "mixed_cost_dag", "unsupported_model"]}},
+      "required": ["unavailable"],
+      "additionalProperties": false
+    },
+    "CapacityCostDistribution": {
+      "anyOf": [
+        {"$ref": "#/$defs/UnavailableDistribution"},
+        {"$ref": "#/$defs/DeliveredByPathCost"},
+        {"$ref": "#/$defs/MarginalCurve"}
+      ]
+    },
+    "PlacementRow": {
+      "type": "object",
+      "properties": {
+        "delay_distribution": {"$ref": "#/$defs/DeliveredByPathDelay"},
+        "sources": {"type": "array", "items": {"type": "string"}},
+        "pool": {"anyOf": [{"$ref": "#/$defs/Pool"}, {"type": "null"}]},
+        "result": {"$ref": "#/$defs/Delivery"},
+        "demand": {"type": "string"},
+        "expansion": {"type": "integer", "minimum": 0},
+        "reference_request_units": {"type": "integer", "minimum": 0},
+        "reference_shortfall_units": {"type": "integer", "minimum": 0},
+        "edge_flows": {"$ref": "#/$defs/DirectionalUnits"},
+        "edge_reservations": {"$ref": "#/$defs/DirectionalUnits"},
+        "residual": {"$ref": "#/$defs/PhysicalUnits"},
+        "min_cut": {
+          "anyOf": [{"$ref": "#/$defs/Inapplicable"}, {"type": "array", "items": {"$ref": "#/$defs/DirectedLink"}}]
+        },
+        "saturated_boundary_edges": {"type": "array", "items": {"$ref": "#/$defs/DirectedLink"}},
+        "cost_distribution": {"$ref": "#/$defs/DeliveredByPathCost"},
+        "destinations": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": [
+        "sources",
+        "destinations",
+        "pool",
+        "result",
+        "demand",
+        "expansion",
+        "reference_request_units",
+        "reference_shortfall_units"
+      ],
+      "additionalProperties": false
+    },
+    "CapacityPair": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "capacity"},
+        "sources": {"type": "array", "items": {"type": "string"}},
+        "pool": {"anyOf": [{"$ref": "#/$defs/Pool"}, {"type": "null"}]},
+        "result": {"anyOf": [{"$ref": "#/$defs/DiagonalDelivery"}, {"$ref": "#/$defs/Delivery"}]},
+        "edge_flows": {"anyOf": [{"$ref": "#/$defs/Unavailable"}, {"$ref": "#/$defs/DirectionalUnits"}]},
+        "edge_reservations": {"anyOf": [{"$ref": "#/$defs/Unavailable"}, {"$ref": "#/$defs/DirectionalUnits"}]},
+        "residual": {"anyOf": [{"$ref": "#/$defs/Unavailable"}, {"$ref": "#/$defs/PhysicalUnits"}]},
+        "min_cut": {
+          "anyOf": [{"$ref": "#/$defs/Unavailable"}, {"type": "array", "items": {"$ref": "#/$defs/DirectedLink"}}]
+        },
+        "saturated_boundary_edges": {
+          "anyOf": [{"$ref": "#/$defs/Unavailable"}, {"type": "array", "items": {"$ref": "#/$defs/DirectedLink"}}]
+        },
+        "cost_distribution": {
+          "anyOf": [{"$ref": "#/$defs/Unavailable"}, {"$ref": "#/$defs/CapacityCostDistribution"}]
+        },
+        "loads": {"anyOf": [{"$ref": "#/$defs/Unavailable"}, {"$ref": "#/$defs/Loads"}]},
+        "shortfall_units": {"anyOf": [{"$ref": "#/$defs/Unavailable"}, {"type": "integer", "minimum": 0}]},
+        "destinations": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["kind", "sources", "destinations", "pool", "result"],
+      "additionalProperties": false
+    },
+    "CaseBase": {
+      "type": "object",
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "down": {"$ref": "#/$defs/Targets"},
+        "drop": {"$ref": "#/$defs/Targets"},
+        "circuits": {"type": "array", "items": {"$ref": "#/$defs/CircuitLoss"}},
+        "causes": {"type": "array", "items": {"$ref": "#/$defs/Cause"}}
+      },
+      "required": ["index", "down", "drop", "circuits", "causes"]
+    },
+    "ExactWeight": {"type": "object", "properties": {"chance": {"$ref": "#/$defs/Rational"}}, "required": ["chance"]},
+    "DrawnWeight": {
+      "type": "object",
+      "properties": {"occurrences": {"type": "integer", "minimum": 0}, "trace": {"$ref": "#/$defs/Trace"}},
+      "required": ["occurrences"]
+    },
+    "FailedReading": {"type": "object", "properties": {"failed": {"$ref": "#/$defs/Failure"}}, "required": ["failed"]},
+    "PlacementReading": {
+      "type": "object",
+      "properties": {
+        "delay_within": {"$ref": "#/$defs/DelayWithin"},
+        "demands": {"type": "array", "items": {"$ref": "#/$defs/Demand"}},
+        "rows": {"type": "array", "items": {"$ref": "#/$defs/PlacementRow"}},
+        "totals": {"$ref": "#/$defs/PlacementTotals"},
+        "dead_caps": {
+          "anyOf": [
+            {"type": "array", "items": {"$ref": "#/$defs/DeadCap"}},
+            {
+              "type": "object",
+              "properties": {"unavailable": {"const": "scope"}},
+              "required": ["unavailable"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "scopes": {"type": "array", "items": {"$ref": "#/$defs/ScopeReading"}},
+        "edge_flows": {"$ref": "#/$defs/PhysicalUnits"},
+        "edge_reservations": {"$ref": "#/$defs/PhysicalUnits"},
+        "residual": {"$ref": "#/$defs/PhysicalUnits"}
+      },
+      "required": ["demands", "rows", "totals", "dead_caps", "scopes"]
+    },
+    "PlacementCaseExact": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/PlacementReading"}],
+      "unevaluatedProperties": false
+    },
+    "PlacementFailedCaseExact": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "unevaluatedProperties": false
+    },
+    "PlacementCaseDrawn": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/PlacementReading"}],
+      "unevaluatedProperties": false
+    },
+    "PlacementFailedCaseDrawn": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "unevaluatedProperties": false
+    },
+    "PlacementStudy": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "drained": {"$ref": "#/$defs/Drained"},
+            "kind": {"const": "exact"},
+            "cases": {
+              "type": "array",
+              "items": {
+                "anyOf": [{"$ref": "#/$defs/PlacementCaseExact"}, {"$ref": "#/$defs/PlacementFailedCaseExact"}]
+              }
+            }
+          },
+          "required": ["name", "state", "drained", "kind", "cases"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "drained": {"$ref": "#/$defs/Drained"},
+            "kind": {"const": "drawn"},
+            "cases": {
+              "type": "array",
+              "items": {
+                "anyOf": [{"$ref": "#/$defs/PlacementCaseDrawn"}, {"$ref": "#/$defs/PlacementFailedCaseDrawn"}]
+              }
+            },
+            "seed": {"type": "integer"},
+            "iterations": {"type": "integer", "minimum": 0}
+          },
+          "required": ["name", "state", "drained", "kind", "cases", "seed", "iterations"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CapacityReading": {
+      "type": "object",
+      "properties": {"pairs": {"type": "array", "items": {"$ref": "#/$defs/CapacityPair"}}},
+      "required": ["pairs"]
+    },
+    "CapacityCaseExact": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/CapacityReading"}],
+      "unevaluatedProperties": false
+    },
+    "CapacityFailedCaseExact": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "unevaluatedProperties": false
+    },
+    "CapacityCaseDrawn": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/CapacityReading"}],
+      "unevaluatedProperties": false
+    },
+    "CapacityFailedCaseDrawn": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "unevaluatedProperties": false
+    },
+    "CapacityStudy": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "drained": {"$ref": "#/$defs/Drained"},
+            "kind": {"const": "exact"},
+            "cases": {
+              "type": "array",
+              "items": {"anyOf": [{"$ref": "#/$defs/CapacityCaseExact"}, {"$ref": "#/$defs/CapacityFailedCaseExact"}]}
+            }
+          },
+          "required": ["name", "state", "drained", "kind", "cases"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "drained": {"$ref": "#/$defs/Drained"},
+            "kind": {"const": "drawn"},
+            "cases": {
+              "type": "array",
+              "items": {"anyOf": [{"$ref": "#/$defs/CapacityCaseDrawn"}, {"$ref": "#/$defs/CapacityFailedCaseDrawn"}]}
+            },
+            "seed": {"type": "integer"},
+            "iterations": {"type": "integer", "minimum": 0}
+          },
+          "required": ["name", "state", "drained", "kind", "cases", "seed", "iterations"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ScaleReading": {
+      "type": "object",
+      "properties": {
+        "scale": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
+        "stop_reason": {
+          "enum": ["resolution", "up_to", "offer_range", "unbounded"]
+        },
+        "bound": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
+        "best_probe": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "history": {"type": "array", "items": {"$ref": "#/$defs/ScaleProbe"}},
+        "rows": {"type": "array", "items": {"$ref": "#/$defs/PlacementRow"}},
+        "totals": {"$ref": "#/$defs/PlacementTotals"},
+        "probe_rows": {"type": "array", "items": {"$ref": "#/$defs/ProbeRows"}}
+      },
+      "required": ["scale", "stop_reason", "bound", "best_probe", "history"]
+    },
+    "ScaleCaseExact": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/ScaleReading"}],
+      "unevaluatedProperties": false
+    },
+    "ScaleFailedCaseExact": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "unevaluatedProperties": false
+    },
+    "ScaleCaseDrawn": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/ScaleReading"}],
+      "unevaluatedProperties": false
+    },
+    "ScaleFailedCaseDrawn": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "unevaluatedProperties": false
+    },
+    "ScaleStudy": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "drained": {"$ref": "#/$defs/Drained"},
+            "kind": {"const": "exact"},
+            "cases": {
+              "type": "array",
+              "items": {"anyOf": [{"$ref": "#/$defs/ScaleCaseExact"}, {"$ref": "#/$defs/ScaleFailedCaseExact"}]}
+            }
+          },
+          "required": ["name", "state", "drained", "kind", "cases"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "drained": {"$ref": "#/$defs/Drained"},
+            "kind": {"const": "drawn"},
+            "cases": {
+              "type": "array",
+              "items": {"anyOf": [{"$ref": "#/$defs/ScaleCaseDrawn"}, {"$ref": "#/$defs/ScaleFailedCaseDrawn"}]}
+            },
+            "seed": {"type": "integer"},
+            "iterations": {"type": "integer", "minimum": 0}
+          },
+          "required": ["name", "state", "drained", "kind", "cases", "seed", "iterations"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ReplayReading": {
+      "type": "object",
+      "properties": {
+        "delay_within": {"$ref": "#/$defs/DelayWithin"},
+        "table": {"$ref": "#/$defs/Address"},
+        "digest_check": {"$ref": "#/$defs/ReplayDigest"},
+        "demands": {"type": "array", "items": {"$ref": "#/$defs/ReplayDemand"}},
+        "pairs": {"type": "array", "items": {"$ref": "#/$defs/ReplayPair"}},
+        "most_loaded_wires": {"type": "array", "items": {"$ref": "#/$defs/LoadedWire"}},
+        "edge_flows": {"$ref": "#/$defs/PhysicalUnits"}
+      },
+      "required": ["table", "digest_check", "demands", "pairs", "most_loaded_wires"]
+    },
+    "ReplayCaseExact": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/ReplayReading"}],
+      "unevaluatedProperties": false
+    },
+    "ReplayFailedCaseExact": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "unevaluatedProperties": false
+    },
+    "ReplayCaseDrawn": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/ReplayReading"}],
+      "unevaluatedProperties": false
+    },
+    "ReplayFailedCaseDrawn": {
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "unevaluatedProperties": false
+    },
+    "ReplayStudy": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "drained": {"$ref": "#/$defs/Drained"},
+            "kind": {"const": "exact"},
+            "cases": {
+              "type": "array",
+              "items": {"anyOf": [{"$ref": "#/$defs/ReplayCaseExact"}, {"$ref": "#/$defs/ReplayFailedCaseExact"}]}
+            }
+          },
+          "required": ["name", "state", "drained", "kind", "cases"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "drained": {"$ref": "#/$defs/Drained"},
+            "kind": {"const": "drawn"},
+            "cases": {
+              "type": "array",
+              "items": {"anyOf": [{"$ref": "#/$defs/ReplayCaseDrawn"}, {"$ref": "#/$defs/ReplayFailedCaseDrawn"}]}
+            },
+            "seed": {"type": "integer"},
+            "iterations": {"type": "integer", "minimum": 0}
+          },
+          "required": ["name", "state", "drained", "kind", "cases", "seed", "iterations"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RangeRefusal": {
+      "type": "object",
+      "properties": {
+        "label": {"$ref": "#/$defs/Address"},
+        "reason": {"enum": ["amount", "capacity_sum"]},
+        "message": {"type": "string"},
+        "value": {"$ref": "#/$defs/Rational"},
+        "q": {"$ref": "#/$defs/PositiveAmount"},
+        "units": {"type": "integer", "minimum": 0}
+      },
+      "required": ["label", "reason", "message", "value", "q", "units"],
+      "additionalProperties": false
+    },
+    "ScaleProbe": {
+      "type": "object",
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "scale": {"$ref": "#/$defs/NonnegativeAmount"},
+        "outcome": {"enum": ["feasible", "infeasible", "below_resolution", "range", "failed"]},
+        "totals": {"anyOf": [{"$ref": "#/$defs/PlacementTotals"}, {"type": "null"}]},
+        "range_refusal": {"anyOf": [{"$ref": "#/$defs/RangeRefusal"}, {"type": "null"}]},
+        "failure": {"anyOf": [{"$ref": "#/$defs/Failure"}, {"type": "null"}]}
+      },
+      "required": ["index", "scale", "outcome", "totals", "range_refusal", "failure"],
+      "additionalProperties": false
+    },
+    "DelayViolation": {
+      "type": "object",
+      "properties": {
+        "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+        "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+        "case": {"type": "integer", "minimum": 0},
+        "bound": {"const": "max_delay"},
+        "value": {"$ref": "#/$defs/Rational"},
+        "limit": {"$ref": "#/$defs/Rational"},
+        "demands": {"$ref": "#/$defs/Address"}
+      },
+      "required": ["state", "study", "case", "bound", "value", "limit"]
+    },
+    "Violation": {
+      "anyOf": [
+        {"$ref": "#/$defs/NonDelayViolation"},
+        {"allOf": [{"$ref": "#/$defs/DelayViolation"}], "unevaluatedProperties": false}
+      ]
+    },
+    "GateViolation": {
+      "anyOf": [
+        {"$ref": "#/$defs/NonDelayViolation"},
+        {
+          "allOf": [{"$ref": "#/$defs/DelayViolation"}, {"$ref": "#/$defs/DelayCounts"}],
+          "unevaluatedProperties": false
+        }
+      ]
+    },
+    "NonDelayViolation": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "case": {"type": "integer", "minimum": 0},
+            "bound": {"const": "max_loss"},
+            "value": {"$ref": "#/$defs/Rational"},
+            "limit": {"$ref": "#/$defs/Rational"},
+            "demands": {"$ref": "#/$defs/Address"}
+          },
+          "required": ["state", "study", "case", "bound", "value", "limit"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+            "case": {"type": "integer", "minimum": 0},
+            "bound": {"const": "max_utilization"},
+            "value": {"$ref": "#/$defs/Rational"},
+            "limit": {"$ref": "#/$defs/Rational"},
+            "edge": {"$ref": "#/$defs/DirectedLink"}
+          },
+          "required": ["state", "study", "case", "bound", "value", "limit", "edge"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "PlacementResult": {
+      "type": "object",
+      "properties": {
+        "time_unit": {"enum": ["s", "ms"]},
+        "delay_bounds": {"type": "array", "items": {"$ref": "#/$defs/DelayBound"}, "minItems": 1},
+        "delay_percentile": {"$ref": "#/$defs/PositiveAmount"},
+        "kind": {"const": "placement"},
+        "studies": {"type": "array", "items": {"$ref": "#/$defs/PlacementStudy"}},
+        "scale": {"$ref": "#/$defs/Rational"},
+        "accounting": {"type": "array", "items": {"$ref": "#/$defs/Account"}},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/Link"}},
+        "controller": {"type": "array", "items": {"$ref": "#/$defs/ControllerTable"}}
+      },
+      "required": ["kind", "studies", "scale", "accounting"],
+      "additionalProperties": false
+    },
+    "PlacementAnswer": {
+      "type": "object",
+      "properties": {
+        "question": {"$ref": "#/$defs/Address"},
+        "rate_unit": {"type": "string"},
+        "q": {"$ref": "#/$defs/PositiveAmount"},
+        "type": {"const": "placement"},
+        "solver": {"const": "netgraph"},
+        "result": {"$ref": "#/$defs/PlacementResult"},
+        "units_report": {
+          "anyOf": [
+            {"$ref": "#/$defs/UnitsReport"},
+            {"$ref": "#/$defs/ManualReplayUnits"},
+            {"$ref": "#/$defs/Unavailable"}
+          ]
+        },
+        "load_basis": {"const": "traffic"},
+        "verdict": {"enum": ["held", "violated"]},
+        "violations": {"type": "array", "items": {"$ref": "#/$defs/Violation"}}
+      },
+      "required": ["question", "rate_unit", "q", "type", "solver", "result", "units_report"],
+      "additionalProperties": false,
+      "dependentRequired": {"verdict": ["violations"], "violations": ["verdict"]}
+    },
+    "ReplayResult": {
+      "type": "object",
+      "properties": {
+        "time_unit": {"enum": ["s", "ms"]},
+        "delay_bounds": {"type": "array", "items": {"$ref": "#/$defs/DelayBound"}, "minItems": 1},
+        "delay_percentile": {"$ref": "#/$defs/PositiveAmount"},
+        "kind": {"const": "replay"},
+        "studies": {"type": "array", "items": {"$ref": "#/$defs/ReplayStudy"}},
+        "accounting": {"type": "array", "items": {"$ref": "#/$defs/Account"}},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/Link"}}
+      },
+      "required": ["kind", "studies", "accounting"],
+      "additionalProperties": false
+    },
+    "ReplayAnswer": {
+      "type": "object",
+      "properties": {
+        "question": {"$ref": "#/$defs/Address"},
+        "rate_unit": {"type": "string"},
+        "q": {"$ref": "#/$defs/PositiveAmount"},
+        "type": {"const": "placement"},
+        "solver": {"const": "netgraph"},
+        "result": {"$ref": "#/$defs/ReplayResult"},
+        "units_report": {
+          "anyOf": [
+            {"$ref": "#/$defs/UnitsReport"},
+            {"$ref": "#/$defs/ManualReplayUnits"},
+            {"$ref": "#/$defs/Unavailable"}
+          ]
+        },
+        "load_basis": {"const": "traffic"},
+        "verdict": {"enum": ["held", "violated"]},
+        "violations": {"type": "array", "items": {"$ref": "#/$defs/Violation"}}
+      },
+      "required": ["question", "rate_unit", "q", "type", "solver", "result", "units_report"],
+      "additionalProperties": false,
+      "dependentRequired": {"verdict": ["violations"], "violations": ["verdict"]}
+    },
+    "MaxFlowResult": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "max_flow"},
+        "studies": {"type": "array", "items": {"$ref": "#/$defs/CapacityStudy"}},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/Link"}}
+      },
+      "required": ["kind", "studies"],
+      "additionalProperties": false
+    },
+    "MaxFlowAnswer": {
+      "type": "object",
+      "properties": {
+        "question": {"$ref": "#/$defs/Address"},
+        "rate_unit": {"type": "string"},
+        "q": {"$ref": "#/$defs/PositiveAmount"},
+        "type": {"const": "max_flow"},
+        "solver": {"const": "netgraph"},
+        "result": {"$ref": "#/$defs/MaxFlowResult"},
+        "units_report": {
+          "anyOf": [
+            {"$ref": "#/$defs/UnitsReport"},
+            {"$ref": "#/$defs/ManualReplayUnits"},
+            {"$ref": "#/$defs/Unavailable"}
+          ]
+        },
+        "offer": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
+        "load_basis": {"const": "traffic"}
+      },
+      "required": ["question", "rate_unit", "q", "type", "solver", "result", "units_report", "offer"],
+      "additionalProperties": false
+    },
+    "MaxScaleResult": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "max_scale"},
+        "studies": {"type": "array", "items": {"$ref": "#/$defs/ScaleStudy"}},
+        "scale": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
+        "accounting": {"type": "array", "items": {"$ref": "#/$defs/Account"}},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/Link"}},
+        "controller": {"type": "array", "items": {"$ref": "#/$defs/ControllerTable"}}
+      },
+      "required": ["kind", "studies", "scale", "accounting"],
+      "additionalProperties": false
+    },
+    "MaxScaleAnswer": {
+      "type": "object",
+      "properties": {
+        "question": {"$ref": "#/$defs/Address"},
+        "rate_unit": {"type": "string"},
+        "q": {"$ref": "#/$defs/PositiveAmount"},
+        "type": {"const": "max_scale"},
+        "solver": {"const": "netgraph"},
+        "result": {"$ref": "#/$defs/MaxScaleResult"},
+        "units_report": {
+          "anyOf": [
+            {"$ref": "#/$defs/UnitsReport"},
+            {"$ref": "#/$defs/ManualReplayUnits"},
+            {"$ref": "#/$defs/Unavailable"}
+          ]
+        },
+        "load_basis": {"const": "traffic"}
+      },
+      "required": ["question", "rate_unit", "q", "type", "solver", "result", "units_report"],
+      "additionalProperties": false
+    },
+    "TimePeriod": {
+      "type": "array",
+      "prefixItems": [{"$ref": "#/$defs/Rational"}, {"$ref": "#/$defs/Rational"}],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "TimeLeaf": {
+      "type": "object",
+      "properties": {"demand": {"$ref": "#/$defs/Address"}, "expansion": {"type": "integer", "minimum": 0}},
+      "required": ["demand", "expansion"],
+      "additionalProperties": false
+    },
+    "Element": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {"node": {"$ref": "#/$defs/Address"}},
+          "required": ["node"],
+          "additionalProperties": false
+        },
+        {"$ref": "#/$defs/Link"},
+        {"$ref": "#/$defs/DirectedLink"},
+        {
+          "type": "object",
+          "properties": {"physical": {"$ref": "#/$defs/Address"}},
+          "required": ["physical"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"domain": {"$ref": "#/$defs/Address"}},
+          "required": ["domain"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "EventElement": {
+      "anyOf": [
+        {"$ref": "#/$defs/Element"},
+        {
+          "type": "object",
+          "properties": {"task": {"$ref": "#/$defs/Task"}},
+          "required": ["task"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TimeContext": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "object",
+          "properties": {"digest": {"$ref": "#/$defs/Digest"}, "document_digest": {"$ref": "#/$defs/Digest"}},
+          "required": ["digest", "document_digest"],
+          "additionalProperties": false
+        },
+        "question": {"$ref": "#/$defs/Address"},
+        "case": {"type": "integer", "minimum": 0},
+        "study": {"$ref": "#/$defs/Address"},
+        "occurrence": {"type": "integer", "minimum": 0},
+        "control": {"const": true},
+        "task": {"$ref": "#/$defs/Task"}
+      },
+      "required": ["model", "question", "case"],
+      "additionalProperties": false
+    },
+    "TimeCase": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "down": {"$ref": "#/$defs/Targets"},
+            "drop": {"$ref": "#/$defs/Targets"},
+            "circuits": {"type": "array", "items": {"$ref": "#/$defs/CircuitLoss"}},
+            "causes": {"type": "array", "items": {"$ref": "#/$defs/Cause"}},
+            "chance": {"$ref": "#/$defs/Rational"}
+          },
+          "required": ["down", "drop", "circuits", "causes", "chance"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "down": {"$ref": "#/$defs/Targets"},
+            "drop": {"$ref": "#/$defs/Targets"},
+            "circuits": {"type": "array", "items": {"$ref": "#/$defs/CircuitLoss"}},
+            "causes": {"type": "array", "items": {"$ref": "#/$defs/Cause"}},
+            "count": {"type": "integer", "minimum": 0}
+          },
+          "required": ["down", "drop", "circuits", "causes", "count"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TimeChange": {
+      "type": "object",
+      "properties": {
+        "down": {"$ref": "#/$defs/Targets"},
+        "drop": {"$ref": "#/$defs/Targets"},
+        "circuits": {"type": "array", "items": {"$ref": "#/$defs/CircuitLoss"}},
+        "drained": {"$ref": "#/$defs/TimeDrained"}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "TimeDiagnosticCase": {
+      "type": "object",
+      "properties": {
+        "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+        "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+        "case": {"type": "integer", "minimum": 0}
+      },
+      "required": ["state", "study", "case"],
+      "additionalProperties": false
+    },
+    "TimeDrained": {
+      "type": "object",
+      "properties": {
+        "soft": {"$ref": "#/$defs/Targets"},
+        "hard": {"$ref": "#/$defs/Targets"}
+      },
+      "additionalProperties": false
+    },
+    "GateCheck": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "question": {"$ref": "#/$defs/Address"},
+            "violations": {"type": "array", "items": {"$ref": "#/$defs/GateViolation"}, "minItems": 1}
+          },
+          "required": ["question", "violations"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "gate_refused"},
+            "question": {"$ref": "#/$defs/Address"},
+            "q": {"$ref": "#/$defs/PositiveAmount"},
+            "message": {"type": "string", "minLength": 1},
+            "cases": {"type": "array", "items": {"$ref": "#/$defs/TimeDiagnosticCase"}}
+          },
+          "required": ["kind", "question", "q", "message", "cases"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "gate_refused"},
+            "question": {"$ref": "#/$defs/Address"},
+            "message": {"type": "string", "minLength": 1},
+            "places": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {"anyOf": [{"type": "string"}, {"type": "integer", "minimum": 0}]},
+                "minItems": 1
+              }
+            }
+          },
+          "required": ["kind", "question", "message", "places"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TimeReason": {
+      "anyOf": [
+        {"type": "string"},
+        {
+          "type": "object",
+          "properties": {"kind": {"enum": ["limits", "windows"]}},
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "gate"},
+            "checks": {"type": "array", "items": {"$ref": "#/$defs/GateCheck"}, "minItems": 1}
+          },
+          "required": ["kind", "checks"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TimeMetadata": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": ["converged", "deadline_exceeded", "budget_exceeded", "incomplete_baseline", "gate_refused"]
+        },
+        "horizon": {"$ref": "#/$defs/Rational"},
+        "covered": {"$ref": "#/$defs/TimePeriod"},
+        "time_unit": {"enum": ["s", "ms"]},
+        "rate_unit": {"enum": ["kb/s", "Mb/s", "Gb/s", "Tb/s"]},
+        "precision": {"$ref": "#/$defs/PositiveAmount"},
+        "quiet_time": {"$ref": "#/$defs/Rational"},
+        "reason": {"$ref": "#/$defs/TimeReason"},
+        "requested_tables": {"type": "array", "items": {"$ref": "#/$defs/Rational"}}
+      },
+      "required": ["status", "horizon", "covered", "time_unit", "rate_unit", "precision", "quiet_time"],
+      "additionalProperties": false
+    },
+    "TimeLoss": {
+      "type": "object",
+      "properties": {
+        "period": {"$ref": "#/$defs/TimePeriod"},
+        "leaf": {"$ref": "#/$defs/TimeLeaf"},
+        "volume": {"$ref": "#/$defs/Rational"}
+      },
+      "required": ["period", "leaf", "volume"],
+      "additionalProperties": false
+    },
+    "TimeDowntime": {
+      "type": "object",
+      "properties": {
+        "period": {"$ref": "#/$defs/TimePeriod"},
+        "demand": {"$ref": "#/$defs/Address"},
+        "duration": {"$ref": "#/$defs/Rational"}
+      },
+      "required": ["period", "demand", "duration"],
+      "additionalProperties": false
+    },
+    "TimeDelivery": {
+      "type": "object",
+      "properties": {
+        "interval": {"$ref": "#/$defs/TimePeriod"},
+        "leaf": {"$ref": "#/$defs/TimeLeaf"},
+        "offered": {"$ref": "#/$defs/Rational"},
+        "delivered": {"$ref": "#/$defs/Rational"},
+        "excused": {"$ref": "#/$defs/Rational"},
+        "loss": {"type": "object", "additionalProperties": {"$ref": "#/$defs/Rational"}}
+      },
+      "required": ["interval", "leaf", "offered", "delivered", "excused", "loss"],
+      "additionalProperties": false
+    },
+    "TimePeak": {
+      "type": "object",
+      "properties": {
+        "utilization": {"$ref": "#/$defs/Rational"},
+        "start": {"$ref": "#/$defs/Rational"},
+        "directions": {"type": "array", "items": {"$ref": "#/$defs/DirectedLink"}}
+      },
+      "required": ["utilization", "start", "directions"],
+      "additionalProperties": false
+    },
+    "TimeConvergence": {
+      "type": "object",
+      "properties": {
+        "start": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
+        "last_fib_update": {"$ref": "#/$defs/Rational"},
+        "reason": {"$ref": "#/$defs/TimeReason"}
+      },
+      "required": ["start"],
+      "additionalProperties": false
+    },
+    "TimeEvent": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {"$ref": "#/$defs/EventElement"},
+            "kind": {"enum": ["outage_start", "outage_end"]},
+            "cause": {"$ref": "#/$defs/OutageCause"},
+            "change": {"$ref": "#/$defs/TimeChange"},
+            "batch": {"type": "integer", "minimum": 0},
+            "reason": {"$ref": "#/$defs/TimeReason"}
+          },
+          "required": ["instant", "position", "element", "kind", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {"$ref": "#/$defs/EventElement"},
+            "kind": {
+              "enum": [
+                "failed",
+                "repaired",
+                "mitigation_start",
+                "mitigation_end",
+                "task_start",
+                "task_end",
+                "task_wait",
+                "task_never_started",
+                "task_still_running",
+                "stop"
+              ]
+            },
+            "cause": {
+              "anyOf": [{"$ref": "#/$defs/Address"}, {"$ref": "#/$defs/Cause"}, {"$ref": "#/$defs/OutageCause"}]
+            },
+            "change": {"$ref": "#/$defs/TimeChange"},
+            "batch": {"type": "integer", "minimum": 0},
+            "reason": {"$ref": "#/$defs/TimeReason"}
+          },
+          "required": ["instant", "position", "element", "kind"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "OutageCause": {
+      "type": "object",
+      "properties": {"cause": {"$ref": "#/$defs/Cause"}, "interval": {"$ref": "#/$defs/TimePeriod"}},
+      "required": ["cause", "interval"],
+      "additionalProperties": false
+    },
+    "TimeCapture": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "status": {"const": "recorded"},
+            "table": {"$ref": "#/$defs/Address"}
+          },
+          "required": ["instant", "status", "table"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "status": {"enum": ["not_replayable", "not_captured"]},
+            "reason": {"$ref": "#/$defs/TimeReason"}
+          },
+          "required": ["instant", "status", "reason"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CaptureTarget": {
+      "anyOf": [
+        {"$ref": "#/$defs/Address"},
+        {
+          "type": "object",
+          "properties": {
+            "links": {"$ref": "#/$defs/Address"},
+            "from": {"$ref": "#/$defs/Address"},
+            "to": {"$ref": "#/$defs/Address"}
+          },
+          "required": ["links"],
+          "dependentRequired": {"to": ["from"]},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "links": {"$ref": "#/$defs/Address"},
+            "ends": {"type": "array", "items": {"$ref": "#/$defs/Address"}, "minItems": 2, "maxItems": 2}
+          },
+          "required": ["links", "ends"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"nodes": {"$ref": "#/$defs/Address"}},
+          "required": ["nodes"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CaptureCondition": {
+      "type": "object",
+      "properties": {
+        "down": {"type": "array", "items": {"$ref": "#/$defs/CaptureTarget"}},
+        "circuits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "link": {"anyOf": [{"$ref": "#/$defs/Address"}, {"$ref": "#/$defs/DirectedLink"}]},
+              "carriers": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+            },
+            "required": ["link", "carriers"],
+            "additionalProperties": false
+          }
+        },
+        "drain": {
+          "type": "object",
+          "properties": {
+            "soft": {"type": "array", "items": {"$ref": "#/$defs/CaptureTarget"}},
+            "hard": {"type": "array", "items": {"$ref": "#/$defs/CaptureTarget"}}
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "CaptureHop": {
+      "type": "object",
+      "properties": {
+        "link": {"$ref": "#/$defs/Address"},
+        "from": {"$ref": "#/$defs/Address"},
+        "to": {"$ref": "#/$defs/Address"},
+        "weight": {"type": "integer", "minimum": 0}
+      },
+      "required": ["link"],
+      "additionalProperties": false
+    },
+    "CaptureOffers": {
+      "type": "object",
+      "properties": {
+        "q": {"$ref": "#/$defs/PositiveAmount"},
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "demand": {"$ref": "#/$defs/Address"},
+              "expansion": {"type": "integer", "minimum": 0},
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {"node": {"$ref": "#/$defs/Address"}, "units": {"type": "integer", "minimum": 0}},
+                  "required": ["node", "units"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["demand", "expansion", "sources"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["q", "rows"],
+      "additionalProperties": false
+    },
+    "CaptureForwarding": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "node": {"$ref": "#/$defs/Address"},
+            "domain": {"$ref": "#/$defs/Address"},
+            "destination": {"$ref": "#/$defs/Address"},
+            "next_hops": {"type": "array", "items": {"$ref": "#/$defs/CaptureHop"}}
+          },
+          "required": ["node", "domain", "destination", "next_hops"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "node": {"$ref": "#/$defs/Address"},
+            "domain": {"$ref": "#/$defs/Address"},
+            "destination": {"$ref": "#/$defs/Address"},
+            "hand_to": {"$ref": "#/$defs/Address"}
+          },
+          "required": ["node", "domain", "destination", "hand_to"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "node": {"$ref": "#/$defs/Address"},
+            "domain": {"$ref": "#/$defs/Address"},
+            "destination": {"$ref": "#/$defs/Address"},
+            "action": {"enum": ["drop", "receive"]}
+          },
+          "required": ["node", "domain", "destination", "action"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "RecordedTable": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "object",
+          "properties": {"digest": {"$ref": "#/$defs/Digest"}, "producer": {"type": "string"}},
+          "required": ["digest"],
+          "additionalProperties": false
+        },
+        "forwarding": {"type": "array", "items": {"$ref": "#/$defs/CaptureForwarding"}},
+        "offers": {"$ref": "#/$defs/CaptureOffers"},
+        "case": {"$ref": "#/$defs/CaptureCondition"}
+      },
+      "required": ["model", "forwarding", "offers"],
+      "additionalProperties": false
+    },
+    "TimeRun": {
+      "type": "object",
+      "properties": {
+        "context": {"$ref": "#/$defs/TimeContext"},
+        "case": {"$ref": "#/$defs/TimeCase"},
+        "run": {"$ref": "#/$defs/TimeMetadata"},
+        "loss": {"type": "array", "items": {"$ref": "#/$defs/TimeLoss"}},
+        "downtime": {"type": "array", "items": {"$ref": "#/$defs/TimeDowntime"}},
+        "convergence": {"$ref": "#/$defs/TimeConvergence"},
+        "events": {"type": "array", "items": {"$ref": "#/$defs/TimeEvent"}},
+        "peak": {"$ref": "#/$defs/TimePeak"},
+        "delivery": {"type": "array", "items": {"$ref": "#/$defs/TimeDelivery"}},
+        "tables_at": {"type": "array", "items": {"$ref": "#/$defs/TimeCapture"}}
+      },
+      "required": ["context", "case", "run", "loss", "downtime", "convergence", "events"],
+      "additionalProperties": false
+    },
+    "TimeStudy": {
+      "type": "object",
+      "properties": {
+        "runs": {"type": "array", "items": {"$ref": "#/$defs/TimeRun"}},
+        "records": {"type": "object", "additionalProperties": {"$ref": "#/$defs/RecordedTable"}},
+        "seed": {"type": "integer", "minimum": 0},
+        "iterations": {"type": "integer", "minimum": 0}
+      },
+      "required": ["runs", "records"],
+      "dependentRequired": {"seed": ["iterations"], "iterations": ["seed"]},
+      "additionalProperties": false
+    },
+    "TimeResult": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "loss_over_time"},
+        "studies": {"type": "array", "items": {"$ref": "#/$defs/TimeStudy"}}
+      },
+      "required": ["kind", "studies"],
+      "additionalProperties": false
+    },
+    "TimeAnswer": {
+      "type": "object",
+      "properties": {
+        "question": {"$ref": "#/$defs/Address"},
+        "rate_unit": {"type": "string"},
+        "q": {"$ref": "#/$defs/PositiveAmount"},
+        "type": {"const": "loss_over_time"},
+        "solver": {"const": "netlab-sim"},
+        "result": {"$ref": "#/$defs/TimeResult"}
+      },
+      "required": ["question", "rate_unit", "q", "type", "solver", "result"],
+      "additionalProperties": false
+    },
+    "Answer": {
+      "anyOf": [
+        {"$ref": "#/$defs/PlacementAnswer"},
+        {"$ref": "#/$defs/ReplayAnswer"},
+        {"$ref": "#/$defs/MaxFlowAnswer"},
+        {"$ref": "#/$defs/MaxScaleAnswer"},
+        {"$ref": "#/$defs/TimeAnswer"}
+      ]
+    },
+    "Versions": {
+      "type": "object",
+      "properties": {
+        "netlab-model": {"$ref": "#/$defs/Address"},
+        "ngraph": {"$ref": "#/$defs/Address"},
+        "netgraph-core": {"$ref": "#/$defs/Address"},
+        "netlab-sim": {"$ref": "#/$defs/Address"}
+      },
+      "required": ["netlab-model"],
+      "additionalProperties": false
+    },
+    "Provenance": {
+      "type": "object",
+      "properties": {"view_digest": {"$ref": "#/$defs/Digest"}, "versions": {"$ref": "#/$defs/Versions"}},
+      "required": ["view_digest", "versions"],
+      "additionalProperties": false
+    }
+  }
+}

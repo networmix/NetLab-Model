@@ -1,0 +1,6 @@
+# STATEMENT: ladder-3/rung-4/questions.yaml; `outputs` a map of flags, the language's own `forwarding: true` (the tables as
+# a result); shortest paths with equal splits, NetGraph's preset.
+questions:
+  configured: {type: placement, demands: base}       # forwarding as configured: unwritten
+  bare:       {type: placement, demands: base}
+  bare-no-loss: {type: placement, demands: base, failures: [any-link, any-site], max_loss: 0}

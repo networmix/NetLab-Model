@@ -1,0 +1,10 @@
+# STATEMENT: the exact chance of a weighted pick of 2 of 3 (section 6): the sum over the orders that give the set
+# (invented weights 1, 2, 3).
+network:
+  nodes: {P: {}, Q: {}}
+  links:
+    a: {ends: [P, Q], attrs.w: 1, capacity: 10}
+    b: {ends: [P, Q], attrs.w: 2, capacity: 10}
+    c: {ends: [P, Q], attrs.w: 3, capacity: 10}
+failures:
+  two-by-w: {links: [a, b, c], any: 2, weight_by: attrs.w}

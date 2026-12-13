@@ -1,0 +1,10 @@
+# STATEMENT: a field that takes one element, written as a selection (sentence 7): an end of a physical element names one
+# place (invented).
+physical:
+  site:
+    physical:
+      room: {count: 2}
+      'room[1]': {attrs.side: east}
+      'room[2]': {attrs.side: west}
+  J: {}
+  seg: {ends: [{physical: '**', match: {attrs.side: east}}, J]}

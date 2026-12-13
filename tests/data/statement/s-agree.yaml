@@ -1,0 +1,6 @@
+# STATEMENT: a variable at both ends of a link record makes a link where its values agree and no pair where they differ
+# (section 2; invented): a has 3 members, b has 2.
+network:
+  nodes: {a: {count: 3}, b: {count: 2}}
+  links:
+    ab: {ends: ['a[$k]', 'b[$k]'], capacity: 10}

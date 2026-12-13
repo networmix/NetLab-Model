@@ -1,0 +1,5 @@
+# STATEMENT: a class stated in two files (section 6): this file writes its demands (invented).
+network:
+  nodes: {X: {}, Y: {}}
+demands:
+  gold: {demands: {d1: {source: X, destination: Y, rate: 10}, d2: {source: Y, destination: X, rate: 5}}}

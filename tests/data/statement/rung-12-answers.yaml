@@ -1,0 +1,5 @@
+# STATEMENT: ladder-3/rung-12/answers.yaml; a result names its question and the digest of the facts it read. Which
+# alternative files were loaded is in the digest: no file says which alternative it is (the owner).
+results:
+  fit-parity-transit: {}
+  fit-quarters-alone: {}

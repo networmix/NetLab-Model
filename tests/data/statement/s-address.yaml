@@ -1,0 +1,22 @@
+# STATEMENT: an address is read from the holder, `/` for the root (sentence 10; invented): a rail names its sibling
+# route; the route names the root's places and fibre with `/`; a rule, a domain and a node's place read from the root.
+network:
+  nodes:
+    N: {location: A}
+    S: {nodes: {a: {}, b: {}}, links: {ab: {ends: [a, b], capacity: 10}}}
+    T: {}
+physical:
+  A: {}
+  B: {}
+  trunk:   {ends: [A, B]}
+  route-l: {ends: [A, B], segments: [trunk]}
+  path:
+    count: 2
+    ends: [A, B]
+    physical:
+      route-1: {ends: [/A, /B], segments: [/trunk]}
+      rail:    {count: 2, segments: [route-1]}
+domains:
+  rails-2: {physical: 'path[2]/rail', failure: {}}
+rules:
+  - {physical: 'path[1]/rail', set: {attrs.owner: x}}

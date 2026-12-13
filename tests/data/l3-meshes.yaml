@@ -1,0 +1,21 @@
+network:
+  nodes: {DC1: {}, M: {}, DC2: {}}
+  links:
+    direct: {ends: [DC1, DC2], capacity: 400, metric: 10}
+    up: {ends: [DC1, M], capacity: 400, metric: 10}
+    down: {ends: [M, DC2], capacity: 400, metric: 10}
+demands:
+  web: {source: DC1, destination: DC2, rate: 300, priority: 0}
+  search: {source: DC1, destination: DC2, rate: 200, priority: 1}
+  backup: {source: DC1, destination: DC2, rate: 500, priority: 2, attrs: {class: bulk}}
+  logs: {source: DC1, destination: DC2, rate: 100, priority: 3}
+domains:
+  backbone:
+    nodes: '**'
+    forwarding: {routing: shortest_paths}
+    meshes:
+      gold: {demands: {match: {priority: 0}}, count: 16, routing: centralized_te}
+      silver: {demands: {match: {priority: 1}}, count: 16, routing: centralized_te}
+      bronze: {demands: {match: {attrs.class: bulk}}, count: {up_to: 8}, routing: centralized_te}
+questions:
+  fit: {type: placement, demands: '**'}

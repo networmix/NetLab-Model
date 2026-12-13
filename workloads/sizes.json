@@ -1,0 +1,5 @@
+{
+  "small":  {"pods": 10,  "racks": 96,  "aggs": 4, "spines": 58,  "copies": 2, "leaves": 1058,   "nodes": 1069,   "up": 7680,   "fabric": 2320,   "wires": 10000,   "fragmented_link_records": 960},
+  "medium": {"pods": 25,  "racks": 396, "aggs": 4, "spines": 208, "copies": 2, "leaves": 10208,  "nodes": 10234,  "up": 79200,  "fabric": 20800,  "wires": 100000,  "fragmented_link_records": 9900},
+  "large":  {"pods": 250, "racks": 396, "aggs": 4, "spines": 208, "copies": 2, "leaves": 100208, "nodes": 100459, "up": 792000, "fabric": 208000, "wires": 1000000, "fragmented_link_records": 99000}
+}

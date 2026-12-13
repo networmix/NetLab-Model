@@ -1,0 +1,13 @@
+# STATEMENT: an explicit model under `forwarding` (section 6): NetGraph's `routing` and `admission`, its route defined
+# here and resolved in this model (invented).
+network:
+  nodes: {A: {}, T: {}}
+  links: {at: {ends: [A, T], capacity: 10}}
+domains:
+  net:
+    nodes: '**'
+    forwarding:
+      routing: pinned
+      routes: {r: {nodes: [A, T]}}
+demands:
+  d: {source: A, destination: T, rate: 1}

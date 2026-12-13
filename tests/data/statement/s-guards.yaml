@@ -1,0 +1,14 @@
+# STATEMENT: added to statement/s-depth.yaml (invented): a path from DC2 to PoP2 whose one route passes the place PoP1,
+# and "PoP1 failed" said both ways: the node, and the place of the same name; the place DC3 failed.
+physical:
+  seg-dc2-pop1:  {attrs.kind: segment, ends: [DC2, PoP1], length: 60}
+  seg-pop1-pop2: {attrs.kind: segment, ends: [PoP1, PoP2], length: 50}
+  path-d:        {attrs.kind: path, ends: [DC2, PoP2], physical: {route: {attrs.kind: route, segments: [/seg-dc2-pop1, /seg-pop1-pop2]}}}
+rules:
+  - {links: dc2-pop2, set: {via: path-d/route}}
+demands:
+  base: {demands: {dc2-pop2: {source: DC2, destination: PoP2, rate: 100}}}
+failures:
+  pop1-node:  {nodes: PoP1}
+  pop1-place: {physical: PoP1}
+  dc3-place:  {physical: DC3}

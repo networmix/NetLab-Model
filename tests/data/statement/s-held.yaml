@@ -1,0 +1,12 @@
+
+# record's lone variable stays its own number: path 2's rail runs over trunk 2; its fibres 1 and 2 over strands 1, 2.
+physical:
+  A:      {}
+  B:      {}
+  trunk:  {count: 2, ends: [A, B]}
+  strand: {count: 2, ends: [A, B]}
+  path:   {count: 2, ends: [A, B]}
+  'path[$p]':
+    physical:
+      rail:  {segments: ['/trunk[$p]']}
+      fibre: {expand: {vars: [{j: [1, 2]}]}, segments: ['/strand[$j]']}

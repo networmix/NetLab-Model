@@ -1,0 +1,13 @@
+# STATEMENT: NetGraph's routing and analysis words where the table of section 6 puts them, and nowhere else (invented;
+# the reader takes them, it runs none).
+network:
+  nodes: {A: {}, T: {}}
+  links: {at: {ends: [A, T], capacity: 10}}
+demands:
+  d: {source: A, destination: T, rate: 1}
+  e: {source: A, destination: T, rate: 1}
+questions:
+  cap:   {type: max_flow, source: A, destination: T}
+  fit:   {type: placement, demands: [d, e]}
+  msd:   {type: max_scale, demands: d}
+domains: {net: {nodes: '**', forwarding: {routing: pinned, routes: {r: {nodes: [A, T]}}}}}

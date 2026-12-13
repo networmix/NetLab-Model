@@ -1,0 +1,51 @@
+# STATEMENT: a crossing read from membership (section 6; the experiment's x-uv.yaml without its map, invented): u and v,
+# one wire uv of 3, red names u, blue names v and w; vw, blue's at both ends, is unused; 4 offered at q = 1.
+units: {resolution: 1}
+network:
+  nodes: {u: {}, v: {}, w: {}}
+  links:
+    uv: {ends: [u, v], capacity: 3}
+    vw: {ends: [v, w], capacity: 3}
+domains:
+  red:  {nodes: [u], transit: false, forwarding: {routing: shortest_paths}}
+  blue: {nodes: [v, w], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  four: {source: u, destination: v, rate: 4}
+results:
+  cross:
+    model:
+      digest: sha256:cbe50a825e8a9157b35e182ffb1962f6b6b02590d2a90066773427065f05484a
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: u
+      domain: red
+      destination: v
+      next_hops:
+      - link: uv
+    - node: v
+      domain: blue
+      destination: v
+      action: receive
+  cut:
+    model:
+      digest: sha256:cbe50a825e8a9157b35e182ffb1962f6b6b02590d2a90066773427065f05484a
+      producer: local fixture
+    case:
+      down:
+      - uv
+    forwarding:
+    - node: u
+      domain: red
+      destination: v
+      next_hops:
+      - link: uv
+    - node: v
+      domain: blue
+      destination: v
+      action: receive
+questions:
+  lossless: {type: placement, demands: four, forwarding: {table: cross}}
+  lossy:    {type: placement, demands: four, forwarding: {table: cross}}
+  cut:      {type: placement, demands: four, forwarding: {table: cut}}

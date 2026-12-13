@@ -1,0 +1,44 @@
+# STATEMENT: twelve parallel wires (section 6; invented): a counted record of 12 joining s and t, its member 11 of no
+# capacity; 3 units at q = 1 go to members 1 to 3 by the members' numbers.
+units: {resolution: 1}
+network:
+  nodes: {s: {}, t: {}}
+  links:
+    bundle:          {count: 12, ends: [s, t]}
+    'bundle[1..10]': {capacity: 9}
+    'bundle[11]':    {capacity: 0}
+    'bundle[12]':    {capacity: 9}
+domains:
+  one: {nodes: [s, t], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  three: {source: s, destination: t, rate: 3}
+results:
+  all:
+    model:
+      digest: sha256:1edccd90e7f627b42350e809652ab82237312f7e8d7dbab79925778d135110ac
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: one
+      destination: t
+      next_hops:
+      - link: bundle[1]
+      - link: bundle[2]
+      - link: bundle[3]
+      - link: bundle[4]
+      - link: bundle[5]
+      - link: bundle[6]
+      - link: bundle[7]
+      - link: bundle[8]
+      - link: bundle[9]
+      - link: bundle[10]
+      - link: bundle[11]
+      - link: bundle[12]
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+questions:
+  lossless: {type: placement, demands: three, forwarding: {table: all}}

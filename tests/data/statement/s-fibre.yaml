@@ -1,0 +1,14 @@
+# STATEMENT: a physical element's `hardware`, priced by its length (section 7; invented): seg and other, each named by
+# two routes, priced once; a counted pair, each member once; loose has no length.
+components:
+  Fiber: {attrs.kind: fiber, capex_per_length: 20}
+physical:
+  A: {}
+  B: {}
+  J: {}
+  seg:   {ends: [A, J], length: 10, hardware: {component: Fiber}}
+  other: {ends: [J, B], length: 10, hardware: {component: Fiber}}
+  r1:    {ends: [A, B], segments: [seg, other]}
+  r2:    {ends: [A, B], segments: [seg, other]}
+  pair:  {count: 2, ends: [A, B], length: 5, hardware: {component: Fiber}}
+  loose: {ends: [A, B], hardware: {component: Fiber}}

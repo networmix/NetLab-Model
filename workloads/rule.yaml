@@ -1,0 +1,6 @@
+rules:
+  - links: 'fab/**'
+    match:
+      attrs.kind: edge
+      ends: ['fab/pod/rack[position 1 in cycles of 2]', fab/pod/agg]
+    set: {metric: 7}

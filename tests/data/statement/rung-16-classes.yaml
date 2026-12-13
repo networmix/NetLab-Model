@@ -1,0 +1,17 @@
+# STATEMENT: uniform/ladder/rung-16-classes.yaml; a set holds its demands under `demands`; a rule naming a set sets the set's
+# own `priority`, which its demands take (sentence 5); `mode` on each demand, its ends naming several leaves.
+demands:
+  gold:   {demands: {dc1-dc3: {source: 'DC1/bldg/pod', destination: DC3, rate: 20, mode: pairwise}, dc2-dc3: {source: 'DC2/hall/rack', destination: DC3, rate: 10, mode: pairwise}}}
+  silver: {demands: {dc1-dc2: {source: 'DC1/bldg/pod', destination: 'DC2/hall/rack', rate: 60, mode: pairwise}}}
+rules:                                                     # priority: lower is kept first; unwritten 0 (NetGraph's)
+  - {demands: gold, set: {priority: 0}}                    # stated for all three: one without is refused
+  - {demands: silver, set: {priority: 1}}                  # the set's own; its demands take it
+  - {demands: base, set: {priority: 2}}
+failures:
+  any-two-fiber-paths: {physical: '**', match: {attrs.kind: fiber_path}, any: 2}   # the one writing
+questions:
+  fit-classes: {type: placement, demands: [gold, silver, base]}   # the three at once
+  gold-two-paths:  {type: placement, demands: [gold, silver, base], failures: [any-two-fiber-paths], max_loss: {gold: 0}}
+  silver-one-path: {type: placement, demands: [gold, silver, base], failures: [any-fiber-path], max_loss: {silver: 0}}
+  base-healthy:    {type: placement, demands: [gold, silver, base], max_loss: {base: 0}}
+  all-fill:        {type: placement, demands: [gold, silver, base], max_utilization: 0.95}                   # every class together

@@ -1,0 +1,11 @@
+network:
+  nodes: {A: {}, B: {}, C: {}}
+  links:
+    ab-small: {ends: [A, B], capacity: 4}
+    ab-large: {ends: [A, B], capacity: 6}
+    bc: {ends: [B, C], capacity: 8}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+demands:
+  ac: {source: A, destination: C, rate: 9}
+questions:
+  fit: {type: placement, demands: ac}

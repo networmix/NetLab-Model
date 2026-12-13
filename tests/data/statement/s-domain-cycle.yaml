@@ -1,0 +1,10 @@
+# STATEMENT: domains that hold or name one another (section 5; invented): with no cycle the containment reads; a cycle
+# is refused, naming it.
+network:
+  nodes: {A: {}, B: {}, C: {}}
+domains:
+  feed:       {count: 2, failure: {}}
+  'feed[1]':  {nodes: A}
+  'feed[2]':  {nodes: B}
+  substation: {domains: [feed], failure: {}}
+  grid:       {failure: {}, domains: {region: {domains: [/substation], nodes: C, failure: {}}}}

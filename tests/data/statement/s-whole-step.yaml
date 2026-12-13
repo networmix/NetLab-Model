@@ -1,0 +1,18 @@
+
+# four nodes beside the indexed family of s-expand.yaml; a rack's own tors; the root after `/` (invented).
+network:
+  nodes:
+    n1: {}
+    n2: {}
+    m1: {}
+    m2: {}
+    fab: {}
+    r1: {nodes: {tor: {nodes: {a: {}, b: {}}}}}
+    r2: {nodes: {tor: {nodes: {a: {}, b: {}}}}}
+    north: {nodes: {plane: {count: 2, nodes: {dev: {}}}}}
+    south: {nodes: {plane: {count: 2, nodes: {dev: {}}}}}
+    core: {}
+  links:
+    leg:    {expand: {vars: [{s: [n1, n2]}, {t: [m1, m2]}], mode: zip}, ends: ['$s', '$t'], capacity: 10}
+    uplink: {expand: {vars: [{r: [r1, r2]}]}, ends: ['$r/tor/*', fab], capacity: 10}
+    trunk:  {expand: {vars: [{s: [north, south]}]}, ends: ['/$s/plane[2]/dev', core], capacity: 10}

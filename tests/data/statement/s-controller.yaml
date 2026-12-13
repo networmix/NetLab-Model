@@ -1,0 +1,21 @@
+# STATEMENT: the controller's two populations, two ordinary domains it names; `outputs`, a map of flags (section 6; the
+# reader takes them, it runs none; invented).
+network:
+  nodes: {S: {}, A1: {}, A2: {}, A3: {}, A4: {}, T: {}}
+domains:
+  inside: {nodes: [A1, A2, A3, A4]}
+  border:
+    nodes: [S, T]
+    forwarding:
+      routing: wcmp_controller
+      scope: group
+      igp_domain: {nodes: [A1, A2, A3, A4]}
+      bgp_edge: {nodes: [S, T]}
+demands:
+  r30:
+    source: S
+    destination: T
+    rate: 300
+questions:
+  fit:  {type: placement, demands: r30}
+  flow: {type: max_flow, source: S, destination: T}

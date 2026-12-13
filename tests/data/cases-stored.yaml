@@ -1,0 +1,491 @@
+cases:
+- id: A01-a-model-reloads-equal
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored: {}
+- id: A01-twin-a-broadcast-array-stays-broadcast
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network:
+      nodes:
+        fab:
+          nodes:
+            spine: {count: 58}
+            pod:
+              count: 10
+              nodes: {rack: {count: 96}, agg: {count: 4}}
+              links:
+                up: {count: 2, ends: [rack, agg], capacity: 100, attrs: {kind: edge}}
+          links:
+            fabric: {ends: [pod/agg, spine], capacity: 400}
+    demands:
+      cross: {source: 'fab/pod[1]/rack[1]', destination: 'fab/pod[10]/agg[1]', rate: 1}
+    questions:
+      fit: {type: placement, demands: cross}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      broadcast: kept
+- id: A02-another-format-version
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        manifest:
+          format: 2
+      refused:
+      - manifest.json
+      - format
+- id: A03-another-module-version
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        manifest:
+          module: 0.0.0
+      refused:
+      - manifest.json
+      - module
+- id: A04-another-registry
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        manifest:
+          registry: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      refused:
+      - manifest.json
+      - registry
+- id: A05-another-schema
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        manifest:
+          schema: sha256:0000000000000000000000000000000000000000000000000000000000000000
+      refused:
+      - manifest.json
+      - schema
+- id: A06-a-missing-member
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        drop: <first array>
+      refused:
+      - <member>
+- id: A07-an-extra-member
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        add: extra.bin
+      refused:
+      - extra.bin
+- id: A08-a-checksum-that-differs
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        flip: <first array>
+      refused:
+      - <member>
+- id: A09-a-shape-that-does-not-match
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        reshape: <first array>
+      refused:
+      - <member>
+- id: A10-an-object-array
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        object_dtype: <first array>
+      refused:
+      - <member>
+- id: A11-a-relation-offset-not-starting-at-0
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        object:
+          class: Relation
+          field: offsets
+          first: 1
+      refused:
+      - objects.json
+      - <altered>
+      - offsets
+- id: A12-a-reference-out-of-range
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        object:
+          class: ReferenceColumn
+          field: targets
+          first: 999999
+      refused:
+      - objects.json
+      - <altered>
+      - targets
+- id: A13-a-class-not-in-the-schema
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      alter:
+        object:
+          class: Units
+          rename: NoSuchClass
+      refused:
+      - objects.json
+      - <altered>
+- id: A14-a-load-parses-no-text
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      parse: forbidden
+- id: A15-a-failed-save-keeps-the-earlier-file
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 10}}}
+    demands: {d: {source: s, destination: t, rate: 4}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - stored:
+      save_fails: rename
+- id: C01-a-course-swapped-one-digest-two-cuts
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network:
+      nodes: {a: {location: A}, b: {location: B}}
+      links:
+        p: {ends: [a, b], capacity: 10, via: U}
+        q: {ends: [a, b], capacity: 10, via: V}
+    physical:
+      A: {}
+      B: {}
+      X: {ends: [A, B], length: 1}
+      Y: {ends: [A, B], length: 1}
+      U: {ends: [A, B], segments: [X]}
+      V: {ends: [A, B], segments: [Y]}
+    failures:
+      cut-x: {physical: X}
+    demands:
+      d: {source: a, destination: b, rate: 1}
+    questions:
+      q-cut: {type: placement, demands: d, failures: [cut-x]}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - ask:
+      question: q-cut
+      request:
+        studies:
+        - name: cut-x
+          cases:
+          - nodes: []
+            links: []
+          - nodes: []
+            links:
+            - p
+  - digest:
+      texts:
+      - |
+        network:
+          nodes: {a: {location: A}, b: {location: B}}
+          links:
+            p: {ends: [a, b], capacity: 10, via: U}
+            q: {ends: [a, b], capacity: 10, via: V}
+        physical:
+          A: {}
+          B: {}
+          X: {ends: [A, B], length: 1}
+          Y: {ends: [A, B], length: 1}
+          U: {ends: [A, B], segments: [Y]}
+          V: {ends: [A, B], segments: [X]}
+        failures:
+          cut-x: {physical: X}
+        demands:
+          d: {source: a, destination: b, rate: 1}
+        questions:
+          q-cut: {type: placement, demands: d, failures: [cut-x]}
+        domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+      equal: true
+  - stored:
+      then:
+      - ask:
+          question: q-cut
+          request:
+            studies:
+            - name: cut-x
+              cases:
+              - nodes: []
+                links: []
+              - nodes: []
+                links:
+                - p
+- id: C01-twin-the-swapped-course-cuts-the-other
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network:
+      nodes: {a: {location: A}, b: {location: B}}
+      links:
+        p: {ends: [a, b], capacity: 10, via: U}
+        q: {ends: [a, b], capacity: 10, via: V}
+    physical:
+      A: {}
+      B: {}
+      X: {ends: [A, B], length: 1}
+      Y: {ends: [A, B], length: 1}
+      U: {ends: [A, B], segments: [Y]}
+      V: {ends: [A, B], segments: [X]}
+    failures:
+      cut-x: {physical: X}
+    demands:
+      d: {source: a, destination: b, rate: 1}
+    questions:
+      q-cut: {type: placement, demands: d, failures: [cut-x]}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - ask:
+      question: q-cut
+      request:
+        studies:
+        - name: cut-x
+          cases:
+          - nodes: []
+            links: []
+          - nodes: []
+            links:
+            - q
+  - stored:
+      then:
+      - ask:
+          question: q-cut
+          request:
+            studies:
+            - name: cut-x
+              cases:
+              - nodes: []
+                links: []
+              - nodes: []
+                links:
+                - q
+- id: C03-a-tag-moving-a-domain-member-changes-the-digest
+  use: ordinary
+  rules: []
+  docs:
+  - |
+    network: {nodes: {a: {attrs.r: x}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 1}, bc: {ends: [b, c], capacity: 1}}}
+    domains: {one: {nodes: {nodes: '*', match: {attrs.r: x}}, transit: false}}
+  expect:
+  - read: ok
+  - stored:
+      then:
+      - digest:
+          texts:
+          - |
+            network: {nodes: {a: {}, b: {attrs.r: x}, c: {}}, links: {ab: {ends: [a, b], capacity: 1}, bc: {ends: [b, c], capacity: 1}}}
+            domains: {one: {nodes: {nodes: '*', match: {attrs.r: x}}, transit: false}}
+          equal: false
+      - digest:
+          texts:
+          - |
+            network: {nodes: {a: {attrs.r: x}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 1}, bc: {ends: [b, c], capacity: 1}}}
+            domains: {one: {nodes: {nodes: '*', match: {attrs.r: x}}, transit: false}}
+          equal: true
+- id: C04-a-model-with-equipment-reloads-equal
+  use: ordinary
+  rules: []
+  docs:
+  - |-
+    components: {Box: {capex: 1000}, O: {capex: 10}}
+    network:
+      nodes: {A: {hardware: {component: Box, default_optic: O}}, B: {hardware: {component: Box}}}
+      links: {ab: {ends: [A, B], capacity: 10, hardware: {B: {component: O, count: 2}}}}
+  expect:
+  - read: ok
+  - stored:
+      then:
+      - digest:
+          texts:
+          - |-
+            components: {Box: {capex: 1000}, O: {capex: 10}}
+            network:
+              nodes: {A: {hardware: {component: Box, default_optic: O}}, B: {hardware: {component: Box}}}
+              links: {ab: {ends: [A, B], capacity: 10, hardware: {B: {component: O, count: 2}}}}
+          equal: true
+- id: O01-a-point-upgrade-differs-at-its-member-only
+  use: ordinary
+  rules: []
+  docs:
+  - |-
+    components: {X: {}, Y: {}}
+    network: {nodes: {leaf: {count: 4, hardware: {component: X}}, 'leaf[3]': {hardware: {component: Y}}}}
+  expect:
+  - cell: {table: nodes, address: 'leaf[3]', column: hardware.component, value: Y, place: '1:network/nodes/leaf[3]/hardware/component'}
+  - cell: {table: nodes, address: 'leaf[1]', column: hardware.component, value: X, place: '1:network/nodes/leaf/hardware/component'}
+  - cell: {table: nodes, address: 'leaf[2]', column: hardware.component, value: X}
+  - cell: {table: nodes, address: 'leaf[4]', column: hardware.component, value: X}
+  - eq:
+      texts:
+      - |-
+        components: {X: {}, Y: {}}
+        network: {nodes: {leaf: {count: 4, hardware: {component: X}}}}
+      equal: false
+  - digest:
+      texts:
+      - |-
+        components: {X: {}, Y: {}}
+        network: {nodes: {leaf: {count: 4, hardware: {component: X}}}}
+      equal: false
+  - digest:
+      texts:
+      - |-
+        components: {X: {}, Y: {}}
+        network: {nodes: {leaf: {count: 4}, 'leaf[1..2]': {hardware: {component: X}}, 'leaf[3]': {hardware: {component: Y}}, 'leaf[4]': {hardware: {component: X}}}}
+      equal: true
+  - eq:
+      texts:
+      - |-
+        components: {X: {}, Y: {}}
+        network: {nodes: {leaf: {count: 4}, 'leaf[1..2]': {hardware: {component: X}}, 'leaf[3]': {hardware: {component: Y}}, 'leaf[4]': {hardware: {component: X}}}}
+      equal: false
+  - write: {reread: equal, at: {path: [network, nodes, 'leaf[3]', hardware, component], value: Y}}
+  - stored:
+      then:
+      - cell: {table: nodes, address: 'leaf[3]', column: hardware.component, value: Y}
+      - digest:
+          texts:
+          - |-
+            components: {X: {}, Y: {}}
+            network: {nodes: {leaf: {count: 4}, 'leaf[1..2]': {hardware: {component: X}}, 'leaf[3]': {hardware: {component: Y}}, 'leaf[4]': {hardware: {component: X}}}}
+          equal: true

@@ -1,0 +1,33 @@
+units: {resolution: 0.00000762939453125}
+network:
+  nodes: {N1: {}, N2: {}, N3: {}, N4: {}}
+  links:
+    N1-N2: {ends: [N1, N2], capacity: 2}
+    N1-N3: {ends: [N1, N3], capacity: 1}
+    N1-N4: {ends: [N1, N4], capacity: 2}
+    N2-N3: {ends: [N2, N3], capacity: 2}
+    N2-N4: {ends: [N2, N4], capacity: 1}
+    N3-N4: {ends: [N3, N4], capacity: 2}
+domains:
+  mesh: {nodes: '**', forwarding: {routing: shortest_paths}}
+demands:
+  baseline_traffic_matrix: {source: '**', destination: '**', rate: 12, mode: pairwise}
+failures:
+  single_link_failure: {links: '**', any: 1}
+questions:
+  msd_baseline: {type: max_scale, demands: baseline_traffic_matrix, resolution: 0.01}
+  tm_placement:
+    type: placement
+    demands: baseline_traffic_matrix
+    scale: msd_baseline
+    failures: [single_link_failure]
+    iterations: 1000
+    seed: 42
+  node_to_node_capacity_matrix:
+    type: max_flow
+    source: '**'
+    destination: '**'
+    mode: pairwise
+    failures: [single_link_failure]
+    iterations: 1000
+    seed: 42

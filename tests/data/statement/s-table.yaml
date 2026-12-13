@@ -1,0 +1,101 @@
+
+# border b in amber, b and t in blue; sb 10, the primary p 6, the backup qlink 4; one demand of 8 at q = 1. Each
+
+units: {resolution: 1}
+network:
+  nodes: {s: {}, b: {}, t: {}}
+  links:
+    sb:    {ends: [s, b], capacity: 10}
+    p:     {ends: [b, t], capacity: 6}
+    qlink: {ends: [b, t], capacity: 4}
+domains:
+  amber: {nodes: [s, b], links: [sb], transit: false, forwarding: {routing: shortest_paths}}
+  blue:  {nodes: [b, t], links: [p, qlink], transit: false, forwarding: {routing: shortest_paths}}
+failures:
+  p-cut: {links: p}
+demands:
+  traffic: {source: s, destination: t, rate: 8}
+results:
+  healthy:
+    model:
+      digest: sha256:100958f57595233db72bf04e2fd7dc744592db87728867c3f1e8d70216b7a299
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: amber
+      destination: t
+      next_hops:
+      - link: sb
+    - node: b
+      domain: amber
+      destination: t
+      hand_to: blue
+    - node: b
+      domain: blue
+      destination: t
+      next_hops:
+      - link: p
+    - node: t
+      domain: blue
+      destination: t
+      action: receive
+  cut:
+    model:
+      digest: sha256:100958f57595233db72bf04e2fd7dc744592db87728867c3f1e8d70216b7a299
+      producer: local fixture
+    case:
+      down:
+      - p
+    forwarding:
+    - node: s
+      domain: amber
+      destination: t
+      next_hops:
+      - link: sb
+    - node: b
+      domain: amber
+      destination: t
+      hand_to: blue
+    - node: b
+      domain: blue
+      destination: t
+      next_hops:
+      - link: qlink
+    - node: t
+      domain: blue
+      destination: t
+      action: receive
+  cut-drop:
+    model:
+      digest: sha256:100958f57595233db72bf04e2fd7dc744592db87728867c3f1e8d70216b7a299
+      producer: local fixture
+    case:
+      down:
+      - p
+    forwarding:
+    - node: s
+      domain: amber
+      destination: t
+      next_hops:
+      - link: sb
+    - node: b
+      domain: amber
+      destination: t
+      action: drop
+    - node: b
+      domain: blue
+      destination: t
+      next_hops:
+      - link: qlink
+    - node: t
+      domain: blue
+      destination: t
+      action: receive
+questions:
+  lossless:      {type: placement, demands: traffic, forwarding: {table: cut}}
+  lossy:         {type: placement, demands: traffic, forwarding: {table: cut}}
+  lossy-drop:    {type: placement, demands: traffic, forwarding: {table: cut-drop}}
+  study:         {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy, cut]}}
+  healthy-only:  {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy]}}

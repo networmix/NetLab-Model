@@ -1,0 +1,45 @@
+# STATEMENT: which spelling is ordered (section 6; invented): s splits 2 at q = 1 over its wires to x[2], whose branch
+
+
+units: {resolution: 1}
+network:
+  nodes: {s: {}, t: {}, x: {count: 2}, xZ: {}}
+  links:
+    sx: {ends: [s, 'x[2]'], capacity: 10}
+    xt: {ends: ['x[2]', t], capacity: 10}
+    sz: {ends: [s, xZ], capacity: 10}
+    zt: {ends: [xZ, t], capacity: 10}
+domains:
+  one: {nodes: [s, t, x, xZ], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  two: {source: s, destination: t, rate: 2}
+results:
+  split:
+    model:
+      digest: sha256:359356c2b997d3d074b41d1fbbda38f591a04352ece02fd65b1f7c22057c9ff5
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: one
+      destination: t
+      next_hops:
+      - link: sx
+      - link: sz
+    - node: x[2]
+      domain: one
+      destination: t
+      next_hops:
+      - link: xt
+    - node: xZ
+      domain: one
+      destination: t
+      action: drop
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+questions:
+  lossless: {type: placement, demands: two, forwarding: {table: split}}
+  lossy:    {type: placement, demands: two, forwarding: {table: split}}

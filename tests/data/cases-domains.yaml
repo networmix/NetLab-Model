@@ -1,0 +1,4392 @@
+cases:
+- id: A01-a-domain-naming-a-holder-contains-what-it-holds
+  use: ordinary
+  rules: [s1-109, s5-005, s5-010, s5-004]
+  docs:
+  - |-
+    network: {nodes: {DC1: {nodes: {pod: {count: 2}, door: {count: 2}}}, x: {}}}
+    domains: {d: {nodes: [DC1]}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: nodes
+      targets: [DC1]
+      state: stated
+  - relation:
+      table: domains
+      address: d
+      name: contains_nodes
+      targets: [DC1, 'DC1/door[1]', 'DC1/door[2]', 'DC1/pod[1]', 'DC1/pod[2]']
+      state: stated
+  - relation:
+      table: domains
+      address: d
+      name: contains_links
+      targets: []
+      state: absent
+  - relation:
+      table: domains
+      address: d
+      name: contains_domains
+      targets: []
+      state: absent
+- id: A01-twin-a-leaf-named-contains-itself-alone
+  use: ordinary
+  rules: [s5-004]
+  docs:
+  - |-
+    network: {nodes: {DC1: {nodes: {pod: {count: 2}, door: {count: 2}}}, x: {}}}
+    domains: {d: {nodes: ['DC1/pod[1]']}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: contains_nodes
+      targets: ['DC1/pod[1]']
+- id: A01-twin-the-holder-named-by-a-match
+  use: ordinary
+  rules: [s1-109, s5-005]
+  docs:
+  - |-
+    network: {nodes: {DC1: {attrs.site: true, nodes: {pod: {count: 2}, door: {count: 2}}}, x: {}}}
+    domains: {d: {nodes: {match: {attrs.site: true}}}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: nodes
+      targets: [DC1]
+  - relation:
+      table: domains
+      address: d
+      name: contains_nodes
+      targets: [DC1, 'DC1/door[1]', 'DC1/door[2]', 'DC1/pod[1]', 'DC1/pod[2]']
+- id: A02-a-named-node-contains-the-links-written-inside-it
+  use: ordinary
+  rules: [s5-005, s5-001]
+  docs:
+  - |-
+    network:
+      nodes:
+        S:
+          nodes: {a: {}, b: {}, T: {nodes: {c: {}, d: {}}, links: {cd: {capacity: 10, ends: [c, d]}}}}
+          links: {ab: {capacity: 10, ends: [a, b]}, h: {ends: [a, T], links: {p: {capacity: 10, ends: [a, T/c]}}}}
+        z: {}
+      links: {az: {capacity: 10, ends: [S/a, z]}}
+    domains: {d: {nodes: [S]}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: contains_nodes
+      targets: [S, S/T, S/T/c, S/T/d, S/a, S/b]
+  - relation:
+      table: domains
+      address: d
+      name: contains_links
+      targets: [S/T/cd, S/ab, S/h, S/h/p]
+- id: A02-twin-a-named-inner-node-takes-only-what-is-written-inside-it
+  use: ordinary
+  rules: [s5-004, s5-005]
+  docs:
+  - |-
+    network:
+      nodes:
+        S:
+          nodes: {a: {}, b: {}, T: {nodes: {c: {}, d: {}}, links: {cd: {capacity: 10, ends: [c, d]}}}}
+          links: {ab: {capacity: 10, ends: [a, b]}, h: {ends: [a, T], links: {p: {capacity: 10, ends: [a, T/c]}}}}
+        z: {}
+      links: {az: {capacity: 10, ends: [S/a, z]}}
+    domains: {d: {nodes: [S/T]}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: contains_nodes
+      targets: [S/T, S/T/c, S/T/d]
+  - relation:
+      table: domains
+      address: d
+      name: contains_links
+      targets: [S/T/cd]
+- id: A03-a-domain-naming-a-holder-link-contains-its-held-links
+  use: ordinary
+  rules: [s5-005, s1-109]
+  docs:
+  - |-
+    network:
+      nodes: {a: {}, b: {}, z: {}}
+      links:
+        h: {ends: [[a, b], z], links: {m: {ends: [a, z], links: {p: {capacity: 10, ends: [a, z]}}}}}
+        k: {capacity: 10, ends: [a, b]}
+    domains: {d: {links: [h]}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: links
+      targets:
+      - [h, a, z]
+      - [h, b, z]
+  - relation:
+      table: domains
+      address: d
+      name: contains_links
+      targets:
+      - [h, a, z]
+      - [h, b, z]
+      - [h/m, a, z]
+      - [h/m/p, a, z]
+  - relation:
+      table: domains
+      address: d
+      name: contains_nodes
+      targets: []
+      state: absent
+- id: A03-twin-one-link-of-the-holder-holds-nothing
+  use: ordinary
+  rules: [s5-005, s5-004]
+  docs:
+  - |-
+    network:
+      nodes: {a: {}, b: {}, z: {}}
+      links:
+        h: {ends: [[a, b], z], links: {m: {ends: [a, z], links: {p: {capacity: 10, ends: [a, z]}}}}}
+        k: {capacity: 10, ends: [a, b]}
+    domains: {d: {links: {links: h, match: {ends: [b, z]}}}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: links
+      targets:
+      - [h, b, z]
+  - relation:
+      table: domains
+      address: d
+      name: contains_links
+      targets:
+      - [h, b, z]
+- id: A03-twin-one-holder-row-and-the-held-link-on-it
+  use: ordinary
+  rules: [s5-005, s1-109]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], links: {x: {capacity: 10, ends: [a, z]}, y: {capacity: 10, ends: [b, z]}}}}}
+    domains: {d: {links: {links: h, match: {ends: [a, z]}}}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: links
+      targets:
+      - [h, a, z]
+  - relation:
+      table: domains
+      address: d
+      name: contains_links
+      targets:
+      - [h, a, z]
+      - [h/x, a, z]
+- id: A03-twin-the-held-links-ends-swapped
+  use: ordinary
+  rules: [s5-005, s1-109]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], links: {x: {capacity: 10, ends: [b, z]}, y: {capacity: 10, ends: [a, z]}}}}}
+    domains: {d: {links: {links: h, match: {ends: [a, z]}}}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: links
+      targets:
+      - [h, a, z]
+  - relation:
+      table: domains
+      address: d
+      name: contains_links
+      targets:
+      - [h, a, z]
+      - [h/y, a, z]
+- id: A04-a-domain-naming-a-domain-contains-its-members
+  use: ordinary
+  rules: [s5-001, s1-150, s5-006, s5-011, s5-007]
+  docs:
+  - |
+    network:
+      nodes:
+        site: {nodes: {edge: {}}}
+        PoP:  {}
+      links:
+        up: {ends: [site/edge, PoP], capacity: 10}
+    domains:
+      F: {nodes: PoP}
+      G: {domains: {F: {nodes: site/edge}}}
+      H: {domains: [F]}
+  expect:
+  - rows:
+      table: domains
+      addresses: [F, G, G/F, H]
+  - relation:
+      table: domains
+      address: H
+      name: domains
+      targets: [F]
+  - relation:
+      table: domains
+      address: G
+      name: domains
+      targets: []
+      state: absent
+  - relation:
+      table: domains
+      address: H
+      name: contains_nodes
+      targets: [PoP]
+  - relation:
+      table: domains
+      address: H
+      name: contains_domains
+      targets: [F]
+  - relation:
+      table: domains
+      address: G
+      name: contains_nodes
+      targets: [site/edge]
+  - relation:
+      table: domains
+      address: G
+      name: contains_domains
+      targets: [G/F]
+  - relation:
+      table: domains
+      address: G/F
+      name: contains_nodes
+      targets: [site/edge]
+  - relation:
+      table: domains
+      address: F
+      name: contains_nodes
+      targets: [PoP]
+- id: A04-twin-a-held-domain-named-by-another
+  use: ordinary
+  rules: [s5-008, s5-007]
+  docs:
+  - |-
+    network:
+      nodes:
+        site: {nodes: {edge: {}}}
+        PoP:  {}
+      links:
+        up: {ends: [site/edge, PoP], capacity: 10}
+    domains:
+      F: {nodes: PoP}
+      G: {domains: {F: {nodes: site/edge}}}
+      H: {domains: [F]}
+      K: {domains: [G/F]}
+  expect:
+  - relation:
+      table: domains
+      address: K
+      name: contains_nodes
+      targets: [site/edge]
+  - relation:
+      table: domains
+      address: K
+      name: contains_domains
+      targets: [G/F]
+  - relation:
+      table: domains
+      address: G
+      name: contains_nodes
+      targets: [site/edge]
+- id: A05-held-and-named-at-depth
+  use: ordinary
+  rules: [s5-007, s5-010, s5-006]
+  docs:
+  - |-
+    network:
+      nodes: {A: {}, B: {}, C: {}}
+    domains:
+      feed:       {count: 2, failure: {}}
+      'feed[1]':  {nodes: A}
+      'feed[2]':  {nodes: B}
+      substation: {domains: [feed], failure: {}}
+      grid:       {failure: {}, domains: {region: {domains: [/substation], nodes: C, failure: {}}}}
+  expect:
+  - relation:
+      table: domains
+      address: substation
+      name: contains_nodes
+      targets: [A, B]
+  - relation:
+      table: domains
+      address: substation
+      name: contains_domains
+      targets: ['feed[1]', 'feed[2]']
+  - relation:
+      table: domains
+      address: grid
+      name: contains_nodes
+      targets: [A, B, C]
+  - relation:
+      table: domains
+      address: grid
+      name: contains_domains
+      targets: ['feed[1]', 'feed[2]', grid/region, substation]
+  - relation:
+      table: domains
+      address: grid/region
+      name: contains_nodes
+      targets: [A, B, C]
+  - relation:
+      table: domains
+      address: grid/region
+      name: contains_domains
+      targets: ['feed[1]', 'feed[2]', substation]
+  - relation:
+      table: domains
+      address: feed[1]
+      name: contains_nodes
+      targets: [A]
+- id: A06-a-cycle-of-holding-and-naming-is-refused
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network:
+      nodes: {A: {}, B: {}, C: {}}
+    domains:
+      feed:       {count: 2, failure: {}}
+      'feed[1]':  {nodes: A}
+      'feed[2]':  {nodes: B}
+      substation: {domains: [feed, grid], failure: {}}
+      grid:       {failure: {}, domains: {region: {domains: [/substation], nodes: C, failure: {}}}}
+  expect:
+  - read:
+      refused:
+      - rule: cycle
+        at: ['1:domains/grid/domains/region', '1:domains/grid/domains/region/domains', '1:domains/substation/domains']
+        elements: [grid, grid/region, substation]
+- id: A06-twin-a-held-domain-naming-its-holder
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network:
+      nodes: {A: {}, B: {}, C: {}}
+    domains:
+      feed:       {count: 2, failure: {}}
+      'feed[1]':  {nodes: A}
+      'feed[2]':  {nodes: B}
+      substation: {domains: [feed], failure: {}}
+      grid:       {failure: {}, domains: {region: {domains: [/grid], nodes: C, failure: {}}}}
+  expect:
+  - read:
+      refused:
+      - rule: cycle
+        at: ['1:domains/grid/domains/region', '1:domains/grid/domains/region/domains']
+        elements: [grid, grid/region]
+- id: A06-twin-the-holder-named-from-the-holder-does-not-resolve
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network:
+      nodes: {A: {}, B: {}, C: {}}
+    domains:
+      feed:       {count: 2, failure: {}}
+      'feed[1]':  {nodes: A}
+      'feed[2]':  {nodes: B}
+      substation: {domains: [feed], failure: {}}
+      grid:       {failure: {}, domains: {region: {domains: [grid], nodes: C, failure: {}}}}
+  expect:
+  - read:
+      refused:
+      - rule: name-does-not-resolve
+        at: ['1:domains/grid/domains/region/domains/[0]']
+- id: A06-twin-a-domain-naming-itself
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network: {nodes: {x: {}}}
+    domains: {a: {domains: [a], nodes: [x]}}
+  expect:
+  - read:
+      refused:
+      - rule: cycle
+        at: ['1:domains/a/domains']
+        elements: [a]
+- id: A06-twin-a-cycle-closed-by-a-rules-contribution
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network: {nodes: {x: {}}}
+    domains: {a: {domains: [b]}, b: {nodes: [x]}}
+    rules: [{domains: b, set: {domains: [a]}}]
+  expect:
+  - read:
+      refused:
+      - rule: cycle
+        at: ['1:domains/a/domains', '1:rules/[0]']
+        elements: [a, b]
+- id: A06-twin-a-chain-of-naming-reads
+  use: ordinary
+  rules: [s5-007]
+  docs:
+  - |-
+    network: {nodes: {x: {}, y: {}}}
+    domains: {a: {domains: [b]}, b: {domains: [c], nodes: [y]}, c: {nodes: [x]}}
+  expect:
+  - relation:
+      table: domains
+      address: a
+      name: contains_nodes
+      targets: [x, y]
+  - relation:
+      table: domains
+      address: a
+      name: contains_domains
+      targets: [b, c]
+  - relation:
+      table: domains
+      address: b
+      name: contains_domains
+      targets: [c]
+- id: A06-twin-an-off-cycle-branch-by-the-record
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network: {nodes: {x: {}}}
+    domains: {A: {domains: [X]}, B: {domains: [A]}, X: {nodes: [x]}}
+    rules: [{domains: A, set: {domains: [B]}}]
+  expect:
+  - read:
+      refused:
+      - rule: cycle
+        at: ['1:rules/[0]', '1:domains/B/domains']
+        elements: [A, B]
+- id: A06-twin-an-off-cycle-branch-by-the-rule
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network: {nodes: {x: {}}}
+    domains: {A: {domains: [B]}, B: {domains: [A]}, X: {nodes: [x]}}
+    rules: [{domains: A, set: {domains: [X]}}]
+  expect:
+  - read:
+      refused:
+      - rule: cycle
+        at: ['1:domains/A/domains', '1:domains/B/domains']
+        elements: [A, B]
+- id: A06-twin-a-cyclic-edge-stated-twice
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network: {nodes: {x: {}}}
+    domains: {A: {domains: [B], nodes: [x]}, B: {domains: [A]}}
+    rules: [{domains: A, set: {domains: [B]}}]
+  expect:
+  - read:
+      refused:
+      - rule: cycle
+        at: ['1:domains/A/domains', '1:domains/B/domains', '1:rules/[0]']
+        elements: [A, B]
+- id: A06-twin-a-cycle-after-an-earlier-fault-is-not-reported
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network: {nodes: {x: {}}}
+    domains: {r: {nodes: [missing]}, a: {domains: [b], nodes: [x]}, b: {domains: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: name-does-not-resolve
+        at: ['1:domains/r/nodes/[0]']
+- id: A06-twin-the-same-with-an-unrelated-rule
+  use: ordinary
+  rules: [s5-009]
+  docs:
+  - |-
+    network: {nodes: {x: {}}}
+    domains: {r: {nodes: [missing]}, a: {domains: [b], nodes: [x]}, b: {domains: [a]}}
+    rules: [{nodes: x, set: {attrs.t: 1}}]
+  expect:
+  - read:
+      refused:
+      - rule: name-does-not-resolve
+        at: ['1:domains/r/nodes/[0]']
+- id: A07-a-domain-two-parents-share-stands-on-its-own
+  use: ordinary
+  rules: [s5-008]
+  docs:
+  - |-
+    network: {nodes: {x: {}, y: {}}}
+    domains: {shared: {nodes: [x]}, p1: {domains: [shared], nodes: [y]}, p2: {domains: [shared]}}
+  expect:
+  - rows:
+      table: domains
+      addresses: [p1, p2, shared]
+  - relation:
+      table: domains
+      address: p1
+      name: contains_nodes
+      targets: [x, y]
+  - relation:
+      table: domains
+      address: p2
+      name: contains_nodes
+      targets: [x]
+  - relation:
+      table: domains
+      address: p1
+      name: contains_domains
+      targets: [shared]
+- id: A07-twin-held-by-one-and-named-by-the-other
+  use: ordinary
+  rules: [s5-008]
+  docs:
+  - |-
+    network: {nodes: {x: {}, y: {}}}
+    domains: {p1: {domains: {shared: {nodes: [x]}}, nodes: [y]}, p2: {domains: [p1/shared]}}
+  expect:
+  - rows:
+      table: domains
+      addresses: [p1, p1/shared, p2]
+  - relation:
+      table: domains
+      address: p1
+      name: contains_nodes
+      targets: [x, y]
+  - relation:
+      table: domains
+      address: p2
+      name: contains_nodes
+      targets: [x]
+  - relation:
+      table: domains
+      address: p2
+      name: contains_domains
+      targets: [p1/shared]
+- id: A08-a-named-nodes-inside-made-after-a-rule
+  use: ordinary
+  rules: [s5-204, s5-005]
+  docs:
+  - |-
+    network: {nodes: {seed: {}, S: {nodes: {n: {expand: {vars: [{z: {nodes: /seed, group_by: attrs.zone}}]}}}}}}
+    domains: {d: {nodes: [S]}}
+    rules: [{nodes: seed, set: {attrs.zone: red}}]
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: contains_nodes
+      targets: [S, 'S/n[red]']
+- id: A08-twin-no-rule-no-member
+  use: ordinary
+  rules: [s5-204, s5-004]
+  docs:
+  - |-
+    network: {nodes: {seed: {}, S: {nodes: {n: {expand: {vars: [{z: {nodes: /seed, group_by: attrs.zone}}]}}}}}}
+    domains: {d: {nodes: [S]}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: contains_nodes
+      targets: [S]
+- id: A09-facets-are-not-inherited
+  use: ordinary
+  rules: [s5-012, s5-002]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {substation: {failure: {}, domains: {feed: {count: 2}, 'feed[1]': {nodes: [a]}, 'feed[2]': {nodes: [b]}}}}
+    failures: {any-shared: {domains: '**', any: 1}}
+  expect:
+  - relation:
+      table: failures
+      address: any-shared
+      name: domains
+      targets: [substation]
+  - relation:
+      table: domains
+      address: substation
+      name: contains_nodes
+      targets: [a, b]
+- id: A09-twin-each-feed-states-its-own-failure
+  use: ordinary
+  rules: [s5-012]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {substation: {failure: {}, domains: {feed: {count: 2, failure: {}}, 'feed[1]': {nodes: [a]}, 'feed[2]': {nodes: [b]}}}}
+    failures: {any-shared: {domains: '**', any: 1}}
+  expect:
+  - relation:
+      table: failures
+      address: any-shared
+      name: domains
+      targets: [substation, 'substation/feed[1]', 'substation/feed[2]']
+- id: A10-te-holds-four-keys-any-value-the-digest-writes
+  use: ordinary
+  rules:
+  - s5-038
+  - s5-207
+  - s9-022
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], te: {placement: within_capacity, reservable: 0.8, backup: [a, b], computed_by: controller}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/d/te
+        say: "undeclared field 'te'"
+- id: A10-twin-another-key-is-refused
+  use: ordinary
+  rules:
+  - s5-206
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], te: {placemnt: x}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/d/te
+        say: "undeclared field 'te'"
+- id: A10-twin-a-rule-sets-one-of-the-four
+  use: ordinary
+  rules:
+  - s5-207
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a]}}
+
+    rules: [{domains: d, set: {te.placement: x}}]'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/te
+        say: "undeclared domains field 'te'"
+- id: A10-twin-a-rule-sets-another-key
+  use: ordinary
+  rules:
+  - s5-206
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a]}}
+
+    rules: [{domains: d, set: {te.placemnt: x}}]'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/te
+        say: "undeclared domains field 'te'"
+- id: A10-twin-a-null-has-no-form
+  use: ordinary
+  rules:
+  - s5-207
+  - s6-763
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], attrs: {te: {placement: null}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: 'null'
+        at:
+        - 1:domains/d/attrs/te/placement
+        say: leave the key out
+- id: A10-twin-a-date-in-quotes-is-text
+  use: ordinary
+  rules:
+  - s5-207
+  - s6-763
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], te: {backup: ''2026-11-19''}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/d/te
+        say: "undeclared field 'te'"
+- id: A10-twin-a-map-keyed-by-a-number
+  use: ordinary
+  rules:
+  - s5-207
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], te: {backup: {1: east}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/d/te
+        say: "undeclared field 'te'"
+- id: A10-twin-the-key-quoted
+  use: ordinary
+  rules:
+  - s5-207
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], attrs.te: {backup: {''1'': east}}}}
+
+    '
+  expect:
+  - read: ok
+  - write:
+      reread: equal
+- id: A10-twin-a-number-key-in-a-map-in-a-list
+  use: ordinary
+  rules:
+  - s5-207
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], te: {backup: [{4: v}]}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/d/te
+        say: "undeclared field 'te'"
+- id: A10-twin-a-carried-fields-map-keyed-by-a-number
+  use: ordinary
+  rules:
+  - s5-207
+  docs:
+  - 'network: {nodes: {a: {detect_ms: {1: x}}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/detect_ms
+        say: "undeclared field 'detect_ms'"
+- id: A10-twin-a-derived-name-written-in-a-record
+  use: ordinary
+  rules: [s5-010]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    domains: {D: {nodes: [a], contains_nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at: ['1:domains/D/contains_nodes']
+- id: A10-twin-a-derived-name-set-by-a-rule
+  use: ordinary
+  rules: [s5-010]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    domains: {D: {nodes: [a]}}
+    rules: [{domains: D, set: {contains_nodes: [a]}}]
+  expect:
+  - read:
+      refused:
+      - rule: not-settable
+        at: ['1:rules/[0]/set/contains_nodes']
+- id: A11-a-match-on-a-domains-nodes-reads-what-it-names
+  use: ordinary
+  rules: [s5-204, s5-001]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {F: {nodes: [a]}, H: {domains: [F]}}
+    rules: [{domains: '**', match: {nodes: a}, set: {attrs.t: 1}}]
+  expect:
+  - cell: {table: domains, address: F, column: attrs.t, value: 1}
+  - cell: {table: domains, address: H, column: attrs.t, state: absent}
+  - relation:
+      table: domains
+      address: H
+      name: contains_nodes
+      targets: [a]
+- id: A11-twin-its-own-field-names-b-beside-a-named-domains-a
+  use: ordinary
+  rules: [s5-204]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {F: {nodes: [a]}, D: {domains: [F], nodes: [b]}}
+    rules: [{domains: '**', match: {nodes: b}, set: {attrs.t: 1}}]
+  expect:
+  - cell: {table: domains, address: D, column: attrs.t, value: 1}
+  - cell: {table: domains, address: F, column: attrs.t, state: absent}
+  - relation:
+      table: domains
+      address: D
+      name: contains_nodes
+      targets: [a, b]
+- id: A12-a-domain-naming-a-physical-holder
+  use: ordinary
+  rules: [s5-001, s5-005]
+  docs:
+  - |-
+    physical: {p: {physical: {q: {}, r: {}}}, s: {}}
+    domains: {d: {physical: [p]}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: physical
+      targets: [p]
+  - relation:
+      table: domains
+      address: d
+      name: contains_physical
+      targets: [p, p/q, p/r]
+  - relation:
+      table: domains
+      address: d
+      name: contains_nodes
+      targets: []
+- id: A12-twin-a-course-is-no-holding
+  use: ordinary
+  rules: [s5-004]
+  docs:
+  - |-
+    physical: {A: {}, B: {}, s1: {ends: [A, B]}, path: {ends: [A, B], segments: [s1]}}
+    domains: {d: {physical: [path]}}
+  expect:
+  - relation:
+      table: domains
+      address: d
+      name: contains_physical
+      targets: [path]
+- id: A13-domains-of-different-kinds-overlap
+  use: ordinary
+  rules: [s5-013]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}}}
+    domains: {r: {nodes: [a, b], transit: false}, f: {nodes: [a], failure: {}}}
+  expect:
+  - relation:
+      table: domains
+      address: r
+      name: contains_nodes
+      targets: [a, b]
+  - relation:
+      table: domains
+      address: f
+      name: contains_nodes
+      targets: [a]
+- id: A13-twin-a-failure-domain-naming-a-routing-domain
+  use: ordinary
+  rules: [s5-013, s5-007]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}}}
+    domains: {r: {nodes: [a, b], transit: false}, f: {domains: [r], failure: {}}}
+  expect:
+  - relation:
+      table: domains
+      address: f
+      name: contains_nodes
+      targets: [a, b]
+  - relation:
+      table: domains
+      address: f
+      name: contains_domains
+      targets: [r]
+- id: A14-a-counted-domain-is-a-family
+  use: ordinary
+  rules:
+  - s5-003
+  docs:
+  - "network: {nodes: {p: {count: 2, nodes: {d: {count: 2}}}}}\ndomains: {pl: {nodes: 'p[$k]/d', expand: {vars: [{k: [1, 2]}]}},\
+    \ all: {domains: [\n      pl]}}\n"
+  expect:
+  - relation:
+      table: domains
+      address: pl[1]
+      name: contains_nodes
+      targets:
+      - p[1]/d[1]
+      - p[1]/d[2]
+  - relation:
+      table: domains
+      address: all
+      name: domains
+      targets:
+      - pl[1]
+      - pl[2]
+  - relation:
+      table: domains
+      address: all
+      name: contains_nodes
+      targets:
+      - p[1]/d[1]
+      - p[1]/d[2]
+      - p[2]/d[1]
+      - p[2]/d[2]
+  - relation:
+      table: domains
+      address: all
+      name: contains_domains
+      targets:
+      - pl[1]
+      - pl[2]
+- id: A14-twin-held-counted-domains-under-a-keyed-member
+  use: ordinary
+  rules:
+  - s5-003
+  - s5-006
+  - s5-007
+  docs:
+  - "network:\n  nodes:\n    p:\n      count: 2\n      nodes:\n        d:\n          count: 2\ndomains:\n  pl:\n    count: 2\n  pl[$k]:\n    domains:\n      dev:\n        expand:\n          vars:\n          - d:\n            - 1\n            - 2\n        nodes: p[$k]/d[$d]\n    nodes: p[$k]/d"
+  expect:
+  - rows:
+      table: domains
+      addresses:
+      - pl[1]
+      - pl[1]/dev[1]
+      - pl[1]/dev[2]
+      - pl[2]
+      - pl[2]/dev[1]
+      - pl[2]/dev[2]
+  - relation:
+      table: domains
+      address: pl[2]/dev[1]
+      name: contains_nodes
+      targets:
+      - p[2]/d[1]
+  - relation:
+      table: domains
+      address: pl[2]
+      name: contains_nodes
+      targets:
+      - p[2]/d[1]
+      - p[2]/d[2]
+  - relation:
+      table: domains
+      address: pl[2]
+      name: contains_domains
+      targets:
+      - pl[2]/dev[1]
+      - pl[2]/dev[2]
+- id: A15-the-places-of-containment
+  use: ordinary
+  rules: [s5-010]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {D: {nodes: [a], domains: {E: {nodes: [b]}}}}
+  expect:
+  - relation:
+      table: domains
+      address: D
+      name: contains_nodes
+      targets: [a, b]
+      places: ['1:domains/D/nodes', '1:domains/D/domains/E']
+- id: A15-twin-a-named-domain-and-a-rules-contribution
+  use: ordinary
+  rules: [s5-010]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}}
+    domains: {D: {nodes: [a], domains: [E]}, E: {nodes: [b]}}
+    rules: [{domains: D, set: {nodes: [c]}}]
+  expect:
+  - relation:
+      table: domains
+      address: D
+      name: contains_nodes
+      targets: [a, b, c]
+      places: ['1:domains/D/nodes', '1:domains/D/domains', '1:rules/[0]/set/nodes']
+- id: A15-twin-an-empty-selection-is-no-place
+  use: ordinary
+  rules: [s5-010]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    domains: {D: {nodes: [a], links: []}}
+  expect:
+  - relation:
+      table: domains
+      address: D
+      name: contains_nodes
+      targets: [a]
+      places: ['1:domains/D/nodes']
+  - relation:
+      table: domains
+      address: D
+      name: contains_links
+      targets: []
+      state: absent
+      places: []
+- id: A15-twin-an-empty-held-domain
+  use: ordinary
+  rules: [s5-010]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    domains: {D: {nodes: [a], domains: {E: {}}}}
+  expect:
+  - relation:
+      table: domains
+      address: D
+      name: contains_nodes
+      targets: [a]
+      places: ['1:domains/D/nodes']
+  - relation:
+      table: domains
+      address: D
+      name: contains_domains
+      targets: [D/E]
+      places: ['1:domains/D/domains/E']
+- id: A16-a-rule-setting-a-routing-leaf-makes-a-routing-domain
+  use: ordinary
+  rules: [s5-002, s5-012]
+  docs:
+  - |
+    network: {nodes: {x: {}}}
+    domains: {b: {nodes: [x]}}
+    rules: [{domains: b, set: {transit: false}}]
+  expect:
+  - cell: {table: domains, address: b, column: transit, state: stated}
+- id: A16-twin-the-leaf-in-the-record
+  use: ordinary
+  rules: [s5-002]
+  docs:
+  - |
+    network: {nodes: {x: {}}}
+    domains: {b: {nodes: [x], transit: false}}
+  expect:
+  - cell: {table: domains, address: b, column: transit, state: stated}
+- id: A16-twin-a-rules-failure-facet-is-drawn
+  use: ordinary
+  rules: [s5-002, s5-012]
+  docs:
+  - |-
+    network: {nodes: {x: {}}}
+    domains: {b: {nodes: [x]}, o: {nodes: [x], failure: {}}}
+    rules: [{domains: b, set: {failure: {}}}]
+    failures: {f: {domains: '**', any: 1}}
+  expect:
+  - relation:
+      table: failures
+      address: f
+      name: domains
+      targets: [b, o]
+- id: A16-twin-a-fabric-sharing-a-site-names-its-own-part
+  use: ordinary
+  rules:
+  - s5-023
+  docs:
+  - "network:\n  nodes:\n    DC2:\n      nodes:\n        hall: {nodes: {spine: {count: 2}, rack: {count: 2}}}\n        agg: {count: 1}\n        plane: {count: 2, nodes: {dev: {count: 1}}}\n    POP: {}\n  links:\n    rack-spine: {ends: [DC2/hall/rack, DC2/hall/spine], capacity: 10}\n    rack-agg: {ends: [DC2/hall/rack, DC2/agg], capacity: 10}\n    spine-plane: {ends: ['DC2/hall/spine[$k]', 'DC2/plane[$k]/dev'], capacity: 10}\n    plane-pop: {ends: [DC2/plane/dev, POP], capacity: 10}\ndomains:\n  dc2: {nodes: [DC2/hall, DC2/agg], transit: false}\n  plane: {nodes: 'DC2/plane[$k]/dev', transit: false, expand: {vars: [{k: [1, 2]}]}}\n  backbone: {nodes: [POP], links: [plane-pop], transit: false}\n"
+  expect:
+  - relation:
+      table: domains
+      address: dc2
+      name: routers
+      targets:
+      - DC2/agg[1]
+      - DC2/hall/rack[1]
+      - DC2/hall/rack[2]
+      - DC2/hall/spine[1]
+      - DC2/hall/spine[2]
+  - relation:
+      table: domains
+      address: plane[1]
+      name: routers
+      targets:
+      - DC2/plane[1]/dev[1]
+  - relation:
+      table: domains
+      address: plane[2]
+      name: routers
+      targets:
+      - DC2/plane[2]/dev[1]
+- id: A17-a-failure-domain-fails-its-members-f-chain
+  use: ordinary
+  rules: [s5-035, s5-036]
+  docs:
+  - |
+
+    # (invented); N, q, r and K: a node's links go with it once, and the closure does not start again from them.
+    network:
+      nodes: {U: {}, V: {}, N: {}}
+      links:
+        x: {capacity: 10, ends: [U, V]}
+        y: {capacity: 10, ends: [U, V]}
+        z: {capacity: 10, ends: [U, V]}
+        w: {capacity: 10, ends: [U, V]}
+        q: {capacity: 10, ends: [N, U]}
+        r: {capacity: 10, ends: [U, V]}
+    domains:
+      P: {links: x, failure: {}, domains: {H: {links: y, failure: {}}}}
+      G: {links: [x, z], failure: {}}
+      J: {links: [z, w], failure: {}}
+      K: {links: [q, r], failure: {}}
+    failures:
+      cut-x: {links: x}
+      cut-p: {domains: P}
+      cut-x-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-x]}]}
+      cut-p-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-p]}]}
+      cut-n: {nodes: N}
+      cut-n-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-n]}]}
+  expect:
+  - relation:
+      table: domains
+      address: P
+      name: contains_links
+      targets: [x, y]
+  - relation:
+      table: domains
+      address: P
+      name: contains_domains
+      targets: [P/H]
+  - relation:
+      table: domains
+      address: G
+      name: contains_links
+      targets: [x, z]
+  - relation:
+      table: domains
+      address: K
+      name: contains_links
+      targets: [q, r]
+  - relation:
+      table: failures
+      address: cut-p
+      name: domains
+      targets: [P]
+- id: A17-twin-what-runs-via-a-physical-member-is-no-member
+  use: ordinary
+  rules:
+  - s5-035
+  docs:
+  - 'physical: {SpanA: {}, SpanB: {}, duct-1: {ends: [SpanA, SpanB]}, path-a: {segments: [duct-1]}}
+
+    network: {nodes: {s: {location: SpanA}, t: {location: SpanB}}, links: {p: {ends: [s, t], capacity: 6, via: path-a}}}
+
+    domains: {risk: {physical: [duct-1], failure: {}}}'
+  expect:
+  - relation:
+      table: domains
+      address: risk
+      name: contains_physical
+      targets:
+      - duct-1
+      state: stated
+  - relation:
+      table: domains
+      address: risk
+      name: contains_links
+      targets: []
+      state: absent
+- id: A17-twin-a-link-ending-at-a-failed-node-is-no-member
+  use: ordinary
+  rules: [s5-037]
+  docs:
+  - |-
+    network: {nodes: {U: {}, V: {}, N: {}}, links: {q: {capacity: 10, ends: [N, U]}, r: {capacity: 10, ends: [U, V]}}}
+    domains: {M: {nodes: [N], failure: {}}, K: {links: [q, r], failure: {}}}
+  expect:
+  - relation:
+      table: domains
+      address: M
+      name: contains_nodes
+      targets: [N]
+  - relation:
+      table: domains
+      address: M
+      name: contains_links
+      targets: []
+      state: absent
+  - relation:
+      table: domains
+      address: K
+      name: contains_links
+      targets: [q, r]
+- id: B01-the-first-vector
+  use: ordinary
+  rules: [s6-710, s6-711, s6-712, s6-714, s6-722, s6-724, s6-728]
+  docs: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10, metric: 2}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":10,"metric":2,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}', value: 'sha256:75953b191be55d1f3124fe7e7e08a13dba39f0c630c8450ea52a3d4856a9cd29'}
+- id: B01-twin-the-ends-written-the-other-way
+  use: ordinary
+  rules: [s6-587, s6-715]
+  docs: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [b, a], capacity: 10, metric: 2}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":10,"metric":2,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}', value: 'sha256:75953b191be55d1f3124fe7e7e08a13dba39f0c630c8450ea52a3d4856a9cd29'}
+- id: B02-the-second-vector
+  use: ordinary
+  rules: [s6-713, s6-716, s6-718, s6-720]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {l: {ends: [a, b], capacity: 2.5}, k: {capacity: 10, ends: [b, c]}}}
+    domains: {d: {nodes: [a, c], transit: false}}
+    rules: [{nodes: a, set: {attrs.role: edge}}]
+  expect:
+  - digest: {text: "{\"domains\":[[\"d\",{\"nodes\":[\"a\",\"c\"],\"transit\":false}]],\"links\":[[\"k\",{\"capacity\":10,\"wires\":[[\"b\",\"c\"]]}],[\"l\",{\"capacity\":2.5,\"wires\":[[\"a\",\"b\"]]}]],\"nodes\":[[\"a\",{\"attrs\":{\"role\":\"edge\"}}],[\"b\",{}],[\"c\",{}]]}",
+      value: "sha256:2fdefacf83155af2257d7f63c6a5f356df5b071ea76e4334935b5229f559767b"}
+- id: B02-twin-the-tag-in-the-record
+  use: ordinary
+  rules: [s6-227, s6-587]
+  docs:
+  - |
+    network: {nodes: {a: {attrs.role: edge}, b: {}, c: {}}, links: {l: {ends: [a, b], capacity: 2.5}, k: {capacity: 10, ends: [b, c]}}}
+    domains: {d: {nodes: [a, c], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"d\",{\"nodes\":[\"a\",\"c\"],\"transit\":false}]],\"links\":[[\"k\",{\"capacity\":10,\"wires\":[[\"b\",\"c\"]]}],[\"l\",{\"capacity\":2.5,\"wires\":[[\"a\",\"b\"]]}]],\"nodes\":[[\"a\",{\"attrs\":{\"role\":\"edge\"}}],[\"b\",{}],[\"c\",{}]]}",
+      value: "sha256:2fdefacf83155af2257d7f63c6a5f356df5b071ea76e4334935b5229f559767b"}
+- id: B02-twin-the-rule-stated-twice
+  use: ordinary
+  rules: [s6-227]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {l: {ends: [a, b], capacity: 2.5}, k: {capacity: 10, ends: [b, c]}}}
+    domains: {d: {nodes: [a, c], transit: false}}
+    rules: [{nodes: a, set: {attrs.role: edge}}, {nodes: a, set: {attrs.role: edge}}]
+  expect:
+  - digest: {text: "{\"domains\":[[\"d\",{\"nodes\":[\"a\",\"c\"],\"transit\":false}]],\"links\":[[\"k\",{\"capacity\":10,\"wires\":[[\"b\",\"c\"]]}],[\"l\",{\"capacity\":2.5,\"wires\":[[\"a\",\"b\"]]}]],\"nodes\":[[\"a\",{\"attrs\":{\"role\":\"edge\"}}],[\"b\",{}],[\"c\",{}]]}",
+      value: "sha256:2fdefacf83155af2257d7f63c6a5f356df5b071ea76e4334935b5229f559767b"}
+- id: B03-the-third-vector
+  use: ordinary
+  rules: [s6-761, s6-764, s6-715]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {fan: {capacity: 10, ends: [[a, b], z]}}}
+    rules: [{links: fan, match: {ends: [a, z]}, set: {metric: 7}}]
+  expect:
+  - digest: {text: '{"domains":[],"links":[["fan",{"capacity":10,"wires":[["a","z",{"metric":7}],["b","z"]]}]],"nodes":[["a",{}],["b",{}],["z",{}]]}', value: 'sha256:ec055644cf5a4f1047dfc38e31e19e1433669fd602251a35d0aab69bed9c09c1'}
+- id: B03-twin-the-rule-moved-to-b
+  use: ordinary
+  rules: [s6-761]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {fan: {capacity: 10, ends: [[a, b], z]}}}
+    rules: [{links: fan, match: {ends: [b, z]}, set: {metric: 7}}]
+  expect:
+  - digest: {text: '{"domains":[],"links":[["fan",{"capacity":10,"wires":[["a","z"],["b","z",{"metric":7}]]}]],"nodes":[["a",{}],["b",{}],["z",{}]]}', value: 'sha256:4b360e1c6e3db692892f0df333118c0250b8a465a3c7052702cc521d786187cd'}
+- id: B03-twin-on-both-by-the-declaration
+  use: ordinary
+  rules: [s6-760]
+  docs: ['network: {nodes: {a: {}, b: {}, z: {}}, links: {fan: {capacity: 10, ends: [[a, b], z], metric: 7}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["fan",{"capacity":10,"metric":7,"wires":[["a","z"],["b","z"]]}]],"nodes":[["a",{}],["b",{}],["z",{}]]}', value: 'sha256:42d66fa8945e9c64aa06f7da89b10b92b84880f5ac3e1e4c221cb954d2b1b49c'}
+- id: B03-twin-on-both-by-one-rule
+  use: ordinary
+  rules: [s6-760]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {fan: {capacity: 10, ends: [[a, b], z]}}}
+    rules: [{links: fan, set: {metric: 7}}]
+  expect:
+  - digest: {text: '{"domains":[],"links":[["fan",{"capacity":10,"metric":7,"wires":[["a","z"],["b","z"]]}]],"nodes":[["a",{}],["b",{}],["z",{}]]}', value: 'sha256:42d66fa8945e9c64aa06f7da89b10b92b84880f5ac3e1e4c221cb954d2b1b49c'}
+- id: B03-twin-on-both-by-two-rules-one-a-link
+  use: ordinary
+  rules: [s6-760]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {fan: {capacity: 10, ends: [[a, b], z]}}}
+    rules: [{links: fan, match: {ends: [a, z]}, set: {metric: 7}}, {links: fan, match: {ends: [b, z]}, set: {metric: 7}}]
+  expect:
+  - digest: {text: '{"domains":[],"links":[["fan",{"capacity":10,"metric":7,"wires":[["a","z"],["b","z"]]}]],"nodes":[["a",{}],["b",{}],["z",{}]]}', value: 'sha256:42d66fa8945e9c64aa06f7da89b10b92b84880f5ac3e1e4c221cb954d2b1b49c'}
+- id: B03-twin-two-members-in-place-of-fan
+  use: ordinary
+  rules: [s6-761]
+  docs: ['network: {nodes: {a: {}, b: {}, z: {}}, links: {fa: {capacity: 10, ends: [a, z], metric: 7}, fb: {capacity: 10, ends: [b, z]}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["fa",{"capacity":10,"metric":7,"wires":[["a","z"]]}],["fb",{"capacity":10,"wires":[["b","z"]]}]],"nodes":[["a",{}],["b",{}],["z",{}]]}', value: 'sha256:84ea3750215bbd39722f8a07bf48864569fa3b3548f145da28ccc0a9fb89329b'}
+- id: B04-a-default-written-out-is-another-writing
+  use: ordinary
+  rules: [s6-730, s6-732]
+  docs: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10, metric: 1}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":10,"metric":1,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}', value: 'sha256:e512de5443a90ab7dc8d8764c6ba2654b95c6063fc5d727e4ac7f7a0518a9330'}
+  - digest:
+      texts: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}']
+      equal: false
+- id: B04-twin-left-out
+  use: ordinary
+  rules: [s6-730]
+  docs: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":10,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}', value: 'sha256:0d056eb0ec52cf6891ce6c83fad41ef6d1476d73e0da77019797dc717e62f9e0'}
+- id: B04-twin-an-empty-attrs-written
+  use: ordinary
+  rules: [s6-732]
+  docs: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10, attrs: {}}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"attrs":{},"capacity":10,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}', value: 'sha256:f7956a71159c79be3169439ca1f111c1fa05aeb79da47231c47ace7459e99c3f'}
+- id: B04-twin-disabled-false-written
+  use: ordinary
+  rules: [s6-732]
+  docs: ['network: {nodes: {a: {disabled: false}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}']
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+- id: B04-twin-a-domains-empty-links-written
+  use: ordinary
+  rules: [s6-732]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}
+    domains: {d: {nodes: [a], links: [], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"d\",{\"links\":[],\"nodes\":[\"a\"],\"transit\":false}]],\"links\":[[\"l\",{\"capacity\":10,\"wires\":[[\"a\",\"b\"]]}]],\"nodes\":[[\"a\",{}],[\"b\",{}]]}", value: "sha256:ffec159885d1f46aa1b46caa228632d7efce931a2bc1ff1539c246b4a493328c"}
+  - digest:
+      texts:
+      - |
+        network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}
+        domains: {d: {nodes: [a], transit: false}}
+      equal: false
+- id: B05-a-value-by-a-rule-or-in-its-record
+  use: ordinary
+  rules: [s6-227, s6-587]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}
+    rules: [{links: l, set: {metric: 2}}]
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":10,"metric":2,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}', value: 'sha256:75953b191be55d1f3124fe7e7e08a13dba39f0c630c8450ea52a3d4856a9cd29'}
+  - digest:
+      texts: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10, metric: 2}}}']
+      equal: true
+- id: B05-twin-a-member-changed
+  use: ordinary
+  rules: [s6-587]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}
+    rules: [{links: l, set: {metric: 3}}]
+  expect:
+  - digest:
+      texts: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10, metric: 2}}}']
+      equal: false
+- id: B06-a-selection-by-a-pattern-or-by-names
+  use: ordinary
+  rules: [s6-587, s6-716]
+  docs:
+  - |
+    network:
+      nodes:
+        site: {nodes: {a: {}, b: {}}}
+        hub: {}
+      links:
+        up: {count: 2, ends: ['site/*', hub], capacity: 5}
+    domains:
+      one: {nodes: ['site/*', hub], transit: false}
+  expect:
+  - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"hub\",\"site/a\",\"site/b\"],\"transit\":false}]],\"links\":[[\"up[1]\",{\"capacity\":5,\"wires\":[[\"hub\",\"site/a\"],[\"hub\",\"site/b\"]]}],[\"up[2]\",{\"capacity\":5,\"wires\":[[\"hub\",\"site/a\"],[\"hub\",\"site/b\"]]}]],\"nodes\":[[\"hub\",{}],[\"site\",{}],[\"site/a\",{}],[\"site/b\",{}]]}",
+      value: "sha256:6490d07730e97c4215f021ff8e9accc08712b1da18422f44190dd52789c816bb"}
+  - digest:
+      texts:
+      - |
+        network:
+          nodes:
+            site: {nodes: {a: {}, b: {}}}
+            hub: {}
+          links:
+            up: {count: 2, ends: ['site/*', hub]}
+            'up[1..2]': {capacity: 5}
+        domains:
+          one: {nodes: [site/a, site/b, hub], transit: false}
+      equal: true
+- id: B06-twin-one-member-changed
+  use: ordinary
+  rules: [s6-587]
+  docs:
+  - |
+    network:
+      nodes:
+        site: {nodes: {a: {}, b: {}}}
+        hub: {}
+      links:
+        up: {count: 2, ends: ['site/*', hub]}
+        'up[1]': {capacity: 5}
+        'up[2]': {capacity: 6}
+    domains:
+      one: {nodes: ['site/*', hub], transit: false}
+  expect:
+  - digest:
+      texts:
+      - |
+        network:
+          nodes:
+            site: {nodes: {a: {}, b: {}}}
+            hub: {}
+          links:
+            up: {count: 2, ends: ['site/*', hub], capacity: 5}
+        domains:
+          one: {nodes: ['site/*', hub], transit: false}
+      equal: false
+- id: B07-numbers
+  use: ordinary
+  rules: [s6-717, s6-718]
+  docs: ['network: {nodes: {a: {}, b: {}}, links: {l1: {ends: [a, b], capacity: 1.0}, l2: {ends: [a, b], capacity: -0.0}, l3: {ends: [a, b], capacity: 2.5}, l4: {ends: [a, b], capacity: 0.00001}, l5: {ends:
+      [a, b], capacity: 12345678901234567890}, l6: {ends: [a, b], capacity: 1.0e+20}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l1",{"capacity":1,"wires":[["a","b"]]}],["l2",{"capacity":0,"wires":[["a","b"]]}],["l3",{"capacity":2.5,"wires":[["a","b"]]}],["l4",{"capacity":1e-05,"wires":[["a","b"]]}],["l5",{"capacity":12345678901234567890,"wires":[["a","b"]]}],["l6",{"capacity":100000000000000000000,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}',
+      value: 'sha256:48e5805c73e9de935074224f7cb93071d69aa76e1d1f35283d527ee11dbf20f2'}
+- id: B07-twin-a-flag-is-no-number
+  use: ordinary
+  rules: [s6-758, s6-717]
+  docs: ['network: {nodes: {a: {attrs.x: true}, b: {attrs.x: 1}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[],"nodes":[["a",{"attrs":{"x":true}}],["b",{"attrs":{"x":1}}]]}', value: 'sha256:4528cc04930f08eb3b37dfb718da48e5b90fa1f22f4ec3717ce03c80bdca6870'}
+- id: B08-text-beyond-ascii
+  use: ordinary
+  rules: [s6-719, s6-723]
+  docs: ['network: {nodes: {a: {attrs: {name: "\u00e9"}}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[],"nodes":[["a",{"attrs":{"name":"\u00e9"}}]]}', value: 'sha256:81a52477c07884dc27095af1da5aa26e4fbed482df104bed37ea02e1e98d2047'}
+- id: B08-twin-the-same-letter-decomposed
+  use: ordinary
+  rules: [s6-735]
+  docs: ['network: {nodes: {a: {attrs: {name: "e\u0301"}}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[],"nodes":[["a",{"attrs":{"name":"e\u0301"}}]]}', value: 'sha256:1ea81f12d74a6b0bf3823b6aa86a74f00c124b42017195f24ea80db07a34a15b'}
+- id: B08-twin-beyond-the-basic-plane
+  use: ordinary
+  rules: [s6-734]
+  docs: ['network: {nodes: {a: {attrs: {name: "\U0001F600"}}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[],"nodes":[["a",{"attrs":{"name":"\ud83d\ude00"}}]]}', value: 'sha256:26738b2863a7a08390c1996918dbd98f758a370ccd4e494c5072e495a7e7b8a7'}
+- id: B08-twin-escapes-and-controls
+  use: ordinary
+  rules: [s6-719, s6-723]
+  docs: ['network: {nodes: {a: {attrs: {name: "q\"b\\t\tn\nx\u0001d\u007f"}}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[],"nodes":[["a",{"attrs":{"name":"q\"b\\t\tn\nx\u0001d\u007f"}}]]}', value: 'sha256:24caa600e3b62511bf665aecb69022aab12406859726a1491227471e866a2bde'}
+- id: B09-keys-by-code-point
+  use: ordinary
+  rules:
+  - s6-721
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  rail:\n    count: 10\n    ends:\n    - p\n    - q\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 10\n      via:\n        rail[2]: 1\n        rail[10]: 1"
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["l",{"capacity":10,"via":{"rail[10]":1,"rail[2]":1},"wires":[["a","b"]]}]],"nodes":[["a",{"location":"p"}],["b",{"location":"q"}]]}'
+      value: sha256:3cea986ffa944d331d7834b1e78d8882a8e0e2df8249c081fe5488d867e90823
+- id: B09-twin-a-tag-maps-keys
+  use: ordinary
+  rules: [s6-721]
+  docs: ['network: {nodes: {a: {attrs: {b: 1, a: 2, B: 3}}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[],"nodes":[["a",{"attrs":{"B":3,"a":2,"b":1}}]]}', value: 'sha256:c1686137684e60cdb6443607426707d6aa361502369a16f6e85931c57eb1628f'}
+- id: B09-twin-a-key-naming-a-family-stays-one-step
+  use: ordinary
+  rules:
+  - s6-765
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  rail:\n    count: 2\n    ends:\n    - p\n    - q\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 3\n      via:\n        rail: 3"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via/rail
+        say: Name the specific carrier
+- id: B09-twin-a-key-of-count-0-spelt-with-a-zero
+  use: ordinary
+  rules:
+  - s6-765
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  rail:\n    count: 2\n    ends:\n    - p\n    - q\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 0\n      via:\n        rail[01]: 0"
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["l",{"capacity":0,"via":{"rail[1]":0},"wires":[["a","b"]]}]],"nodes":[["a",{"location":"p"}],["b",{"location":"q"}]]}'
+      value: sha256:f836a9aa79f7654d78294306b900e1c5e54d3462a1f1313cf40dde5c0a5ce371
+- id: B09-twin-the-family-key-beside-its-members-keys
+  use: ordinary
+  rules:
+  - s6-765
+  docs:
+  - 'physical: {p: {}, q: {}, rail: {count: 2, ends: [p, q]}}
+
+    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 3, via: {rail: 3}}}}
+
+    rules: [{links: l, set: {circuits.via: {''rail[1]'': 3, ''rail[2]'': 3}}}]'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/circuits
+        say: "undeclared links field 'circuits'"
+- id: B10-a-reference-as-it-is-read
+  use: ordinary
+  rules: [s6-765]
+  docs:
+  - |-
+    physical: {A: {}, B: {}, path-a: {ends: [A, B], physical: {route-1: {}}}}
+    network: {nodes: {a: {location: A}, b: {location: B}}, links: {l: {ends: [a, b], capacity: 1, via: path-a/route-1}}}
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":1,"via":"path-a/route-1","wires":[["a","b"]]}]],"nodes":[["a",{"location":"A"}],["b",{"location":"B"}]]}', value: 'sha256:72032fb33d98216adc145becd23fc56f480d33336808d52c893f4d3c23de8b7b'}
+  - digest:
+      texts:
+      - |-
+        physical: {A: {}, B: {}, path-a: {ends: [A, B], physical: {route-1: {}}}}
+        network: {nodes: {a: {location: A}, b: {location: B}}, links: {l: {ends: [a, b], capacity: 1, via: /path-a/route-1}}}
+      equal: true
+- id: B10-twin-the-absolute-spelling
+  use: ordinary
+  rules: [s6-765]
+  docs:
+  - |-
+    physical: {A: {}, B: {}, path-a: {ends: [A, B], physical: {route-1: {}}}}
+    network: {nodes: {a: {location: A}, b: {location: B}}, links: {l: {ends: [a, b], capacity: 1, via: /path-a/route-1}}}
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":1,"via":"path-a/route-1","wires":[["a","b"]]}]],"nodes":[["a",{"location":"A"}],["b",{"location":"B"}]]}', value: 'sha256:72032fb33d98216adc145becd23fc56f480d33336808d52c893f4d3c23de8b7b'}
+- id: B10-twin-the-carrier-named-stays-as-what-it-runs-over-moves
+  use: ordinary
+  rules:
+  - s6-765
+  - s6-720
+  docs:
+  - 'physical: {r1: {}, r2: {}, path: {ends: [r1, r2], physical: {rail: {count: 2}}}}
+
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: path, capacity: 1}}}'
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via
+        say: Name the specific carrier
+        elements:
+        - path/rail[1]
+        - path/rail[2]
+- id: B10-twin-a-hardware-key-by-end-is-the-ends-address
+  use: ordinary
+  rules: [s6-765]
+  docs:
+  - |-
+    components: {O: {}}
+    network: {nodes: {S: {nodes: {a: {}, b: {}}, links: {l: {capacity: 10, ends: [a, b], attrs: {end: a}, hardware: {a: {component: O}, b: {component: O}}}}}}}
+  expect:
+  - digest: {text: '{"domains":[],"links":[["S/l",{"attrs":{"end":"a"},"capacity":10,"hardware":{"S/a":{"component":"O"},"S/b":{"component":"O"}},"wires":[["S/a","S/b"]]}]],"nodes":[["S",{}],["S/a",{}],["S/b",{}]]}',
+      value: 'sha256:f5847737eddec8a1a885d2a1c49f8cf8480b6db7584c6a2a5abe5fb3109c9891'}
+- id: B10-twin-a-hardware-key-naming-a-family-of-ends
+  use: ordinary
+  rules:
+  - s6-765
+  docs:
+  - 'components: {O: {}}
+
+    network: {nodes: {a: {count: 2}, b: {}}, links: {l: {capacity: 10, ends: [a, b], hardware: {a: {component: O}, b: {component: O}}}}}'
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["l",{"capacity":10,"wires":[["a[1]","b",{"hardware":{"a[1]":{"component":"O"},"b":{"component":"O"}}}],["a[2]","b",{"hardware":{"a[2]":{"component":"O"},"b":{"component":"O"}}}]]}]],"nodes":[["a[1]",{}],["a[2]",{}],["b",{}]]}'
+      value: sha256:e7ac99fffa40dbbe7dfad56a2d5622dc0ae5fbe41191c0d1ae068eff6e63cc7f
+- id: B12-a-domain-lists-what-it-selects-never-its-contents
+  use: ordinary
+  rules: [s6-716, s6-587]
+  docs:
+  - |
+    network:
+      nodes:
+        pod: {nodes: {x: {}, y: {}}}
+        t: {}
+      links:
+        xt: {ends: [pod/x, t], capacity: 4}
+        yt: {ends: [pod/y, t], capacity: 4}
+    domains:
+      one: {nodes: [pod, t], transit: false}
+  expect:
+  - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"pod\",\"t\"],\"transit\":false}]],\"links\":[[\"xt\",{\"capacity\":4,\"wires\":[[\"pod/x\",\"t\"]]}],[\"yt\",{\"capacity\":4,\"wires\":[[\"pod/y\",\"t\"]]}]],\"nodes\":[[\"pod\",{}],[\"pod/x\",{}],[\"pod/y\",{}],[\"t\",{}]]}",
+      value: "sha256:fd937eac92bbd43c45c987453847a832dc369ea81db7fdf15c5b19c9869ee615"}
+- id: B12-twin-the-leaves-selected-by-a-pattern
+  use: ordinary
+  rules: [s6-716]
+  docs:
+  - |
+    network:
+      nodes:
+        pod: {nodes: {x: {}, y: {}}}
+        t: {}
+      links:
+        xt: {ends: [pod/x, t], capacity: 4}
+        yt: {ends: [pod/y, t], capacity: 4}
+    domains:
+      one: {nodes: ['pod/*', t], transit: false}
+  expect:
+  - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"pod/x\",\"pod/y\",\"t\"],\"transit\":false}]],\"links\":[[\"xt\",{\"capacity\":4,\"wires\":[[\"pod/x\",\"t\"]]}],[\"yt\",{\"capacity\":4,\"wires\":[[\"pod/y\",\"t\"]]}]],\"nodes\":[[\"pod\",{}],[\"pod/x\",{}],[\"pod/y\",{}],[\"t\",{}]]}",
+      value: "sha256:14189e8bc64630aa265edd7f452ff48a3f25a0a52eda9403af0104b9ef3bb232"}
+- id: B12-twin-a-domain-naming-a-domain-lists-the-domain
+  use: ordinary
+  rules: [s6-716]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {F: {nodes: [a]}, H: {domains: [F], nodes: [b]}}
+  expect:
+  - digest: {text: '{"domains":[["F",{"nodes":["a"]}],["H",{"domains":["F"],"nodes":["b"]}]],"links":[],"nodes":[["a",{}],["b",{}]]}', value: 'sha256:67444b11107e87cccb350caa6709d5f337a72bf1493065471b81e1b0142d86f2'}
+- id: B12-twin-a-held-domain-is-its-own-pair
+  use: ordinary
+  rules: [s6-714]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    domains: {G: {domains: {F: {nodes: [a]}}}}
+  expect:
+  - digest: {text: '{"domains":[["G",{}],["G/F",{"nodes":["a"]}]],"links":[],"nodes":[["a",{}]]}', value: 'sha256:d0be51aa4a302e946dc8b5630b357a87be3c4c03de93abe9d40c92770d926ca0'}
+- id: B12-twin-a-family-named-is-listed-by-its-members
+  use: ordinary
+  rules: [s6-716]
+  docs:
+  - |-
+    network: {nodes: {a: {}}}
+    domains: {f: {count: 2, nodes: [a]}, s: {domains: [f]}}
+  expect:
+  - digest: {text: '{"domains":[["f[1]",{"nodes":["a"]}],["f[2]",{"nodes":["a"]}],["s",{"domains":["f[1]","f[2]"]}]],"links":[],"nodes":[["a",{}]]}', value: 'sha256:b4458e2e11ffc92e64103f2ad6aeb914ebe507feefdc36f4c5ec7fbca12cda0a'}
+- id: B13-some-links-of-a-member
+  use: ordinary
+  rules: [s6-762]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {fan: {capacity: 10, ends: [[a, b], z]}}}
+    domains: {d1: {links: {links: fan, match: {ends: [a, z]}}, transit: false}, d2: {links: {links: fan, match: {ends: [b, z]}}, transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"d1\",{\"links\":[[\"fan\",\"a\",\"z\"]],\"transit\":false}],[\"d2\",{\"links\":[[\"fan\",\"b\",\"z\"]],\"transit\":false}]],\"links\":[[\"fan\",{\"capacity\":10,\"wires\":[[\"a\",\"z\"],[\"b\",\"z\"]]}]],\"nodes\":[[\"a\",{}],[\"b\",{}],[\"z\",{}]]}",
+      value: "sha256:daaa7e486c5a64fe0ee2ed78a32a564bd63e83c2d7101e55174a7379f63decc6"}
+- id: B13-twin-a-link-with-no-capacity-refused
+  use: ordinary
+  rules: [s6-762, s6-716]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {fan: {ends: [[a, b], z]}}}
+    domains: {d1: {links: {links: fan, match: {capacity: {exists: false}}}, transit: false}}
+  expect:
+  - read:
+      refused:
+      - {rule: presence, at: ['1:network/links/fan']}
+- id: B14-a-holder-and-its-held-link
+  use: ordinary
+  rules:
+  - s6-714
+  - s6-715
+  - s6-731
+  docs:
+  - "network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], metric: 3, links: {p: {\n          capacity: 10}}}}}\n"
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["h",{"metric":3,"wires":[]}],["h/p",{"capacity":10,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}'
+      value: sha256:9538d3af1d50bbcbba9f6274a621384f762629e026b0574c57e8b703967d8d62
+- id: B14-twin-the-held-link-states-the-metric-itself
+  use: ordinary
+  rules:
+  - s6-731
+  docs:
+  - "network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], metric: 3, links: {p: {\n          capacity: 10, metric: 3}}}}}\n"
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["h",{"metric":3,"wires":[]}],["h/p",{"capacity":10,"metric":3,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}'
+      value: sha256:ff0286aa66cfe5cc1a26e28090b4ce08c45c04702252916e1345cf96b826ab0e
+- id: B14-twin-a-held-node-takes-its-holders-location-unwritten
+  use: ordinary
+  rules: [s6-731]
+  docs:
+  - |-
+    physical: {P: {}}
+    network: {nodes: {S: {location: P, nodes: {a: {}}}}}
+  expect:
+  - digest: {text: '{"domains":[],"links":[],"nodes":[["S",{"location":"P"}],["S/a",{}]]}', value: 'sha256:8e03241b46b2f40896b25e9d12dd234f78d8314391082d4c01c643b3a8b19ad5'}
+- id: B15-a-held-links-known-zero-is-not-stated
+  use: ordinary
+  rules:
+  - s6-720
+  - s6-730
+  docs:
+  - "network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], links: {p: {capacity: 10},\n        q: {capacity: 0}}}}}\n"
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["h",{"wires":[]}],["h/p",{"capacity":10,"wires":[["a","b"]]}],["h/q",{"capacity":0,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}'
+      value: sha256:3fb2db3f101a5d22da506438f231b2901d435a00718cbdaf6d55e8df569a8a2c
+- id: B15-twin-the-zero-stated
+  use: ordinary
+  rules:
+  - s6-730
+  docs:
+  - "network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], links: {p: {capacity: 10},\n        q: {capacity: 0}}}}}\n"
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["h",{"wires":[]}],["h/p",{"capacity":10,"wires":[["a","b"]]}],["h/q",{"capacity":0,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}'
+      value: sha256:3fb2db3f101a5d22da506438f231b2901d435a00718cbdaf6d55e8df569a8a2c
+- id: B15-twin-a-capacity-from-circuits-is-not-stated
+  use: ordinary
+  rules:
+  - s6-720
+  - s6-730
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  f:\n    ends:\n    - p\n    - q\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 75\n      via:\n        f: 3"
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["l",{"capacity":75,"via":{"f":3},"wires":[["a","b"]]}]],"nodes":[["a",{"location":"p"}],["b",{"location":"q"}]]}'
+      value: sha256:b21546157351a77dd03347cc539a05a8d175c8210424c77311ae2b870a08d84d
+- id: B15-twin-an-ends-disabled-is-not-the-links
+  use: ordinary
+  rules: [s6-731, s6-730]
+  docs: ['network: {nodes: {a: {disabled: true}, b: {}}, links: {l: {capacity: 10, ends: [a, b]}}}']
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+- id: B15-twin-a-holders-disabled-is-not-the-held-links
+  use: ordinary
+  rules: [s6-731]
+  docs: ['network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], disabled: true, links: {p: {capacity: 10}}}}}']
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/h/disabled
+        say: "undeclared field 'disabled'"
+- id: B15-twin-a-links-length-is-derived
+  use: ordinary
+  rules: [s6-720]
+  docs:
+  - |-
+    physical: {A: {}, B: {}, f: {ends: [A, B], length: 5}}
+    network: {nodes: {a: {location: A}, b: {location: B}}, links: {l: {capacity: 10, ends: [a, b], via: f}}}
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":10,"via":"f","wires":[["a","b"]]}]],"nodes":[["a",{"location":"A"}],["b",{"location":"B"}]]}', value: 'sha256:133b107274cc946efec56c84db598738933179ba450cbcb7dbb6554998b20169'}
+- id: B16-a-blueprint-is-a-writing
+  use: ordinary
+  rules: [s6-587]
+  docs:
+  - |-
+    network: {nodes: {n: {blueprint: B}}}
+    blueprints: {B: {nodes: {x: {}, y: {}}, links: {w: {ends: [x, y], capacity: 5}}}}
+  expect:
+  - digest: {text: '{"domains":[],"links":[["n/w",{"capacity":5,"wires":[["n/x","n/y"]]}]],"nodes":[["n",{}],["n/x",{}],["n/y",{}]]}', value: 'sha256:4c6de7b82792b1036617c516731ce00b2f05caf6c0542cc0967cfc887ea8f8c0'}
+  - digest:
+      texts: ['network: {nodes: {n: {nodes: {x: {}, y: {}}, links: {w: {ends: [x, y], capacity: 5}}}}}']
+      equal: true
+- id: B16-twin-a-parameter-is-a-writing
+  use: ordinary
+  rules: [s6-587]
+  docs:
+  - |-
+    network: {nodes: {n: {blueprint: B}}}
+    blueprints: {B: {params: {w.capacity: 5}, nodes: {x: {}, y: {}}, links: {w: {ends: [x, y]}}}}
+  expect:
+  - digest: {text: '{"domains":[],"links":[["n/w",{"capacity":5,"wires":[["n/x","n/y"]]}]],"nodes":[["n",{}],["n/x",{}],["n/y",{}]]}', value: 'sha256:4c6de7b82792b1036617c516731ce00b2f05caf6c0542cc0967cfc887ea8f8c0'}
+- id: B17-a-pattern-is-a-writing
+  use: ordinary
+  rules:
+  - s6-587
+  docs:
+  - 'network: {nodes: {a: {count: 2, attrs.r: x}, b: {count: 2, attrs.r: y}}, links: {l: {ends: [{nodes: a, match: {attrs.r: x}}, {nodes:
+    b, match: {attrs.r: y}}], pattern: one_to_one, capacity: 1}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/pattern
+        say: "undeclared field 'pattern'"
+- id: B17-twin-a-variable-at-both-ends
+  use: ordinary
+  rules: [s6-587]
+  docs: ['network: {nodes: {a: {count: 2, attrs.r: x}, b: {count: 2, attrs.r: y}}, links: {l: {ends: [''a[$k]'', ''b[$k]''], capacity: 1}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":1,"wires":[["a[1]","b[1]"],["a[2]","b[2]"]]}]],"nodes":[["a[1]",{"attrs":{"r":"x"}}],["a[2]",{"attrs":{"r":"x"}}],["b[1]",{"attrs":{"r":"y"}}],["b[2]",{"attrs":{"r":"y"}}]]}',
+      value: 'sha256:38f84992619e51d21867d3566526bafe0479417f2238826f760291108cf19ab6'}
+- id: B18-a-rule-setting-the-tag-a-domain-reads-moves-the-digest
+  use: ordinary
+  rules: [s6-560]
+  docs:
+  - |
+    network:
+      nodes: {u: {}, v: {}, w: {}}
+      links:
+        uv: {ends: [u, v], capacity: 3}
+        vw: {ends: [v, w], capacity: 3, attrs: {layer: trunk}}
+    domains:
+      red:   {nodes: [u], transit: false}
+      blue:  {nodes: [v], transit: false}
+      trunk: {links: {match: {attrs.layer: trunk}}, transit: false}
+    rules: [{links: uv, set: {attrs.layer: trunk}}]
+  expect:
+  - digest: {text: "{\"domains\":[[\"blue\",{\"nodes\":[\"v\"],\"transit\":false}],[\"red\",{\"nodes\":[\"u\"],\"transit\":false}],[\"trunk\",{\"links\":[\"uv\",\"vw\"],\"transit\":false}]],\"links\":[[\"uv\",{\"attrs\":{\"layer\":\"trunk\"},\"capacity\":3,\"wires\":[[\"u\",\"v\"]]}],[\"vw\",{\"attrs\":{\"layer\":\"trunk\"},\"capacity\":3,\"wires\":[[\"v\",\"w\"]]}]],\"nodes\":[[\"u\",{}],[\"v\",{}],[\"w\",{}]]}",
+      value: "sha256:7b2f4cb2ff9c08d11bc07e4a28a0cd4dcf7b891e4c5decd2f80a7d125abcf0aa"}
+- id: B18-twin-the-recorded-fixture-without-the-rule
+  use: ordinary
+  rules: [s6-560, s6-587]
+  docs:
+  - |
+    network:
+      nodes: {u: {}, v: {}, w: {}}
+      links:
+        uv: {ends: [u, v], capacity: 3}
+        vw: {ends: [v, w], capacity: 3, attrs: {layer: trunk}}
+    domains:
+      red:   {nodes: [u], transit: false}
+      blue:  {nodes: [v], transit: false}
+      trunk: {links: {match: {attrs.layer: trunk}}, transit: false}
+  expect:
+  - digest: {text: "{\"domains\":[[\"blue\",{\"nodes\":[\"v\"],\"transit\":false}],[\"red\",{\"nodes\":[\"u\"],\"transit\":false}],[\"trunk\",{\"links\":[\"vw\"],\"transit\":false}]],\"links\":[[\"uv\",{\"capacity\":3,\"wires\":[[\"u\",\"v\"]]}],[\"vw\",{\"attrs\":{\"layer\":\"trunk\"},\"capacity\":3,\"wires\":[[\"v\",\"w\"]]}]],\"nodes\":[[\"u\",{}],[\"v\",{}],[\"w\",{}]]}",
+      value: "sha256:322c6a205031692d07a79cdf05fcaccda126f43d27dd9b4e985f31a57be76af9"}
+- id: B19-te-written-as-stated
+  use: ordinary
+  rules:
+  - s5-038
+  - s5-207
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], te: {placement: x}}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/d/te
+        say: "undeclared field 'te'"
+- id: B19-twin-an-empty-te-written
+  use: ordinary
+  rules:
+  - s5-038
+  - s6-732
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], attrs.te: {}}}
+
+    '
+  expect:
+  - digest:
+      text: '{"domains":[["d",{"attrs":{"te":{}},"nodes":["a"]}]],"links":[],"nodes":[["a",{}]]}'
+      value: sha256:afb491bf6dd8350606037f3053d57cbb7acc17970bd3b608589532927bd5c677
+- id: B19-twin-a-quoted-number-key
+  use: ordinary
+  rules:
+  - s5-207
+  - s6-721
+  docs:
+  - 'network: {nodes: {a: {}}}
+
+    domains: {d: {nodes: [a], attrs.te: {backup: {''1'': east, ''10'': west, ''2'': north}}}}
+
+    '
+  expect:
+  - digest:
+      text: '{"domains":[["d",{"attrs":{"te":{"backup":{"1":"east","10":"west","2":"north"}}},"nodes":["a"]}]],"links":[],"nodes":[["a",{}]]}'
+      value: sha256:90054f4f4ea75c2b358aa12b32447b9fc282aa4d0f6463150e3fd6babcc043fc
+- id: B19-twin-a-routing-leaf-by-a-rule-alone
+  use: ordinary
+  rules: [s6-227, s6-587]
+  docs:
+  - |-
+    network: {nodes: {x: {}}}
+    domains: {b: {nodes: [x]}}
+    rules: [{domains: b, set: {transit: false}}]
+  expect:
+  - digest: {text: '{"domains":[["b",{"nodes":["x"],"transit":false}]],"links":[],"nodes":[["x",{}]]}', value: 'sha256:3bc00f2f96635e3cea867413423ad94a18531440642c7999606d27e421501782'}
+  - digest:
+      texts:
+      - |-
+        network: {nodes: {x: {}}}
+        domains: {b: {nodes: [x], transit: false}}
+      equal: true
+- id: B20-what-lies-outside-the-view
+  use: ordinary
+  rules:
+  - s6-588
+  - s6-589
+  - s6-586
+  docs:
+  - "physical:\n  SpanA: {}\n  SpanB: {}\n  duct-1: {ends: [SpanA, SpanB]}\n  duct-2: {ends: [SpanA, SpanB]}\n  path-a: {segments: [duct-1]}\n  path-b: {segments: [duct-2]}\nnetwork:\n  nodes: {s: {location: SpanA}, t: {location: SpanB}}\n  links:\n    p: {ends: [s, t], capacity: 6, via: path-a}\n    q: {ends: [s, t], capacity: 4, via: path-b}\ndomains:\n  one: {nodes: [s, t], transit: false}\nfailures:\n  duct-cut: {physical: duct-1}\ndemands:\n  eight: {source: s, destination: t, rate: 8}"
+  expect:
+  - digest:
+      text: "{\"domains\":[[\"one\",{\"nodes\":[\"s\",\"t\"],\"transit\":false}]],\"links\":[[\"p\",{\"capacity\":6,\"via\":\"path-a\",\"wires\":[[\"s\",\"t\"]]}],[\"q\",{\"capacity\":4,\"via\":\"path-b\",\"wires\":[[\"s\",\"t\"]]}]],\"nodes\":[[\"s\",{\"location\":\"SpanA\"}],[\"t\",{\"location\":\"SpanB\"}]]}"
+      value: "sha256:db7ab0b657e9776bac27a1e448ff1b017ee89ec1c6a4ac00d006b1c110977301"
+  - digest:
+      texts:
+      - "physical:\n  SpanA: {}\n  SpanB: {}\n  duct-1: {ends: [SpanA, SpanB]}\n  duct-2: {ends: [SpanA, SpanB]}\n  path-a: {segments: [duct-2]}\n  path-b: {segments: [duct-1]}\nnetwork:\n  nodes: {s: {location: SpanA}, t: {location: SpanB}}\n  links:\n    p: {ends: [s, t], capacity: 6, via: path-a}\n    q: {ends: [s, t], capacity: 4, via: path-b}\ndomains:\n  one: {nodes: [s, t], transit: false}"
+      equal: true
+- id: B20-twin-a-domain-naming-a-physical-element
+  use: ordinary
+  rules:
+  - s6-588
+  - s6-589
+  docs:
+  - "physical:\n  SpanA: {}\n  SpanB: {}\n  duct-1: {ends: [SpanA, SpanB]}\n  duct-2: {ends: [SpanA, SpanB]}\n  path-a: {segments: [duct-1]}\n  path-b: {segments: [duct-2]}\nnetwork:\n  nodes: {s: {location: SpanA}, t: {location: SpanB}}\n  links:\n    p: {ends: [s, t], capacity: 6, via: path-a}\n    q: {ends: [s, t], capacity: 4, via: path-b}\ndomains:\n  one: {nodes: [s, t], physical: [duct-1], transit: false}"
+  expect:
+  - digest:
+      text: "{\"domains\":[[\"one\",{\"nodes\":[\"s\",\"t\"],\"physical\":[\"duct-1\"],\"transit\":false}]],\"links\":[[\"p\",{\"capacity\":6,\"via\":\"path-a\",\"wires\":[[\"s\",\"t\"]]}],[\"q\",{\"capacity\":4,\"via\":\"path-b\",\"wires\":[[\"s\",\"t\"]]}]],\"nodes\":[[\"s\",{\"location\":\"SpanA\"}],[\"t\",{\"location\":\"SpanB\"}]]}"
+      value: "sha256:a70b4332c78a2159175527758302490e122be2b7d9bd161f8ec1b0c45d2dd565"
+- id: B22-s-drop-split-records-its-digest
+  use: ordinary
+  rules: [s6-587, s6-712, s6-716]
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}, z: {}}, links: {st: {ends: [s, t], capacity: 10}, sz: {ends: [s, z], capacity: 10}}}
+    domains: {one: {nodes: [s, t, z], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"s\",\"t\",\"z\"],\"transit\":false}]],\"links\":[[\"st\",{\"capacity\":10,\"wires\":[[\"s\",\"t\"]]}],[\"sz\",{\"capacity\":10,\"wires\":[[\"s\",\"z\"]]}]],\"nodes\":[[\"s\",{}],[\"t\",{}],[\"z\",{}]]}",
+      value: "sha256:e9c356760a7019bb2a80d21a758d197ef7e8a080430a633fac34c7fcef2911df"}
+- id: B22-s-parallel-records-its-digest
+  use: ordinary
+  rules: [s6-587, s6-712, s6-716]
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {wide: {ends: [s, t], capacity: 10}, thin: {ends: [s, t], capacity: 1}}}
+    domains: {one: {nodes: [s, t], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"s\",\"t\"],\"transit\":false}]],\"links\":[[\"thin\",{\"capacity\":1,\"wires\":[[\"s\",\"t\"]]}],[\"wide\",{\"capacity\":10,\"wires\":[[\"s\",\"t\"]]}]],\"nodes\":[[\"s\",{}],[\"t\",{}]]}",
+      value: "sha256:ae9ea2e070cec9b29d659d25f2107d9ec63cdcca074faf859132d31f2b17acac"}
+- id: B22-s-bundle-records-its-digest
+  use: ordinary
+  rules: [s6-587, s6-712, s6-716]
+  docs:
+  - |
+    network:
+      nodes: {s: {}, t: {}}
+      links:
+        bundle: {count: 12, ends: [s, t]}
+        'bundle[1..10]': {capacity: 9}
+        'bundle[11]': {capacity: 0}
+        'bundle[12]': {capacity: 9}
+    domains: {one: {nodes: [s, t], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"s\",\"t\"],\"transit\":false}]],\"links\":[[\"bundle[1]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[2]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[3]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[4]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[5]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[6]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[7]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[8]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[9]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[10]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[11]\",{\"capacity\":0,\"wires\":[[\"s\",\"t\"]]}],[\"bundle[12]\",{\"capacity\":9,\"wires\":[[\"s\",\"t\"]]}]],\"nodes\":[[\"s\",{}],[\"t\",{}]]}",
+      value: "sha256:72f40e36e937cd1b3a105b26ecde2eeede33cc446a62ac7078bc381ce43458a4"}
+- id: B22-s-spelling-records-its-digest
+  use: ordinary
+  rules: [s6-587, s6-712, s6-716]
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}, x: {count: 2}, xZ: {}}, links: {sx: {ends: [s, 'x[2]'], capacity: 10}, xt: {ends: ['x[2]', t], capacity: 10}, sz: {ends: [s, xZ], capacity: 10}, zt: {ends: [xZ, t], capacity: 10}}}
+    domains: {one: {nodes: [s, t, x, xZ], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"s\",\"t\",\"x[1]\",\"x[2]\",\"xZ\"],\"transit\":false}]],\"links\":[[\"sx\",{\"capacity\":10,\"wires\":[[\"s\",\"x[2]\"]]}],[\"sz\",{\"capacity\":10,\"wires\":[[\"s\",\"xZ\"]]}],[\"xt\",{\"capacity\":10,\"wires\":[[\"t\",\"x[2]\"]]}],[\"zt\",{\"capacity\":10,\"wires\":[[\"t\",\"xZ\"]]}]],\"nodes\":[[\"s\",{}],[\"t\",{}],[\"x[1]\",{}],[\"x[2]\",{}],[\"xZ\",{}]]}",
+      value: "sha256:8fc615ca44f809547dd45fb735e23d5138d5a319adc8ac9162a8b93844ae1caa"}
+- id: B22-s-cross-records-its-digest
+  use: ordinary
+  rules: [s6-587, s6-712, s6-716]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v], capacity: 3}, vw: {ends: [v, w], capacity: 3}}}
+    domains: {red: {nodes: [u], transit: false}, blue: {nodes: [v, w], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"blue\",{\"nodes\":[\"v\",\"w\"],\"transit\":false}],[\"red\",{\"nodes\":[\"u\"],\"transit\":false}]],\"links\":[[\"uv\",{\"capacity\":3,\"wires\":[[\"u\",\"v\"]]}],[\"vw\",{\"capacity\":3,\"wires\":[[\"v\",\"w\"]]}]],\"nodes\":[[\"u\",{}],[\"v\",{}],[\"w\",{}]]}",
+      value: "sha256:3d183ed0490c8eeec9326252bbfc8a6cb7f835387173fd4ba01f2136719850c3"}
+- id: B22-s-receive-records-its-digest
+  use: ordinary
+  rules: [s6-587, s6-712, s6-716]
+  docs:
+  - |
+    network: {nodes: {s: {}, H: {nodes: {e: {}, r: {}}}}, links: {se: {ends: [s, H/e], capacity: 10}, er: {ends: [H/e, H/r], capacity: 10}}}
+    domains: {one: {nodes: [s, H], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"H\",\"s\"],\"transit\":false}]],\"links\":[[\"er\",{\"capacity\":10,\"wires\":[[\"H/e\",\"H/r\"]]}],[\"se\",{\"capacity\":10,\"wires\":[[\"H/e\",\"s\"]]}]],\"nodes\":[[\"H\",{}],[\"H/e\",{}],[\"H/r\",{}],[\"s\",{}]]}",
+      value: "sha256:15f9aa5b1abccba5908e7764749033cb0ae29e0a2982043c288b46797e19f075"}
+- id: B22-s-routers-records-its-digest
+  use: ordinary
+  rules: [s6-587, s6-712, s6-716]
+  docs:
+  - |
+    network: {nodes: {blk: {nodes: {x: {}, y: {}}}, b: {}, t: {}}, links: {xb: {ends: [blk/x, b], capacity: 10}, yb: {ends: [blk/y, b], capacity: 10}, bt: {ends: [b, t], capacity: 10}}}
+    domains: {red: {nodes: ['blk/x', b], links: [xb], transit: false}, blue: {nodes: [b, t], links: [bt], transit: false}, green: {nodes: ['blk/y'], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"blue\",{\"links\":[\"bt\"],\"nodes\":[\"b\",\"t\"],\"transit\":false}],[\"green\",{\"nodes\":[\"blk/y\"],\"transit\":false}],[\"red\",{\"links\":[\"xb\"],\"nodes\":[\"b\",\"blk/x\"],\"transit\":false}]],\"links\":[[\"bt\",{\"capacity\":10,\"wires\":[[\"b\",\"t\"]]}],[\"xb\",{\"capacity\":10,\"wires\":[[\"b\",\"blk/x\"]]}],[\"yb\",{\"capacity\":10,\"wires\":[[\"b\",\"blk/y\"]]}]],\"nodes\":[[\"b\",{}],[\"blk\",{}],[\"blk/x\",{}],[\"blk/y\",{}],[\"t\",{}]]}",
+      value: "sha256:291b42f39436c2fea5f9b524e8dd77a24680f7ab7d3dd62fb8cd794a51512c81"}
+- id: B22-s-table-records-its-digest
+  use: ordinary
+  rules: [s6-587, s6-712, s6-716]
+  docs:
+  - |
+    network: {nodes: {s: {}, b: {}, t: {}}, links: {sb: {ends: [s, b], capacity: 10}, p: {ends: [b, t], capacity: 6}, qlink: {ends: [b, t], capacity: 4}}}
+    domains: {amber: {nodes: [s, b], links: [sb], transit: false}, blue: {nodes: [b, t], links: [p, qlink], transit: false}}
+  expect:
+  - digest: {text: "{\"domains\":[[\"amber\",{\"links\":[\"sb\"],\"nodes\":[\"b\",\"s\"],\"transit\":false}],[\"blue\",{\"links\":[\"p\",\"qlink\"],\"nodes\":[\"b\",\"t\"],\"transit\":false}]],\"links\":[[\"p\",{\"capacity\":6,\"wires\":[[\"b\",\"t\"]]}],[\"qlink\",{\"capacity\":4,\"wires\":[[\"b\",\"t\"]]}],[\"sb\",{\"capacity\":10,\"wires\":[[\"b\",\"s\"]]}]],\"nodes\":[[\"b\",{}],[\"s\",{}],[\"t\",{}]]}",
+      value: "sha256:fd5f72d258400f2dca1595a091ba49245b47414fdacaae45979fcf6f36a4bf13"}
+- id: B22-s-order-records-its-digest
+  use: ordinary
+  rules: [s6-587, s6-712, s6-716]
+  docs:
+  - |
+    network:
+      nodes:
+        s: {}
+        t: {}
+        x: {count: 10}
+        xZ: {}
+        y: {expand: {vars: [{h: [b, 10, a, 2]}]}}
+      links:
+        sx2:  {ends: [s, 'x[2]'], capacity: 10}
+        sx10: {ends: [s, 'x[10]'], capacity: 10}
+        sxz:  {ends: [s, xZ], capacity: 10}
+        x2t:  {ends: ['x[2]', t], capacity: 10}
+        x10t: {ends: ['x[10]', t], capacity: 10}
+        zt:   {ends: [xZ, t], capacity: 0}
+        sy:   {ends: [s, y], capacity: 10}
+        yt:   {ends: [y, t], capacity: 10}
+    domains:
+      one: {nodes: [s, t, x, xZ, y], transit: false}
+  expect:
+  - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"s\",\"t\",\"x[1]\",\"x[2]\",\"x[3]\",\"x[4]\",\"x[5]\",\"x[6]\",\"x[7]\",\"x[8]\",\"x[9]\",\"x[10]\",\"xZ\",\"y[2]\",\"y[10]\",\"y[a]\",\"y[b]\"],\"transit\":false}]],\"links\":[[\"sx10\",{\"capacity\":10,\"wires\":[[\"s\",\"x[10]\"]]}],[\"sx2\",{\"capacity\":10,\"wires\":[[\"s\",\"x[2]\"]]}],[\"sxz\",{\"capacity\":10,\"wires\":[[\"s\",\"xZ\"]]}],[\"sy\",{\"capacity\":10,\"wires\":[[\"s\",\"y[2]\"],[\"s\",\"y[10]\"],[\"s\",\"y[a]\"],[\"s\",\"y[b]\"]]}],[\"x10t\",{\"capacity\":10,\"wires\":[[\"t\",\"x[10]\"]]}],[\"x2t\",{\"capacity\":10,\"wires\":[[\"t\",\"x[2]\"]]}],[\"yt\",{\"capacity\":10,\"wires\":[[\"t\",\"y[2]\"],[\"t\",\"y[10]\"],[\"t\",\"y[a]\"],[\"t\",\"y[b]\"]]}],[\"zt\",{\"capacity\":0,\"wires\":[[\"t\",\"xZ\"]]}]],\"nodes\":[[\"s\",{}],[\"t\",{}],[\"x[1]\",{}],[\"x[2]\",{}],[\"x[3]\",{}],[\"x[4]\",{}],[\"x[5]\",{}],[\"x[6]\",{}],[\"x[7]\",{}],[\"x[8]\",{}],[\"x[9]\",{}],[\"x[10]\",{}],[\"xZ\",{}],[\"y[2]\",{}],[\"y[10]\",{}],[\"y[a]\",{}],[\"y[b]\",{}]]}",
+      value: "sha256:3822db91f8d63d5b3b88673fa4e2fcc4b6c3a9e83b2c2dac19cb9b59498bc68d"}
+- id: C01-s-disabled-reads-ac-out-by-F-which-holds-G
+  use: ordinary
+  rules:
+  - s5-039
+  - s2-039
+  - s2-040
+  - s2-041
+  docs:
+  - "# STATEMENT: `disabled` and `active_only` (sections 2, 4, 5, 6; invented).\nnetwork:\n  nodes:\n    A: {}\n    B: {disabled: true}\n    C: {}\n    S: {disabled: true, nodes: {s1: {}, s2: {}}}\n  links:\n    ab: {capacity: 10, ends: [A, B]}\n    bc: {capacity: 10, ends: [B, C]}\n    ac: {capacity: 10, ends: [A, C]}\n    as: {capacity: 10, ends: [A, S/s1]}\n    cd: {capacity: 10, ends: [C, S/s2], disabled: false}\ndomains:\n  F: {disabled: true, domains: {G: {links: ac}}}\ndemands:\n  d:     {source: [A, B], destination: C, rate: 10, mode: combine}\n  d-all: {source: {nodes: [A, B], active_only: false}, destination: C, rate: 10, mode: combine}\nfailures:\n  one-node: {nodes: [A, B, C], choice: 1}\n"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/B/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/S/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:network/links/cd/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:demands/d-all/source/active_only
+        say: "invalid selection key 'active_only'"
+      - rule: unknown-key
+        at:
+        - 1:failures/one-node/choice
+        say: "undeclared field 'choice'"
+- id: C01-twin-F-written-false-puts-nothing-out
+  use: ordinary
+  rules:
+  - s5-039
+  - s2-206
+  docs:
+  - "# STATEMENT: `disabled` and `active_only` (sections 2, 4, 5, 6; invented).\nnetwork:\n  nodes:\n    A: {}\n    B: {disabled: true}\n    C: {}\n    S: {disabled: true, nodes: {s1: {}, s2: {}}}\n  links:\n    ab: {capacity: 10, ends: [A, B]}\n    bc: {capacity: 10, ends: [B, C]}\n    ac: {capacity: 10, ends: [A, C]}\n    as: {capacity: 10, ends: [A, S/s1]}\n    cd: {capacity: 10, ends: [C, S/s2], disabled: false}\ndomains:\n  F: {disabled: false, domains: {G: {links: ac}}}\ndemands:\n  d:     {source: [A, B], destination: C, rate: 10, mode: combine}\n  d-all: {source: {nodes: [A, B], active_only: false}, destination: C, rate: 10, mode: combine}\nfailures:\n  one-node: {nodes: [A, B, C], choice: 1}\n"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/B/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/S/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:network/links/cd/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:demands/d-all/source/active_only
+        say: "invalid selection key 'active_only'"
+      - rule: unknown-key
+        at:
+        - 1:failures/one-node/choice
+        say: "undeclared field 'choice'"
+- id: C02-a-rule-sets-a-domains-disabled
+  use: ordinary
+  rules: [s5-039, s2-042]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {nodes: [a]}}
+    rules: [{domains: F, set: {disabled: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/disabled
+        say: "field 'disabled'"
+- id: C02-twin-a-rule-selecting-domains-by-a-match
+  use: ordinary
+  rules: [s5-039, s2-042]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {nodes: [a], attrs.zone: x}, E: {nodes: [c], attrs.zone: y}}
+    rules: [{domains: '*', match: {attrs.zone: x}, set: {disabled: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/disabled
+        say: "field 'disabled'"
+- id: C02-twin-a-record-and-a-rule-agreeing
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+    rules: [{domains: F, set: {disabled: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/disabled
+        say: "field 'disabled'"
+- id: C02-twin-true-beside-false-is-stated-twice
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b]}, bc: {ends: [b, c]}}}
+    domains: {F: {disabled: false, nodes: [a]}}
+    rules: [{domains: F, set: {disabled: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/disabled
+        say: "field 'disabled'"
+- id: C03-one-domain-over-a-node-and-a-link
+  use: ordinary
+  rules: [s5-039, s2-040]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}, d: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}, cd: {capacity: 10, ends: [c, d]}}}
+    domains: {F: {disabled: true, nodes: [a], links: [cd]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C03-twin-a-node-in-two-disabled-domains
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}, d: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}, cd: {capacity: 10, ends: [c, d]}}}
+    domains: {E: {disabled: true, nodes: [a]}, F: {disabled: true, nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/E/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C03-twin-a-disabled-and-an-enabled-domain
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}, d: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}, cd: {capacity: 10, ends: [c, d]}}}
+    domains: {E: {disabled: false, nodes: [a, b]}, F: {disabled: true, nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/E/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C03-twin-its-own-true-comes-first
+  use: ordinary
+  rules: [s5-039, s2-039]
+  docs:
+  - |-
+    network: {nodes: {a: {disabled: true}, b: {}, c: {}, d: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}, cd: {capacity: 10, ends: [c, d]}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/a/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C04-a-disabled-holder-puts-out-its-held-domains-members
+  use: ordinary
+  rules: [s5-039, s5-012]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {disabled: true, nodes: [c], domains: {G: {nodes: [a]}}}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C04-twin-a-disabled-held-domain-leaves-its-holders-other-members
+  use: ordinary
+  rules: [s5-039, s5-012]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {nodes: [c], domains: {G: {disabled: true, nodes: [a]}}}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/domains/G/disabled
+        say: "undeclared field 'disabled'"
+- id: C04-twin-a-disabled-domain-naming-another
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {disabled: true, domains: [E]}, E: {nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C04-twin-a-domain-naming-a-disabled-one
+  use: ordinary
+  rules: [s5-039, s5-012]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {D: {domains: [E], nodes: [c]}, E: {disabled: true, nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/E/disabled
+        say: "undeclared field 'disabled'"
+- id: C05-a-counted-domains-keyed-member
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |-
+    network: {nodes: {a: {count: 2}}}
+    domains: {F: {count: 2, nodes: 'a[$k]'}, 'F[2]': {disabled: true}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F[2]/disabled
+        say: "undeclared field 'disabled'"
+- id: C05-twin-the-familys-record-for-every-member
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |-
+    network: {nodes: {a: {count: 2}}}
+    domains: {F: {count: 2, nodes: 'a[$k]', disabled: true}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C06-a-named-holder-node-and-what-it-holds
+  use: ordinary
+  rules: [s5-039, s1-109]
+  docs:
+  - |-
+    network:
+      nodes: {S: {nodes: {s1: {}, s2: {}}, links: {i: {capacity: 10, ends: [s1, s2]}}}, c: {}}
+      links: {cs: {capacity: 10, ends: [c, S/s1]}}
+    domains: {F: {disabled: true, nodes: [S]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C06-twin-a-held-node-named-alone
+  use: ordinary
+  rules: [s5-039, s5-004]
+  docs:
+  - |-
+    network:
+      nodes: {S: {nodes: {s1: {}, s2: {}}, links: {i: {capacity: 10, ends: [s1, s2]}}}, c: {}}
+      links: {cs: {capacity: 10, ends: [c, S/s1]}}
+    domains: {F: {disabled: true, nodes: [S/s1]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C07-one-link-row-of-a-member-and-the-held-link-on-it
+  use: ordinary
+  rules: [s5-039, s5-005]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], links: {x: {capacity: 10, ends: [a, z]}}}}}
+    domains: {F: {disabled: true, links: {links: h, match: {ends: [a, z]}}}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C08-a-match-on-a-nodes-disabled-sees-the-domains
+  use: ordinary
+  rules: [s5-039, s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+    rules: [{nodes: '*', match: {disabled: true}, set: {attrs.out: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: invalid-condition
+        at:
+        - 1:rules/[0]/match/disabled
+        say: "match has no field 'disabled'"
+- id: C08-twin-active-only-in-a-rule
+  use: ordinary
+  rules: [s5-039, s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: C08-twin-a-domain-selecting-the-disabled
+  use: ordinary
+  rules: [s5-039, s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {disabled: true, nodes: [a]}, G: {nodes: {nodes: '*', match: {disabled: true}}}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: invalid-condition
+        at:
+        - 1:domains/G/nodes/match/disabled
+        say: "match has no field 'disabled'"
+- id: C08-twin-the-public-select
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C08-twin-a-domain-not-disabled-puts-nothing-out
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {nodes: [a]}}
+  expect:
+  - select:
+      selection:
+        nodes: '*'
+        active_only: true
+      refused:
+        rule: unknown-key
+        say: invalid selection for nodes
+- id: C08-twin-a-link-end-taking-the-enabled-only
+  use: ordinary
+  rules: [s5-039, s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {l: {capacity: 10, ends: [{nodes: [a, b], active_only: true}, z]}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/ends/[0]/active_only
+        say: "invalid selection key 'active_only'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C08-twin-a-demand-end-taking-the-enabled-only
+  use: ordinary
+  rules: [s5-039, s4-037]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, z: {}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+    demands: {x: {source: {nodes: [a, b], active_only: true}, destination: z, rate: 1, mode: combine}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:demands/x/source/active_only
+        say: "invalid selection key 'active_only'"
+- id: C08-twin-a-question-end-taking-the-enabled-only
+  use: ordinary
+  rules: [s5-039, s4-037]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+    questions: {q: {type: max_flow, source: {nodes: [a, b], active_only: true}, destination: z}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:questions/q/source/active_only
+        say: "invalid selection key 'active_only'"
+- id: C08-twin-a-failure-set-taking-the-enabled-only
+  use: ordinary
+  rules: [s5-039, s4-038]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+    failures: {f: {nodes: [a, b], active_only: true, any: 1}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:failures/f/active_only
+        say: "undeclared field 'active_only'"
+- id: C08-twin-a-demand-end-grouped-by-disabled-reads
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, z: {}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+    demands: {x: {source: {nodes: [a, b], group_by: disabled}, destination: z, rate: 1, mode: combine}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C08-twin-the-same-with-every-domain-enabled
+  use: ordinary
+  rules: [s5-031]
+  docs:
+  - |
+    domains: {dA: {transit: false}, dB: {transit: false}, dC: {routing: {exports: [{to: {domains: [dA, dB], active_only: true}, learned_from: dC}]}}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/dC/routing
+        say: "undeclared field 'routing'"
+- id: C08-twin-ask-carries-the-out-state
+  use: ordinary
+  rules: [s5-039]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 1}, bc: {ends: [b, c], capacity: 1}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+    demands: {d: {source: b, destination: c, rate: 1}}
+    questions: {q: {type: placement, demands: d}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C09-a-rule-taking-the-enabled-waits-for-a-rule-setting-a-domains-disabled
+  use: ordinary
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {nodes: [a]}}
+    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}, {domains: F, set: {disabled: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[1]/set/disabled
+        say: "undeclared domains field 'disabled'"
+- id: C09-twin-and-for-a-rules-contribution-to-its-members
+  use: ordinary
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {disabled: true}}
+    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}, {domains: F, set: {nodes: [a]}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: C09-twin-written-false-adds-no-edge
+  use: ordinary
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {disabled: false, nodes: {nodes: '*', active_only: true}}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/nodes/active_only
+        say: "invalid selection key 'active_only'"
+- id: C09-twin-not-disabled-adds-no-edge
+  use: ordinary
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {nodes: {nodes: '*', active_only: true}}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/nodes/active_only
+        say: "invalid selection key 'active_only'"
+- id: C09-twin-the-rules-cycle-without-the-disabled-reads
+  use: ordinary
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {nodes: {nodes: '*', match: {attrs.up: true}}}}
+    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: C09-twin-a-rule-writing-false-adds-no-edge
+  use: ordinary
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
+    domains: {F: {nodes: {nodes: '*', match: {attrs.up: true}}}}
+    rules: [{domains: F, set: {disabled: false}}, {nodes: '*', active_only: true, set: {attrs.up: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/disabled
+        say: "field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[1]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: C09-twin-a-domain-naming-only-a-link-puts-no-node-out
+  use: ordinary
+  rules: [s5-205, s5-039]
+  docs:
+  - |-
+    network: {nodes: {a: {}, z: {}}, links: {p: {capacity: 10, ends: [{nodes: a, active_only: true}, z]}}}
+    domains: {M: {disabled: true, links: [p]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/p/ends/[0]/active_only
+        say: "invalid selection key 'active_only'"
+      - rule: unknown-key
+        at:
+        - 1:domains/M/disabled
+        say: "undeclared field 'disabled'"
+- id: C09-twin-populations-that-cannot-meet
+  use: ordinary
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {attrs: {t: x}}, b: {}}}
+    domains: {M: {disabled: true, nodes: {nodes: a, match: {attrs.t: x}}}}
+    rules: [{nodes: b, active_only: true, set: {attrs.t: x}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/M/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: C10-twin-the-domains-own-flag-by-a-record
+  use: ordinary
+  rules: [s5-039, s5-012]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}, d: {}}}
+    domains: {E: {nodes: [a]}, F: {disabled: true, nodes: [b], domains: {G: {nodes: [c]}}}, H: {disabled: false, nodes: [d]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:domains/H/disabled
+        say: "undeclared field 'disabled'"
+- id: C10-twin-the-domains-own-flag-by-a-rule
+  use: ordinary
+  rules: [s5-039, s5-012]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}, d: {}}}
+    domains: {E: {nodes: [a]}, F: {nodes: [b], domains: {G: {nodes: [c]}}}, H: {nodes: [d]}}
+    rules: [{domains: F, set: {disabled: true}}, {domains: H, set: {disabled: false}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/disabled
+        say: "field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[1]/set/disabled
+        say: "undeclared domains field 'disabled'"
+- id: C10-a-match-on-a-domains-disabled-reads-its-own
+  use: ordinary
+  rules: [s5-039, s5-012]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {F: {disabled: true, nodes: [a], domains: {G: {nodes: [b]}}}, H: {nodes: [b]}}
+    rules: [{domains: '**', match: {disabled: true}, set: {attrs.t: x}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: invalid-condition
+        at:
+        - 1:rules/[0]/match/disabled
+        say: "match has no field 'disabled'"
+- id: C10-twin-a-rule-over-the-enabled-domains-adds-their-members
+  use: ordinary
+  rules: [s5-039, s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {F: {disabled: true}, G: {}}
+    rules: [{domains: '*', active_only: true, set: {nodes: [a]}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: C10-twin-active-only-over-domains
+  use: ordinary
+  rules: [s5-039, s5-012]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {F: {disabled: true, nodes: [a], domains: {G: {nodes: [b]}}}, H: {nodes: [b]}}
+    rules: [{domains: '**', active_only: true, set: {attrs.t: x}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: D01-s-routers-routers-and-pairs
+  use: ordinary
+  rules:
+  - s5-020
+  - s6-541
+  - s6-549
+  - s6-552
+  docs:
+  - |
+    # STATEMENT: routers where the model says so (section 6; invented): red has x and b, blue b and t, green y; red's block
+
+    # yb, neither's member link, has no pair at b.
+    network:
+      nodes:
+        blk: {nodes: {x: {}, y: {}}}
+        b: {}
+        t: {}
+      links:
+        xb: {ends: [blk/x, b], capacity: 10}
+        yb: {ends: [blk/y, b], capacity: 10}
+        bt: {ends: [b, t], capacity: 10}
+    domains:
+      red:   {nodes: ['blk/x', b], links: [xb], transit: false, forwarding: {routing: shortest_paths}}
+      blue:  {nodes: [b, t], links: [bt], transit: false, forwarding: {routing: shortest_paths}}
+      green: {nodes: ['blk/y'], transit: false, forwarding: {routing: shortest_paths}}
+    demands:
+      x-to-t: {source: blk/x, destination: t, rate: 4}
+    results:
+      routers:
+        model:
+          digest: sha256:1eb00d5f490fbdf0bc7b806de3dba0518370e4838ac411ba0a2135f63524b920
+          producer: local fixture
+        case:
+          down: []
+        forwarding:
+        - node: blk
+          domain: red
+          destination: t
+          next_hops:
+          - link: xb
+        - node: b
+          domain: red
+          destination: t
+          hand_to: blue
+        - node: b
+          domain: blue
+          destination: t
+          next_hops:
+          - link: bt
+        - node: t
+          domain: blue
+          destination: t
+          action: receive
+    questions:
+      through: {type: placement, demands: x-to-t, forwarding: {table: routers}}
+  expect:
+  - relation:
+      table: domains
+      address: red
+      name: routers
+      targets:
+      - b
+      - blk/x
+  - relation:
+      table: domains
+      address: blue
+      name: routers
+      targets:
+      - b
+      - t
+  - relation:
+      table: domains
+      address: green
+      name: routers
+      targets:
+      - blk/y
+  - cell:
+      table: links
+      address: xb
+      column: pair_reason
+      value: member-link
+  - cell:
+      table: links
+      address: xb
+      column: pair_a
+      value: red
+  - cell:
+      table: links
+      address: xb
+      column: pair_b
+      value: red
+  - cell:
+      table: links
+      address: bt
+      column: pair_reason
+      value: member-link
+  - cell:
+      table: links
+      address: bt
+      column: pair_a
+      value: blue
+  - cell:
+      table: links
+      address: bt
+      column: pair_b
+      value: blue
+  - cell:
+      table: links
+      address: yb
+      column: pair_reason
+      value: unresolved-end
+  - cell:
+      table: links
+      address: yb
+      column: pair_a
+      state: absent
+  - relation:
+      table: links
+      address: yb
+      name: pair_names_a
+      targets:
+      - blue
+      - red
+  - relation:
+      table: links
+      address: yb
+      name: pair_names_b
+      targets:
+      - green
+  - relation:
+      table: links
+      address: yb
+      name: pair_owners
+      targets: []
+      state: absent
+- id: D01-twin-no-domain-names-its-wires-under-links
+  use: ordinary
+  rules:
+  - s6-552
+  docs:
+  - |
+    # STATEMENT: routers where the model says so (section 6; invented): red has x and b, blue b and t, green y; red's block
+
+    # yb, neither's member link, has no pair at b.
+    network:
+      nodes:
+        blk: {nodes: {x: {}, y: {}}}
+        b: {}
+        t: {}
+      links:
+        xb: {ends: [blk/x, b], capacity: 10}
+        yb: {ends: [blk/y, b], capacity: 10}
+        bt: {ends: [b, t], capacity: 10}
+    domains:
+      red:   {nodes: ['blk/x', b], transit: false, forwarding: {routing: shortest_paths}}
+      blue:  {nodes: [b, t], transit: false, forwarding: {routing: shortest_paths}}
+      green: {nodes: ['blk/y'], transit: false, forwarding: {routing: shortest_paths}}
+    demands:
+      x-to-t: {source: blk/x, destination: t, rate: 4}
+    results:
+      routers:
+        model:
+          digest: sha256:1eb00d5f490fbdf0bc7b806de3dba0518370e4838ac411ba0a2135f63524b920
+          producer: local fixture
+        case:
+          down: []
+        forwarding:
+        - node: blk
+          domain: red
+          destination: t
+          next_hops:
+          - link: xb
+        - node: b
+          domain: red
+          destination: t
+          hand_to: blue
+        - node: b
+          domain: blue
+          destination: t
+          next_hops:
+          - link: bt
+        - node: t
+          domain: blue
+          destination: t
+          action: receive
+    questions:
+      through: {type: placement, demands: x-to-t, forwarding: {table: routers}}
+  expect:
+  - cell:
+      table: links
+      address: xb
+      column: pair_reason
+      value: unresolved-end
+  - cell:
+      table: links
+      address: xb
+      column: pair_a
+      state: absent
+  - cell:
+      table: links
+      address: bt
+      column: pair_reason
+      value: unresolved-end
+  - cell:
+      table: links
+      address: bt
+      column: pair_a
+      state: absent
+  - relation:
+      table: domains
+      address: red
+      name: routers
+      targets:
+      - b
+      - blk/x
+  - relation:
+      table: links
+      address: bt
+      name: pair_names_a
+      targets:
+      - blue
+      - red
+- id: D02-s-cross-the-domains-naming-the-ends
+  use: ordinary
+  rules:
+  - s6-552
+  - s5-014
+  docs:
+  - |
+    # STATEMENT: a crossing read from membership (section 6; the experiment's x-uv.yaml without its map, invented): u and v,
+    # one wire uv of 3, red names u, blue names v and w; vw, blue's at both ends, is unused; 4 offered at q = 1.
+    units: {resolution: 1}
+    network:
+      nodes: {u: {}, v: {}, w: {}}
+      links:
+        uv: {ends: [u, v], capacity: 3}
+        vw: {ends: [v, w], capacity: 3}
+    domains:
+      red:  {nodes: [u], transit: false, forwarding: {routing: shortest_paths}}
+      blue: {nodes: [v, w], transit: false, forwarding: {routing: shortest_paths}}
+    demands:
+      four: {source: u, destination: v, rate: 4}
+    results:
+      cross:
+        model:
+          digest: sha256:76078244983c7d1c92dbfc9e29a946106d764506436aa621373c7a7303a7d158
+          producer: local fixture
+        case:
+          down: []
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+      cut:
+        model:
+          digest: sha256:76078244983c7d1c92dbfc9e29a946106d764506436aa621373c7a7303a7d158
+          producer: local fixture
+        case:
+          down:
+          - uv
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+    questions:
+      lossless: {type: placement, demands: four, forwarding: {table: cross}}
+      lossy:    {type: placement, demands: four, forwarding: {table: cross}}
+      cut:      {type: placement, demands: four, forwarding: {table: cut}}
+  expect:
+  - cell:
+      table: links
+      address: uv
+      column: pair_reason
+      value: named-ends
+  - cell:
+      table: links
+      address: uv
+      column: pair_a
+      value: red
+  - cell:
+      table: links
+      address: uv
+      column: pair_b
+      value: blue
+  - cell:
+      table: links
+      address: vw
+      column: pair_reason
+      value: named-ends
+  - cell:
+      table: links
+      address: vw
+      column: pair_a
+      value: blue
+  - cell:
+      table: links
+      address: vw
+      column: pair_b
+      value: blue
+  - relation:
+      table: domains
+      address: red
+      name: routers
+      targets:
+      - u
+  - relation:
+      table: domains
+      address: blue
+      name: routers
+      targets:
+      - v
+      - w
+- id: D02-twin-a-shared-member-link
+  use: ordinary
+  rules:
+  - s6-549
+  - s5-014
+  docs:
+  - |
+    # STATEMENT: a crossing read from membership (section 6; the experiment's x-uv.yaml without its map, invented): u and v,
+    # one wire uv of 3, red names u, blue names v and w; vw, blue's at both ends, is unused; 4 offered at q = 1.
+    units: {resolution: 1}
+    network:
+      nodes: {u: {}, v: {}, w: {}}
+      links:
+        uv: {ends: [u, v], capacity: 3}
+        vw: {ends: [v, w], capacity: 3}
+    domains:
+      red:  {nodes: [u], links: [uv], transit: false, forwarding: {routing: shortest_paths}}
+      blue: {nodes: [v, w], links: [uv], transit: false, forwarding: {routing: shortest_paths}}
+    demands:
+      four: {source: u, destination: v, rate: 4}
+    results:
+      cross:
+        model:
+          digest: sha256:76078244983c7d1c92dbfc9e29a946106d764506436aa621373c7a7303a7d158
+          producer: local fixture
+        case:
+          down: []
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+      cut:
+        model:
+          digest: sha256:76078244983c7d1c92dbfc9e29a946106d764506436aa621373c7a7303a7d158
+          producer: local fixture
+        case:
+          down:
+          - uv
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+    questions:
+      lossless: {type: placement, demands: four, forwarding: {table: cross}}
+      lossy:    {type: placement, demands: four, forwarding: {table: cross}}
+      cut:      {type: placement, demands: four, forwarding: {table: cut}}
+  expect:
+  - cell:
+      table: links
+      address: uv
+      column: pair_reason
+      value: named-ends
+  - cell:
+      table: links
+      address: uv
+      column: pair_a
+      value: red
+  - relation:
+      table: links
+      address: uv
+      name: pair_owners
+      targets:
+      - blue
+      - red
+- id: D02-twin-a-device-both-name
+  use: ordinary
+  rules:
+  - s6-552
+  - s5-014
+  docs:
+  - |
+    # STATEMENT: a crossing read from membership (section 6; the experiment's x-uv.yaml without its map, invented): u and v,
+    # one wire uv of 3, red names u, blue names v and w; vw, blue's at both ends, is unused; 4 offered at q = 1.
+    units: {resolution: 1}
+    network:
+      nodes: {u: {}, v: {}, w: {}}
+      links:
+        uv: {ends: [u, v], capacity: 3}
+        vw: {ends: [v, w], capacity: 3}
+    domains:
+      red:  {nodes: [u, v], transit: false, forwarding: {routing: shortest_paths}}
+      blue: {nodes: [v, w], transit: false, forwarding: {routing: shortest_paths}}
+    demands:
+      four: {source: u, destination: v, rate: 4}
+    results:
+      cross:
+        model:
+          digest: sha256:76078244983c7d1c92dbfc9e29a946106d764506436aa621373c7a7303a7d158
+          producer: local fixture
+        case:
+          down: []
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+      cut:
+        model:
+          digest: sha256:76078244983c7d1c92dbfc9e29a946106d764506436aa621373c7a7303a7d158
+          producer: local fixture
+        case:
+          down:
+          - uv
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+    questions:
+      lossless: {type: placement, demands: four, forwarding: {table: cross}}
+      lossy:    {type: placement, demands: four, forwarding: {table: cross}}
+      cut:      {type: placement, demands: four, forwarding: {table: cut}}
+  expect:
+  - cell:
+      table: links
+      address: uv
+      column: pair_reason
+      value: unresolved-end
+  - cell:
+      table: links
+      address: uv
+      column: pair_a
+      value: red
+  - cell:
+      table: links
+      address: vw
+      column: pair_reason
+      value: unresolved-end
+  - cell:
+      table: links
+      address: vw
+      column: pair_a
+      state: absent
+  - relation:
+      table: links
+      address: uv
+      name: pair_names_b
+      targets:
+      - blue
+      - red
+  - relation:
+      table: links
+      address: uv
+      name: pair_names_a
+      targets:
+      - red
+- id: D02-twin-on-a-device-only-through-its-own-link
+  use: ordinary
+  rules:
+  - s6-553
+  - s5-020
+  docs:
+  - |
+    # STATEMENT: a crossing read from membership (section 6; the experiment's x-uv.yaml without its map, invented): u and v,
+    # one wire uv of 3, red names u, blue names v and w; vw, blue's at both ends, is unused; 4 offered at q = 1.
+    units: {resolution: 1}
+    network:
+      nodes: {u: {}, v: {}, w: {}}
+      links:
+        uv: {ends: [u, v], capacity: 3}
+        vw: {ends: [v, w], capacity: 3}
+    domains:
+      red:  {nodes: [u], links: [vw], transit: false, forwarding: {routing: shortest_paths}}
+      blue: {nodes: [v, w], transit: false, forwarding: {routing: shortest_paths}}
+    demands:
+      four: {source: u, destination: v, rate: 4}
+    results:
+      cross:
+        model:
+          digest: sha256:76078244983c7d1c92dbfc9e29a946106d764506436aa621373c7a7303a7d158
+          producer: local fixture
+        case:
+          down: []
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+      cut:
+        model:
+          digest: sha256:76078244983c7d1c92dbfc9e29a946106d764506436aa621373c7a7303a7d158
+          producer: local fixture
+        case:
+          down:
+          - uv
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+    questions:
+      lossless: {type: placement, demands: four, forwarding: {table: cross}}
+      lossy:    {type: placement, demands: four, forwarding: {table: cross}}
+      cut:      {type: placement, demands: four, forwarding: {table: cut}}
+  expect:
+  - cell:
+      table: links
+      address: uv
+      column: pair_reason
+      value: named-ends
+  - cell:
+      table: links
+      address: uv
+      column: pair_a
+      value: red
+  - cell:
+      table: links
+      address: uv
+      column: pair_b
+      value: blue
+  - cell:
+      table: links
+      address: vw
+      column: pair_reason
+      value: member-link
+  - cell:
+      table: links
+      address: vw
+      column: pair_a
+      value: red
+  - cell:
+      table: links
+      address: vw
+      column: pair_b
+      value: red
+  - relation:
+      table: domains
+      address: red
+      name: routers
+      targets:
+      - u
+      - v
+      - w
+  - relation:
+      table: links
+      address: uv
+      name: pair_names_b
+      targets:
+      - blue
+- id: D03-a-node-named-holds-its-inner-links
+  use: ordinary
+  rules: [s6-550, s6-549]
+  docs:
+  - |
+    network:
+      nodes: {H: {nodes: {x: {}, y: {}}, links: {l: {capacity: 10, ends: [x, y]}}}, Z: {}}
+      links: {yz: {capacity: 10, ends: [H/y, Z]}}
+    domains: {A: {nodes: [H], transit: false}, B: {nodes: [H/y, Z], transit: false}}
+  expect:
+  - cell: {table: links, address: H/l, column: pair_reason, value: member-link}
+  - cell: {table: links, address: H/l, column: pair_a, value: A}
+  - cell: {table: links, address: H/l, column: pair_b, value: A}
+  - cell: {table: links, address: yz, column: pair_reason, value: unresolved-end}
+  - cell: {table: links, address: yz, column: pair_a, state: absent}
+  - relation:
+      table: links
+      address: yz
+      name: pair_names_a
+      targets: [A, B]
+  - relation:
+      table: domains
+      address: A
+      name: routers
+      targets: [H/x, H/y]
+- id: D03-twin-a-named-link-holder
+  use: ordinary
+  rules: [s6-550]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}}, links: {L: {ends: [u, v], links: {m: {capacity: 10}}}}}
+    domains: {D: {links: [L], transit: false}}
+  expect:
+  - cell: {table: links, address: L, column: pair_reason, state: absent}
+  - cell: {table: links, address: L, column: pair_a, state: absent}
+  - cell: {table: links, address: L/m, column: pair_reason, value: member-link}
+  - cell: {table: links, address: L/m, column: pair_a, value: D}
+  - cell: {table: links, address: L/m, column: pair_b, value: D}
+  - relation:
+      table: domains
+      address: D
+      name: routers
+      targets: [u, v]
+- id: D04-a-rule-moves-the-pair
+  use: ordinary
+  rules:
+  - s6-548
+  - s5-020
+  docs:
+  - |
+    # STATEMENT: a rule's tag and a wire's pair (section 6, the view and the pair; invented): u, v and w; trunk takes the
+    # links tagged `layer: trunk`, vw so far; red names u, blue names v; uv, unowned, is red's at u and blue's at v. The run
+    # adds one rule tagging uv.
+    units: {resolution: 1}
+    network:
+      nodes: {u: {}, v: {}, w: {}}
+      links:
+        uv: {ends: [u, v], capacity: 3}
+        vw: {ends: [v, w], capacity: 3, attrs: {layer: trunk}}
+    domains:
+      red:   {nodes: [u], transit: false, forwarding: {routing: shortest_paths}}
+      blue:  {nodes: [v], transit: false, forwarding: {routing: shortest_paths}}
+      trunk: {links: {match: {attrs.layer: trunk}}, transit: false, forwarding: {routing: shortest_paths}}
+    demands:
+      four: {source: u, destination: v, rate: 4}
+    results:
+      cross:
+        model:
+          digest: sha256:a23b9eb823b256f6e34544f0a21b49a2124ac7d19b53a56c9c36cc2e2c2e6254
+          producer: local fixture
+        case:
+          down: []
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+    questions:
+      lossless: {type: placement, demands: four, forwarding: {table: cross}}
+
+    rules: [{links: uv, set: {attrs.layer: trunk}}]
+  expect:
+  - cell:
+      table: links
+      address: uv
+      column: pair_reason
+      value: member-link
+  - cell:
+      table: links
+      address: uv
+      column: pair_a
+      value: trunk
+  - cell:
+      table: links
+      address: uv
+      column: pair_b
+      value: trunk
+  - cell:
+      table: links
+      address: vw
+      column: pair_reason
+      value: member-link
+  - cell:
+      table: links
+      address: vw
+      column: pair_a
+      value: trunk
+  - cell:
+      table: links
+      address: vw
+      column: pair_b
+      value: trunk
+  - relation:
+      table: domains
+      address: trunk
+      name: routers
+      targets:
+      - u
+      - v
+      - w
+- id: D04-twin-as-written
+  use: ordinary
+  rules:
+  - s6-548
+  - s5-020
+  docs:
+  - |
+    # STATEMENT: a rule's tag and a wire's pair (section 6, the view and the pair; invented): u, v and w; trunk takes the
+    # links tagged `layer: trunk`, vw so far; red names u, blue names v; uv, unowned, is red's at u and blue's at v. The run
+    # adds one rule tagging uv.
+    units: {resolution: 1}
+    network:
+      nodes: {u: {}, v: {}, w: {}}
+      links:
+        uv: {ends: [u, v], capacity: 3}
+        vw: {ends: [v, w], capacity: 3, attrs: {layer: trunk}}
+    domains:
+      red:   {nodes: [u], transit: false, forwarding: {routing: shortest_paths}}
+      blue:  {nodes: [v], transit: false, forwarding: {routing: shortest_paths}}
+      trunk: {links: {match: {attrs.layer: trunk}}, transit: false, forwarding: {routing: shortest_paths}}
+    demands:
+      four: {source: u, destination: v, rate: 4}
+    results:
+      cross:
+        model:
+          digest: sha256:a23b9eb823b256f6e34544f0a21b49a2124ac7d19b53a56c9c36cc2e2c2e6254
+          producer: local fixture
+        case:
+          down: []
+        forwarding:
+        - node: u
+          domain: red
+          destination: v
+          next_hops:
+          - link: uv
+        - node: v
+          domain: blue
+          destination: v
+          action: receive
+    questions:
+      lossless: {type: placement, demands: four, forwarding: {table: cross}}
+  expect:
+  - cell:
+      table: links
+      address: uv
+      column: pair_reason
+      value: named-ends
+  - cell:
+      table: links
+      address: uv
+      column: pair_a
+      value: red
+  - cell:
+      table: links
+      address: uv
+      column: pair_b
+      value: blue
+  - cell:
+      table: links
+      address: vw
+      column: pair_reason
+      value: member-link
+  - cell:
+      table: links
+      address: vw
+      column: pair_a
+      value: trunk
+  - cell:
+      table: links
+      address: vw
+      column: pair_b
+      value: trunk
+  - relation:
+      table: domains
+      address: trunk
+      name: routers
+      targets:
+      - v
+      - w
+- id: D05-a-routing-domain-wholly-inside-another-named-alike
+  use: ordinary
+  rules: [s5-021, s5-201]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v], capacity: 10}, vw: {ends: [v, w], capacity: 10}}}
+    domains: {site: {nodes: [u, v], transit: false}, part: {nodes: [u], transit: false}}
+  expect:
+  - read:
+      refused:
+      - rule: routing-domain-inside
+        at: ['1:domains/part', '1:domains/site']
+        elements: [part, site]
+- id: D05-twin-held
+  use: ordinary
+  rules: [s5-022, s5-021]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v], capacity: 10}, vw: {ends: [v, w], capacity: 10}}}
+    domains: {site: {nodes: [v], transit: false, domains: {part: {nodes: [u], transit: false}}}}
+  expect:
+  - read:
+      refused:
+      - rule: routing-domain-inside
+        at: ['1:domains/site/domains/part', '1:domains/site']
+        elements: [site/part, site]
+- id: D05-twin-named
+  use: ordinary
+  rules: [s5-022, s5-021]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v], capacity: 10}, vw: {ends: [v, w], capacity: 10}}}
+    domains: {site: {nodes: [v], domains: [part], transit: false}, part: {nodes: [u], transit: false}}
+  expect:
+  - read:
+      refused:
+      - rule: routing-domain-inside
+        at: ['1:domains/part', '1:domains/site']
+        elements: [part, site]
+- id: D05-twin-the-inner-one-is-no-routing-domain
+  use: ordinary
+  rules: [s5-021]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}
+    domains: {site: {nodes: [u, v], transit: false}, part: {nodes: [u], failure: {}}}
+  expect:
+  - relation:
+      table: domains
+      address: site
+      name: routers
+      targets: [u, v]
+- id: D05-twin-one-device-outside
+  use: ordinary
+  rules: [s5-201]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}
+    domains: {site: {nodes: [u, v], transit: false}, part: {nodes: [u, w], transit: false}}
+  expect:
+  - relation:
+      table: domains
+      address: part
+      name: routers
+      targets: [u, w]
+- id: D05-twin-equal-members-two-refusals
+  use: ordinary
+  rules: [s5-021, s5-201]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v], capacity: 10}, vw: {ends: [v, w], capacity: 10}}}
+    domains: {a: {nodes: [u], transit: false}, b: {nodes: [u], transit: false}}
+  expect:
+  - read:
+      refused:
+      - rule: routing-domain-inside
+        at: ['1:domains/a', '1:domains/b']
+        elements: [a, b]
+      - rule: routing-domain-inside
+        at: ['1:domains/a', '1:domains/b']
+        elements: [b, a]
+- id: D05-twin-a-member-link-inside
+  use: ordinary
+  rules: [s5-201]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v], capacity: 10}, vw: {ends: [v, w], capacity: 10}}}
+    domains: {site: {nodes: [u, v], links: [uv], transit: false}, part: {links: [uv], transit: false}}
+  expect:
+  - read:
+      refused:
+      - rule: routing-domain-inside
+        at: ['1:domains/part', '1:domains/site']
+        elements: [part, site]
+- id: D05-twin-a-link-between-named-devices-is-no-member-link
+  use: ordinary
+  rules: [s5-201, s6-549]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}
+    domains: {site: {nodes: [u, v], transit: false}, part: {links: [uv], transit: false}}
+  expect:
+  - cell: {table: links, address: uv, column: pair_reason, value: member-link}
+  - cell: {table: links, address: uv, column: pair_a, value: part}
+  - cell: {table: links, address: uv, column: pair_b, value: part}
+- id: D05-twin-an-empty-routing-domain-is-inside-nothing
+  use: ordinary
+  rules: [s5-201]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}
+    domains: {site: {nodes: [u, v], transit: false}, e: {transit: false}}
+  expect:
+  - relation:
+      table: domains
+      address: e
+      name: routers
+      targets: []
+      state: absent
+- id: D06-a-physical-member-makes-no-router
+  use: ordinary
+  rules: [s5-020]
+  docs:
+  - |
+    physical: {duct: {}}
+    network: {nodes: {s: {}, t: {}}, links: {p: {capacity: 10, ends: [s, t]}}}
+    domains: {one: {nodes: [s, t], physical: [duct], transit: false}}
+  expect:
+  - relation:
+      table: domains
+      address: one
+      name: routers
+      targets: [s, t]
+  - cell: {table: links, address: p, column: pair_reason, value: named-ends}
+  - cell: {table: links, address: p, column: pair_a, value: one}
+  - cell: {table: links, address: p, column: pair_b, value: one}
+- id: D07-a-routing-domain-holding-a-plain-domain
+  use: ordinary
+  rules: [s6-541, s5-020]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}
+    domains: {r: {transit: false, domains: {g: {nodes: [u], links: [vw]}}}}
+  expect:
+  - relation:
+      table: domains
+      address: r
+      name: routers
+      targets: [u, v, w]
+  - cell: {table: links, address: vw, column: pair_reason, value: member-link}
+  - cell: {table: links, address: vw, column: pair_a, value: r}
+  - cell: {table: links, address: vw, column: pair_b, value: r}
+  - cell: {table: links, address: uv, column: pair_reason, value: unresolved-end}
+  - cell: {table: links, address: uv, column: pair_a, value: r}
+- id: D07-twin-a-plain-domain-named
+  use: ordinary
+  rules: [s6-541, s5-020]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}
+    domains: {r: {domains: [g], transit: false}, g: {nodes: [u], links: [vw]}}
+  expect:
+  - relation:
+      table: domains
+      address: r
+      name: routers
+      targets: [u, v, w]
+  - relation:
+      table: domains
+      address: g
+      name: routers
+      targets: []
+      state: absent
+  - cell: {table: links, address: vw, column: pair_reason, value: member-link}
+  - cell: {table: links, address: vw, column: pair_a, value: r}
+  - cell: {table: links, address: vw, column: pair_b, value: r}
+- id: D09-a-routing-domain-inside-another-after-an-earlier-fault-is-not-reported
+  use: ordinary
+  rules:
+  - s5-021
+  - s5-201
+  docs:
+  - "network: {nodes: {a: {}, b: {}, c: {}, d: {}}, links: {bundle: {ends: [c, d], capacity: 1, links: {f: {capacity: 2}}}}}\ndomains: {small: {nodes: [a], transit: false}, large: {nodes: [a, b], transit: false}}"
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:network/links/bundle/capacity
+        say: sum of what it holds
+- id: D09-twin-the-routing-refusal-alone
+  use: ordinary
+  rules:
+  - s5-021
+  docs:
+  - "network: {nodes: {a: {}, b: {}, c: {}, d: {}}, links: {bundle: {ends: [c, d], links: {f: {capacity: 2}}}}}\ndomains: {small: {nodes: [a], transit: false}, large: {nodes: [a, b], transit: false}}"
+  expect:
+  - read:
+      refused:
+      - rule: routing-domain-inside
+        at:
+        - 1:domains/small
+        - 1:domains/large
+        elements:
+        - small
+        - large
+- id: D09-twin-the-unrelated-fault-alone
+  use: ordinary
+  rules:
+  - s5-021
+  docs:
+  - "network: {nodes: {a: {}, b: {}, c: {}, d: {}}, links: {bundle: {ends: [c, d], capacity: 1, links: {f: {capacity: 2}}}}}\ndomains: {small: {nodes: [a], transit: false}, large: {nodes: [b], transit: false}}"
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:network/links/bundle/capacity
+        say: sum of what it holds
+- id: D08-a-rule-setting-routers-is-not-settable
+  use: ordinary
+  rules: [s5-020]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v]}, vw: {ends: [v, w]}}}
+    domains: {r: {nodes: [u], transit: false}}
+    rules: [{domains: r, set: {routers: [u]}}]
+  expect:
+  - read:
+      refused:
+      - rule: not-settable
+        at: ['1:rules/[0]/set/routers']
+- id: D08-twin-a-rule-setting-a-links-pair
+  use: ordinary
+  rules: [s6-559]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v]}, vw: {ends: [v, w]}}}
+    domains: {r: {nodes: [u], transit: false}}
+    rules: [{links: uv, set: {pair_a: r}}]
+  expect:
+  - read:
+      refused:
+      - rule: not-settable
+        at: ['1:rules/[0]/set/pair_a']
+- id: D08-twin-a-record-writing-routers
+  use: ordinary
+  rules: [s5-020]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v]}, vw: {ends: [v, w]}}}
+    domains: {r: {nodes: [u], transit: false, routers: [u]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at: ['1:domains/r/routers']
+- id: E10-twin-the-same-domains-selected-by-their-names
+  use: ordinary
+  rules:
+  - s5-033
+  - s5-039
+  - s5-019
+  docs:
+  - "network: {nodes: {e1: {}, w1: {}, b1: {}, b2: {}}, links: {le: {capacity: 10, ends: [e1, b1]}, lw: {capacity: 10, ends: [w1, b2]}}}\ndomains: {bb: {nodes: [b1, b2], transit: false}, k1: {transit: false}, k2: {transit: false}, east: {nodes: [e1], transit: false}, west: {nodes: [w1], transit: false}, M: {disabled: true, domains: [east, west]}}\nfailures: {f: {domains: [east, west], any: all}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/M/disabled
+        say: "undeclared field 'disabled'"
+- id: E10-twin-a-rules-selection-by-a-tag-reads
+  use: ordinary
+  rules: [s5-002, s4-085]
+  docs:
+  - |
+    domains: {bb: {transit: false}, east: {transit: false, attrs.via: bb}, west: {transit: false, attrs.via: bb}}
+    rules: [{domains: '*', match: {attrs.via: bb}, set: {attrs.via_bb: true}}]
+  expect:
+  - cell: {table: domains, address: east, column: attrs.via_bb, value: true}
+  - cell: {table: domains, address: west, column: attrs.via_bb, value: true}
+  - cell: {table: domains, address: bb, column: attrs.via_bb, state: absent}
+- id: E10-twin-the-facet-and-transit-stay-testable
+  use: ordinary
+  rules: [s5-002, s5-016]
+  docs:
+  - |
+    domains: {bb: {transit: true}, k: {transit: false}, p: {}, R: {domains: {domains: [bb, k, p], match: {transit: {exists: true}}}}, T: {domains: {domains: [bb, k, p], match: {transit: true}}}}
+  expect:
+  - relation:
+      table: domains
+      address: R
+      name: domains
+      targets: [bb, k]
+  - relation:
+      table: domains
+      address: T
+      name: domains
+      targets: [bb]
+- id: E10-twin-a-grouped-column-on-a-tag-reads
+  use: ordinary
+  rules: [s5-002, s1-210]
+  docs:
+  - |
+    domains: {bb: {transit: false}, x: {transit: false, attrs.tier: a}, y: {transit: false, attrs.tier: b}, g: {expand: {vars: [{p: {domains: [x, y], group_by: attrs.tier}}]}}}
+  expect:
+  - rows: {table: domains, addresses: [bb, 'g[a]', 'g[b]', x, y]}
+- id: E01-twin-a-meeting-only-on-a-disabled-device
+  use: ordinary
+  rules: [s5-019]
+  docs:
+  - |
+    network: {nodes: {u: {}, v: {disabled: true}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}
+    domains: {a: {nodes: [u, v], transit: false}, b: {nodes: [v, w], transit: false}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/v/disabled
+        say: "undeclared field 'disabled'"
+- id: E01-twin-a-second-live-meeting-keeps-it
+  use: ordinary
+  rules:
+  - s5-019
+  docs:
+  - "network: {nodes: {u: {}, v: {disabled: true}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}, uw: {capacity: 10, ends: [u, w]}}}\ndomains: {a: {nodes: [u, v], transit: false}, b: {nodes: [v, w], transit: false}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/v/disabled
+        say: "undeclared field 'disabled'"
+- id: E01-twin-the-device-out-by-a-domain
+  use: ordinary
+  rules:
+  - s5-019
+  - s5-039
+  docs:
+  - "network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}\ndomains: {a: {nodes: [u, v], transit: false}, b: {nodes: [v, w], transit: false}, F: {disabled: true, nodes: [v]}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: E01-twin-across-a-disabled-wire-only
+  use: ordinary
+  rules: [s5-019]
+  docs:
+  - |
+    network: {nodes: {u: {}, w: {}}, links: {uw: {capacity: 10, ends: [u, w], disabled: true}}}
+    domains: {a: {nodes: [u], transit: false}, c: {nodes: [w], transit: false}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/uw/disabled
+        say: "undeclared field 'disabled'"
+- id: E01-twin-the-device-out-with-its-holder
+  use: ordinary
+  rules:
+  - s5-019
+  docs:
+  - "network: {nodes: {u: {}, H: {disabled: true, nodes: {v: {}}}, w: {}}, links: {uv: {capacity: 10, ends: [u, H/v]}, vw: {capacity: 10, ends: [H/v, w]}}}\ndomains: {a: {nodes: [u, H/v], transit: false}, b: {nodes: [H/v, w], transit: false}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/H/disabled
+        say: "undeclared field 'disabled'"
+- id: E11-source-forwarding-carries-a-demand-across-domains
+  use: ordinary
+  rules: [s5-208, s5-210]
+  docs:
+  - |
+    network: {nodes: {A: {}, R: {}, C: {}}, links: {AR: {ends: [A, R], capacity: 10}, RC: {ends: [R, C], capacity: 10}}}
+    domains: {dc1: {nodes: [A, R], transit: false, forwarding: {routing: shortest_paths}}, dc3: {nodes: [R, C], transit: false, forwarding: {routing: shortest_paths}}}
+    demands: {d: {source: A, destination: C, rate: 5}}
+    questions: {fit: {type: placement, demands: d}}
+  expect:
+  - ask:
+      question: fit
+      request: {solver: netgraph, demands: [d]}
+- id: E11-twin-one-routing-domain-is-answered
+  use: ordinary
+  rules: [s5-208]
+  docs:
+  - |
+    network: {nodes: {A: {}, R: {}, C: {}}, links: {AR: {ends: [A, R], capacity: 10}, RC: {ends: [R, C], capacity: 10}}}
+    domains: {dc: {nodes: [A, R, C], transit: false, forwarding: {routing: shortest_paths}}}
+    demands: {d: {source: A, destination: C, rate: 5}}
+    questions: {fit: {type: placement, demands: d}}
+  expect:
+  - ask:
+      question: fit
+      request: {demands: [d]}
+- id: C12-the-digest-of-a-link-whose-end-a-domain-puts-out
+  use: ordinary
+  rules: [s5-039, s6-712]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {l: {capacity: 10, ends: [{nodes: [a, b], active_only: true}, z]}}}
+    domains: {F: {disabled: true, nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/ends/[0]/active_only
+        say: "invalid selection key 'active_only'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C12-twin-the-domain-written-false
+  use: ordinary
+  rules: [s5-039, s6-712]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, z: {}}, links: {l: {capacity: 10, ends: [{nodes: [a, b], active_only: true}, z]}}}
+    domains: {F: {disabled: false, nodes: [a]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/links/l/ends/[0]/active_only
+        say: "invalid selection key 'active_only'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: B09-twin-a-location-written-as-a-list-of-one
+  use: ordinary
+  rules: [s6-765]
+  docs:
+  - |-
+    physical: {hall: {}}
+    network: {nodes: {a: {location: [hall]}}}
+  expect:
+  - digest:
+      texts:
+      - |-
+        physical: {hall: {}}
+        network: {nodes: {a: {location: hall}}}
+      equal: true
+- id: B10-twin-a-hardware-key-written-as-a-wildcard
+  use: corner
+  rules:
+  - s6-765
+  docs:
+  - 'components: {O: {}}
+
+    network: {nodes: {a: {count: 2}, z: {}}, links: {l: {capacity: 10, ends: [''*'', z], hardware: {''*'': {component: O}}}}}'
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["l",{"capacity":10,"wires":[["a[1]","z",{"hardware":{"a[1]":{"component":"O"},"z":{"component":"O"}}}],["a[2]","z",{"hardware":{"a[2]":{"component":"O"},"z":{"component":"O"}}}]]}]],"nodes":[["a[1]",{}],["a[2]",{}],["z",{}]]}'
+      value: sha256:f1b1b7286eaedcb89157b727e616df89addd8fcc8228fc13b414f15c3d0129b1
+- id: B10-twin-a-hardware-key-naming-a-range-of-ends
+  use: corner
+  rules:
+  - s6-765
+  docs:
+  - 'components: {O: {}}
+
+    network: {nodes: {a: {count: 2}, b: {}}, links: {l: {capacity: 10, ends: [''a[1..2]'', b], hardware: {''a[1..2]'': {component: O}, b: {component: O}}}}}'
+  expect:
+  - digest:
+      text: '{"domains":[],"links":[["l",{"capacity":10,"wires":[["a[1]","b",{"hardware":{"a[1]":{"component":"O"},"b":{"component":"O"}}}],["a[2]","b",{"hardware":{"a[2]":{"component":"O"},"b":{"component":"O"}}}]]}]],"nodes":[["a[1]",{}],["a[2]",{}],["b",{}]]}'
+      value: sha256:e7ac99fffa40dbbe7dfad56a2d5622dc0ae5fbe41191c0d1ae068eff6e63cc7f
+- id: B23-twin-a-kept-reference-written-as-a-selector
+  use: corner
+  rules: [s6-765]
+  docs:
+  - |-
+    components: {O: {attrs.kind: optic}}
+    network: {nodes: {a: {hardware: {component: {components: '*', match: {attrs.kind: optic}}}}}}
+  expect:
+  - read: ok
+  - digest: {texts: ["components: {O: {attrs.kind: optic}}\nnetwork: {nodes: {a: {hardware: {component: O}}}}"], equal: true}
+- id: B23-twin-a-kept-reference-written-as-a-list
+  use: corner
+  rules: [s6-765]
+  docs:
+  - |-
+    components: {O: {}, P: {}}
+    network: {nodes: {a: {hardware: {component: [O, P]}}}}
+  expect:
+  - read: {refused: [{rule: names-two, at: ['1:network/nodes/a/hardware/component']}]}
+- id: B23-twin-a-kept-reference-written-as-a-list-of-one
+  use: corner
+  rules: [s6-765]
+  docs:
+  - |-
+    components: {O: {}}
+    network: {nodes: {a: {}, b: {}}, links: {l: {capacity: 10, ends: [a, b], hardware: {b: {component: [O]}}}}}
+  expect:
+  - read: ok
+  - digest: {texts: ["components: {O: {}}\nnetwork: {nodes: {a: {}, b: {}}, links: {l: {capacity: 10, ends: [a, b], hardware: {b: {component: O}}}}}"], equal: true}
+- id: B24-an-integral-binary64-past-2-to-the-53
+  use: corner
+  rules: [s6-717]
+  docs: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1.2345678901234568e+29}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[["l",{"capacity":123456789012345680000000000000,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}', value: 'sha256:e1b8f8d3afb4d0322a2036bc9747e444932801b2ac563d6a00a811cd9625c5c2'}
+- id: B23-twin-a-circuits-key-naming-a-range
+  use: corner
+  rules:
+  - s6-765
+  docs:
+  - "physical:\n  p: {}\n  q: {}\n  rail:\n    count: 2\n    ends:\n    - p\n    - q\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 3\n      via:\n        rail[1..2]: 3"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via/rail[1..2]
+        say: Name the specific carrier
+- id: B23-twin-a-circuits-key-a-star
+  use: corner
+  rules:
+  - s6-765
+  docs:
+  - "physical:\n  p: {}\n  j: {}\n  q: {}\n  rail:\n    count: 2\n  rail[1]:\n    ends:\n    - p\n    - j\n  rail[2]:\n    ends:\n    - j\n    - q\n  course:\n    segments:\n    - rail[1]\n    - rail[2]\nnetwork:\n  nodes:\n    a:\n      location: p\n    b:\n      location: q\n  links:\n    l:\n      ends:\n      - a\n      - b\n      capacity: 3\n      via:\n        '*': 3"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/l/via/*
+        say: Name the specific carrier
+- id: B25-a-node-with-no-holding-key
+  use: corner
+  rules: [s6-714]
+  docs: ['network: {nodes: {a: {}, h: {}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[],"nodes":[["a",{}],["h",{}]]}', value: 'sha256:ae5063c41d2b61ea1f0bceae868f8f23d2836652ebe139ea0a3197664ee02aac'}
+- id: B25-twin-an-empty-holding-map
+  use: corner
+  rules: [s6-714]
+  docs: ['network: {nodes: {a: {}, h: {nodes: {}}}}']
+  expect:
+  - digest: {text: '{"domains":[],"links":[],"nodes":[["a",{}],["h",{}]]}', value: 'sha256:ae5063c41d2b61ea1f0bceae868f8f23d2836652ebe139ea0a3197664ee02aac'}
+- id: B25-twin-a-list-under-a-nodes-holding-key
+  use: corner
+  rules: [s6-714]
+  docs: ['network: {nodes: {a: {}, h: {nodes: [a]}}}']
+  expect:
+  - read: {refused: [{rule: missing-rule, at: ['1:network/nodes/h/nodes']}]}
+- id: B25-twin-a-selector-under-a-nodes-holding-key
+  use: corner
+  rules: [s6-714]
+  docs: ['network: {nodes: {a: {attrs.k: 1}, h: {nodes: {match: {attrs.k: 1}}}}}']
+  expect:
+  - read: {refused: [{rule: missing-rule, at: ['1:network/nodes/h/nodes']}]}
+- id: B25-twin-a-list-under-a-links-holding-key
+  use: corner
+  rules: [s6-714]
+  docs: ['network: {nodes: {a: {}, b: {}}, links: {w: {capacity: 10, ends: [a, b]}, h: {capacity: 10, ends: [a, b], links: [w]}}}']
+  expect:
+  - read: {refused: [{rule: missing-rule, at: ['1:network/links/h/links']}]}
+- id: C09-a-cycle-through-the-domains-own-selection
+  use: corner
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b]}, bc: {ends: [b, c]}}}
+    domains: {F: {disabled: true, nodes: {nodes: '*', active_only: true}}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:domains/F/nodes/active_only
+        say: "invalid selection key 'active_only'"
+- id: C09-twin-a-cycle-through-a-rule
+  use: corner
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b]}, bc: {ends: [b, c]}}}
+    domains: {F: {disabled: true, nodes: {nodes: '*', match: {attrs.up: true}}}}
+    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: C09-twin-the-same-population-closes-a-real-cycle
+  use: corner
+  rules: [s5-205]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}}
+    domains: {M: {disabled: true, nodes: {nodes: a, match: {attrs.t: x}}}}
+    rules: [{nodes: a, active_only: true, set: {attrs.t: x}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/M/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/active_only
+        say: "undeclared rule key 'active_only'"
+- id: C11-a-disabled-domain-containing-a-physical-element
+  use: corner
+  rules: [s5-039]
+  docs:
+  - |-
+    physical: {room: {}}
+    network: {nodes: {a: {}}}
+    domains: {F: {disabled: true, nodes: [a], physical: [room]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C11-twin-a-link-via-a-duct
+  use: corner
+  rules: [s5-039]
+  docs:
+  - |-
+    physical: {A: {}, B: {}, duct: {ends: [A, B]}}
+    network: {nodes: {a: {location: A}, b: {location: B}}, links: {p: {capacity: 10, ends: [a, b], via: duct}}}
+    domains: {F: {disabled: true, physical: [duct]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C11-twin-by-a-rule
+  use: corner
+  rules: [s5-039]
+  docs:
+  - |-
+    physical: {room: {}}
+    network: {nodes: {a: {}}}
+    domains: {F: {physical: [room]}}
+    rules: [{domains: F, set: {disabled: true}}]
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:rules/[0]/set/disabled
+        say: "field 'disabled'"
+- id: C11-twin-through-a-named-domain
+  use: corner
+  rules: [s5-039]
+  docs:
+  - |-
+    physical: {room: {}}
+    network: {nodes: {a: {}}}
+    domains: {F: {disabled: true, domains: [E]}, E: {physical: [room]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C11-twin-written-false-reads
+  use: corner
+  rules: [s5-039]
+  docs:
+  - |-
+    physical: {room: {}}
+    network: {nodes: {a: {}}}
+    domains: {F: {disabled: false, physical: [room]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:domains/F/disabled
+        say: "undeclared field 'disabled'"
+- id: C11-twin-a-failure-domain-naming-it-reads
+  use: corner
+  rules: [s5-035]
+  docs:
+  - |-
+    physical: {room: {}}
+    network: {nodes: {a: {}}}
+    domains: {F: {failure: {}, physical: [room]}}
+  expect:
+  - cell: {table: domains, address: F, column: failure, state: stated}
+- id: E08-a-mode-with-no-weight
+  use: corner
+  rules: [s6-057]
+  docs:
+  - |-
+    network: {nodes: {u: {}, v: {}}, links: {uv: {ends: [u, v]}}}
+    failures: {x: {links: uv}, y: {nodes: u}, p: {modes: [{failures: [x]}, {weight: 1, failures: [y]}]}}
+  expect:
+  - read:
+      refused:
+      - rule: presence
+        at: ['1:failures/p/modes/[0]']
+- id: E08-twin-a-weight-of-zero-beside-one
+  use: corner
+  rules: [s6-057, s6-059]
+  docs:
+  - |-
+    network: {nodes: {u: {}, v: {}}, links: {uv: {capacity: 10, ends: [u, v]}}}
+    failures: {x: {links: uv}, y: {nodes: u}, p: {modes: [{weight: 0, failures: [x]}, {weight: 1, failures: [y]}]}}
+  expect:
+  - {read: ok}
+- id: R4-01-a-holder-relative-union-item-and-its-absolute-twin
+  docs:
+    - "domains: {x: {}, G: {domains: {x: {}, leaf: {domains: [x]}}}}"
+  expect:
+    - relation: {table: domains, address: G/leaf, name: domains, targets: [G/x]}
+    - eq: {texts: ["domains: {x: {}, G: {domains: {x: {}, leaf: {domains: [/G/x]}}}}"], equal: false}
+    - eq: {texts: ["domains: {x: {}, G: {domains: {x: {}, leaf: {domains: [/x]}}}}"], equal: false}
+- id: R4-08-a-chain-of-declared-rosters
+  docs:
+    - "{domains: {X: {}, D0: {domains: [X]}, D2: {domains: {domains: [D1, D0], match: {domains: D0}}}, D1: {domains: {domains: [D0, X], match: {domains: X}}}}}"
+  expect:
+    - relation: {table: domains, address: D1, name: domains, targets: [D0]}
+    - relation: {table: domains, address: D2, name: domains, targets: [D1]}
+- id: R4-08-a-map-under-a-tag-through-a-reference
+  docs:
+    - "physical: {P: {attrs: {x: {a: 1}}}}\nnetwork: {nodes: {n: {location: P}}}\ndomains: {d: {nodes: {nodes: '*', match: {location.attrs.x: {a: 1}}}}}"
+  expect:
+    - read: {refused: [{rule: invalid-condition, at: ["1:domains/d/nodes/match/location/attrs/x"]}]}
+- id: R4-08-twin-the-leaf-path-through-a-reference
+  docs:
+    - "physical: {P: {attrs: {x: {a: 1}}}}\nnetwork: {nodes: {n: {location: P}}}\ndomains: {d: {nodes: {nodes: '*', match: {location.attrs.x.a: 1}}}}"
+  expect:
+    - relation: {table: domains, address: d, name: nodes, targets: [n]}

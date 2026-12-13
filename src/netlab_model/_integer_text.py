@@ -1,0 +1,82 @@
+"""Exact model numbers and integer text independent of the interpreter's limit."""
+
+from collections.abc import Mapping
+from fractions import Fraction
+from typing import cast
+
+
+def exact_number(value: int | float | Fraction) -> int | Fraction:
+    """Keep a float's exact binary value as an integer or fraction."""
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else Fraction(value)
+    return value
+
+
+def model_number(value: int | float | Fraction) -> int | Fraction:
+    """Interpret a model float by its shortest round-tripping decimal."""
+    if isinstance(value, float):
+        value = Fraction(repr(value))
+    return int(value) if value.denominator == 1 else value
+
+
+def decimal_integer(text: str) -> int:
+    if len(text) <= 600:
+        return int(text)
+    digits = text.lstrip("+-")
+    value = 0
+    for start in range(0, len(digits), 300):
+        chunk = digits[start : start + 300]
+        value = value * 10 ** len(chunk) + int(chunk)
+    return -value if text.startswith("-") else value
+
+
+def decimal_text(value: int) -> str:
+    if value.bit_length() < 1900:
+        return str(value)
+    number = abs(value)
+    base = 10**300
+    parts: list[str] = []
+    while number >= base:
+        number, rest = divmod(number, base)
+        parts.append(f"{rest:0300d}")
+    return ("-" if value < 0 else "") + str(number) + "".join(reversed(parts))
+
+
+def number_repr(value: object) -> str:
+    if type(value) is int:
+        return decimal_text(value)
+    if isinstance(value, Mapping):
+        return (
+            "{"
+            + ", ".join(
+                f"{number_repr(key)}: {number_repr(item)}"
+                for key, item in cast(Mapping[object, object], value).items()
+            )
+            + "}"
+        )
+    if isinstance(value, list):
+        return "[" + ", ".join(map(number_repr, cast(list[object], value))) + "]"
+    if isinstance(value, tuple):
+        items = cast(tuple[object, ...], value)
+        return "(" + ", ".join(map(number_repr, items)) + ("," if len(items) == 1 else "") + ")"
+    return repr(value)
+
+
+def exact_decimal_text(value: int | Fraction) -> str:
+    """Spell a finite decimal ratio without rounding it to a float."""
+    denominator = value.denominator
+    twos = (denominator & -denominator).bit_length() - 1
+    remainder = denominator >> twos
+    fives = 0
+    while remainder % 5 == 0:
+        remainder //= 5
+        fives += 1
+    if remainder != 1:
+        return f"{decimal_text(value.numerator)}/{decimal_text(denominator)}"
+    places = max(twos, fives)
+    if not places:
+        return decimal_text(value.numerator)
+    scaled = abs(value.numerator) * (10**places // denominator)
+    digits = decimal_text(scaled).zfill(places + 1)
+    sign = "-" if value < 0 else ""
+    return f"{sign}{digits[:-places]}.{digits[-places:]}"

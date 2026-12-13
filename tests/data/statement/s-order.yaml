@@ -1,0 +1,115 @@
+# STATEMENT: one order of addresses (section 6; invented): s splits 2 over x[2], x[10] and xZ, whose branch drops (zt, of
+# no capacity, stands for the drop in NetGraph's own run); and 3 over y[2], y[10], y[a] and y[b], an expanded family
+# whose one column holds numbers and names, y[10]'s branch dropping. q = 1.
+units: {resolution: 1}
+network:
+  nodes:
+    s: {}
+    t: {}
+    x: {count: 10}
+    xZ: {}
+    y: {expand: {vars: [{h: [b, 10, a, 2]}]}}
+  links:
+    sx2:  {ends: [s, 'x[2]'], capacity: 10}
+    sx10: {ends: [s, 'x[10]'], capacity: 10}
+    sxz:  {ends: [s, xZ], capacity: 10}
+    x2t:  {ends: ['x[2]', t], capacity: 10}
+    x10t: {ends: ['x[10]', t], capacity: 10}
+    zt:   {ends: [xZ, t], capacity: 0}
+    sy:   {ends: [s, y], capacity: 10}
+    yt:   {ends: [y, t], capacity: 10}
+domains:
+  one: {nodes: [s, t, x, xZ, y], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  two:   {source: s, destination: t, rate: 2}
+  three: {source: s, destination: t, rate: 3}
+results:
+  via-x:
+    model:
+      digest: sha256:4db8dc2973de8f61a6e749ed263de61940289949ef1da0ccc78569f729a70ae1
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: one
+      destination: t
+      next_hops:
+      - link: sx10
+      - link: sx2
+      - link: sxz
+    - node: x[2]
+      domain: one
+      destination: t
+      next_hops:
+      - link: x2t
+    - node: x[10]
+      domain: one
+      destination: t
+      next_hops:
+      - link: x10t
+    - node: xZ
+      domain: one
+      destination: t
+      action: drop
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+  via-y:
+    model:
+      digest: sha256:4db8dc2973de8f61a6e749ed263de61940289949ef1da0ccc78569f729a70ae1
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: one
+      destination: t
+      next_hops:
+      - link: sy
+        from: s
+        to: y[2]
+      - link: sy
+        from: s
+        to: y[10]
+      - link: sy
+        from: s
+        to: y[a]
+      - link: sy
+        from: s
+        to: y[b]
+    - node: y[2]
+      domain: one
+      destination: t
+      next_hops:
+      - link: yt
+        from: y[2]
+        to: t
+    - node: y[10]
+      domain: one
+      destination: t
+      action: drop
+    - node: y[a]
+      domain: one
+      destination: t
+      next_hops:
+      - link: yt
+        from: y[a]
+        to: t
+    - node: y[b]
+      domain: one
+      destination: t
+      next_hops:
+      - link: yt
+        from: y[b]
+        to: t
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+questions:
+  x-lossless: {type: placement, demands: two, forwarding: {table: via-x}}
+  x-lossy:    {type: placement, demands: two, forwarding: {table: via-x}}
+  y-lossless: {type: placement, demands: three, forwarding: {table: via-y}}
+  y-lossy:    {type: placement, demands: three, forwarding: {table: via-y}}

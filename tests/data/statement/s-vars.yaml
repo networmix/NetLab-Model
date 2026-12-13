@@ -1,0 +1,9 @@
+# STATEMENT: two written coordinates in an expansion, a counted copy of every pair, and a shared end variable.
+network:
+  links:
+    up:    {expand: {vars: [{k: [1, 2]}]}, ends: ['DC2/plane[$k]/dev[1]', DC3], capacity: 100}
+    lane:  {expand: {vars: [{k: [1, 2]}]}, ends: ['DC2/plane[$k]/dev[1]', 'DC2/plane[$k]/dev[2]'], capacity: 100}
+    twice: {count: 2, ends: ['DC2/plane[1..2]/dev[1]', DC3], capacity: 100}
+    cross: {ends: ['DC2/plane[$k]/dev[1]', 'DC2/plane[$k]/dev[2]'], capacity: 100}
+domains:
+  pair: {expand: {vars: [{k: [1, 2, 3, 4]}]}, nodes: ['DC2/plane[$k]/dev[1]', 'DC2/plane[$k]/dev[2]'], failure: {}}

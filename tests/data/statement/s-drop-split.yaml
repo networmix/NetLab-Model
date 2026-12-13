@@ -1,0 +1,37 @@
+
+# which receives, and z, which drops, the wire to t first; q = 1.
+units: {resolution: 1}
+network:
+  nodes: {s: {}, t: {}, z: {}}
+  links:
+    st: {ends: [s, t], capacity: 10}
+    sz: {ends: [s, z], capacity: 10}
+domains:
+  one: {nodes: [s, t, z], transit: false, forwarding: {routing: shortest_paths}}
+demands:
+  two: {source: s, destination: t, rate: 2}
+results:
+  split:
+    model:
+      digest: sha256:ba322c4617cc6b56d377489128b7b2695b2f0c8667e9027544d9e68d1bbca4c9
+      producer: local fixture
+    case:
+      down: []
+    forwarding:
+    - node: s
+      domain: one
+      destination: t
+      next_hops:
+      - link: st
+      - link: sz
+    - node: t
+      domain: one
+      destination: t
+      action: receive
+    - node: z
+      domain: one
+      destination: t
+      action: drop
+questions:
+  lossless: {type: placement, demands: two, forwarding: {table: split}}
+  lossy:    {type: placement, demands: two, forwarding: {table: split}}

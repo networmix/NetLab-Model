@@ -1,0 +1,10 @@
+
+# condition, a2, a4, a6, a8 and b1, b3, paired in order, the shorter side wrapping (invented).
+network:
+  nodes:
+    a: {count: 8}
+    'a[position 2 in cycles of 2]': {attrs.use: true}
+    b: {count: 4}
+    'b[position 1 in cycles of 2]': {attrs.use: true}
+  links:
+    wire: {ends: [{nodes: a, match: {attrs.use: true}}, {nodes: b, match: {attrs.use: true}}], pattern: one_to_one, capacity: 10}

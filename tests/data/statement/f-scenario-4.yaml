@@ -1,0 +1,12 @@
+
+# one mode of weight 1 and one rule is the short form, a set; on a toy network (invented).
+network:
+  nodes: {a: {}, b: {}, c: {}}
+  links:
+    ab: {ends: [a, b], capacity: 10}
+    bc: {ends: [b, c], capacity: 10}
+    ca: {ends: [c, a], capacity: 10}
+failures:
+  single_link_failure: {attrs.description: Single link failure, links: '**', any: 1}
+  single_node_failure: {attrs.description: Single node failure, nodes: '**', any: 1}
+  default:             {attrs.description: Random single link failure, links: '**', any: 1}

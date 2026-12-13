@@ -1,0 +1,12 @@
+network:
+  links:
+    proof-a:
+      ends: ['fab/pod[1]/rack[1]', {nodes: 'fab/pod[1]/agg', match: {attrs.role: ingress}}]
+      capacity: 1
+    proof-b:
+      ends: ['fab/pod[2]/agg[1]', {nodes: 'fab/spine[1..2]', match: {attrs.role: transit}}]
+      capacity: 1
+rules:
+  - {nodes: 'fab/pod[1]/agg', set: {attrs.role: ingress}}
+  - {links: proof-a, set: {metric: 7}}
+  - {nodes: 'fab/spine[1..2]', set: {attrs.role: transit}}

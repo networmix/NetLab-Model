@@ -1,0 +1,11 @@
+# STATEMENT: a blueprint's `params` (sentence 4): its default, and an instance's override, before anything is built
+# (invented).
+blueprints:
+  clos:
+    params: {leaf.count: 4}
+    nodes: {leaf: {count: required}, spine: {count: 2}}
+    links: {up: {ends: [leaf, spine], capacity: 10}}
+network:
+  nodes:
+    p1: {blueprint: clos}
+    p2: {blueprint: clos, params: {leaf.count: 6}}

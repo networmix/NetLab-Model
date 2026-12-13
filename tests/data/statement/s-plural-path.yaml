@@ -1,0 +1,13 @@
+
+# holds of all: r1's segments are all x's, r2's are not.
+physical:
+  A:  {}
+  B:  {}
+  C:  {}
+  s1: {ends: [A, B], attrs.owner: x}
+  s2: {ends: [B, C], attrs.owner: x}
+  s3: {ends: [B, C], attrs.owner: y}
+  r1: {segments: [s1, s2]}
+  r2: {segments: [s1, s3]}
+failures:
+  all-x: {physical: '**', match: {segments.attrs.owner: x}}

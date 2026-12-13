@@ -1,0 +1,34 @@
+# STATEMENT: the exact reading of a failure set and a policy (section 6), its smallest cases (FAILURES.md 6; invented).
+network:
+  nodes: {P: {}, Q: {}}
+  links:
+    a:  {ends: [P, Q], capacity: 10}
+    b:  {ends: [P, Q], capacity: 10}
+    c:  {ends: [P, Q], capacity: 10}
+    o:  {ends: [P, Q], capacity: 10}
+    l1: {ends: [P, Q], attrs.exchange: e1, capacity: 10}
+    l2: {ends: [P, Q], attrs.exchange: e2, capacity: 10}
+    l3: {ends: [P, Q], attrs.exchange: e2, capacity: 10}
+    l4: {ends: [P, Q], attrs.exchange: e3, capacity: 10}
+    l5: {ends: [P, Q], attrs.exchange: e3, capacity: 10}
+    l6: {ends: [P, Q], attrs.exchange: e3, capacity: 10}
+    w1: {ends: [P, Q], attrs.km: 9, capacity: 10}
+    w2: {ends: [P, Q], attrs.km: 0, capacity: 10}
+    w3: {ends: [P, Q], attrs.km: 0, capacity: 10}
+    w4: {ends: [P, Q], capacity: 10}
+failures:
+  one: {links: [a, b], any: 1}                              # one of two links
+  twice:                                                    # a quiet mode, and a mode naming `one` twice; equal weights
+    modes:
+      - {weight: 1, failures: []}
+      - {weight: 1, failures: [one, one]}
+  up-to-two-0: {links: '**', match: {attrs.exchange: e0}, choice: 2}     # pools of 0, 1, 2, 3
+  up-to-two-1: {links: '**', match: {attrs.exchange: e1}, choice: 2}
+  up-to-two-2: {links: '**', match: {attrs.exchange: e2}, choice: 2}
+  up-to-two-3: {links: '**', match: {attrs.exchange: e3}, choice: 2}
+  by-km:         {links: [w1, w2, w3], choice: 2, weight_by: attrs.km}   # weights 9, 0, 0
+  by-km-missing: {links: [w1, w2, w4], choice: 2, weight_by: attrs.km}   # 9, 0, none
+  cut:    {links: c}
+  other:  {links: o}
+  even:   {modes: [{weight: 1, failures: [cut]}, {weight: 1, failures: [other]}]}   # one cut, two odds
+  skewed: {modes: [{weight: 3, failures: [cut]}, {weight: 1, failures: [other]}]}

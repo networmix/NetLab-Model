@@ -1,0 +1,2304 @@
+cases:
+- id: A01-a-plural-end-writes-its-mode
+  use: ordinary
+  rules: [s6-007, s8-039, s6-006]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: [A, B], destination: T, rate: 10}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:demands/d']}]}
+- id: A01-twin-one-leaf-at-each-end-needs-no-mode
+  use: ordinary
+  rules: [s6-007, s6-001]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 10}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {read: ok}
+- id: A01-twin-the-declared-leaves-count-a-disabled-one
+  use: ordinary
+  rules: [s6-007, s4-201]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {disabled: true}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: [A, B], destination: T, rate: 10}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/B/disabled
+        say: "undeclared field 'disabled'"
+- id: A01-twin-a-site-at-an-end-is-no-point
+  use: ordinary
+  rules: [s8-007, s6-002]
+  docs:
+  - |
+    network: {nodes: {DC1: {nodes: {pod: {count: 2}}}, T: {}}, links: {up: {expand: {vars: [{k: [1, 2]}]}, ends: ['DC1/pod[$k]', T], capacity: 10}}}
+    demands: {d: {source: DC1, destination: T, rate: 10, mode: pairwise}}
+  expect:
+  - read: {refused: [{rule: names-holder, at: ['1:demands/d/source']}]}
+- id: A01-twin-the-leaves-of-a-site-write-a-mode
+  use: ordinary
+  rules: [s6-002, s6-007, s8-007]
+  docs:
+  - |
+    network: {nodes: {DC1: {nodes: {pod: {count: 2}}}, T: {}}, links: {up: {expand: {vars: [{k: [1, 2]}]}, ends: ['DC1/pod[$k]', T], capacity: 10}}}
+    demands: {d: {source: 'DC1/**', destination: T, rate: 10}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:demands/d']}]}
+- id: A01-twin-the-leaves-of-a-site-with-their-mode
+  use: ordinary
+  rules: [s6-002, s8-006, s8-007]
+  docs:
+  - |
+    network: {nodes: {DC1: {nodes: {pod: {count: 2}}}, T: {}}, links: {up: {expand: {vars: [{k: [1, 2]}]}, ends: ['DC1/pod[$k]', T], capacity: 10}}}
+    demands: {d: {source: 'DC1/**', destination: T, rate: 10, mode: pairwise}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {read: ok}
+- id: A04-group-mode-with-no-end-grouped-refused
+  use: ordinary
+  rules: [s6-017, s8-041]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: [A, B], destination: T, rate: 10, mode: combine, group_mode: per_group}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:demands/d']}]}
+- id: A04-twin-group-mode-beside-a-grouped-end-reads
+  use: ordinary
+  rules: [s6-017, s6-012]
+  docs:
+  - |
+    network: {nodes: {A: {attrs: {m: x}}, B: {attrs: {m: y}}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: {nodes: [A, B], group_by: attrs.m}, destination: T, rate: 10, mode: combine}}
+    questions: {fit: {type: placement, demands: d}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {read: ok}
+- id: A04-twin-a-word-other-than-the-three
+  use: ordinary
+  rules: [s6-201]
+  docs:
+  - |
+    network: {nodes: {A: {attrs: {m: x}}, B: {attrs: {m: y}}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: {nodes: [A, B], group_by: attrs.m}, destination: T, rate: 10, mode: combine, group_mode: per_pair}}
+  expect:
+  - read: {refused: [{rule: type, at: ['1:demands/d/group_mode']}]}
+- id: A05-twin-an-end-of-disabled-leaves-only-reported-apart
+  use: ordinary
+  rules: [s6-020, s4-036, s4-201, s6-203]
+  docs:
+  - |
+    network:
+      nodes: {A: {}, B: {disabled: true}, C: {disabled: true}, T: {}}
+      links: {at: {ends: [A, T], capacity: 10}, bt: {ends: [B, T], capacity: 10}, ct: {ends: [C, T], capacity: 10}}
+    demands: {all-off: {source: [B, C], destination: T, rate: 10, mode: combine}}
+    questions: {fit: {type: placement, demands: all-off}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/B/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/C/disabled
+        say: "undeclared field 'disabled'"
+- id: A07-priority-lower-placed-first
+  use: ordinary
+  rules: [s6-025, s6-204]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 10}}}
+    demands: {a-lo: {source: A, destination: T, rate: 6, priority: 1}, b-hi: {source: A, destination: T, rate: 8, priority: 0}}
+    questions: {fit: {type: placement, demands: '**'}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {reports: []}
+  - ask: {question: fit, request: {demands: [b-hi, a-lo]}}
+- id: A07-twin-one-priority-in-the-order-of-addresses
+  use: ordinary
+  rules: [s1-212, s6-205, s9-018, s6-056]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 1}}}
+    demands: {b: {source: A, destination: T, rate: 1}, a: {source: A, destination: T, rate: 1}}
+    questions: {fit: {type: placement, demands: '**'}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+  - ask: {question: fit, request: {demands: [a, b]}}
+- id: A07-twin-a-priority-stated-for-some-refused-at-ask
+  use: ordinary
+  rules: [s6-026]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 1}, e: {source: B, destination: T, rate: 1, priority: 1}}
+    questions: {fit: {type: placement, demands: '**'}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: fit, refused: [{rule: rule-refused, at: ['1:demands/d']}]}
+- id: A08-a-set-gives-its-priority-and-scale
+  use: ordinary
+  rules: [s6-024, s6-021, s8-019]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 10}}}
+    demands: {s: {priority: 1, scale: 2, demands: {d: {source: A, destination: T, rate: 3}}}}
+    questions: {fit: {type: placement, demands: s}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - effective: {table: demands, address: s/d, field: priority, value: 1, source: s}
+  - effective: {table: demands, address: s/d, field: scale, value: 2, source: s}
+- id: A08-twin-nested-scales-multiply
+  use: ordinary
+  rules: [s6-024]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 10}}}
+    demands: {s: {scale: 2, demands: {d: {source: A, destination: T, rate: 3, scale: 3}}}}
+    questions: {fit: {type: placement, demands: s}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - effective: {table: demands, address: s/d, field: scale, value: 6}
+- id: A09-a-placement-names-its-demands
+  use: ordinary
+  rules: [s6-025]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    questions: {fit: {type: placement}}
+  expect:
+  - {read: ok}
+  - ask: {question: fit, refused: [{rule: presence, at: ['1:questions/fit']}]}
+- id: A10-a-tag-value-no-selection-reads
+  use: ordinary
+  rules: [s6-027]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 1, attrs: {class: gold}}, e: {source: B, destination: T, rate: 1, attrs: {class: glod}}}
+    questions: {fit: {type: placement, demands: {demands: '**', match: {attrs.class: gold}}}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+- id: A10-twin-a-condition-that-holds-for-the-value
+  use: ordinary
+  rules: [s6-027]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 1, attrs: {class: gold}}, e: {source: B, destination: T, rate: 1, attrs: {class: glod}}}
+    questions: {fit: {type: placement, demands: {demands: '**', match: {attrs.class: {not: silver}}}}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {reports: []}
+- id: A10-twin-a-key-no-selection-reads
+  use: ordinary
+  rules: [s6-027]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 1, attrs: {class: gold, team: x}}, e: {source: B, destination: T, rate: 1, attrs: {class: gold, team: y}}}
+    questions: {fit: {type: placement, demands: {demands: '**', match: {attrs.class: gold}}}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {reports: []}
+- id: A10-twin-no-other-section-tag
+  use: ordinary
+  rules: [s6-027]
+  docs:
+  - |
+    network: {nodes: {A: {attrs: {class: glod}}, B: {}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 1, attrs: {class: gold}}}
+    questions: {fit: {type: placement, demands: {demands: '**', match: {attrs.class: gold}}}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {reports: []}
+- id: A11-overlapping-demands-reported
+  use: ordinary
+  rules: [s6-056]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 1}, e: {source: A, destination: T, rate: 1}}
+    questions: {fit: {type: placement, demands: '**'}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: ok
+- id: A11-twin-two-services-told-apart-by-a-tag
+  use: ordinary
+  rules: [s6-056]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 1, attrs: {service: x}}, e: {source: A, destination: T, rate: 1, attrs: {service: y}}}
+    questions: {fit: {type: placement, demands: '**'}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {reports: []}
+- id: A12-the-demands-from-a-site
+  use: ordinary
+  rules: [s6-028]
+  docs:
+  - |
+    network: {nodes: {DC1: {nodes: {pod: {count: 2}}}, DC2: {}, T: {}}}
+    demands: {a: {source: 'DC1/pod[1]', destination: T, rate: 1}, b: {source: DC2, destination: T, rate: 1}, c: {source: 'DC1/**', destination: T, rate: 1, mode: combine}}
+  expect:
+  - select: {selection: {demands: '**', match: {source: DC1}}, addresses: [a, c]}
+- id: A13-a-set-and-its-demands
+  use: ordinary
+  rules: [s6-022, s8-019]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}}
+    demands: {s: {priority: 1}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:demands/s']}, {rule: presence, at: ['1:demands/s']}, {rule: presence, at: ['1:demands/s']}]}
+- id: A13-twin-a-demand-written-under-the-set-directly
+  use: ordinary
+  rules: [s8-020]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    demands: {s: {d: {source: A, destination: T, rate: 1}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:demands/s/d']}]}
+- id: A13-twin-a-rate-on-a-set
+  use: ordinary
+  rules: [s6-222]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    demands: {s: {rate: 5, demands: {d: {source: A, destination: T, rate: 1}}}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:demands/s/rate']}]}
+- id: A13-twin-a-mode-on-a-set
+  use: ordinary
+  rules: [s8-021, s6-222]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    demands: {s: {mode: pairwise, demands: {d: {source: A, destination: T, rate: 1}}}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:demands/s/mode']}]}
+- id: A13-twin-a-rule-setting-a-mode
+  use: ordinary
+  rules: [s8-022]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    rules: [{demands: d, set: {mode: pairwise}}]
+  expect:
+  - read: {refused: [{rule: not-settable, at: ['1:rules/[0]/set/mode']}]}
+- id: A14-a-mode-on-a-node
+  use: ordinary
+  rules: [s6-006, s8-040]
+  docs:
+  - |-
+    network: {nodes: {A: {mode: pairwise}, T: {}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:network/nodes/A/mode']}]}
+- id: A14-twin-no-word-says-where-traffic-enters
+  use: ordinary
+  rules: [s6-005]
+  docs:
+  - |-
+    network: {nodes: {A: {traffic_at: x}, T: {}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:network/nodes/A/traffic_at']}]}
+- id: A14-twin-an-end-never-a-physical-element
+  use: ordinary
+  rules: [s6-003, s6-001]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    physical: {p: {}}
+    demands: {d: {source: {physical: p}, destination: T, rate: 1}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:demands/d/source/physical']}]}
+- id: A15-an-end-that-names-nothing
+  use: ordinary
+  rules: [s6-018]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    demands: {d: {source: [Z], destination: T, rate: 1, mode: combine}}
+  expect:
+  - read: {refused: [{rule: name-does-not-resolve, at: ['1:demands/d/source/[0]']}]}
+- id: A15-twin-an-end-whose-selection-finds-nothing
+  use: ordinary
+  rules: [s6-018]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    demands: {d: {source: {nodes: '*', match: {attrs.x: 1}}, destination: T, rate: 1}}
+  expect:
+  - read: {refused: [{rule: selection-finds-nothing, at: ['1:demands/d/source']}]}
+- id: B01-several-elements-need-a-pick
+  use: ordinary
+  rules: [s6-046, s8-031]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: [a, b]}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:failures/c/links']}]}
+- id: B01-twin-one-element-needs-none
+  use: ordinary
+  rules: [s6-045, s8-030]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: a}}
+  expect:
+  - {read: ok}
+  - relation: {table: failures, address: c, name: links, targets: [a]}
+- id: B01-twin-an-inline-set-of-several-needs-a-pick
+  use: ordinary
+  rules: [s6-046, s6-057]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {p: {modes: [{weight: 1, failures: [{links: [a, b]}]}]}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:failures/p/modes/[0]/failures/[0]/links']}]}
+- id: B01-twin-two-pick-words
+  use: ordinary
+  rules:
+  - s6-038
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+
+    failures: {c: {links: [a, b], any: 1, choice: 1}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/c/choice
+        say: "undeclared field 'choice'"
+- id: B01-twin-the-word-all-reads
+  use: ordinary
+  rules: [s8-035, s6-038]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: [a, b], any: all}}
+  expect:
+  - {read: ok}
+  - {reports: []}
+- id: B02-any-past-its-pool-refused
+  use: ordinary
+  rules:
+  - s6-040
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+
+    failures: {c: {links: [a, b], any: 3}}'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:failures/c/any
+        say: 'any: all'
+- id: B02-twin-any-up-to-its-pool-reads
+  use: ordinary
+  rules: [s6-040, s8-030]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: [a, b], any: 2}}
+  expect:
+  - {read: ok}
+  - {reports: []}
+- id: B02-twin-any-past-a-pool-a-match-narrows
+  use: ordinary
+  rules:
+  - s6-040
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {e: e1}}, b: {ends: [B, T], capacity: 6}}}
+
+    failures: {c: {links: ''**'', match: {attrs.e: e1}, any: 2}}'
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:failures/c/any
+        say: 'any: all'
+- id: B03-an-empty-pool-under-choice-reported
+  use: ordinary
+  rules: [s1-125, s6-049, s8-209, s4-034]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: '**', match: {attrs.x: 1}, choice: 1}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/c/choice
+        say: "undeclared field 'choice'"
+- id: B03-twin-probability-over-an-empty-pool-reported
+  use: ordinary
+  rules:
+  - s6-049
+  - s8-209
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+
+    failures: {c: {links: ''**'', match: {attrs.x: 1}, probability: 0.5}}'
+  expect:
+  - read:
+      refused:
+      - rule: selection-finds-nothing
+        at:
+        - 1:failures/c/links
+        say: finds nothing
+- id: B03-twin-a-written-any-all-over-an-empty-pool-reported
+  use: ordinary
+  rules:
+  - s6-049
+  - s4-034
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+
+    failures: {c: {links: ''**'', match: {attrs.x: 1}, any: all}}'
+  expect:
+  - read:
+      refused:
+      - rule: selection-finds-nothing
+        at:
+        - 1:failures/c/links
+        say: finds nothing
+- id: B03-twin-any-one-over-an-empty-pool-refused
+  use: ordinary
+  rules: [s6-048, s4-034]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: '**', match: {attrs.x: 1}, any: 1}}
+  expect:
+  - read: {refused: [{rule: selection-finds-nothing, at: ['1:failures/c/links']}]}
+- id: B03-twin-no-word-over-an-empty-pool-refused
+  use: ordinary
+  rules: [s6-048]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: '**', match: {attrs.x: 1}}}
+  expect:
+  - read: {refused: [{rule: selection-finds-nothing, at: ['1:failures/c/links']}]}
+- id: B03-twin-a-choice-past-a-pool-of-one-reported
+  use: ordinary
+  rules: [s6-049, s8-209]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {e: e1}}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: '**', match: {attrs.e: e1}, choice: 2}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/c/choice
+        say: "undeclared field 'choice'"
+- id: B03-twin-a-choice-within-its-pool-not-reported
+  use: ordinary
+  rules: [s6-049]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: [a, b], choice: 2}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/c/choice
+        say: "undeclared field 'choice'"
+- id: B03-twin-values-no-member-has-together-under-choice
+  use: ordinary
+  rules: [s1-087, s1-125]
+  docs:
+  - |-
+    network: {nodes: {long: {expand: {vars: [{r: [north, south]}, {s: [a, b]}], mode: zip}}, T: {}}}
+    failures: {c: {nodes: 'long[south][a]', choice: 1}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/c/choice
+        say: "undeclared field 'choice'"
+- id: B03-twin-values-no-member-has-together-under-any
+  use: ordinary
+  rules: [s1-087, s6-048]
+  docs:
+  - |-
+    network: {nodes: {long: {expand: {vars: [{r: [north, south]}, {s: [a, b]}], mode: zip}}, T: {}}}
+    failures: {c: {nodes: 'long[south][a]', any: 1}}
+  expect:
+  - read: {refused: [{rule: selection-finds-nothing, at: ['1:failures/c/nodes']}]}
+- id: B03-twin-a-name-that-does-not-resolve-under-choice
+  use: ordinary
+  rules: [s6-047]
+  docs:
+  - |-
+    network: {nodes: {long: {expand: {vars: [{r: [north, south]}, {s: [a, b]}], mode: zip}}, T: {}}}
+    failures: {c: {nodes: 'long[west][a]', choice: 1}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/c/choice
+        say: "undeclared field 'choice'"
+- id: B03-twin-an-inline-set-over-an-empty-pool-reported
+  use: ordinary
+  rules:
+  - s6-049
+  - s6-057
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+
+    failures: {p: {modes: [{weight: 1, failures: [{links: ''**'', match: {attrs.x: 1}, any: 1}]}]}}'
+  expect:
+  - read:
+      refused:
+      - rule: selection-finds-nothing
+        at:
+        - 1:failures/p/modes/[0]/failures/[0]/links
+        say: finds nothing
+- id: B04-weight-by-beside-probability-refused
+  use: ordinary
+  rules: [s6-044]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}, b: {ends: [B, T], capacity: 6, attrs: {w: 1}}}}
+    failures: {c: {links: [a, b], probability: 0.5, weight_by: attrs.w}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:failures/c/weight_by']}]}
+- id: B04-twin-weight-by-beside-choice-reads
+  use: ordinary
+  rules: [s6-044]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}, b: {ends: [B, T], capacity: 6, attrs: {w: 1}}}}
+    failures: {c: {links: [a, b], choice: 1, weight_by: attrs.w}, k: {links: [a, b], any: 1, weight_by: attrs.w}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/c/choice
+        say: "undeclared field 'choice'"
+- id: B04-twin-weight-by-beside-any-all-refused
+  use: ordinary
+  rules: [s6-044]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}, b: {ends: [B, T], capacity: 6, attrs: {w: 1}}}}
+    failures: {c: {links: [a, b], any: all, weight_by: attrs.w}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:failures/c/weight_by']}]}
+- id: B05-a-missing-weight-reported
+  use: ordinary
+  rules:
+  - s6-067
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}, b: {ends: [B, T], capacity: 6}}}
+
+    failures: {c: {links: [a, b], any: 1, weight_by: attrs.w}}'
+  expect:
+  - read:
+      refused:
+      - rule: missing-fact
+        at:
+        - 1:failures/c/weight_by
+        say: attrs.w
+- id: B05-twin-a-rule-supplies-the-weight
+  use: ordinary
+  rules:
+  - s1-244
+  - s6-067
+  - s4-210
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}, b: {ends: [B, T], capacity: 6}}}
+
+    failures: {c: {links: [a, b], any: 1, weight_by: attrs.w}}
+
+    rules: [{links: b, set: {attrs.w: 1}}]'
+  expect:
+  - reports: []
+- id: B05-twin-a-weight-of-zero-is-no-missing-weight
+  use: ordinary
+  rules:
+  - s6-067
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}, b: {ends: [B, T], capacity: 6, attrs:
+    {w: 0}}}}
+
+    failures: {c: {links: [a, b], any: 1, weight_by: attrs.w}}'
+  expect:
+  - reports: []
+- id: B06-expand-groups-on-a-set-refused
+  use: ordinary
+  rules: [s6-212, s8-044]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: a, expand_groups: true}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:failures/c/expand_groups']}]}
+- id: B06-twin-expand-groups-on-a-policy-reads
+  use: ordinary
+  rules: [s6-068, s8-044]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: a}, p: {expand_groups: true, modes: [{weight: 1, failures: [c]}]}}
+  expect:
+  - {read: ok}
+- id: B06-twin-expand-groups-on-an-inline-set-refused
+  use: ordinary
+  rules: [s6-212]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {p: {modes: [{weight: 1, failures: [{links: a, expand_groups: true}]}]}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:failures/p/modes/[0]/failures/[0]/expand_groups']}]}
+- id: B07-a-mode-weight-below-zero-refused
+  use: ordinary
+  rules: [s6-059]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {c: {links: a}, p: {modes: [{weight: -1, failures: []}, {weight: 1, failures: [c]}]}}
+  expect:
+  - read: {refused: [{rule: range, at: ['1:failures/p/modes/[0]/weight']}]}
+- id: B07-twin-no-mode-of-weight-above-zero-refused
+  use: ordinary
+  rules: [s6-059]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {c: {links: a}, p: {modes: [{weight: 0, failures: []}, {weight: 0, failures: [c]}]}}
+  expect:
+  - read: {refused: [{rule: range, at: ['1:failures/p/modes']}]}
+- id: B07-twin-a-zero-beside-a-weight-above-zero-reads
+  use: ordinary
+  rules: [s6-059, s6-057]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {c: {links: a}, p: {modes: [{weight: 0, failures: []}, {weight: 1, failures: [c]}]}}
+  expect:
+  - {read: ok}
+- id: B08-a-policy-is-no-item-of-a-mode
+  use: ordinary
+  rules: [s6-064]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {c: {links: a}, q: {modes: [{weight: 1, failures: [c]}]}, p: {modes: [{weight: 1, failures: [q]}]}}
+  expect:
+  - read: {refused: [{rule: wrong-kind, at: ['1:failures/p/modes/[0]/failures/[0]']}]}
+- id: B08-twin-a-name-in-a-mode-that-does-not-resolve
+  use: ordinary
+  rules: [s6-047, s6-057]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {c: {links: a}, p: {modes: [{weight: 1, failures: [c]}, {weight: 1, failures: [typo]}]}}
+  expect:
+  - read: {refused: [{rule: name-does-not-resolve, at: ['1:failures/p/modes/[1]/failures/[0]']}]}
+- id: B08-twin-a-set-named-twice-in-a-mode-reads
+  use: ordinary
+  rules: [s6-057, s6-060]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {c: {links: a}, p: {modes: [{weight: 1, failures: [c, c]}, {weight: 1, failures: []}]}}
+  expect:
+  - {read: ok}
+- id: B09-a-policy-states-its-modes-not-a-selection
+  use: ordinary
+  rules: [s6-057]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {p: {links: a, modes: [{weight: 1, failures: []}]}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:failures/p/links']}]}
+- id: B10-a-study-name-that-does-not-resolve
+  use: ordinary
+  rules: [s6-071]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    failures: {c: {links: a}}
+    questions: {fit: {type: placement, demands: d, failures: typo}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: name-does-not-resolve, at: ['1:questions/fit/failures']}]}
+- id: B10-twin-in-a-list-of-studies
+  use: ordinary
+  rules: [s6-071]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    failures: {c: {links: a}}
+    questions: {fit: {type: placement, demands: d, failures: [c, typo]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: name-does-not-resolve, at: ['1:questions/fit/failures/[1]']}]}
+- id: B10-twin-a-group-named-takes-its-sets
+  use: ordinary
+  rules: [s6-053, s6-071]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    failures: {g: {failures: {c1: {links: a}, c2: {links: b}}}}
+    questions: {fit: {type: placement, demands: d, failures: g}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {read: ok}
+- id: B11-what-two-stars-draw
+  use: ordinary
+  rules:
+  - s4-026
+  - s4-206
+  - s6-051
+  - s6-209
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}, S: {nodes: {x: {}, y: {}}}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity:
+    6}}}
+
+    domains: {g: {nodes: [A], failure: {}}, h: {nodes: [B]}}
+
+    failures: {n: {nodes: ''**'', any: 1}, l: {links: ''**'', any: 1}, d: {domains: ''**'', any: 1}}'
+  expect:
+  - relation:
+      table: failures
+      address: n
+      name: nodes
+      targets:
+      - A
+      - B
+      - S/x
+      - S/y
+      - T
+  - relation:
+      table: failures
+      address: l
+      name: links
+      targets:
+      - a
+      - b
+  - relation:
+      table: failures
+      address: d
+      name: domains
+      targets:
+      - g
+- id: B11-twin-every-physical-element-at-any-depth
+  use: ordinary
+  rules:
+  - s4-027
+  - s6-051
+  docs:
+  - 'network: {nodes: {A: {}, T: {}}}
+
+    physical: {site: {physical: {room: {count: 2}}}, path: {}}
+
+    failures: {p: {physical: ''**'', any: 1}}'
+  expect:
+  - relation:
+      table: failures
+      address: p
+      name: physical
+      targets:
+      - path
+      - site
+      - site/room[1]
+      - site/room[2]
+- id: B11-twin-a-name-or-a-star-names-whole
+  use: ordinary
+  rules:
+  - s6-052
+  docs:
+  - 'network: {nodes: {A: {}, T: {}, S: {nodes: {x: {}, y: {}}}}}
+
+    failures: {s: {nodes: S}, all: {nodes: ''*'', any: 1}}'
+  expect:
+  - relation:
+      table: failures
+      address: s
+      name: nodes
+      targets:
+      - S
+  - relation:
+      table: failures
+      address: all
+      name: nodes
+      targets:
+      - A
+      - S
+      - T
+- id: B12-a-set-selects-the-disabled
+  use: ordinary
+  rules:
+  - s6-050
+  docs:
+  - 'network: {nodes: {A: {}, B: {disabled: true}, T: {}}}
+
+    failures: {c: {nodes: [A, B], choice: 1}, e: {nodes: [A, B], active_only: true, choice: 1}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/B/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:failures/c/choice
+        say: "undeclared field 'choice'"
+      - rule: unknown-key
+        at:
+        - 1:failures/e/active_only
+        say: "undeclared field 'active_only'"
+      - rule: unknown-key
+        at:
+        - 1:failures/e/choice
+        say: "undeclared field 'choice'"
+- id: B13-a-path-pattern-refused
+  use: ordinary
+  rules: [s6-092, s8-049, s6-094]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {c: {links: a, path: '^a'}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:failures/c/path']}]}
+- id: E01-netgraph-top-level-routing-has-no-place
+  use: ordinary
+  rules: [s1-202, s6-608, s8-070]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}}
+    routing: {igp_domain: inside}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:routing']}]}
+- id: E02-twin-a-unit-spelt-otherwise-refused
+  use: ordinary
+  rules: [s6-099]
+  docs:
+  - |-
+    units: {rate: Gbps}
+    network: {nodes: {A: {}, T: {}}}
+  expect:
+  - read: {refused: [{rule: type, at: ['1:units/rate']}]}
+- id: E02-twin-a-resolution-that-is-no-power-of-two-refused
+  use: ordinary
+  rules: [s6-098]
+  docs:
+  - |-
+    units: {resolution: 0.3}
+    network: {nodes: {A: {}, T: {}}}
+  expect:
+  - read: {refused: [{rule: range, at: ['1:units/resolution']}]}
+- id: E02-twin-a-precision-past-one-half-refused
+  use: ordinary
+  rules: [s6-098]
+  docs:
+  - |-
+    units: {precision: 0.6}
+    network: {nodes: {A: {}, T: {}}}
+  expect:
+  - read: {refused: [{rule: range, at: ['1:units/precision']}]}
+- id: E03-a-type-no-table-names-refused
+  use: ordinary
+  rules: [s6-101]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}}
+    questions: {cost: {type: capex}}
+  expect:
+  - read: {refused: [{rule: type, at: ['1:questions/cost/type']}]}
+- id: E03-twin-loss-over-time-horizon-required
+  use: ordinary
+  rules: [s6-101]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 4}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    questions: {blackout: {type: loss_over_time, demands: d}}
+  expect:
+  - read: {refused: [{rule: missing-fact, at: ['1:questions/blackout/horizon']}]}
+- id: E04-twin-an-option-of-another-type-refused
+  use: ordinary
+  rules: [s6-508, s6-506]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 40}}}
+    demands: {d: {source: A, destination: T, rate: 10}}
+    questions: {fit: {type: placement, demands: d, alpha_max: 100}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/alpha_max']}]}
+- id: E04-twin-demands-on-a-max-flow-refused
+  use: ordinary
+  rules: [s6-508, s6-107]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 40}}}
+    demands: {d: {source: A, destination: T, rate: 10}}
+    questions: {cap: {type: max_flow, source: A, destination: T, demands: d}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:questions/cap/demands']}]}
+- id: E04-twin-failures-on-a-maximum-supported-demand-refused
+  use: ordinary
+  rules: [s6-508, s6-105]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 40}}}
+    demands: {d: {source: A, destination: T, rate: 10}}
+    failures: {c: {links: at}}
+    questions: {supported: {type: max_scale, demands: d, failures: c, resolution: 1}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: supported, request: {demands: [d]}}
+- id: E04-twin-a-tunnel-count-without-its-design-at-ask
+  use: ordinary
+  rules: [s6-506]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 40}}}
+    demands: {d: {source: A, destination: T, rate: 10}}
+    questions: {tunnels: {type: TunnelCountAnalysis, demands: d, counts: [2]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: type, at: ['1:questions/tunnels/type']}, {rule: unknown-key, at: ['1:questions/tunnels/counts']}]}
+- id: E05-twin-the-older-shortest-paths-refused
+  use: ordinary
+  rules: [s6-701, s8-066, s6-509]
+  docs:
+  - |-
+    network: {nodes: {S: {}, T: {}}, links: {st: {ends: [S, T], capacity: 1}}}
+    questions: {ecmp: {type: max_flow, source: S, destination: T, forwarding: shortest_paths}}
+  expect:
+  - read: {refused: [{rule: type, at: ['1:questions/ecmp/forwarding']}]}
+- id: E05-twin-a-name-no-preset-has-refused
+  use: ordinary
+  rules: [s6-502]
+  docs:
+  - |
+    network: {nodes: {S: {}, T: {}}, links: {st: {ends: [S, T], capacity: 1}}}
+    demands: {d: {source: S, destination: T, rate: 1, forwarding: shortest_ecmp}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:demands/d/forwarding']}]}
+- id: E07-routes-live-under-an-explicit-model
+  use: ordinary
+  rules: [s6-503, s6-508]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}}
+    questions: {cap: {type: max_flow, source: A, destination: T, routes: {r: {head: A, nodes: [A, T]}}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/cap/routes']}]}
+- id: E07-twin-workers-live-on-a-question
+  use: ordinary
+  rules: [s6-507, s6-508]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    demands: {d: {source: A, destination: T, rate: 1, workers: 2}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:demands/d/workers']}]}
+- id: E07-twin-workers-auto-or-a-positive-count
+  use: ordinary
+  rules: [s6-507]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 10}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    questions: {fit: {type: placement, demands: d, workers: many}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/workers']}]}
+- id: E08-outputs-a-map-of-flags
+  use: ordinary
+  rules: [s6-605, s6-606, s8-068]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    questions: {fit: {type: placement, demands: d, outputs: [edge_flows]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/outputs']}]}
+- id: E08-twin-a-flag-none-names-refused
+  use: ordinary
+  rules: [s6-605]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    questions: {fit: {type: placement, demands: d, outputs: {program: true}}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/outputs']}]}
+- id: E08-twin-a-flag-its-type-does-not-take-refused
+  use: ordinary
+  rules: [s6-605, s6-506]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 40}}}
+    demands: {d: {source: A, destination: T, rate: 10}}
+    questions: {supported: {type: max_scale, demands: d, outputs: {min_cut: true}}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/supported/outputs']}]}
+- id: E10-twin-the-answer-not-given
+  use: ordinary
+  rules: [s6-103]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 25}}}
+    demands: {base: {source: A, destination: T, rate: 10}}
+    questions:
+      supported: {type: max_scale, demands: base}
+      fit:       {type: placement, demands: base, scale: supported}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: fit, missing_input: [supported]}
+- id: E10-twin-a-groups-scale-reads-its-sibling
+  use: ordinary
+  rules: [s6-103]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 30}}}
+    demands: {base: {source: A, destination: T, rate: 10}, big: {source: A, destination: T, rate: 30}}
+    questions:
+      supported: {type: max_scale, demands: big}
+      night:
+        questions:
+          supported: {type: max_scale, demands: base}
+          fit:       {type: placement, demands: base, scale: supported}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: night/fit, missing_input: [night/supported]}
+- id: E10-twin-the-root-by-its-slash
+  use: ordinary
+  rules: [s6-103]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 30}}}
+    demands: {base: {source: A, destination: T, rate: 10}, big: {source: A, destination: T, rate: 30}}
+    questions:
+      supported: {type: max_scale, demands: big}
+      night:
+        questions:
+          supported: {type: max_scale, demands: base}
+          fit:       {type: placement, demands: base, scale: /supported}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: night/fit, missing_input: [supported]}
+- id: E10-twin-a-scale-from-a-placement-refused
+  use: ordinary
+  rules: [s6-105]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 25}}}
+    demands: {base: {source: A, destination: T, rate: 10}}
+    questions:
+      first: {type: placement, demands: base}
+      again: {type: placement, demands: base, scale: first}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: invalid-question, at: ['1:questions/again/scale']}]}
+- id: E10-twin-a-cycle-cannot-be-written
+  use: ordinary
+  rules: [s6-104]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 25}}}
+    demands: {base: {source: A, destination: T, rate: 10}}
+    questions:
+      supported: {type: max_scale, demands: base, scale: fit}
+      fit:       {type: placement, demands: base, scale: supported}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:questions/supported/scale']}]}
+- id: E10-twin-a-scale-naming-nothing-refused
+  use: ordinary
+  rules: [s6-103]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 25}}}
+    demands: {base: {source: A, destination: T, rate: 10}}
+    questions: {fit: {type: placement, demands: base, scale: zz}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: invalid-question, at: ['1:questions/fit/scale']}]}
+- id: E10-twin-a-scale-over-a-simultaneous-placement-of-pooled-demands-refused
+  use: ordinary
+  rules: [s6-106]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a-up: {ends: [A, T], capacity: 25}, b-up: {ends: [B, T], capacity: 25}}}
+    demands: {base: {source: [A, B], destination: T, rate: 10, mode: combine}}
+    questions:
+      supported: {type: max_scale, demands: base}
+      fit:       {type: placement, demands: base, interaction: simultaneous, scale: supported}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/interaction']}]}
+- id: E11-twin-the-disabled-left-out-unless-asked-for
+  use: ordinary
+  rules: [s6-107]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {disabled: true}, T: {}}, links: {at: {ends: [A, T], capacity: 3}, bt: {ends: [B, T], capacity: 5}}}
+    questions:
+      cap:     {type: max_flow, source: [A, B], destination: T}
+      cap-all: {type: max_flow, source: {nodes: [A, B], active_only: false}, destination: T}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/B/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:questions/cap-all/source/active_only
+        say: "invalid selection key 'active_only'"
+- id: E11-twin-an-end-of-disabled-leaves-gives-no-number
+  use: ordinary
+  rules: [s6-217]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {disabled: true}, T: {}}, links: {at: {ends: [A, T], capacity: 3}, bt: {ends: [B, T], capacity: 5}}}
+    questions: {cap: {type: max_flow, source: B, destination: T}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/B/disabled
+        say: "undeclared field 'disabled'"
+- id: E11-twin-a-site-is-no-end
+  use: ordinary
+  rules: [s6-107]
+  docs:
+  - |-
+    network: {nodes: {DC2: {nodes: {d: {count: 2}}}, T: {}}}
+    questions: {cap: {type: max_flow, source: DC2, destination: T}}
+  expect:
+  - read: {refused: [{rule: names-holder, at: ['1:questions/cap/source']}]}
+- id: E13-the-failure-words-are-the-question-own
+  use: ordinary
+  rules: [s6-072]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 4}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    failures: {c: {links: at}}
+    questions: {fit: {type: placement, demands: d, failures: c, iterations: 3, seed: 1}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - {read: ok}
+- id: C01-a-failed-node-fails-its-links
+  use: ordinary
+  rules: [s6-054, s6-079]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 10}, bc: {ends: [b, c], capacity: 10}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    failures: {n: {nodes: b}}
+    questions: {q: {type: placement, demands: d, failures: n}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: n, cases: [{nodes: [], links: []}, {nodes: [b], links: [ab, bc], causes: [[n, b]]}]}]}}
+- id: C01-twin-a-failed-link-fails-itself-alone
+  use: ordinary
+  rules: [s6-079]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 10}, bc: {ends: [b, c], capacity: 10}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    failures: {l: {links: ab}}
+    questions: {q: {type: placement, demands: d, failures: l}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: l, cases: [{nodes: [], links: []}, {nodes: [], links: [ab], causes: [[l, ab]]}]}]}}
+- id: C01-twin-all-at-once-one-case-two-causes
+  use: ordinary
+  rules: [s6-079, s6-041]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 10}, bc: {ends: [b, c], capacity: 10}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    failures: {both: {links: [ab, bc], any: all}}
+    questions: {q: {type: placement, demands: d, failures: both}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: both, cases: [{nodes: [], links: []}, {nodes: [], links: [ab, bc], causes: [[both, ab], [both, bc]]}]}]}}
+- id: C02-a-failed-holder-node-fails-what-it-holds
+  use: ordinary
+  rules: [s1-108, s1-019, s6-054]
+  docs:
+  - |
+    network:
+      nodes: {DC1: {nodes: {pod: {count: 2}}}, T: {}}
+      links: {up: {expand: {vars: [{k: [1, 2]}]}, ends: ['DC1/pod[$k]', T], capacity: 10}}
+    demands: {d: {source: 'DC1/**', destination: T, rate: 2, mode: pairwise}}
+    failures: {site: {nodes: DC1}}
+    questions: {q: {type: placement, demands: d, failures: site}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: site, cases: [{nodes: [], links: []}, {nodes: [DC1, 'DC1/pod[1]', 'DC1/pod[2]'], links: ['up[1]', 'up[2]'], causes: [[site, DC1]]}]}]}}
+- id: C02-twin-a-held-node-alone
+  use: ordinary
+  rules: [s6-054]
+  docs:
+  - |
+    network:
+      nodes: {DC1: {nodes: {pod: {count: 2}}}, T: {}}
+      links: {up: {expand: {vars: [{k: [1, 2]}]}, ends: ['DC1/pod[$k]', T], capacity: 10}}
+    demands: {d: {source: 'DC1/**', destination: T, rate: 2, mode: pairwise}}
+    failures: {pod: {nodes: 'DC1/pod[1]'}}
+    questions: {q: {type: placement, demands: d, failures: pod}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: pod, cases: [{nodes: [], links: []}, {nodes: ['DC1/pod[1]'], links: ['up[1]'], causes: [[pod, 'DC1/pod[1]']]}]}]}}
+- id: C03-a-named-holding-link-fails-whole-with-what-it-holds
+  use: ordinary
+  rules: [s1-019, s6-052]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], links: {x: {capacity: 5}, y: {capacity: 5}}}}}
+    demands: {d: {source: a, destination: b, rate: 1}}
+    failures: {cut: {links: h}}
+    questions: {q: {type: placement, demands: d, failures: cut}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: cut, cases: [{nodes: [], links: []}, {nodes: [], links: [h, h/x, h/y], causes: [[cut, h]]}]}]}}
+- id: C03-twin-one-held-link-alone
+  use: ordinary
+  rules: [s1-019]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], links: {x: {capacity: 5}, y: {capacity: 5}}}}}
+    demands: {d: {source: a, destination: b, rate: 1}}
+    failures: {cut: {links: h/x}}
+    questions: {q: {type: placement, demands: d, failures: cut}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: cut, cases: [{nodes: [], links: []}, {nodes: [], links: [h/x], causes: [[cut, h/x]]}]}]}}
+- id: C04-a-failure-domain-fails-what-it-contains
+  use: ordinary
+  rules: [s6-079]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 10}, bc: {ends: [b, c], capacity: 10}}}
+    domains: {g: {nodes: [b], failure: {}}, net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    failures: {gd: {domains: g}}
+    questions: {q: {type: placement, demands: d, failures: gd}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: gd, cases: [{nodes: [], links: []}, {nodes: [b], links: [ab, bc], causes: [[gd, g]]}]}]}}
+- id: C04-twin-an-empty-failure-domain-is-the-healthy-case
+  use: ordinary
+  rules: [s6-079, s6-082]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 10}, bc: {ends: [b, c], capacity: 10}}}
+    domains: {F: {failure: {}}, net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    failures: {ef: {domains: F}}
+    questions: {q: {type: placement, demands: d, failures: ef}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: ef, cases: [{nodes: [], links: [], causes: [[ef, F]]}]}]}}
+- id: C05-expand-groups-closes-over-direct-membership
+  use: ordinary
+  rules: [s6-069, s3-057]
+  docs:
+  - |
+    network:
+      nodes: {U: {}, V: {}, N: {}}
+      links: {x: {ends: [U, V], capacity: 10}, y: {ends: [U, V], capacity: 10}, z: {ends: [U, V], capacity: 10}, w: {ends: [U, V], capacity: 10}, q: {ends: [N, U], capacity: 10}, r: {ends: [U, V], capacity: 10}}
+    domains:
+      net: {nodes: '**', forwarding: {routing: shortest_paths}}
+      P: {links: x, failure: {}, domains: {H: {links: y, failure: {}}}}
+      G: {links: [x, z], failure: {}}
+      J: {links: [z, w], failure: {}}
+      K: {links: [q, r], failure: {}}
+    demands: {d: {source: U, destination: V, rate: 1}}
+    failures:
+      cut-x: {links: x}
+      cut-p: {domains: P}
+      cut-x-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-x]}]}
+      cut-p-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-p]}]}
+      cut-n: {nodes: N}
+      cut-n-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-n]}]}
+    questions:
+      plain: {type: placement, demands: d, failures: [cut-x, cut-p, cut-n]}
+      shared: {type: placement, demands: d, failures: [cut-x-shared, cut-p-shared, cut-n-shared]}
+  expect:
+  - ask: {question: plain, request: {studies: [{name: cut-x, cases: [{nodes: [], links: []}, {nodes: [], links: [x]}]}, {name: cut-p, cases: [{nodes: [], links: []}, {nodes: [], links: [x, y]}]}, {name: cut-n, cases: [{nodes: [], links: []}, {nodes: [N], links: [q]}]}]}}
+  - ask: {question: shared, request: {studies: [{name: cut-x-shared, cases: [{nodes: [], links: []}, {nodes: [], links: [w, x, z]}]}, {name: cut-p-shared, cases: [{nodes: [], links: []}, {nodes: [], links: [w, x, y, z]}]}, {name: cut-n-shared, cases: [{nodes: [], links: []}, {nodes: [N], links: [q]}]}]}}
+- id: C06-the-place-of-a-node-fails-what-runs-through-it
+  use: ordinary
+  rules: [s6-055, s6-054, s6-079, s3-056]
+  docs:
+  - |
+    physical: {P1: {}, P2: {}, P3: {}, f: {ends: [P1, P2]}, s1: {ends: [P3, P1]}, s2: {ends: [P1, P2]}, r: {ends: [P3, P2], segments: [s1, s2]}}
+    network:
+      nodes: {a: {location: P1}, b: {location: P2}, c: {location: P3}}
+      links: {l: {ends: [a, b], via: f, capacity: 10}, m: {ends: [c, b], via: r, capacity: 10}}
+    demands: {d: {source: c, destination: b, rate: 1}}
+    failures: {node-a: {nodes: a}, place-p1: {physical: P1}}
+    questions: {q: {type: placement, demands: d, failures: [node-a, place-p1]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: node-a, cases: [{nodes: [], links: []}, {nodes: [a], links: [l]}]}, {name: place-p1, cases: [{nodes: [], links: []}, {nodes: [a], links: [l, m], causes: [[place-p1, P1]]}]}]}}
+- id: C06-twin-a-segment-fails-its-chain-and-what-runs-over-it
+  use: ordinary
+  rules: [s6-079, s3-023, s3-025, s3-028, s3-056]
+  docs:
+  - |
+    physical: {P1: {}, P2: {}, P3: {}, f: {ends: [P1, P2]}, s1: {ends: [P3, P1]}, s2: {ends: [P1, P2]}, r: {ends: [P3, P2], segments: [s1, s2]}}
+    network:
+      nodes: {a: {location: P1}, b: {location: P2}, c: {location: P3}}
+      links: {l: {ends: [a, b], via: f, capacity: 10}, m: {ends: [c, b], via: r, capacity: 10}}
+    demands: {d: {source: c, destination: b, rate: 1}}
+    failures: {seg: {physical: s1}}
+    questions: {q: {type: placement, demands: d, failures: seg}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: seg, cases: [{nodes: [], links: []}, {nodes: [], links: [m], causes: [[seg, s1]]}]}]}}
+- id: C07-a-carrier-takes-the-circuits-over-it
+  use: ordinary
+  rules: [s6-080]
+  docs:
+  - |
+    physical: {P1: {}, P2: {}, pa: {ends: [P1, P2]}, pb: {ends: [P1, P2]}}
+    network:
+      nodes: {x: {location: P1}, y: {location: P2}}
+      links: {L4: {ends: [x, y], capacity: 30, via: {pa: 2, pb: 1}}}
+    demands: {d: {source: x, destination: y, rate: 1}}
+    failures: {cut-a: {physical: pa}}
+    questions: {q: {type: placement, demands: d, failures: cut-a}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: cut-a, cases: [{nodes: [], links: []}, {nodes: [], links: [], circuits: [{link: L4, carrier: pa, down: 2}], causes: [[cut-a, pa]]}]}]}}
+- id: C07-twin-every-circuit-down-is-the-link-down
+  use: ordinary
+  rules: [s6-080]
+  docs:
+  - |
+    physical: {P1: {}, P2: {}, pa: {ends: [P1, P2]}, pb: {ends: [P1, P2]}}
+    network:
+      nodes: {x: {location: P1}, y: {location: P2}}
+      links: {L4: {ends: [x, y], capacity: 30, via: {pa: 2, pb: 1}}}
+    demands: {d: {source: x, destination: y, rate: 1}}
+    failures: {both: {physical: [pa, pb], any: all}}
+    questions: {q: {type: placement, demands: d, failures: both}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: both, cases: [{nodes: [], links: []}, {nodes: [], links: [L4], circuits: []}]}]}}
+- id: C08-a-device-whose-taking-is-unknown-refused
+  use: ordinary
+  rules:
+  - s6-218
+  - s3-032
+  docs:
+  - |
+    physical: {DC2: {physical: {room: {count: 2}}}}
+    network:
+      nodes: {d: {location: DC2}, e: {location: 'DC2/room[2]'}, t: {}}
+      links: {dt: {ends: [d, t], capacity: 10}, et: {ends: [e, t], capacity: 10}}
+    demands: {g: {source: e, destination: t, rate: 1}}
+    failures: {r1: {physical: 'DC2/room[1]'}}
+    questions: {q: {type: placement, demands: g, failures: r1}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask:
+      question: q
+      request:
+        studies:
+        - name: r1
+          cases:
+          - nodes: []
+            links: []
+            causes:
+            - - r1
+              - DC2/room[1]
+            chance: 1
+- id: C08-twin-the-site-fails-what-stands-in-it
+  use: ordinary
+  rules: [s6-055, s6-218]
+  docs:
+  - |
+    physical: {DC2: {physical: {room: {count: 2}}}}
+    network:
+      nodes: {d: {location: DC2}, e: {location: 'DC2/room[2]'}, t: {}}
+      links: {dt: {ends: [d, t], capacity: 10}, et: {ends: [e, t], capacity: 10}}
+    demands: {g: {source: e, destination: t, rate: 1}}
+    failures: {site: {physical: DC2}}
+    questions: {q: {type: placement, demands: g, failures: site}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: site, cases: [{nodes: [], links: []}, {nodes: [d, e], links: [dt, et], causes: [[site, DC2]]}]}]}}
+- id: C09-a-disabled-element-picked-is-in-the-case
+  use: ordinary
+  rules: [s6-079, s6-050]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {disabled: true}, C: {}}, links: {ab: {ends: [A, B], capacity: 10}, bc: {ends: [B, C], capacity: 10}, ac: {ends: [A, C], capacity: 10}}}
+    demands: {d: {source: A, destination: C, rate: 1}}
+    failures: {fb: {nodes: B}}
+    questions: {q: {type: placement, demands: d, failures: fb}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/B/disabled
+        say: "undeclared field 'disabled'"
+- id: C10-a-holder-of-carriers-is-down-when-all-it-holds-are
+  use: ordinary
+  rules:
+  - s3-014
+  - s3-040
+  - s3-056
+  - s3-028
+  docs:
+  - "physical: {P: {}, Q: {}, bundle: {ends: [P, Q], physical: {f: {count: 2}}}, route: {segments: [bundle]}}\nnetwork: {nodes: {a: {location: P}, b: {location: Q}}, links: {m: {ends: [a, b], via: route, capacity: 10}, l: {ends: [a, b], via: 'bundle/f[1]', capacity: 10}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nfailures: {both: {physical: ['bundle/f[1]', 'bundle/f[2]'], any: all}}\nquestions: {q: {type: placement, demands: d, failures: both}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+  - ask:
+      question: q
+      request:
+        studies:
+        - name: both
+          cases:
+          - nodes: []
+            links: []
+          - nodes: []
+            links:
+            - l
+            - m
+- id: C10-twin-one-of-two-down-is-not-said
+  use: ordinary
+  rules:
+  - s3-040
+  - s3-042
+  - s9-003
+  docs:
+  - "physical: {P: {}, Q: {}, bundle: {ends: [P, Q], physical: {f: {count: 2}}}}\nnetwork: {nodes: {a: {location: P}, b: {location: Q}}, links: {m: {ends: [a, b], via: bundle, capacity: 10}, l: {ends: [a, b], via: 'bundle/f[1]', capacity: 10}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nfailures: {one: {physical: 'bundle/f[1]'}}\nquestions: {q: {type: placement, demands: d, failures: one}}"
+  expect:
+  - read:
+      refused:
+      - rule: names-two
+        at:
+        - 1:network/links/m/via
+        say: bundle/f[2]
+- id: C11-a-patch-panel-takes-the-segments-ending-in-it
+  use: ordinary
+  rules: [s3-046, s3-056]
+  docs:
+  - |
+    physical: {R: {physical: {pp: {}, hall: {}}}, J: {}, X: {}, sa: {ends: ['R/pp', J]}, sb: {ends: [J, X]}, r: {ends: [R, X], segments: [sa, sb]}}
+    network: {nodes: {d: {location: 'R/hall'}, x: {location: X}}, links: {l: {ends: [d, x], via: r, capacity: 10}}}
+    demands: {g: {source: d, destination: x, rate: 1}}
+    failures: {pp: {physical: 'R/pp'}}
+    questions: {q: {type: placement, demands: g, failures: pp}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: pp, cases: [{nodes: [], links: []}, {nodes: [], links: [l]}]}]}}
+- id: C12-a-buildings-failure-takes-the-rail-ending-at-it
+  use: ordinary
+  rules: [s3-032, s3-028, s3-056]
+  docs:
+  - |
+    physical: {DC2: {physical: {room: {count: 2}}}, X: {}, rail: {ends: ['DC2/room[1]', X]}}
+    network: {nodes: {e: {location: 'DC2/room[1]'}, x: {location: X}, t: {location: X}}, links: {l: {ends: [e, x], via: rail, capacity: 10}, xt: {ends: [x, t], capacity: 10}}}
+    demands: {g: {source: x, destination: t, rate: 1}}
+    failures: {r1: {physical: 'DC2/room[1]'}}
+    questions: {q: {type: placement, demands: g, failures: r1}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: r1, cases: [{nodes: [], links: []}, {nodes: [e], links: [l]}]}]}}
+- id: C13-rails-numbered-in-the-path-fail-with-their-route
+  use: ordinary
+  rules: [s3-050, s3-023]
+  docs:
+  - |
+    physical: {r1: {}, r2: {}, s: {ends: [r1, r2]}, path: {ends: [r1, r2], physical: {route: {segments: [/s]}, rail: {count: 2}, 'rail[1..2]': {segments: [route]}}}}
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: 'path/rail[1]', capacity: 10}, m: {ends: [a, b], capacity: 10}}}
+    demands: {d: {source: a, destination: b, rate: 1}}
+    failures: {cut: {physical: s}, route: {physical: path/route}}
+    questions: {q: {type: placement, demands: d, failures: [cut, route]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: cut, cases: [{nodes: [], links: []}, {nodes: [], links: [l]}]}, {name: route, cases: [{nodes: [], links: []}, {nodes: [], links: [l]}]}]}}
+- id: C13-twin-rails-numbered-by-route-give-the-same-answers
+  use: ordinary
+  rules: [s3-050]
+  docs:
+  - |
+    physical: {r1: {}, r2: {}, s: {ends: [r1, r2]}, path: {ends: [r1, r2], physical: {route: {segments: [/s], physical: {rail: {count: 2}}}}}}
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: 'path/route/rail[1]', capacity: 10}, m: {ends: [a, b], capacity: 10}}}
+    demands: {d: {source: a, destination: b, rate: 1}}
+    failures: {cut: {physical: s}, route: {physical: path/route}}
+    questions: {q: {type: placement, demands: d, failures: [cut, route]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: cut, cases: [{nodes: [], links: []}, {nodes: [], links: [l]}]}, {name: route, cases: [{nodes: [], links: []}, {nodes: [], links: [l]}]}]}}
+- id: C14-starstar-takes-a-holder-link-as-its-links
+  use: ordinary
+  rules: [s4-028]
+  docs:
+  - |
+    network: {nodes: {s: {}, t: {}}, links: {h: {ends: [s, t], links: {a: {capacity: 6}, b: {capacity: 4}}}, u: {ends: [s, t], capacity: 1}}}
+    demands: {d: {source: s, destination: t, rate: 1}}
+    failures: {one: {links: '**', any: 1}}
+    questions: {q: {type: placement, demands: d, failures: one}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: one, cases: [{nodes: [], links: []}, {nodes: [], links: [h/a]}, {nodes: [], links: [h/b]}, {nodes: [], links: [u]}]}]}}
+- id: C15-a-max-flow-question-has-failures
+  use: ordinary
+  rules: [s6-109]
+  docs:
+  - |-
+    network: {nodes: {s: {}, t: {}}, links: {st: {ends: [s, t], capacity: 3}, su: {ends: [s, t], capacity: 2}}}
+    failures: {cut: {links: st}}
+    questions: {m: {type: max_flow, source: s, destination: t, failures: cut}}
+  expect:
+  - ask: {question: m, request: {studies: [{name: cut, cases: [{nodes: [], links: []}, {nodes: [], links: [st]}]}]}}
+- id: D01-a-uniform-pick-of-one-and-the-healthy-case
+  use: ordinary
+  rules: [s6-039, s6-075, s6-081, s6-082, s6-073]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 10}, bc: {ends: [b, c], capacity: 10}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    failures: {one: {links: [ab, bc], any: 1}}
+    questions: {q: {type: placement, demands: d, failures: one}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: one, kind: exact, cases: [{nodes: [], links: [], chance: 0}, {links: [ab], chance: 1/2}, {links: [bc], chance: 1/2}]}]}}
+- id: D01-twin-any-two-of-three
+  use: ordinary
+  rules: [s6-039, s6-075]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 10}, bc: {ends: [b, c], capacity: 10}, ca: {ends: [c, a], capacity: 10}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    failures: {pairs: {links: '**', any: 2}}
+    questions: {q: {type: placement, demands: d, failures: pairs}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: pairs, cases: [{links: [], chance: 0}, {links: [ab, bc], chance: 1/3}, {links: [ab, ca], chance: 1/3}, {links: [bc, ca], chance: 1/3}]}]}}
+- id: D02-choice-takes-k-or-as-many-as-there-are
+  use: ordinary
+  rules: [s6-042, s6-083]
+  docs:
+  - |
+    network:
+      nodes: {P: {}, Q: {}}
+      links: {l1: {ends: [P, Q], attrs.exchange: e1, capacity: 10}, l4: {ends: [P, Q], attrs.exchange: e3, capacity: 10}, l5: {ends: [P, Q], attrs.exchange: e3, capacity: 10}, l6: {ends: [P, Q], attrs.exchange: e3, capacity: 10}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures:
+      up-to-two-0: {links: '**', match: {attrs.exchange: e0}, choice: 2}
+      up-to-two-1: {links: '**', match: {attrs.exchange: e1}, choice: 2}
+      up-to-two-3: {links: '**', match: {attrs.exchange: e3}, choice: 2}
+    questions: {q: {type: placement, demands: d, failures: [up-to-two-0, up-to-two-1, up-to-two-3]}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/up-to-two-0/choice
+        say: "undeclared field 'choice'"
+      - rule: unknown-key
+        at:
+        - 1:failures/up-to-two-1/choice
+        say: "undeclared field 'choice'"
+      - rule: unknown-key
+        at:
+        - 1:failures/up-to-two-3/choice
+        say: "undeclared field 'choice'"
+- id: D03-a-weighted-pick-sums-its-orders
+  use: ordinary
+  rules:
+  - s6-065
+  - s6-076
+  - s8-043
+  docs:
+  - "network: {nodes: {P: {}, Q: {}}, links: {a: {ends: [P, Q], attrs.w: 1, capacity: 10}, b: {ends: [P, Q], attrs.w: 2, capacity: 10}, c: {ends: [P, Q], attrs.w: 3, capacity: 10}}}\ndemands: {d: {source: P, destination: Q, rate: 1}}\nfailures: {two-by-w: {links: [a, b, c], any: 2, weight_by: attrs.w}}\nquestions: {q: {type: placement, demands: d, failures: two-by-w}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+  - ask:
+      question: q
+      request:
+        studies:
+        - name: two-by-w
+          cases:
+          - links: []
+            chance: 0
+          - links:
+            - a
+            - b
+            chance: 3/20
+          - links:
+            - a
+            - c
+            chance: 4/15
+          - links:
+            - b
+            - c
+            chance: 7/12
+- id: D03-twin-evenly-from-the-zeros-left
+  use: ordinary
+  rules:
+  - s6-066
+  - s6-067
+  docs:
+  - "network: {nodes: {P: {}, Q: {}}, links: {w1: {ends: [P, Q], attrs.km: 9, capacity: 10}, w2: {ends: [P, Q], attrs.km: 0, capacity: 10}, w3: {ends: [P, Q], attrs.km: 0, capacity: 10}, w4: {ends: [P, Q], capacity: 10}}}\ndemands: {d: {source: P, destination: Q, rate: 1}}\nfailures: {by-km: {links: [w1, w2, w3], any: 2, weight_by: attrs.km}, by-km-missing: {links: [w1, w2, w4], any: 2, weight_by: attrs.km}}\nquestions: {q: {type: placement, demands: d, failures: [by-km, by-km-missing]}}"
+  expect:
+  - read:
+      refused:
+      - rule: rule-refused
+        at:
+        - 1:failures/by-km/any
+        - 1:failures/by-km/weight_by
+        say: positive-weight
+      - rule: missing-fact
+        at:
+        - 1:failures/by-km-missing/weight_by
+        say: Write a weight
+        elements:
+        - w4 (P, Q)
+- id: D04-each-element-on-its-own-with-chance-p
+  use: ordinary
+  rules: [s6-043, s6-077, s6-083]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {a: {ends: [P, Q], capacity: 10}, b: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures: {each: {links: [a, b], probability: 0.1}}
+    questions: {q: {type: placement, demands: d, failures: each}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  # At p = 1/10 the chances are (1-p)^2, (1-p)*p, p^2, (1-p)*p.
+  expect:
+  - ask:
+      question: q
+      request:
+        studies:
+        - name: each
+          cases:
+          - {links: [], chance: 81/100}
+          - {links: [a], chance: 9/100}
+          - {links: [a, b], chance: 1/100}
+          - {links: [b], chance: 9/100}
+
+- id: D05-a-mode-weight-over-the-sum-each-policy-its-study
+  use: ordinary
+  rules: [s6-074, s6-057, s6-089, s6-091, s6-063]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {c: {ends: [P, Q], capacity: 10}, o: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures:
+      cut:    {links: c}
+      other:  {links: o}
+      even:   {modes: [{weight: 1, failures: [cut]}, {weight: 1, failures: [other]}]}
+      skewed: {modes: [{weight: 3, failures: [cut]}, {weight: 1, failures: [other]}]}
+    questions: {exact: {type: placement, demands: d, failures: [even, skewed, cut]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: exact, request: {studies: [{name: even, kind: exact, cases: [{links: [], chance: 0}, {links: [c], chance: 1/2}, {links: [o], chance: 1/2}]}, {name: skewed, cases: [{links: [], chance: 0}, {links: [c], chance: 3/4}, {links: [o], chance: 1/4}]}, {name: cut, cases: [{links: [], chance: 0}, {links: [c], chance: 1}]}]}}
+- id: D05-twin-the-order-of-modes-changes-no-chance
+  use: ordinary
+  rules: [s6-058]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {c: {ends: [P, Q], capacity: 10}, o: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures:
+      cut:    {links: c}
+      other:  {links: o}
+      skewed: {modes: [{weight: 1, failures: [other]}, {weight: 3, failures: [cut]}]}
+    questions: {exact: {type: placement, demands: d, failures: skewed}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: exact, request: {studies: [{name: skewed, cases: [{links: [], chance: 0}, {links: [c], chance: 3/4}, {links: [o], chance: 1/4}]}]}}
+- id: D06-a-quiet-mode-and-a-set-named-twice
+  use: ordinary
+  rules: [s6-060, s6-061, s6-062]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {a: {ends: [P, Q], capacity: 10}, b: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures:
+      one: {links: [a, b], any: 1}
+      twice: {modes: [{weight: 1, failures: []}, {weight: 1, failures: [one, one]}]}
+    questions: {q: {type: placement, demands: d, failures: twice}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: twice, cases: [{links: [], chance: 1/2}, {links: [a], chance: 1/8}, {links: [a, b], chance: 1/4}, {links: [b], chance: 1/8}]}]}}
+- id: D07-the-chances-that-reach-one-case-added-its-causes-kept
+  use: ordinary
+  rules: [s6-078, s6-088]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 10}, bc: {ends: [b, c], capacity: 10}}}
+    domains: {g: {links: [ab], failure: {}}, net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    failures:
+      gs: {domains: g}
+      ls: {links: ab}
+      either: {modes: [{weight: 1, failures: [gs]}, {weight: 1, failures: [ls]}]}
+    questions: {q: {type: placement, demands: d, failures: either}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: either, cases: [{links: [], chance: 0}, {links: [ab], chance: 1, causes: [[gs, g], [ls, ab]]}]}]}}
+- id: D08-drawn-from-the-questions-seed
+  use: ordinary
+  rules: [s6-085, s6-090, s6-206, s8-045]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {c: {ends: [P, Q], capacity: 10}, o: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures:
+      cut:    {links: c}
+      other:  {links: o}
+      even:   {modes: [{weight: 1, failures: [cut]}, {weight: 1, failures: [other]}]}
+      skewed: {modes: [{weight: 3, failures: [cut]}, {weight: 1, failures: [other]}]}
+    questions: {drawn: {type: placement, demands: d, failures: [even, skewed], iterations: 2000, seed: 3}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: drawn, request: {studies: [{name: even, kind: drawn, cases: [{links: [], occurrences: 0}, {links: [c], occurrences: 1030}, {links: [o], occurrences: 970}]}, {name: skewed, kind: drawn, cases: [{links: [], occurrences: 0}, {links: [c], occurrences: 1497}, {links: [o], occurrences: 503}]}]}}
+- id: D08-twin-a-drawn-study-of-no-draws
+  use: ordinary
+  rules: [s6-087, s6-081]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {c: {ends: [P, Q], capacity: 10}, o: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures: {cut: {links: c}, other: {links: o}, even: {modes: [{weight: 1, failures: [cut]}, {weight: 1, failures: [other]}]}}
+    questions: {none: {type: placement, demands: d, failures: even, iterations: 0, seed: 3}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: none, request: {studies: [{name: even, kind: drawn, cases: [{links: [], occurrences: 0}]}]}}
+- id: D12-a-drawn-case-keeps-its-first-draw
+  use: ordinary
+  rules: [s8-045, s6-206, s6-061]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {a: {ends: [P, Q], capacity: 10}, b: {ends: [P, Q], capacity: 10}, c: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures:
+      one: {links: [a, b, c], any: 1}
+      p: {modes: [{weight: 1, failures: [one]}, {weight: 1, failures: []}]}
+    questions: {q: {type: placement, demands: d, failures: p, iterations: 9, seed: 7}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: p, kind: drawn, cases: [{links: [], occurrences: 5, trace: [1, 1, []]}, {links: [c], occurrences: 1, causes: [[one, c]], trace: [0, 0, [[one, c]]]}, {links: [b], occurrences: 2, trace: [2, 0, [[one, b]]]}, {links: [a], occurrences: 1, trace: [8, 0, [[one, a]]]}]}]}}
+- id: D13-a-drawn-pick-expands-failure-group-membership
+  use: ordinary
+  rules: [s6-069, s6-206]
+  docs:
+  - |-
+    network: {nodes: {c: {}, d: {}, e: {}}, links: {cd: {ends: [c, d], capacity: 4}, de: {ends: [d, e], capacity: 4}}}
+    domains: {ce: {nodes: [c, e], failure: {}}}
+    failures: {pick: {nodes: c}, p: {expand_groups: true, modes: [{weight: 1, failures: [pick]}]}}
+    questions: {q: {type: max_flow, source: c, destination: d, failures: p, iterations: 1, seed: 8}}
+  expect:
+  - ask: {question: q, request: {studies: [{name: p, kind: drawn, cases: [{nodes: [], links: [], occurrences: 0, causes: [], trace: null}, {nodes: [c, e], links: [cd, de], occurrences: 1, causes: [[pick, c]], trace: [0, 0, [[pick, c]]]}]}]}}
+- id: D14-a-drawn-weighted-choice-is-capped-at-the-pool-size
+  use: ordinary
+  rules: [s6-075, s6-206]
+  docs:
+  - |-
+    network: {nodes: {c: {attrs.w: 1}, d: {attrs.w: 2}, e: {attrs.w: 0}}}
+    failures: {pick: {nodes: [c, d, e], choice: 7, weight_by: attrs.w}}
+    questions: {q: {type: max_flow, source: c, destination: d, failures: pick, iterations: 1, seed: 3}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/pick/choice
+        say: "undeclared field 'choice'"
+- id: D15-zero-draws-leave-a-null-healthy-trace
+  use: ordinary
+  rules:
+  - s6-087
+  - s8-045
+  docs:
+  - 'network: {nodes: {c: {}, d: {}}}
+
+    failures: {pick: {nodes: [c, d], any: 1}}
+
+    questions: {q: {type: max_flow, source: c, destination: d, failures: pick, iterations: 0, seed: 9}}'
+  expect:
+  - ask:
+      question: q
+      request:
+        studies:
+        - name: pick
+          kind: drawn
+          cases:
+          - nodes: []
+            links: []
+            occurrences: 0
+            causes: []
+            trace: null
+- id: D16-a-drawn-choice-trace-lists-picks-in-pool-order
+  use: ordinary
+  rules: [s6-206, s8-045]
+  docs:
+  - |-
+    network: {nodes: {c: {}, d: {}}, links: {cd: {ends: [c, d], capacity: 4}, ef: {ends: [c, d], capacity: 4}, gh: {ends: [c, d], capacity: 4}}}
+    failures: {pick: {links: [cd, ef, gh], choice: 2}}
+    questions: {q: {type: max_flow, source: c, destination: d, failures: pick, iterations: 1, seed: 21}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/pick/choice
+        say: "undeclared field 'choice'"
+- id: F07-capacities-at-reach-is-t5s
+  use: ordinary
+  rules: [s6-116, s1-149, s9-010]
+  docs:
+  - |
+    network: {nodes: {a: {}, c: {}}, links: {ac: {ends: [a, c], capacity: 10}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    questions: {q: {type: placement, demands: d, capacities: reach}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/q/capacities']}]}
+- id: B19-a-weight-field-no-element-can-have-refused
+  use: ordinary
+  rules:
+  - s6-065
+  - s8-043
+  docs:
+  - "network:\n  nodes: {a: {}, b: {}}\n  links: {l1: {ends: [a, b], capacity: 400, attrs.target_capacity: 400}, l2: {ends: [a, b], capacity:\
+    \ 200, attrs.target_capacity: 200}}\nfailures: {one: {links: '**', any: 1, weight_by: target_capacity}}"
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/one/weight_by
+- id: B19-twin-the-tag-named-reads
+  use: ordinary
+  rules:
+  - s6-065
+  docs:
+  - "network:\n  nodes: {a: {}, b: {}}\n  links: {l1: {ends: [a, b], capacity: 400, attrs.target_capacity: 400}, l2: {ends: [a, b], capacity:\
+    \ 200, attrs.target_capacity: 200}}\nfailures: {one: {links: '**', any: 1, weight_by: attrs.target_capacity}}"
+  expect:
+  - read: ok
+- id: B19-twin-a-path-through-a-reference-refused
+  use: ordinary
+  rules:
+  - s6-065
+  docs:
+  - 'physical: {P: {attrs.risk: 3}, Q: {attrs.risk: 1}}
+
+    network: {nodes: {a: {location: P}, b: {location: Q}}}
+
+    failures: {one: {nodes: ''**'', any: 1, weight_by: location.attrs.risk}}'
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/one/weight_by
+- id: B20-a-policy-with-its-sets-under-it-refused
+  use: ordinary
+  rules: [s6-057, s6-059]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {x: {ends: [a, b], capacity: 1}, y: {ends: [a, b], capacity: 1}}}
+    failures:
+      backbone:
+        modes: [{weight: 9, failures: []}, {weight: 1, failures: [cut-x, cut-y]}]
+        failures: {cut-x: {links: x}, cut-y: {links: y}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:failures/backbone/modes']}]}
+- id: B20-twin-a-selection-on-a-group-refused
+  use: ordinary
+  rules: [s6-057]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {x: {ends: [a, b], capacity: 1}, y: {ends: [a, b], capacity: 1}}}
+    failures: {g: {links: x, failures: {cut-y: {links: y}}}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:failures/g/links']}]}
+- id: B20-twin-the-policy-beside-its-sets-reads
+  use: ordinary
+  rules: [s6-057, s6-059]
+  docs:
+  - |-
+    network: {nodes: {a: {}, b: {}}, links: {x: {ends: [a, b], capacity: 1}, y: {ends: [a, b], capacity: 1}}}
+    failures:
+      backbone: {modes: [{weight: 9, failures: []}, {weight: 1, failures: [cut-x, cut-y]}]}
+      cut-x: {links: x}
+      cut-y: {links: y}
+  expect:
+  - {read: ok}
+- id: B21-a-counted-family-named-as-studies-names-its-members
+  use: ordinary
+  rules:
+  - s6-071
+  - s6-089
+  docs:
+  - "network: {nodes: {a: {}, b: {}}, links: {ab: {count: 2, ends: [a, b], capacity: 1}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nfailures: {cut: {links: 'ab[$k]', expand: {vars: [{k: [1, 2]}]}}}\nquestions: {q: {type: placement, demands: d, failures: [cut]}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+  - ask:
+      question: q
+      request:
+        studies:
+        - name: cut[1]
+        - name: cut[2]
+- id: B21-twin-the-family-inside-a-group
+  use: ordinary
+  rules:
+  - s6-071
+  docs:
+  - "network: {nodes: {a: {}, b: {}}, links: {ab: {count: 2, ends: [a, b], capacity: 1}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nfailures: {g: {failures: {cut: {links: '/ab[$k]', expand: {vars: [{k: [1, 2]}]}}}}}\nquestions: {q: {type: placement, demands: d, failures: [g]}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+  expect:
+  - ask:
+      question: q
+      request:
+        studies:
+        - name: g/cut[1]
+        - name: g/cut[2]
+- id: A18-combine-over-shared-leaves-refused
+  use: corner
+  rules: [s6-031, s6-009]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}}, links: {ab: {ends: [a, b], capacity: 100}}}
+    demands: {m: {source: [a, b], destination: [a, b], rate: 10, mode: combine}}
+  expect:
+  - read: {refused: [{rule: missing-rule, at: ['1:demands/m']}]}
+- id: A19-labels-of-two-types-one-spelling-refused
+  use: corner
+  rules: [s6-012]
+  docs:
+  - |
+    network: {nodes: {A: {attrs: {m: 2}}, B: {attrs: {m: '2'}}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
+    demands: {d: {source: {nodes: [A, B], group_by: attrs.m}, destination: T, rate: 12, mode: combine}}
+  expect:
+  - read: {refused: [{rule: type, at: ['1:demands/d/source/group_by']}]}
+- id: A20-a-scale-below-zero-refused
+  use: corner
+  rules: [s6-024]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 10}}}
+    demands: {s: {scale: -1, demands: {d: {source: A, destination: T, rate: 3}}}}
+  expect:
+  - read: {refused: [{rule: range, at: ['1:demands/s/scale']}]}
+- id: A21-a-demand-end-that-takes-the-disabled-not-placed
+  use: corner
+  rules: [s6-019, s6-001]
+  docs:
+  - |
+    network:
+      nodes: {A: {}, B: {disabled: true}, C: {}}
+      links: {ac: {ends: [A, C], capacity: 10}, bc: {ends: [B, C], capacity: 10}}
+    demands: {d-all: {source: {nodes: [A, B], active_only: false}, destination: C, rate: 10, mode: combine}}
+    questions: {fit: {type: placement, demands: d-all}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:network/nodes/B/disabled
+        say: "undeclared field 'disabled'"
+      - rule: unknown-key
+        at:
+        - 1:demands/d-all/source/active_only
+        say: "invalid selection key 'active_only'"
+- id: B14-a-choice-below-one-refused
+  use: corner
+  rules: [s6-038]
+  docs:
+  - |-
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    failures: {c: {links: [a, b], choice: 0}}
+  expect:
+  - read:
+      refused:
+      - rule: unknown-key
+        at:
+        - 1:failures/c/choice
+        say: "undeclared field 'choice'"
+- id: B15-weight-by-with-no-pick-refused
+  use: corner
+  rules: [s6-044]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}}}
+    failures: {c: {links: a, weight_by: attrs.w}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:failures/c/weight_by']}]}
+- id: B16-a-weight-below-zero-refused
+  use: corner
+  rules:
+  - s6-067
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}, b: {ends: [B, T], capacity: 6, attrs:
+    {w: -1}}}}
+
+    failures: {c: {links: [a, b], any: 1, weight_by: attrs.w}}'
+  expect:
+  - read:
+      refused:
+      - rule: range
+        at:
+        - 1:network/links/b/attrs/w
+- id: B16-twin-a-weight-that-is-no-number-refused
+  use: corner
+  rules:
+  - s6-067
+  docs:
+  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}, b: {ends: [B, T], capacity: 6, attrs:
+    {w: slow}}}}
+
+    failures: {c: {links: [a, b], any: 1, weight_by: attrs.w}}'
+  expect:
+  - read:
+      refused:
+      - rule: type
+        at:
+        - 1:failures/c/weight_by
+- id: B17-a-mode-with-no-list-of-sets-refused
+  use: corner
+  rules: [s6-061, s6-057]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {c: {links: a}, p: {modes: [{weight: 1}, {weight: 1, failures: [c]}]}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:failures/p/modes/[0]']}]}
+- id: B17-twin-a-group-is-no-item-of-a-mode
+  use: corner
+  rules: [s6-064, s6-053]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {g: {failures: {c: {links: a}}}, p: {modes: [{weight: 1, failures: [g]}]}}
+  expect:
+  - read: {refused: [{rule: wrong-kind, at: ['1:failures/p/modes/[0]/failures/[0]']}]}
+- id: B17-twin-expand-groups-on-a-group-refused
+  use: corner
+  rules: [s6-212]
+  docs:
+  - |-
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    failures: {g: {expand_groups: true, failures: {c: {links: a}}}}
+  expect:
+  - read: {refused: [{rule: rule-refused, at: ['1:failures/g/expand_groups']}]}
+- id: B18-a-study-named-twice-refused
+  use: corner
+  rules: [s6-071, s6-089]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    failures: {c: {links: a}}
+    questions: {fit: {type: placement, demands: d, failures: [c, c]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: stated-twice, at: ['1:questions/fit/failures/[0]', '1:questions/fit/failures/[1]']}]}
+- id: B18-twin-a-group-beside-its-own-set-refused
+  use: corner
+  rules: [s6-053, s6-071]
+  docs:
+  - |
+    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    failures: {g: {failures: {c1: {links: a}, c2: {links: b}}}}
+    questions: {fit: {type: placement, demands: d, failures: [g, g/c1]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: stated-twice, at: ['1:questions/fit/failures/[0]', '1:questions/fit/failures/[1]']}]}
+- id: B18-twin-an-empty-list-of-studies-refused
+  use: corner
+  rules: [s6-071]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
+    demands: {d: {source: A, destination: T, rate: 1}}
+    questions: {fit: {type: placement, demands: d, failures: []}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: missing-rule, at: ['1:questions/fit/failures']}]}
+- id: E15-a-scale-from-two-questions-refused
+  use: corner
+  rules: [s6-103, s6-105]
+  docs:
+  - |
+    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 25}}}
+    demands: {base: {source: A, destination: T, rate: 10}}
+    questions:
+      m: {type: max_scale, demands: base}
+      n: {type: max_scale, demands: base}
+      fit: {type: placement, demands: base, scale: {questions: [m, n]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: type, at: ['1:questions/fit/scale']}]}
+- id: E16-a-pooled-max-flow-over-shared-leaves-refused
+  use: corner
+  rules: [s6-108]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}}, links: {ab: {ends: [a, b], capacity: 7}}}
+    questions: {cap: {mode: combine, type: max_flow, source: [a, b], destination: [a, b]}}
+  expect:
+  - read: {refused: [{rule: missing-rule, at: ['1:questions/cap']}]}
+- id: D09-draws-without-a-seed-refused
+  use: corner
+  rules: [s6-085]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {c: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures: {cut: {links: c}}
+    questions: {q: {type: placement, demands: d, failures: cut, iterations: 10}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:questions/q']}]}
+- id: D09-twin-a-seed-without-draws-refused
+  use: corner
+  rules: [s6-073]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {c: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures: {cut: {links: c}}
+    questions: {q: {type: placement, demands: d, failures: cut, seed: 3}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:questions/q']}]}
+- id: D10-a-trace-without-draws-refused
+  use: corner
+  rules: [s6-072]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {c: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    failures: {cut: {links: c}}
+    questions: {q: {type: placement, demands: d, failures: cut, failure_trace: true}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/q/failure_trace']}]}
+- id: D10-twin-draws-of-no-failures-refused
+  use: corner
+  rules: [s6-085]
+  docs:
+  - |
+    network: {nodes: {P: {}, Q: {}}, links: {c: {ends: [P, Q], capacity: 10}}}
+    demands: {d: {source: P, destination: Q, rate: 1}}
+    questions: {q: {type: placement, demands: d, iterations: 10, seed: 3}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: presence, at: ['1:questions/q']}]}
+- id: D11-an-exact-study-past-the-ceiling-not-in-release-one
+  use: corner
+  rules: [s6-073, s6-077]
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}}, links: {l: {count: 21, ends: [a, b], capacity: 1}}}
+    demands: {d: {source: a, destination: b, rate: 1}}
+    failures: {each: {links: '**', probability: 0.5}}
+    questions: {q: {type: placement, demands: d, failures: each}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask: {question: q, not_specified: {reason: release-1, elements: [each]}}
+- id: F08-twin-circuits-partly-down-under-stale-not-in-release-one
+  use: corner
+  rules: [s8-045, s9-035]
+  docs:
+  - |
+    physical: {P1: {}, P2: {}, pa: {ends: [P1, P2]}, pb: {ends: [P1, P2]}}
+    network:
+      nodes: {x: {location: P1}, y: {location: P2}}
+      links: {L4: {ends: [x, y], capacity: 30, via: {pa: 2, pb: 1}}}
+    demands: {d: {source: x, destination: y, rate: 12}}
+    failures: {cut-a: {physical: pa}}
+    questions: {q: {type: placement, demands: d, failures: cut-a, failure_states: [converged, stale]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/q/failure_states'], say: "undeclared field 'failure_states'"}]}
+- id: G13-a-negative-bound-refused
+  use: corner
+  rules: [s6-112, s6-113]
+  docs:
+  - |
+    network: {nodes: {a: {}, c: {}}, links: {ac: {ends: [a, c], capacity: 10}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    questions: {r: {type: placement, demands: d, max_loss: -1}, s: {type: placement, demands: d, max_utilization: -0.5}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: range, at: ['1:questions/r/max_loss']}, {rule: range, at: ['1:questions/s/max_utilization']}]}
+- id: F11-an-empty-or-repeated-failure-states-refused
+  use: corner
+  rules: [s8-045, s6-072]
+  docs:
+  - |
+    network: {nodes: {a: {}, c: {}}, links: {ac: {ends: [a, c], capacity: 10}}}
+    demands: {d: {source: a, destination: c, rate: 1}}
+    failures: {cut: {links: ac}}
+    questions:
+      none: {type: placement, demands: d, failures: cut, failure_states: []}
+      twice: {type: placement, demands: d, failures: cut, failure_states: [converged, converged]}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/none/failure_states']}, {rule: unknown-key, at: ['1:questions/twice/failure_states']}]}
+- id: R4-10-ask-names-each-demand-without-a-priority
+  docs:
+  - |
+    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}
+    demands: {d0: {source: a, destination: b, rate: 1, priority: 0}, d1: {source: b, destination: a, rate: 1}, d2: {source: a, destination: b, rate: 2}}
+    questions: {q: {type: placement, demands: [d0, d1, d2]}}
+    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+  expect:
+  - ask:
+      question: q
+      refused:
+      - rule: rule-refused
+        at: ['1:demands/d1']
+      - rule: rule-refused
+        at: ['1:demands/d2']
