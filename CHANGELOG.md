@@ -6,7 +6,7 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 NetLab-Model reads and checks network models, prepares questions for NetGraph and NetLab-Sim,
 and checks their answers. Reading a model, inspecting it and calculating equipment costs require
-no solver. Start with the [three-node model](README.md#a-first-model).
+no solver. Start with the [single link cut](README.md#check-a-single-link-cut).
 
 ### Added
 

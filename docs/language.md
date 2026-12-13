@@ -6,7 +6,7 @@ The field tables describe each section. The examples show how to read a model an
 limits](limits.md) describes unsupported inputs and alternatives.
 
 Save each YAML block under the name on its first line. Run the Python examples in that folder.
-Examples that import `ngraph` or run its command line require [NetGraph](../README.md#install).
+Examples that import `ngraph` or run its command line require [NetGraph](../README.md#calculate-delivery-with-netgraph).
 
 **Contents.** [1. A model file](#1-a-model-file) ·
 [2. Records, families and blueprints](#2-records-families-and-blueprints) ·
