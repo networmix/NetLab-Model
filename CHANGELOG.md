@@ -2,7 +2,7 @@
 
 This project follows Keep a Changelog and Semantic Versioning.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-13
 
 ### Added
 - **Propagation delay:** State measured `delay` on physical elements and links, or derive it from length and
