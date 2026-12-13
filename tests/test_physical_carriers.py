@@ -265,7 +265,8 @@ def test_physical_end_selection_waits_for_a_rule_writing_the_inherited_length() 
         ("one", (512, 1024, 2048)),
         ("many", (48, 96, 192)),
         ("unknown", (512, 1024, 2048)),
-        ("circuits", (2000, 4000, 8000)),
+        # With fewer links, the rest of the build can hide a list scan per link.
+        ("circuits", (4000, 8000, 16000)),
         ("refinement", (150, 300, 600)),
         ("course-many", (40, 80, 160)),
         ("course-one", (150, 300, 600)),
