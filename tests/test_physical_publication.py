@@ -117,6 +117,7 @@ rules: [{nodes: n, set: {attrs.seen: true}}]
         ["s1[1]", "s2[1]"],
         ["s1[2]", "s2[2]"],
     ]
+    assert table.column("segments").decode(routes) == [("s1[1]", "s2[1]"), ("s1[2]", "s2[2]")]
     for row in routes:
         (site,) = roster.pool[int(roster.places[row])]
         origin = model.place(site)
@@ -152,16 +153,18 @@ physical:
   c: {length: 4}
   j: {}
   b: {}
-  s1: {ends: [{physical: [a, c], match: {length: 2, attrs.mark: true}}, j], length: 2}
-  s2: {ends: [j, b], length: 3}
+  z_first: {ends: [{physical: [a, c], match: {length: 2, attrs.mark: true}}, j], length: 2}
+  a_last: {ends: [j, b], length: 3}
   route: {ends: [a, b], physical: {port: {ends: [/a, /b]}}}
+  empty: {}
 rules:
   - {physical: a, set: {attrs.mark: true}}
-  - {physical: route, set: {segments: [s1, s2]}}
+  - {physical: route, set: {segments: [z_first, a_last]}}
+  - {physical: empty, set: {segments: []}}
 """)
     )
     table = model.physical
-    first, route, port = table.rows(["s1", "route", "route/port"]).tolist()
+    first, route, port, empty = table.rows(["z_first", "route", "route/port", "empty"]).tolist()
     assert table.effective("ends").value.decode([first, route, port]) == [
         ("a", "j"),
         ("a", "b"),
@@ -169,7 +172,8 @@ rules:
     ]
     assert table.effective("length").value.decode([route, port]) == [5, 5]
     roster = table.relation("segments")
-    assert table.address(roster.targets_at(route)) == ["s1", "s2"]
+    assert table.address(roster.targets_at(route)) == ["z_first", "a_last"]
+    assert table.column("segments").decode([route, first, empty]) == [("z_first", "a_last"), Absent(), ()]
     (site,) = roster.pool[int(roster.places[route])]
     assert model.place(site).key_path == ("rules", Index(1), "set", "segments")
 

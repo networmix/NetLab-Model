@@ -588,9 +588,11 @@ def segments(
 def segments_column(relation: Relation, physical: Table) -> ValueColumn:
     marks = cast(list[int], relation.places.tolist())
     addresses = physical.addresses
+    assert isinstance(addresses, Addresses)
+    render_rows = addresses._render_rows  # pyright: ignore[reportPrivateUsage]
     return value_column(
         (
-            tuple(addresses[i] for i in relation.targets_at(row).tolist()) if code >= 0 else None
+            render_rows(relation.targets_at(row).tolist()) if code >= 0 else None
             for row, code in enumerate(marks)
         ),
         [relation.pool[code][0] if code >= 0 else -1 for code in marks],
