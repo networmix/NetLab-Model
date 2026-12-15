@@ -543,7 +543,12 @@ class Geometry:
         if self.segment_marks[row] >= 0:
             if phase != 2:
                 return [(2, row)]
-            return [(need, part) for part in self.segments.targets_at(row).tolist() for need in (0, 1)]
+            return [
+                (need, part)
+                for part in self.segments.targets_at(row).tolist()
+                for need in (0, 1)
+                if self.states[need, part] != 2
+            ]
         parent = int(self.parents[row])
         if parent >= 0 and (phase == 0 or self.raw_length.state[row] != State.STATED):
             return [(phase, parent)]
