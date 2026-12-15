@@ -4,6 +4,11 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- **Physical model** — Preparing lists of physical segments avoids repeated work while preserving
+  the order of the segments, derived ends and lengths, and validation diagnostics.
+
 ### Fixed
 
 - Constant failure and repair durations retain their exact model values, including in processes

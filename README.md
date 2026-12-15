@@ -76,7 +76,8 @@ A solver uses that request to work out how much traffic reaches DC2.
 ## Model a shared duct
 
 Save this variant as `dc-duct.yaml`. The two links leaving DC1 use different fibre routes (`via`), each with
-the same 3 km duct in its list of segments. The failure now names that physical segment.
+the same 3 km duct in its `segments` list, which follows the route end to end. The failure now names that
+physical segment.
 
 ```yaml
 # dc-duct.yaml

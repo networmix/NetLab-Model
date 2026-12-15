@@ -9,7 +9,18 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from netlab_model import Absent, Index, Refused, _assembly, _order, build_model, read_model
+from netlab_model import (
+    Absent,
+    Index,
+    Place,
+    Refusal,
+    Refused,
+    _assembly,
+    _order,
+    build_model,
+    read_document,
+    read_model,
+)
 from netlab_model import _sections as sections
 from netlab_model._columns import Ints
 from netlab_model._field_rules import Receiver
@@ -86,6 +97,48 @@ def test_late_physical_refusal_keeps_its_operand() -> None:
     assert tuple(place.key_path for place in issue.places) == (
         ("physical", "route", "physical", "port", "ends", Index(1)),
     )
+
+
+def test_a_course_cannot_name_itself_as_a_segment() -> None:
+    source = "physical:\n  x: {}\n  y: {}\n  loop: {ends: [x, y], segments: [loop]}\n"
+    with pytest.raises(Refused) as refused:
+        build_model(read_document(source, name="cycle.yaml"))
+    (issue,) = refused.value.refusals
+    assert (issue.rule, issue.message, issue.elements) == (
+        "cycle",
+        "physical dependency cycle: loop",
+        ("loop",),
+    )
+    assert issue.places == (Place("cycle.yaml", 4, 34, ("physical", "loop", "segments")),)
+    assert issue.missing_rule is None and issue.owner is None
+
+
+def test_a_cycle_preserves_an_earlier_broken_chain_refusal() -> None:
+    source = """physical:
+  aa: {ends: [x, y], segments: [aa, zz]}
+  zz: {ends: [x, y], segments: [wire, wire]}
+  wire: {ends: [x, y], length: 7}
+  x: {}
+  y: {}
+"""
+    name = "prefix.yaml"
+    with pytest.raises(Refused) as refused:
+        build_model(read_document(source, name=name))
+    assert refused.value.refusals == (
+        Refusal(
+            "cycle",
+            "physical dependency cycle: aa",
+            (Place(name, 2, 32, ("physical", "aa", "segments")),),
+            ("aa",),
+        ),
+        Refusal(
+            "broken-chain",
+            "zz: segments do not chain between its ends",
+            (Place(name, 3, 32, ("physical", "zz", "segments")),),
+            ("zz",),
+        ),
+    )
+    assert all(issue.owner is None for issue in refused.value.refusals)
 
 
 def test_bound_rosters_and_frozen_ends_keep_their_source(tmp_path: Path) -> None:

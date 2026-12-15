@@ -195,6 +195,13 @@ def projected_fields(kind: str, names: Iterable[str]) -> list[str]:
     return sorted(projected)
 
 
+def _segment_value_key(value: RecordValue) -> object:
+    # Packed names and the equivalent ordinary sequence share a pool slot.
+    if isinstance(value, (list, tuple)) and all(type(part) is str for part in value):
+        return tuple(value)
+    return model_value_key(value)
+
+
 def generic_tables(
     sections: Mapping[str, Entry],
     blueprints: Mapping[str, Entry],
@@ -240,11 +247,14 @@ def generic_tables(
             if position.get("type") in {"integer", "number"}:
                 cols[name] = fill.numeric(name, sizes, layout.order)
             else:
+                identity = value_key if kind == "results" else model_value_key
+                if kind == "physical" and name == "segments":
+                    identity = _segment_value_key
                 cols[name] = fill.value(
                     name,
                     sizes,
                     layout.order,
-                    identity=value_key if kind == "results" else model_value_key,
+                    identity=identity,
                     keep_entries=position.get("con") == "Map"
                     or position.get("distinct") is True
                     or position.get("use") == "Studies"
