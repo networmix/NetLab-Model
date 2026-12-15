@@ -10,6 +10,8 @@ This project follows Keep a Changelog and Semantic Versioning.
   with sampled durations. Faults start strictly before the horizon, and a repair that reaches it
   ends the process for that run. Rerunning a model with a positive constant duration can change
   its event times and time-study results, even with the same seed.
+- Report an undefined named value in any model unit at its source when reading or building the model.
+  Refuse saved models that still contain an unresolved unit.
 
 ## [0.3.0] - 2026-12-13
 

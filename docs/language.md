@@ -2557,6 +2557,8 @@ first ([results and outcomes](results.md)).
 ## 16. Units
 
 `units` states the model's units once, for the whole model. A library states none.
+Each field can read a named value from `vars`, as in `units: {length: $distance-unit}`.
+Reading or building the model reports `unbound-variable` at a reference with no definition.
 
 | `units` field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |

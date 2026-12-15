@@ -122,6 +122,12 @@ def _variable_name(text: str) -> bool:
     return text.startswith("$") and valid_name(text[1:])
 
 
+def unbound_unit_refusal(value: object, place: Place) -> Refusal | None:
+    if isinstance(value, str) and _variable_name(value):
+        return Refusal("unbound-variable", f"unbound variable {value}. Define it in `vars`", (place,))
+    return None
+
+
 def _pattern_variables(address: AddressParts) -> Iterator[tuple[str, str]]:
     for step, index in address[1]:
         if _variable_name(step):

@@ -13,12 +13,16 @@ from netlab_model import (
     ActionTargets,
     Index,
     Model,
+    Place,
     PlanState,
     Refusal,
     Refused,
+    Stated,
     ask,
     build_model,
     load_model,
+    model_document,
+    read_document,
     read_model,
     save_model,
     write_model,
@@ -251,6 +255,98 @@ def test_a_whole_value_without_a_binding_is_refused() -> None:
         "unbound variable $unknown. Define it in `vars` or bind it in an `expand.vars` column"
     )
     assert issue.places[0].key_path == ("domains", "left", "drain", "soft", "metric")
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "column"),
+    [
+        ("rate", "Mb/s", 9),
+        ("time", "ms", 9),
+        ("length", "m", 11),
+        ("precision", 0.5, 14),
+        ("resolution", 2, 15),
+    ],
+)
+def test_units_read_whole_named_values(tmp_path: Path, field: str, value: str | float, column: int) -> None:
+    key_path = ("units", field)
+    text = f"units:\n  {field}: $u\n"
+    literal = build_model({"units": {field: value}})
+    assert getattr(literal.units, field) == Stated(value, Place("<records#1>", key_path=key_path))
+
+    yaml_place = Place(str(tmp_path / "model.yaml"), 2, column, key_path)
+    records_place = Place("<records#1>", key_path=key_path)
+    for build, place in (
+        (lambda: _read(tmp_path, text), yaml_place),
+        (lambda: build_model({"units": {field: "$u"}, "vars": {"other": value}}), records_place),
+    ):
+        with pytest.raises(Refused) as caught:
+            build()
+        assert caught.value.refusals == (
+            Refusal("unbound-variable", "unbound variable $u. Define it in `vars`", (place,)),
+        )
+
+    library = tmp_path / "units-library.yaml"
+    library.write_text(f"vars: {{u: {value}}}\n", encoding="utf-8")
+    named = _read(tmp_path, text, library)
+    assert getattr(named.units, field) == Stated(value, yaml_place)
+    assert model_document(named)["units"] == {field: "$u"}
+    mapped = build_model({"units": {field: "$u"}, "vars": {"u": value}})
+    assert getattr(mapped.units, field) == Stated(value, records_place)
+
+
+def test_an_embedded_unit_refusal_points_at_the_read() -> None:
+    document = read_document("model:\n  units:\n    time: $clock\n", name="study.yaml")
+    with pytest.raises(Refused) as caught:
+        build_model(document.part("model"))
+    assert caught.value.refusals == (
+        Refusal(
+            "unbound-variable",
+            "unbound variable $clock. Define it in `vars`",
+            (Place("study.yaml", 3, 11, ("units", "time")),),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "unit", "replacement", "range_message"),
+    [
+        (
+            "  resolution: 3\n",
+            "resolution",
+            "auto",
+            "write resolution: auto or a power of two from 2^-32 to 2^32",
+        ),
+        ("  precision: 0\n", "precision", "0.5", "write precision greater than zero and at most 0.5"),
+    ],
+)
+def test_unit_refusals_keep_numeric_ranges_and_source_order(
+    tmp_path: Path, text: str, unit: str, replacement: str, range_message: str
+) -> None:
+    source = str(tmp_path / "model.yaml")
+    control = _read(tmp_path, f"units:\n  {unit}: {replacement}\n  length: km\n")
+    assert control.units.length == Stated("km", Place(source, 3, 11, ("units", "length")))
+    with pytest.raises(Refused) as caught:
+        _read(tmp_path, "units:\n" + text + "  length: $distance\n")
+    assert caught.value.refusals == (
+        Refusal("range", range_message, (Place(source, 2, len(unit) + 5, ("units", unit)),)),
+        Refusal(
+            "unbound-variable",
+            "unbound variable $distance. Define it in `vars`",
+            (Place(source, 3, 11, ("units", "length")),),
+        ),
+    )
+
+
+def test_units_still_report_grammar_errors_before_numeric_ranges(tmp_path: Path) -> None:
+    with pytest.raises(Refused) as caught:
+        _read(tmp_path, "units:\n  resolution: 3\n  length: cm\n")
+    assert caught.value.refusals == (
+        Refusal(
+            "type",
+            "units length: invalid value 'cm'. Write one of: m, km",
+            (Place(str(tmp_path / "model.yaml"), 3, 11, ("units", "length")),),
+        ),
+    )
 
 
 def test_a_wrong_metric_names_its_field_and_variable(tmp_path: Path) -> None:

@@ -1,12 +1,14 @@
 """Check the shapes and row references of an assembled stored model."""
 
 from collections.abc import Callable, Mapping
+from dataclasses import fields
 from typing import Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
 
 from ._columns import (
+    Absent,
     Column,
     Coordinates,
     Effective,
@@ -21,7 +23,9 @@ from ._columns import (
     State,
     ValueColumn,
 )
-from ._model import Model
+from ._grammar import unbound_unit_refusal
+from ._model import Model, Stated, Units
+from ._records import RecordValue
 from ._tables import Table
 
 _Array = NDArray[Any]
@@ -259,3 +263,9 @@ def check_structure(model: Model, records: list[object], place_at: _At) -> None:
                 _rows(getattr(record, field), rows)
             at("source")
             _indices(record.source, len(record.sources))
+        elif isinstance(record, Units):
+            for field in fields(record):
+                unit: Stated[RecordValue] | Absent = getattr(record, field.name)
+                if isinstance(unit, Stated) and (issue := unbound_unit_refusal(unit.value, unit.place)):
+                    at(field.name)
+                    raise InvalidStoredForm(f"units.{field.name}: {issue.message}")
