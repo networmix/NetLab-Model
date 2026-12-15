@@ -8,7 +8,7 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from fractions import Fraction
-from math import sqrt
+from math import log1p, sqrt
 from pathlib import Path
 from random import Random
 from typing import Any
@@ -142,6 +142,71 @@ def test_constant_process_has_two_faults_then_restores_the_case(horizon: int) ->
             assert resolver.resolve(()) == intact
 
 
+@pytest.mark.parametrize(
+    ("horizon", "uptime", "start"),
+    [
+        (0.1, 0.1, None),
+        (0.25, 0.25, None),
+        (0.3, 0.3, None),
+        (0.7, 0.7, None),
+        (0.3, 0.29999999999999993, Fraction("0.29999999999999993")),
+        (0.3, 0.30000000000000004, None),
+    ],
+)
+def test_constant_failure_starts_strictly_before_horizon(
+    horizon: float, uptime: float, start: Fraction | None
+) -> None:
+    doc = link_process({"mean": uptime, "distribution": "constant"}, {"mean": 1, "distribution": "constant"})
+    doc["questions"]["q"]["horizon"] = horizon
+    _, histories = draw(doc)
+    expected = [] if start is None else [(start, start + 1)]
+    for history in histories:
+        assert [(fault.start, fault.end) for fault in history] == expected
+
+
+@pytest.mark.parametrize("horizon", [0.25, 0.7])
+def test_constant_repairs_and_later_starts_use_exact_times(horizon: float) -> None:
+    doc = link_process({"mean": 0.1, "distribution": "constant"}, {"mean": 0.2, "distribution": "constant"})
+    doc["questions"]["q"]["horizon"] = horizon
+    _, histories = draw(doc)
+    # The first repair ends at 0.3 even if it is past the horizon. The third start is exactly 0.7.
+    expected = [(Fraction(1, 10), Fraction(3, 10))]
+    if horizon == 0.7:
+        expected.append((Fraction(2, 5), Fraction(3, 5)))
+    for history in histories:
+        assert [(fault.start, fault.end) for fault in history] == expected
+
+
+@pytest.mark.parametrize(
+    ("repair", "horizon", "end"), [(1e16, 10**16 + 1, 10**16 + 1), (1e20, 2, 10**20 + 1)]
+)
+def test_process_stops_at_a_repair_that_covers_the_horizon(repair: float, horizon: int, end: int) -> None:
+    doc = link_process({"mean": 1, "distribution": "constant"}, {"mean": repair, "distribution": "constant"})
+    doc["questions"]["q"]["horizon"] = horizon
+    _, histories = draw(doc)
+    for history in histories:
+        assert [(fault.start, fault.end) for fault in history] == [(1, end)]
+
+
+@pytest.mark.parametrize(("constant_uptime", "horizon"), [(True, 2), (False, 3)])
+def test_mixed_process_adds_the_same_draws_to_exact_constants(constant_uptime: bool, horizon: int) -> None:
+    constant = {"mean": 0.3, "distribution": "constant"}
+    sampled = {"mean": 1}
+    uptime, repair = (constant, sampled) if constant_uptime else (sampled, constant)
+    doc = link_process(uptime, repair)
+    doc["questions"]["q"]["horizon"] = horizon
+    _, histories = draw(doc)
+    c = Fraction(3, 10)
+    for i, history in enumerate(histories):
+        rng = Random(f'[3,{i},["links","ab"]]'.encode())
+        first, second = (Fraction(-log1p(-rng.random())) for _ in range(2))
+        if constant_uptime:
+            expected = [(c, c + first), (2 * c + first, 2 * c + first + second)]
+        else:
+            expected = [(first, first + c), (first + c + second, first + 2 * c + second)]
+        assert [(fault.start, fault.end) for fault in history] == expected
+
+
 def test_physical_process_only_cuts_two_of_three_circuits() -> None:
     doc = time_document()
     doc["physical"] = {
@@ -205,6 +270,7 @@ def test_reference_streams_survive_another_link(
     repair: dict[str, object],
     expected: tuple[list[tuple[float, float]], ...],
 ) -> None:
+    reference = tuple([(Fraction(str(start)), Fraction(str(end))) for start, end in run] for run in expected)
     doc = link_process(uptime, repair)
     histories: list[tuple[tuple[n.TimedFault, ...], ...]] = []
     for added in (False, True):
@@ -223,8 +289,11 @@ def test_reference_streams_survive_another_link(
             for history in faults
         )
         assert (
-            tuple([(round(fault.start, 6), round(fault.end, 6)) for fault in run] for run in picked)
-            == expected
+            tuple(
+                [(round(Fraction(fault.start), 6), round(Fraction(fault.end), 6)) for fault in run]
+                for run in picked
+            )
+            == reference
         )
         histories.append(picked)
     assert tuple(tuple((item.start, item.end) for item in seq) for seq in histories[0]) == tuple(
@@ -239,23 +308,78 @@ def test_shape_one_draws_exactly_the_exponential_up_times() -> None:
     assert weibull == exp
 
 
-def test_empty_fault_intervals_advance_without_a_physical_change() -> None:
-    request, histories = draw(link_process({"mean": 100, "distribution": "constant"}, {"mean": 0}))
+def test_sampled_uptime_and_repair_accumulate_binary64_times() -> None:
+    doc = link_process({"mean": 1}, {"mean": 20})
+    doc["questions"]["q"]["horizon"] = 29.5
+    _, histories = draw(doc)
+    for i, history in enumerate(histories):
+        rng = Random(f'[3,{i},["links","ab"]]'.encode())
+        first, repair, uptime, final_repair = (-log1p(-rng.random()) * mean for mean in (1, 20, 1, 20))
+        end = first + repair
+        second = end + uptime
+        assert [(fault.start, fault.end) for fault in history] == [
+            (first, end),
+            (second, second + final_repair),
+        ]
+
+
+@pytest.mark.parametrize(
+    ("uptime", "horizon", "starts"), [(100, 250, [100, 200]), (0.1, 0.3, [Fraction(1, 10), Fraction(1, 5)])]
+)
+def test_empty_fault_intervals_advance_without_a_physical_change(
+    uptime: int | float, horizon: int | float, starts: list[int | Fraction]
+) -> None:
+    doc = link_process({"mean": uptime, "distribution": "constant"}, {"mean": 0})
+    doc["questions"]["q"]["horizon"] = horizon
+    request, histories = draw(doc)
     resolver = n.TimeCaseResolver(request.model)
     for history in histories:
-        assert [(fault.start, fault.end) for fault in history] == [(100, 100), (200, 200)]
+        assert [(fault.start, fault.end) for fault in history] == [(start, start) for start in starts]
         assert all(resolver.resolve((fault,)).failures == n.CaseRows() for fault in history)
 
 
-def test_process_refuses_positive_repair_below_clock_resolution() -> None:
-    doc = link_process({"mean": 100, "distribution": "constant"}, {"mean": 1e-20, "distribution": "constant"})
+@pytest.mark.parametrize("distribution", ["exponential", "constant"])
+def test_zero_repair_preserves_sampled_clock_and_draw_order(distribution: str) -> None:
+    doc = link_process({"mean": 1}, {"mean": 0, "distribution": distribution})
+    doc["questions"]["q"]["horizon"] = 2.5
+    _, histories = draw(doc)
+    for i, history in enumerate(histories):
+        rng = Random(f'[3,{i},["links","ab"]]'.encode())
+        first = -log1p(-rng.random())
+        second = first - log1p(-rng.random())
+        assert [(fault.start, fault.end) for fault in history] == [(first, first), (second, second)]
+
+
+@pytest.mark.parametrize(
+    ("uptime", "repair", "horizon", "field", "offset"),
+    [
+        (100, 1e-20, 250, "time_to_repair", "100.0"),
+        (1, 1e20, 2e20, "time_to_failure", "1e+20"),
+        # Rounding the exact endpoint would advance at 10**16 + 1, but the local binary64 step does not.
+        (1, 1e16, 2e16, "time_to_failure", "1e+16"),
+        (1e308, 1e308, 1.7e308, "time_to_repair", "1e+308"),
+        # The rounded inputs add to the largest finite float. Their stated decimals overflow.
+        (1.1610709804966482e307, 1.681586036812651e308, 1.7e308, "time_to_repair", "1.1610709804966482e+307"),
+    ],
+)
+def test_process_refuses_unrepresentable_clock_step(
+    uptime: int | float, repair: int | float, horizon: int | float, field: str, offset: str
+) -> None:
+    doc = link_process(
+        {"mean": uptime, "distribution": "constant"}, {"mean": repair, "distribution": "constant"}
+    )
+    doc["questions"]["q"]["horizon"] = horizon
     request = n.ask(n.build_model(doc), "q")
     (study,) = request.studies
     run = study.time_runs[1]
     assert request.time is not None
-    with pytest.raises(n.Refused, match="time_to_repair cannot advance") as exc:
+    with pytest.raises(n.Refused) as exc:
         tuple(run.process_faults(request.model, request.time))
-    assert exc.value.refusals[0].elements == ("ab",)
+    (issue,) = exc.value.refusals
+    assert issue.rule == "range"
+    assert issue.message == f"Process on 'ab': {field} cannot advance binary64 time at {offset}"
+    assert issue.elements == ("ab",)
+    assert issue.places[0].key_path == ("network", "links", "ab", field)
 
 
 def test_active_down_supersedes_drop_until_the_down_cause_ends() -> None:

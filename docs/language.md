@@ -2765,8 +2765,16 @@ positive for time to failure and nonnegative for time to repair.
 
 Give `shape` or `sigma` only with its distribution. Constant durations and zero-duration repairs consume no
 random draw. Each other duration consumes one uniform draw. A zero-duration repair produces an empty fault
-interval, leaving the network unchanged. Only starts before the horizon are kept, but the last repair may
-lie past it.
+interval, leaving the network unchanged.
+
+A process with a positive constant duration adds each constant as the exact authored number and each sampled
+duration as the exact value of its binary64 draw. Other processes accumulate their times in binary64. For
+each required step, the process adds the binary64 projections of the current time and duration. The sum must
+be finite, and a positive duration must advance the projected time. An exact endpoint must also convert to a
+finite binary64 value.
+
+Faults start strictly before the horizon. A repair that reaches or passes the horizon keeps its full duration
+and ends the process for that run.
 
 With processes, write `seed` and `iterations` together. The module uses a separate stream per occurrence and
 typed concrete element. Adding another selected element cannot change an existing element's draws. Repeated
@@ -2847,7 +2855,7 @@ print([(fault.start, fault.end) for fault in run.process_faults(request.model, r
 ```
 
 ```text
-[(100.0, 110.0), (210.0, 220.0)]
+[(100, 110), (210, 220)]
 ```
 
 The next start at 320 s lies outside the horizon.

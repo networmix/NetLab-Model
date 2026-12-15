@@ -2,6 +2,15 @@
 
 This project follows Keep a Changelog and Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- Constant failure and repair durations retain their exact model values, including in processes
+  with sampled durations. Faults start strictly before the horizon, and a repair that reaches it
+  ends the process for that run. Rerunning a model with a positive constant duration can change
+  its event times and time-study results, even with the same seed.
+
 ## [0.3.0] - 2026-12-13
 
 NetLab-Model reads and checks network models, prepares questions for NetGraph and NetLab-Sim,
