@@ -13,6 +13,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Fixed
 
+- When reading an answers document, release references to discarded validation errors on both
+  success and failure.
 - Constant failure and repair durations retain their exact model values, including in processes
   with sampled durations. Faults start strictly before the horizon, and a repair that reaches it
   ends the process for that run. Rerunning a model with a positive constant duration can change
