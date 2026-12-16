@@ -225,6 +225,8 @@ def test_with_seed_writes_the_seed_where_the_question_reads_it() -> None:
     assert _seeds(model) == {"lit": 3, "var": 7, "other": 7, "ruled": 6}
     # A read of a named value is replaced at the question; the other reader keeps the value.
     assert _seeds(model.with_seed("var", 9)) == {"lit": 3, "var": 9, "other": 7, "ruled": 6}
+    pinned = model.with_seed("var", 7).with_vars({"s": 9})
+    assert _seeds(pinned) == {"lit": 3, "var": 7, "other": 9, "ruled": 6}
     assert _seeds(model.with_seed("lit", 9)) == {"lit": 9, "var": 7, "other": 7, "ruled": 6}
     # A rule that sets one question's seed is where that seed is written.
     ruled = model.with_seed("ruled", 9)
