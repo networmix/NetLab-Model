@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -13,6 +12,7 @@ from importlib.resources import files
 from math import gcd
 from os import PathLike
 from pathlib import Path
+from types import TracebackType
 from typing import Any, TypeAlias, cast
 
 from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSearch
@@ -38,24 +38,31 @@ def _answer_place(path: PathKey) -> Place:
     return Place("answers", key_path=tuple(Index(key) if isinstance(key, int) else key for key in path))
 
 
-@contextmanager
-def answer_field(path: PathKey) -> Generator[None, None, None]:
+class answer_field:
     """Keep the document location when projection cannot resolve supplied evidence."""
-    try:
-        yield
-    except _Invalid:
-        raise
-    except Refused as error:
-        if any(place.source == "answers" for issue in error.refusals for place in issue.places):
-            raise
-        place = _answer_place(path)
-        raise Refused(
-            tuple(replace(issue, places=(place, *issue.places)) for issue in error.refusals)
-        ) from error
-    except KeyError as error:
-        raise _Invalid((*path, str(error.args[0])), "required field is missing") from error
-    except (ValueError, TypeError) as error:
-        raise _Invalid(path, str(error).removeprefix("answers: ")) from error
+
+    def __init__(self, path: PathKey) -> None:
+        self.path = path
+
+    def __enter__(self) -> None:
+        pass
+
+    def __exit__(
+        self, _kind: type[BaseException] | None, error: BaseException | None, _traceback: TracebackType | None
+    ) -> None:
+        if isinstance(error, _Invalid):
+            return
+        if isinstance(error, Refused):
+            if any(place.source == "answers" for issue in error.refusals for place in issue.places):
+                return
+            place = _answer_place(self.path)
+            raise Refused(
+                tuple(replace(issue, places=(place, *issue.places)) for issue in error.refusals)
+            ) from error
+        if isinstance(error, KeyError):
+            raise _Invalid((*self.path, str(error.args[0])), "required field is missing") from error
+        if isinstance(error, (ValueError, TypeError)):
+            raise _Invalid(self.path, str(error).removeprefix("answers: ")) from error
 
 
 @cache
@@ -120,12 +127,16 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
         return members
     if options := shape.get("anyOf"):
         errors: list[_Invalid] = []
-        for option in options:
-            try:
-                return _validate(value, option, path)
-            except _Invalid as error:
-                errors.append(error)
-        raise max(errors, key=lambda error: error.rank)
+        try:
+            for option in options:
+                try:
+                    return _validate(value, option, path)
+                except _Invalid as error:
+                    errors.append(error)
+            raise max(errors, key=lambda error: error.rank)
+        finally:
+            # The tracebacks point back to this frame.
+            errors.clear()
     if components := shape.get("allOf"):
         members: set[str] = set()
         for component in components:

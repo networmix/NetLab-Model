@@ -1326,6 +1326,64 @@ def test_a_search_setting_in_an_answers_document_is_an_unknown_field() -> None:
         n.build_answers(document)
 
 
+@pytest.mark.parametrize(
+    ("edge", "diagnostic", "cause"),
+    [
+        pytest.param({"tail": "B", "source": "A", "sources": ["A"]}, None, None, id="valid-pool-ingress"),
+        ({}, "link: required field is missing", None),
+        ({"tail": "B"}, "sources: required field is missing", None),
+        ({"tail": "B", "source": "A", "sources": [False]}, "sources/0: expected string", None),
+        (
+            {"tail": "B", "source": "A", "sources": []},
+            "sources: pool ingress needs a nonempty set of distinct sources",
+            "pool ingress needs a nonempty set of distinct sources",
+        ),
+    ],
+)
+def test_edge_alternatives_accept_pool_ingress_and_rank_refusals(
+    edge: dict[str, object], diagnostic: str | None, cause: str | None
+) -> None:
+    document = _searched(4)
+    row = document["answers"][0]["result"]["studies"][0]["cases"][0]["rows"][0]
+    row["result"]["edge_drops"] = [{"edge": edge, "units": 0}]
+    if diagnostic is None:
+        row["pool"] = {"sources": ["A"]}
+        assert n.build_answers(document) == document
+        return
+    with pytest.raises(ValueError) as error:
+        n.build_answers(document)
+    path = "answers /answers/0/result/studies/0/cases/0/rows/0/result/edge_drops/0/edge/"
+    assert str(error.value) == path + diagnostic
+    if cause is None:
+        assert error.value.__cause__ is None
+    else:
+        assert isinstance(error.value.__cause__, ValueError)
+        assert str(error.value.__cause__) == cause
+
+
+def test_read_answers_preserves_pool_ingress_cause_and_caller_context(tmp_path: Path) -> None:
+    document = _searched(4)
+    row = document["answers"][0]["result"]["studies"][0]["cases"][0]["rows"][0]["result"]
+    row["edge_drops"] = [{"edge": {"tail": "B", "source": "A", "sources": []}, "units": 0}]
+    path = tmp_path / "answers.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    try:
+        raise LookupError("error already being handled by the caller")
+    except LookupError as caller:
+        with pytest.raises(ValueError) as error:
+            n.read_answers(path)
+        cause = error.value.__cause__
+        assert isinstance(cause, ValueError)
+        assert str(cause) == "pool ingress needs a nonempty set of distinct sources"
+        assert str(error.value) == (
+            "answers /answers/0/result/studies/0/cases/0/rows/0/result/edge_drops/0/edge/sources: "
+            "pool ingress needs a nonempty set of distinct sources"
+        )
+        assert error.value.__context__ is caller and error.value.__suppress_context__
+        assert cause.__context__ is caller and cause.__cause__ is None
+
+
 def _key_orders(document: dict[str, Any]) -> list[dict[str, Any]]:
     """The producer's key order, sorted keys, and the result with its studies ahead of the answer type."""
     answer = document["answers"][0]
