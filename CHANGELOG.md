@@ -8,6 +8,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 - **Physical model** — Preparing lists of physical segments avoids repeated work while preserving
   the order of the segments, derived ends and lengths, and validation diagnostics.
+- **Repeated studies** — `Model.with_seed` reuses the source it has already read when replacing
+  a question's seed.
 
 ### Fixed
 
