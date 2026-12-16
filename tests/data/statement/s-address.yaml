@@ -1,5 +1,5 @@
-# STATEMENT: an address is read from the holder, `/` for the root (sentence 10; invented): a rail names its sibling
-# route; the route names the root's places and fibre with `/`; a rule, a domain and a node's place read from the root.
+# A rail names a sibling route relative to its holder.
+# The route uses / for places and fibre at the root.
 network:
   nodes:
     N: {location: A}

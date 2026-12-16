@@ -280,7 +280,7 @@ def test_installed_capture_on_every_single_link_case(tmp_path: Path, repair: boo
             cases = spec.cases
             relation = cases.links if effect == "down" else cases.drop_links
             assert model.links.address(relation.targets_at(1)) == [broken]
-        # Joint gate: installed-before forwarding from the healthy recipe has the same
+        # Forwarding installed from the healthy recipe has the same
         # injection and the same directed loads shown above for each case.
 
 
@@ -300,7 +300,7 @@ def test_hard_and_soft_drains_of_one_direction(tmp_path: Path) -> None:
         assert fresh.solver == "netgraph"
         assert fresh.states[1].exclude.edges == ((0, 0),)
         assert not fresh.states[1].exclude.links
-        # Joint gate: fresh installs only s-c-t, so it sends all 10 there.
+        # Fresh installs only s-c-t, so it sends all 10 there.
     doc["maintenance"]["work"]["drain"] = "soft"
     _seal(doc)
     for model in _doors(doc, tmp_path):

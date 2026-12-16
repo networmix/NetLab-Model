@@ -13,7 +13,10 @@ import pytest
 import netlab_model
 from netlab_model import (
     Place,
+    Refusal,
     Refused,
+    Stated,
+    _model,  # pyright: ignore[reportPrivateUsage]
     _records,  # pyright: ignore[reportPrivateUsage]
     build_model,
     load_model,
@@ -41,6 +44,39 @@ def test_archive_manifest_records_the_statement_hash(tmp_path: Path) -> None:
     save_model(build_model({}), path)
     with ZipFile(path) as archive:
         assert json.loads(archive.read("manifest.json"))["statement"] == expected
+
+
+def test_stored_units_must_be_resolved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "model.yaml"
+    source.write_text("vars: {u: m}\nunits: {length: $u}\n", encoding="utf-8")
+    valid = read_model(source)
+    good = tmp_path / "good.stored"
+    save_model(valid, good)
+    source.unlink()
+    assert load_model(good).units.length == Stated("m", Place(str(source), 2, 17, ("units", "length")))
+
+    # Build the unresolved unit that an older producer could write.
+    def legacy_unit_refusals(_: object) -> list[Refusal]:
+        return []
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(_model, "unit_refusals", legacy_unit_refusals)
+        invalid = build_model({"units": {"length": "$u"}})
+    bad = tmp_path / "old.stored"
+    save_model(invalid, bad)
+
+    with pytest.raises(Refused) as caught:
+        load_model(bad)
+    (issue,) = caught.value.refusals
+    assert issue.rule == "stored-form"
+    assert issue.message == (
+        "Stored model: units.length: unbound variable $u. Define it in `vars`. "
+        "Rebuild the model from its source and save it again."
+    )
+    (place,) = issue.places
+    assert place.source == str(bad)
+    assert place.key_path[0] == "objects.json" and isinstance(place.key_path[1], int)
+    assert place.key_path[2:] == ("length",)
 
 
 @pytest.mark.parametrize("field", ["pool", "authored", "data"])

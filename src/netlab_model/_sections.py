@@ -195,6 +195,13 @@ def projected_fields(kind: str, names: Iterable[str]) -> list[str]:
     return sorted(projected)
 
 
+def _segment_value_key(value: RecordValue) -> object:
+    # Packed names and the equivalent ordinary sequence share a pool slot.
+    if isinstance(value, (list, tuple)) and all(type(part) is str for part in value):
+        return tuple(value)
+    return model_value_key(value)
+
+
 def generic_tables(
     sections: Mapping[str, Entry],
     blueprints: Mapping[str, Entry],
@@ -240,11 +247,14 @@ def generic_tables(
             if position.get("type") in {"integer", "number"}:
                 cols[name] = fill.numeric(name, sizes, layout.order)
             else:
+                identity = value_key if kind == "results" else model_value_key
+                if kind == "physical" and name == "segments":
+                    identity = _segment_value_key
                 cols[name] = fill.value(
                     name,
                     sizes,
                     layout.order,
-                    identity=value_key if kind == "results" else model_value_key,
+                    identity=identity,
                     keep_entries=position.get("con") == "Map"
                     or position.get("distinct") is True
                     or position.get("use") == "Studies"
@@ -588,9 +598,11 @@ def segments(
 def segments_column(relation: Relation, physical: Table) -> ValueColumn:
     marks = cast(list[int], relation.places.tolist())
     addresses = physical.addresses
+    assert isinstance(addresses, Addresses)
+    render_rows = addresses._render_rows  # pyright: ignore[reportPrivateUsage]
     return value_column(
         (
-            tuple(addresses[i] for i in relation.targets_at(row).tolist()) if code >= 0 else None
+            render_rows(relation.targets_at(row).tolist()) if code >= 0 else None
             for row, code in enumerate(marks)
         ),
         [relation.pool[code][0] if code >= 0 else -1 for code in marks],

@@ -1,5 +1,5 @@
-# STATEMENT: a failure set's count (decided 2026-11-17 22:53): several selected need `any`; one needs none; the joint
-# cut drafted as `any: all`, awaiting the owner's word. Three sites in a ring.
+# On a three-site ring, compare a single cut with one of two links,
+# both links together and every pair.
 network:
   nodes: {A: {}, B: {}, C: {}}
   links:

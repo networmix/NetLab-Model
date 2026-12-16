@@ -9,11 +9,11 @@ from typing import Any
 
 import pytest
 import yaml
+from _stored_values import StoredValues
 
 import netlab_model as n
 from netlab_model._columns import PackedPaths, ReferenceColumn
 from netlab_model._records import _Writer  # pyright: ignore[reportPrivateUsage]
-from workloads.build_values import StoredValues
 
 
 def _network(count: int) -> dict[str, Any]:

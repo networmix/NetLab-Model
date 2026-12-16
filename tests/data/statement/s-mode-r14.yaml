@@ -1,6 +1,6 @@
-# STATEMENT: `mode` said of the nodes where the traffic enters, on the fourteenth pass's network
-# (prototype/recommended/r14-net-deep.yaml, read only): DC1's pods and DC3's racks are where the traffic is; DC2's
-# devices are doors to an inside not written. A demand reads it from the nodes its ends name.
+# Rules try to assign a demand mode to nodes.
+# The node selections distinguish pods, racks and gateways.
+# A node has no mode field.
 rules:
   - {nodes: [DC1, DC3], set: {mode: pairwise}}
   - {nodes: DC2, set: {mode: combine}}

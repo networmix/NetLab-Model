@@ -1,5 +1,5 @@
-# STATEMENT: an explicit model under `forwarding` (section 6): NetGraph's `routing` and `admission`, its route defined
-# here and resolved in this model (invented).
+# The routing and admission policy includes its own route definition.
+# Route references resolve against the model.
 network:
   nodes: {A: {}, T: {}}
   links: {at: {ends: [A, T], capacity: 10}}

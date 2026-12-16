@@ -1,5 +1,5 @@
 
-# records are what `count` says: 2 demands of 10, each failure set cuts its own link, each question reads its own.
+# Each of two demands has its own link, failure set and question.
 network:
   nodes:
     A: {count: 2}

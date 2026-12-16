@@ -1,4 +1,4 @@
-# STATEMENT: one unit of rate for a preparation (section 6): statement/s-demand-mode.yaml written in Mb/s (invented).
+# The model expresses rates and capacities in Mb/s.
 units: {rate: Mb/s}
 network:
   nodes: {A: {}, B: {}, T: {}}

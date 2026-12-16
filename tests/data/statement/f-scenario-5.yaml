@@ -1,5 +1,5 @@
 
-# on a link's two names, `^S\|A1$` and `^S\|A[12]$`, are the link's ends; on a toy network (invented).
+# Failure selections on the two paths from S to T.
 network:
   nodes: {S: {}, A1: {}, A2: {}, T: {}}
   links:

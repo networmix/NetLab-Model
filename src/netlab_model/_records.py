@@ -153,7 +153,7 @@ class RefusalContext:
 
 
 class Refused(ValueError):
-    """The input did not produce a model or does not name its elements."""
+    """A model, reference or requested operation failed a check."""
 
     def __init__(self, refusals: Sequence[Refusal]) -> None:
         self.refusals = tuple(refusals)

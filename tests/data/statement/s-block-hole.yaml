@@ -1,5 +1,5 @@
-# STATEMENT: a block member with no local next hop (section 6; invented): pod's row names xt, a wire of x only; y is
-# diagnosed when the table is read; a question from x answers, labelled with its scope; one from y is refused.
+# The row for pod refers to xt, which is local only to x.
+# A lookup at y has no local hop on that wire.
 network:
   nodes:
     pod: {nodes: {x: {}, y: {}}}

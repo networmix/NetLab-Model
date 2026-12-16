@@ -1,5 +1,5 @@
 
-# which receives, and z, which drops, the wire to t first; q = 1.
+# Traffic splits between t, which receives it, and z, which drops it.
 units: {resolution: 1}
 network:
   nodes: {s: {}, t: {}, z: {}}

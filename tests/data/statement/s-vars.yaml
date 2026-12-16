@@ -1,4 +1,4 @@
-# STATEMENT: two written coordinates in an expansion, a counted copy of every pair, and a shared end variable.
+# Compare expanded links, counted copies and a shared index at both ends.
 network:
   links:
     up:    {expand: {vars: [{k: [1, 2]}]}, ends: ['DC2/plane[$k]/dev[1]', DC3], capacity: 100}

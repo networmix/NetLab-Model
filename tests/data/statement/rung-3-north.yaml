@@ -1,4 +1,4 @@
-# STATEMENT: uniform/ladder/rung-3-north.yaml; dc1-dc2's detailed links are written at rung 10, ending at DC2's devices.
+# Two buildings share the same pod, spine and edge layout.
 network:
   nodes:
     DC1:

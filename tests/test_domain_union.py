@@ -76,8 +76,8 @@ def test_empty_domain_union_contribution_is_a_named_partition_exception(
         route, tmp_path, "grouped-benign", base, grouped, benign
     )
 
-    # E43 checks a contribution by itself. The corresponding list item is part
-    # of one still-populated contribution, so the grouped spelling still reads.
+    # Each separate contribution must select something. The grouped list
+    # still has a match after one member disappears.
     later = _retire(kind, "a")
     with pytest.raises(Refused) as error:
         _build(route, tmp_path, "separate-later", base, *order, later)

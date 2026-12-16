@@ -1,4 +1,4 @@
-# STATEMENT: a question naming several policies (section 6): each its own study, exact and drawn (invented).
+# Each named failure policy gets its own study.
 network:
   nodes: {P: {}, Q: {}}
   links:

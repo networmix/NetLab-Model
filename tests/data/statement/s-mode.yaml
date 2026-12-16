@@ -1,5 +1,5 @@
-# STATEMENT: the fourteenth pass's cases (prototype/RECOMMENDED-NOTES.md, pass 14, part 3), on an invented network: DC1's
-# four pods each have one uplink; DC2's eight devices are doors to an inside not written, each with one uplink. No `mode`.
+# DC1 has four pods and DC2 has eight devices, each with one uplink.
+# The demands with multiple endpoints omit mode.
 network:
   nodes:
     DC1:  {nodes: {pod: {count: 4}}}

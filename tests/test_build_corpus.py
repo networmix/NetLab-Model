@@ -9,9 +9,9 @@ from typing import Any, cast
 
 import pytest
 import yaml
+from _stored_values import StoredValues
 
 import netlab_model as n
-from workloads.build_values import StoredValues, written_digest
 
 _DATA = Path(__file__).parent / "data"
 _SECTIONS = {"physical", "network", "rules", "failures", "demands", "domains"}
@@ -86,6 +86,13 @@ def _refusals(error: n.Refused) -> list[object]:
     return [
         (r.rule, r.message, [repr(p) for p in r.places], r.elements, r.missing_rule) for r in error.refusals
     ]
+
+
+def written_digest(model: n.Model) -> str:
+    written = n.write_model(model).encode()
+    result = "sha256:" + sha256(written).hexdigest()
+    assert model._answer_document_digest() == result  # pyright: ignore[reportPrivateUsage]
+    return result
 
 
 def _outcome(document: Any, libraries: list[Any]) -> tuple[object, ...]:

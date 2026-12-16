@@ -1,5 +1,6 @@
-"""Exercise the fixes against their original regressions."""
+"""Check member blueprints, rule assignments and selections across table rebuilds."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -119,21 +120,25 @@ def test_large_selection_survives_a_relation_rebuild_without_rendering_its_rows(
     monkeypatch: pytest.MonkeyPatch, kind: str, family: str
 ) -> None:
     rendered = 0
-    address = Addresses._string  # pyright: ignore[reportPrivateUsage]
-    link_address = LinkAddresses._string  # pyright: ignore[reportPrivateUsage]
+    node_renderer = Addresses._renderer  # pyright: ignore[reportPrivateUsage]
+    link_renderer = LinkAddresses._renderer  # pyright: ignore[reportPrivateUsage]
 
-    def named(addresses: Addresses, row: int) -> str:
-        nonlocal rendered
-        rendered += 1
-        return address(addresses, row)
+    def counted(render: Callable[[int], str]) -> Callable[[int], str]:
+        def address(row: int) -> str:
+            nonlocal rendered
+            rendered += 1
+            return render(row)
 
-    def named_link(addresses: LinkAddresses, row: int) -> str:
-        nonlocal rendered
-        rendered += 1
-        return link_address(addresses, row)
+        return address
 
-    monkeypatch.setattr(Addresses, "_string", named)
-    monkeypatch.setattr(LinkAddresses, "_string", named_link)
+    def render_node(addresses: Addresses) -> Callable[[int], str]:
+        return counted(node_renderer(addresses))
+
+    def render_link(addresses: LinkAddresses) -> Callable[[int], str]:
+        return counted(link_renderer(addresses))
+
+    monkeypatch.setattr(Addresses, "_renderer", render_node)
+    monkeypatch.setattr(LinkAddresses, "_renderer", render_link)
     model = compose_records(
         _document("""
 network: {nodes: {a: {}, b: {}, sw: {count: 256}}, links: {w: {count: 256, ends: [a, b], capacity: 10}}}
@@ -181,11 +186,11 @@ network:
     wire_rows = _evaluation.SelectedRows(old.links.addresses, ends, old.links.rows(["w", "w"]), argument)
     wire_expected = list(map(int, new.links.rows(["w", "w"])))
 
-    def unexpected(*_: object) -> str:
+    def unexpected(_: object) -> Callable[[int], str]:
         raise AssertionError("a rebuilt row identity was rendered as text")
 
-    monkeypatch.setattr(Addresses, "_string", unexpected)
-    monkeypatch.setattr(LinkAddresses, "_string", unexpected)
+    monkeypatch.setattr(Addresses, "_renderer", unexpected)
+    monkeypatch.setattr(LinkAddresses, "_renderer", unexpected)
     maps = RebuildMaps()
     assert list(node_rows.on(new.nodes, maps)) == node_expected
     assert list(wire_rows.on(new.links, maps)) == wire_expected

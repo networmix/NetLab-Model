@@ -1,5 +1,5 @@
-# STATEMENT: parallel wires (section 6; invented), with s-parallel-b.yaml: two records joining s and t, wide (10) here and
-# thin (1) there; an equal split of 3 at q = 1 takes the remainder on the first, by the records' addresses: thin.
+# The wide link has capacity 10 and the thin link in s-parallel-b.yaml has capacity 1.
+# Both join s and t.
 units: {resolution: 1}
 network:
   nodes: {s: {}, t: {}}

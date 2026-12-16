@@ -80,7 +80,7 @@ def test_effect_separates_routing_and_delivery_masks(tmp_path: Path) -> None:
         assert [s.cases.drop_links.targets_at(1).tolist() for s in request.studies] == [[], [wire], []]
         assert cut.cases.drop_edges == gray.cases.drop_edges == ((), ())
         assert reverse.cases.drop_edges == ((), ((wire, c),))
-        # Joint engine answers: (delivered, lost_path, lost_capacity, excused).
+        # Expected order is (delivered, lost_path, lost_capacity, excused).
         # cut (10, 0, 0, 0), gray (0, 6, 4, 0), gray-back (6, 0, 4, 0).
 
 
@@ -149,7 +149,7 @@ def test_a_drop_or_hard_drain_does_not_remove_the_demand_offer(tmp_path: Path, r
         ]
         assert [s.cases.nodes.targets_at(1).tolist() for s in request.studies] == [[row], [], [row], []]
         assert [s.cases.drop_nodes.targets_at(1).tolist() for s in request.studies] == [[], [row], [], [row]]
-        # Joint engine answers: down excuses 6; drop and the hard-only base excuse 0 and lose 6 to path.
+        # Down excuses 6. Drop and the hard-only base excuse 0 and lose 6 to path.
 
 
 @pytest.mark.parametrize("policy", [{"metric": 1000}, "last_resort", "exclude"])
@@ -174,14 +174,14 @@ def test_three_drain_realizations(tmp_path: Path, policy: dict[str, int] | str) 
             assert state.exclude == n.ActionTargets(nodes=(0, 1, 2))
             assert not state.metric and state.last_resort == n.ActionTargets()
             assert state.prefix_metric == ()
-            # Joint check: no path left, delivered 0 of 8.
+            # No path remains, so none of the 8 units arrive.
         elif policy == "last_resort":
             assert not state.exclude.nodes and not state.metric
             assert state.last_resort == n.ActionTargets(
                 nodes=(0, 1, 2), links=(1,), edges=((0, 0), (2, 2), (3, 0), (4, 1))
             )
             assert state.prefix_metric == ()
-            # Joint check: the ordinary cost 15 wins among last-resort paths (8 on sb, bc, ct).
+            # The ordinary cost 15 wins among last-resort paths (8 on sb, bc, ct).
         else:
             assert state.exclude == state.last_resort == n.ActionTargets()
             assert state.metric == (
@@ -193,7 +193,7 @@ def test_three_drain_realizations(tmp_path: Path, policy: dict[str, int] | str) 
                 (4, 1, 1005),
             )
             assert state.prefix_metric == ((0, 1000), (1, 1000), (2, 1000))
-            # Joint check: 1020 beats 2015 (8 on sa, at). No metric changes from the healthy routers.
+            # 1020 beats 2015 (8 on sa, at). No metric changes from the healthy routers.
 
 
 @pytest.mark.parametrize("policy", [{"metric": 10}, "last_resort"])

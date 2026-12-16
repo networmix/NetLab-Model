@@ -10,18 +10,10 @@
   package version, registry and stored schema the same can also load an
   archive prepared by the earlier code. Rebuild from the source when you
   need the current code to recompute the model.
-- **Stored model speed and memory on many records.** A fabric written as many
-  link records loads from its stored form in about half the time of reading
-  its YAML. The load's peak memory is about 1.7 times the read's because the
-  stored tables are decoded whole.
-  Write repeated structure as families and blocks, which read and load in a
-  small fraction of that time.
-- **Large models written as records.** A model written link by link as records
-  reads many times slower than the same network written with families and
-  blocks (`count`, `expand`, a block's members). Its stored form keeps every
-  record's places and declarations, so it can be much larger than its YAML.
-  Write repeated structure as families and blocks. For a model read often,
-  save it once with `save_model` and load it.
+- **Large models written as records.** A stored model keeps each record's places and declarations.
+  Writing one record per link can make the archive much larger than the YAML. Loading decodes whole tables.
+  Use `count`, `expand` or blocks for repeated structure. For repeated reads, save the model once with
+  `save_model` and reopen it with `load_model`.
 - **One model file.** Each blueprint or component definition belongs to
   one file. For example, keep `blueprints.B` together in one library.
   A model and a second file cannot supply separate fields of the same
@@ -71,13 +63,11 @@
   such as `{nodes: '**', match: {attrs.role: {exists: false}}, set: {attrs.role: leaf}}`,
   reads what it writes and is refused as a cycle. Write the default in the
   record or the blueprint, or select by another tag.
-- **Many tag keys on one population.** Each rule that sets a different tag
-  key on the same elements costs more than the one before. Hundreds of
-  such rules on one family can take seconds. Write those tags in the records.
+- **Many tag keys on one population.** When many rules each add a tag to the same elements,
+  the model must merge their assignments. Write those tags together in the records.
 - **Rule targets.** Rules select model elements. Put a fact shared by a
   blueprint's instances in the blueprint. Put a note on a result in the
-  document its producer writes. A rule cannot select another rule, a
-  or a blueprint.
+  document its producer writes. A rule cannot select another rule or a blueprint.
 - **Grouped coordinates.** Spell each grouped value one way. For example, use
   either the number `2` or the name `'02'` consistently, since both name
   the same member. Write a grouped expansion once, or repeat the same
@@ -94,21 +84,20 @@
 - **Missing demand priorities.** If a selected demand has a priority,
   `ask` reports every selected demand without one. Give each demand a
   priority directly or on its set, or omit priorities from all selected
-  demands and their sets. Placement uses lower priorities first and breaks
-  ties by demand address.
+  demands and their sets. Lower priority numbers go first. Demands at the same priority
+  [share capacity](language.md#9-demands).
 - **Grouped ends.** A retained leaf must have the grouping label. Use a mode when either end has several
   leaves. One grouped end makes a branch per group. Only two grouped ends take `group_mode`.
-- **A searched scale on pooled uncontrolled traffic.** A placement whose `combine` demand has several leaves at an
-  end and `admission: none` cannot read its scale from a `max_scale` question. It gives `Refused` (`release-1`).
+- **A searched scale on pooled uncontrolled traffic.** If a `combine` branch still has several leaves at one
+  end after grouping and uses `admission: none`, its placement cannot read a `max_scale` answer. It gives `Refused` (`release-1`).
   Write a literal scale or use controlled admission.
 - **Overlapping pooled ends.** A leaf to itself is discarded. Use disjoint ends for a pooled branch.
 - **Split order.** NetGraph follows the order of the model's demand tree.
   When an equal split leaves whole units over, the first children in that
   order get one extra unit each.
-- **The order of an equal split at a router.** A replay assigns remainder
-  units by the address of the device each next hop leads to. NetGraph
-  takes a next hop over a cheaper link first, then orders by name as text.
-  At a coarse `resolution` the two orders can change the delivered amount.
+- **The order of an equal split at a router.** For equal-cost shortest paths, the first next hops
+  in model address order receive the extra units. Numeric indices sort numerically, so `hop[2]` comes
+  before `hop[10]`. Parallel links to the same next hop follow model link order.
 - **Ingress keys in a replay.** Give ingress domains for addresses that
   name a source of the question's pairs. A key that names no source is
   refused at that key.
@@ -135,26 +124,19 @@
   outside the patch panel.
 - **Excused demand shares.** A pair or a group's branch whose own source or
   target leaves all failed is excused. For two sources offering 5 each, a
-  failed source gives 5 excused and 5 asked. NetGraph's native result
-  includes the excused 5 in its shortfall.
+  failed source gives 5 excused and 5 offered. Read both quantities with `Study.value` for that case.
 - **A link named in an explicit model.** Use the record address, with both concrete ends when
   the record makes several wires. A support names the sending end. An ordered route or a forwarding
   group takes the sending end from its walk or router. Display text and position-based NetGraph
   labels are not link addresses. See [naming a link](language.md#4-nodes-and-links).
-- **Draws in moved NetGraph scenarios.** The same seed need not reproduce the same cases across packages.
-  The module uses its own [per-draw stream](language.md#10-failures-and-maintenance), draws pool elements in
-  address order and compares exact thresholds. NetGraph 0.27.0 samples in its identifier order with binary64
-  thresholds. Use exact studies to compare chances, or compare frequencies over many draws.
 - **Loss bounds over several demands.** Two demands losing 3 each exceed a scalar bound of 5.
   Give a map of demand addresses to bound them separately without changing their placement.
 
 - **Failure records with other input faults.** The reader checks study and
   mode references after the model's other declarations resolve. Fix the
   reported faults and read the model again to check those references.
-- **Numeric picks from an empty pool.** A numeric `any` over an empty
-  selection can report only that the selection finds nothing. Write a
-  selection with enough elements for the count. Use `any: all` if an
-  empty pool should be allowed.
+- **Empty failure pools.** Every pick needs a nonempty pool, even `any: all` or `probability: 0`.
+  Select enough elements for the requested count. Omit the failure set if there is nothing to fail.
 - **A blueprint's `ends` and its instance's.** An instance may restate its blueprint's `ends` in any order or
   spelling (`wire: {blueprint: Cable, ends: [/b, /a]}` reads); two different pairs are refused `stated-twice`.
   Leave the ends in the blueprint if every instance uses that pair. For varying ends, declare
@@ -183,9 +165,6 @@
   - a selector beside the address it finds;
   - `expand` written apart with the same effect.
 
-  For `exports`, equality and the view digest use the canonical passes. The writer keeps the first of
-  several agreeing statements at the same key path. Adding the same records to the documents of two equal
-  models can make them differ when the records change what an export selector finds.
   *Workaround:* compare the tables (`rows`, `column`, `relation`, `effective`). A demand's source is
   `demands.relation('source')`. For the network and the domains, use `view_digest(model)`.
 - **One spelling per key path.** A model must have a written form. When two declarations give different forms
@@ -195,7 +174,7 @@
   named both `r[01]` and `r[1]`. The same rule covers a literal location and a variable or selector naming it,
   different orders of values on one axis, and parameter selectors with different `match` conditions.
 - **A rule that reads one key of an end-keyed or alternative map and sets another.** A rule that matches
-  `hardware.a.count` on a link and sets `hardware.b.count`, or matches `forwarding.admission` on a question and sets
+  `hardware.a.count` on a link and sets `hardware.b.count`, or matches `forwarding.admission` on a domain and sets
   `forwarding.routing`, is refused `cycle`: the planner takes such a field whole. *Workaround:* select the record by
   a tag of its own (`match: {attrs.policy: add}`), or state both values in the record.
 - **An empty section and `==`.** A model with an empty section, in the model file or from a library
@@ -214,7 +193,7 @@
   index. *Workaround:* give the tag through the map form (`params: {attrs: {'Capex [$M]': 2.4}}`) or in the record's
   own `attrs`; both keep the key as written.
 
-- **A selector inside an entry of `segments` or `prefer`.** This is refused
+- **A selector inside an entry of `segments`.** This is refused
   with `missing-rule` at the entry. Name the element by address.
 - **A counting form on a family with both a column and a count.** This is
   refused with `missing-rule` at the counting form. Name the
@@ -290,8 +269,9 @@
 - **`max_flow` questions.** Under `mode: combine` a `max_flow` refuses pooled ends that share a leaf. This applies
   to the two ends of an ungrouped question or to the two ends of one branch when an end is grouped.
   Write `mode: pairwise`, which answers zero for a leaf to itself, or groups whose branches have disjoint ends.
-- **Replaying a `combine` demand.** Replaying a demand whose end names several leaves needs `mode: pairwise`; otherwise
-  it gives `Refused` (`missing-rule`).
+- **Replaying a `combine` demand.** A recorded table can replay `combine` if each branch has one source
+  and one destination after grouping. See the [grouped offer example](language.md#15-recorded-forwarding-tables).
+  For a branch with multiple leaves at either end, use `mode: pairwise` to avoid `missing-rule`.
 - **Ranges and counts.** A reversed range (`x[3..1]`), a range with variable bounds (`[$lo..$hi]`) and a negative
   `count` are refused (`missing-rule`). Write ranges in increasing order with fixed bounds; `count: 0` makes no members.
   `priority` and `metric` are whole numbers.

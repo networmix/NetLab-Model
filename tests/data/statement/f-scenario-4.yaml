@@ -1,5 +1,5 @@
 
-# one mode of weight 1 and one rule is the short form, a set; on a toy network (invented).
+# Each failure set picks one element of a triangle.
 network:
   nodes: {a: {}, b: {}, c: {}}
   links:

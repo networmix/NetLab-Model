@@ -1,8 +1,8 @@
-# STATEMENT: c-cost.yaml written by hand as a NetGraph scenario (no converter), for NetGraph's own CostPower. Each line
-# says the line of c-cost.yaml it stands for. NetGraph has no node `default_optic` and no physical element: the ends
-# bc leaves unsaid, and ad's end at a, carry the optic the node's default gives; the fibre has no line.
+# Invalid component fields, slash-separated node keys and a sequence of link records.
+# The corresponding hardware choices are in c-cost.yaml.
+# This input tests refusals.
 components:
-  Chassis:                                     # Chassis; its `components` are NetGraph's `children`
+  Chassis:
     component_type: chassis
     capex: 10000
     power: 200

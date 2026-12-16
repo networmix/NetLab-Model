@@ -24,7 +24,7 @@ def stream(*key: object) -> Random:
 
 
 def renewal(seed: int, occurrence: int, horizon: float = 250.0) -> list[tuple[float, float]]:
-    """Exponential up-time of mean 100 and a constant repair of 10 on link ab (time language, 2.4)."""
+    """Link ab has exponential uptime with mean 100 and a constant repair time of 10."""
     rng = stream(seed, occurrence, ["links", "ab"])
     faults: list[tuple[float, float]] = []
     end = 0.0
@@ -71,7 +71,6 @@ def histories(request: n.Request) -> list[list[tuple[float, float]]]:
 def test_with_seed_replaces_the_written_seed_before_the_processes_draw() -> None:
     model = timed_link()
     written = n.ask(model, "q")
-    # The oracle's seed 3 rows equal the agreed time language's worked example.
     assert [[(round(a, 6), round(b, 6)) for a, b in run] for run in histories(written)] == [
         [(104.307803, 114.307803), (239.444555, 249.444555)],
         [(129.949622, 139.949622), (143.924155, 153.924155)],
@@ -226,6 +225,8 @@ def test_with_seed_writes_the_seed_where_the_question_reads_it() -> None:
     assert _seeds(model) == {"lit": 3, "var": 7, "other": 7, "ruled": 6}
     # A read of a named value is replaced at the question; the other reader keeps the value.
     assert _seeds(model.with_seed("var", 9)) == {"lit": 3, "var": 9, "other": 7, "ruled": 6}
+    pinned = model.with_seed("var", 7).with_vars({"s": 9})
+    assert _seeds(pinned) == {"lit": 3, "var": 7, "other": 9, "ruled": 6}
     assert _seeds(model.with_seed("lit", 9)) == {"lit": 9, "var": 7, "other": 7, "ruled": 6}
     # A rule that sets one question's seed is where that seed is written.
     ruled = model.with_seed("ruled", 9)

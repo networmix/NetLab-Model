@@ -64,7 +64,7 @@ def _location(*path: str) -> tuple[str, ...]:
 
 
 def test_directions_example_reaches_the_engine_by_sender(tmp_path: Path) -> None:
-    """The joint engine check expects the final loads below, not just these input pairs."""
+    """Check directional inputs and how the attached study reads the resulting loads."""
     doc = cast(dict[str, Any], yaml.safe_load(_DIRECTIONS.read_text()))
     expected_request = {
         "sat-down": {"GW": (0, 1), "SAT": (100, 1)},

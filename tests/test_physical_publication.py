@@ -9,7 +9,18 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from netlab_model import Absent, Index, Refused, _assembly, _order, build_model, read_model
+from netlab_model import (
+    Absent,
+    Index,
+    Place,
+    Refusal,
+    Refused,
+    _assembly,
+    _order,
+    build_model,
+    read_document,
+    read_model,
+)
 from netlab_model import _sections as sections
 from netlab_model._columns import Ints
 from netlab_model._field_rules import Receiver
@@ -88,6 +99,48 @@ def test_late_physical_refusal_keeps_its_operand() -> None:
     )
 
 
+def test_a_course_cannot_name_itself_as_a_segment() -> None:
+    source = "physical:\n  x: {}\n  y: {}\n  loop: {ends: [x, y], segments: [loop]}\n"
+    with pytest.raises(Refused) as refused:
+        build_model(read_document(source, name="cycle.yaml"))
+    (issue,) = refused.value.refusals
+    assert (issue.rule, issue.message, issue.elements) == (
+        "cycle",
+        "physical dependency cycle: loop",
+        ("loop",),
+    )
+    assert issue.places == (Place("cycle.yaml", 4, 34, ("physical", "loop", "segments")),)
+    assert issue.missing_rule is None and issue.owner is None
+
+
+def test_a_cycle_preserves_an_earlier_broken_chain_refusal() -> None:
+    source = """physical:
+  aa: {ends: [x, y], segments: [aa, zz]}
+  zz: {ends: [x, y], segments: [wire, wire]}
+  wire: {ends: [x, y], length: 7}
+  x: {}
+  y: {}
+"""
+    name = "prefix.yaml"
+    with pytest.raises(Refused) as refused:
+        build_model(read_document(source, name=name))
+    assert refused.value.refusals == (
+        Refusal(
+            "cycle",
+            "physical dependency cycle: aa",
+            (Place(name, 2, 32, ("physical", "aa", "segments")),),
+            ("aa",),
+        ),
+        Refusal(
+            "broken-chain",
+            "zz: segments do not chain between its ends",
+            (Place(name, 3, 32, ("physical", "zz", "segments")),),
+            ("zz",),
+        ),
+    )
+    assert all(issue.owner is None for issue in refused.value.refusals)
+
+
 def test_bound_rosters_and_frozen_ends_keep_their_source(tmp_path: Path) -> None:
     source = tmp_path / "bound.yaml"
     source.write_text(
@@ -117,6 +170,7 @@ rules: [{nodes: n, set: {attrs.seen: true}}]
         ["s1[1]", "s2[1]"],
         ["s1[2]", "s2[2]"],
     ]
+    assert table.column("segments").decode(routes) == [("s1[1]", "s2[1]"), ("s1[2]", "s2[2]")]
     for row in routes:
         (site,) = roster.pool[int(roster.places[row])]
         origin = model.place(site)
@@ -152,16 +206,18 @@ physical:
   c: {length: 4}
   j: {}
   b: {}
-  s1: {ends: [{physical: [a, c], match: {length: 2, attrs.mark: true}}, j], length: 2}
-  s2: {ends: [j, b], length: 3}
+  z_first: {ends: [{physical: [a, c], match: {length: 2, attrs.mark: true}}, j], length: 2}
+  a_last: {ends: [j, b], length: 3}
   route: {ends: [a, b], physical: {port: {ends: [/a, /b]}}}
+  empty: {}
 rules:
   - {physical: a, set: {attrs.mark: true}}
-  - {physical: route, set: {segments: [s1, s2]}}
+  - {physical: route, set: {segments: [z_first, a_last]}}
+  - {physical: empty, set: {segments: []}}
 """)
     )
     table = model.physical
-    first, route, port = table.rows(["s1", "route", "route/port"]).tolist()
+    first, route, port, empty = table.rows(["z_first", "route", "route/port", "empty"]).tolist()
     assert table.effective("ends").value.decode([first, route, port]) == [
         ("a", "j"),
         ("a", "b"),
@@ -169,7 +225,8 @@ rules:
     ]
     assert table.effective("length").value.decode([route, port]) == [5, 5]
     roster = table.relation("segments")
-    assert table.address(roster.targets_at(route)) == ["s1", "s2"]
+    assert table.address(roster.targets_at(route)) == ["z_first", "a_last"]
+    assert table.column("segments").decode([route, first, empty]) == [("z_first", "a_last"), Absent(), ()]
     (site,) = roster.pool[int(roster.places[route])]
     assert model.place(site).key_path == ("rules", Index(1), "set", "segments")
 

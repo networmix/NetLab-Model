@@ -14,7 +14,7 @@ from typing import cast
 
 from ._consequences import CaseRows, Cases, CaseTrace, Cause, Consequences, Picked, pack_cases, pick_order
 from ._grammar import address_order
-from ._integer_text import model_number
+from ._integer_text import exact_number, model_number
 from ._link_directions import DirectedFailure, LinkDirections
 from ._maintenance import DrainActions, DrainTarget, PlanState
 from ._model import Model
@@ -129,23 +129,34 @@ def _process_faults(
     name = model.links.identity(target) if process.kind == "links" and len(identity) > 2 else identity[1]
     picked: Picked = ("down", (identity[1], process.kind, target))
     table = model.tables()[process.kind]
+    exact_clock = process.uptime.distribution == "constant" or (
+        process.repair.distribution == "constant" and process.repair.mean > 0
+    )
 
-    def advance(offset: float, duration: Duration, field: str) -> float:
+    def advance(offset: Number, duration: Duration, field: str) -> Number:
+        binary_offset = float(offset)
         try:
-            end = offset + _draw(duration, stream)
-            if isfinite(end) and (end > offset or duration.mean == 0):
-                return end
+            draw = _draw(duration, stream)
+            end = binary_offset + draw
+            # The binary64 clock must advance even when the published time is exact.
+            if isfinite(end) and (end > binary_offset or duration.mean == 0):
+                if not exact_clock:
+                    return end
+                step = duration.mean if duration.distribution == "constant" else draw
+                exact_end = exact_number(offset) + exact_number(step)
+                if isfinite(exact_end):
+                    return exact_end
         except (OverflowError, ValueError, ZeroDivisionError):
             pass
         raise refuse(
             "range",
-            f"Process on {name!r}: {field} cannot advance binary64 time at {offset}",
+            f"Process on {name!r}: {field} cannot advance binary64 time at {binary_offset}",
             model.place(int(table.column(field).place[target])),
             elements=(name,),
         )
 
-    end = 0.0
-    while True:
+    end: Number = 0
+    while end < horizon:
         start = advance(end, process.uptime, "time_to_failure")
         if start >= horizon:
             return

@@ -1,5 +1,5 @@
-# STATEMENT: a demand's and a question's ends and the disabled (section 6): left out of the roster; an end of disabled
-# leaves only, reported apart (invented).
+# The input includes an undeclared disabled field.
+# Endpoint selection cannot use it to remove a leaf.
 network:
   nodes:
     A: {}

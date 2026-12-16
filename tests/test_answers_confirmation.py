@@ -1,4 +1,4 @@
-"""Public regression witnesses for the second answers review."""
+"""Check answer accounting, gate evidence and detached documents."""
 
 import json
 from copy import deepcopy

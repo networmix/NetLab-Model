@@ -1,5 +1,5 @@
-# STATEMENT: the controller's two populations, two ordinary domains it names; `outputs`, a map of flags (section 6; the
-# reader takes them, it runs none; invented).
+# The controller uses two node selections.
+# The internal routers and border routers are disjoint.
 network:
   nodes: {S: {}, A1: {}, A2: {}, A3: {}, A4: {}, T: {}}
 domains:

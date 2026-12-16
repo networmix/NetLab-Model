@@ -1,4 +1,4 @@
-# STATEMENT: `disabled` and `active_only` (sections 2, 4, 5, 6; invented).
+# The disabled and active_only fields are unsupported.
 network:
   nodes:
     A: {}

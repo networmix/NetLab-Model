@@ -20,6 +20,7 @@ from ._records import (
     Place,
     RecordValue,
     Refused,
+    SegmentNames,
     member_agreement_message,
     model_value_key,
     owned_value,
@@ -321,7 +322,7 @@ def project(
         )
         rendered = replace(rendered, value=items, others=())
     read(rendered, name, position, ())
-    value = plain_value(rendered)
+    value = rendered.names if isinstance(rendered, SegmentNames) else plain_value(rendered)
     if not axes and not addresses:
         return value
     if (axis := axes.get(())) is not None:

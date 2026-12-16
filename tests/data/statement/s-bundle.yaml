@@ -1,5 +1,5 @@
-# STATEMENT: twelve parallel wires (section 6; invented): a counted record of 12 joining s and t, its member 11 of no
-# capacity; 3 units at q = 1 go to members 1 to 3 by the members' numbers.
+# Twelve parallel wires share one counted record.
+# Member 11 has zero capacity.
 units: {resolution: 1}
 network:
   nodes: {s: {}, t: {}}

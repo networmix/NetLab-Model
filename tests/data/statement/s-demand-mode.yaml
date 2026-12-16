@@ -1,5 +1,5 @@
 
-# alone (invented).
+# The demands specify how their endpoints share traffic.
 network:
   nodes: {A: {}, B: {}, T: {}}
   links:

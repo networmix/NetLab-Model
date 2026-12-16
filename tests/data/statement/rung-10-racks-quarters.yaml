@@ -1,5 +1,5 @@
-# STATEMENT: ladder-3/rung-10/racks-quarters.yaml with `part $q of 4` gone: the halls differ in size (8 racks, 4), so a
-# record in each hall's own, a group of 2 racks a spine in hall 1, one rack a spine in hall 2; no `variant`.
+# The first hall connects each pair of racks to a spine.
+# The second hall connects one rack per spine.
 network:
   nodes:
     DC2:

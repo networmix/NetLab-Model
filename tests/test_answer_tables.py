@@ -178,7 +178,7 @@ assert answer.document_digest == "sha256:" + sha256(first.encode("utf-8")).hexdi
 
 
 def test_cuts_handoff_preserves_the_surviving_gold_path(tmp_path: Path) -> None:
-    """The joint engine check must deliver 8 in case 1 with bt loads B=8, T=0."""
+    """Case 1 delivers 8 with bt loads B=8, T=0."""
     doc = cast(
         dict[str, Any],
         yaml.safe_load("""
@@ -325,7 +325,7 @@ questions:
 
 
 def test_reordered_domain_axis_and_fractional_loads(tmp_path: Path) -> None:
-    """The joint engine check must send 2 and 7 from the named defaults over X–T."""
+    """The named defaults send 2 and 7 over X–T."""
     doc = cast(
         dict[str, Any],
         yaml.safe_load("""

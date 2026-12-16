@@ -1,3 +1,3 @@
-# STATEMENT: a class stated in two files (section 6): this file writes its priority only (invented).
+# The demand set's priority. Its members are in s-composed-b.yaml.
 demands:
   gold: {priority: 0}

@@ -397,7 +397,7 @@ class Traffic:
         result = union_blocks(arrays, writer.size)
         found = (result >= 0).any(axis=-1)
         if not found.all():
-            slot = int((~found).nonzero()[0][0]) if found.ndim else 0
+            slot = int(found.argmin())
             raise refuse(
                 "selection-finds-nothing",
                 f"{label} finds nothing",

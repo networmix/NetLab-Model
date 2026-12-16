@@ -1,6 +1,6 @@
-# STATEMENT: one network written two ways (section 6, the view's digest; invented): a site of two devices, a hub, two
-# copies of a link from each device to the hub; one routing domain. The run writes it again with the domain's members
-# by name instead of `*` and the copies' fields under their key, then changes one copy.
+# A two-device site connects to a hub.
+# Each device has two copies of its link.
+# One routing domain covers the network.
 network:
   nodes:
     site: {nodes: {a: {}, b: {}}}
