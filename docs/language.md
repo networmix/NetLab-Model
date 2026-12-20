@@ -679,7 +679,7 @@ trees. A network can omit `physical` when it needs no locations or carriers.
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
 | `ends` | two addresses of places | the chain's or the holder's | **defining**, **held**; an element with ends joins them, one without is a place |
-| `segments` | list of elements with ends | none | what the element consists of, end to end; a gap, a branch or a ring is refused (`broken-chain`) |
+| `segments` | ordered list of addresses | none | what the element consists of, end to end; a gap, a branch or a ring is refused (`broken-chain`) |
 | `length` | quantity, in the unit of length | derive from its segments or inherit from its holder | a chain writes a total only if a segment has no length, and the total must cover the measured segments |
 | `delay` | nonnegative number in the time unit | derive from its pieces | measured one-way delay of an element with ends |
 | `delay_per_length` | nonnegative number in time units per length unit | the nearest holder's, if stated | coefficient for the medium. No default. |
@@ -688,8 +688,13 @@ trees. A network can omit `physical` when it needs no locations or carriers.
 Derived columns: `end_a`, `end_b`.
 
 **Inside.** What an element holds lies inside it. A carrier has ends, its own or those of its chain or holder.
-A record without ends is a place. A `via`, a key of its map, and an entry of `segments` name a carrier with ends,
-not a place (`wrong-kind`).
+A record without ends is a place. A `via`, a key of its map, and an entry of `segments` name a carrier with ends
+(`wrong-kind` if they name a place).
+
+**`segments`.** Each address in a list written in a record or set by a rule must find one carrier per element
+using that list. Several distinct matches cause `names-two`. An empty result, for example when naming a
+family with `count: 0`, causes `selection-finds-nothing`. To use several members of a family in one chain,
+list their addresses in order.
 
 **`location`.** A node stands at its own location or, if unwritten, its holder's. A node fails with that place or
 any place that holds it, not with a place inside it. A node with no location stands nowhere.

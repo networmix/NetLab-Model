@@ -23,6 +23,8 @@ This project follows Keep a Changelog and Semantic Versioning.
   Refuse saved models that still contain an unresolved unit.
 - **Questions** — Refuse demand selections supplied by rules that expand to no demand leaves.
   Refuse saved models with a stated question demand selection that has no leaves.
+- **Physical model** — Require each item in a physical `segments` list to name one distinct
+  carrier, including lists set by rules. Report empty or multiple matches at the offending item.
 
 ## [0.3.0] - 2026-12-13
 

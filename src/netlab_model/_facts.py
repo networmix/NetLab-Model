@@ -63,7 +63,7 @@ from ._records import (
     refuse,
 )
 from ._schema import Cells, field, field_steps
-from ._sections import check_location, equipment_assignment, segments_column
+from ._sections import check_location, equipment_assignment, one_reference, segments_column
 from ._selection import select_entry
 from ._statements import check_question_demand_selection
 from ._tables import LinkTable, Table
@@ -932,7 +932,13 @@ def _assign_roster(
     target = prior.target_kind
     if selected is None:
         assert path == "segments" and isinstance(statement.value, tuple)
-        selected = concat([select_contribution(reads, target, item) for item in statement.value])
+        physical = reads[target]
+        selected = concat(
+            [
+                one_reference(physical, select_entry(reads, target, item), item, "a segment", "carrier")
+                for item in statement.value
+            ]
+        )
     changed = set(map(int, rows))
     new_rows: list[Ints] = []
     marks: list[tuple[int, ...] | None] = []

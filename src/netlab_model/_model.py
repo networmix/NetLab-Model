@@ -571,8 +571,8 @@ def _assemble(
         if refusals:
             raise Refused(ordered_refusals(refusals, names))
         dynamic |= composition.grouped_shapes
-    if dynamic:
-        evaluation = Evaluation(planned, places, names, composition)
+    evaluation = Evaluation(planned, places, names, composition) if dynamic else None
+    if evaluation is not None:
         state = evaluation.execute()
     else:
         state = assemble_tables(fields(planned, "document"), places, refusals)
@@ -590,7 +590,7 @@ def _assemble(
         state.read_metric(refusals)
         state.resolve_delay_keys(refusals)
     if not refusals:
-        state.finish(refusals)
+        state.finish(refusals, () if evaluation is None else evaluation.segment_assignments())
     if not refusals:
         state.contain_domains(refusals)
     labels: DemandLabels = ({}, {})

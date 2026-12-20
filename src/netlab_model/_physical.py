@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import cast
@@ -521,21 +521,8 @@ class Geometry:
     def record_place(self, row: int) -> Place:
         return self.fill.places.place(int(self.table.column("place").place[row]))
 
-    def segment_place(self, row: int, index: int | None = None) -> Place:
-        code = int(self.segment_marks[row])
-        whole = self.fill.places.place(self.segments.pool[code][0])
-        entry = self.entry(row, "segments")
-        if isinstance(entry, SegmentNames) and index is not None and entry.place == whole:
-            return entry.item_place(index)
-        if (
-            index is not None
-            and entry is not None
-            and entry.place == whole
-            and isinstance(entry.value, tuple)
-            and index < len(entry.value)
-        ):
-            return entry.value[index].place
-        return whole
+    def segment_place(self, row: int) -> Place:
+        return self.fill.places.place(self.segments.pool[int(self.segment_marks[row])][0])
 
     def deps(self, phase: int, row: int) -> list[tuple[int, int]]:
         if phase == 0 and self.written[row] is not None:
@@ -787,17 +774,31 @@ class Geometry:
             (name,),
         )
 
-    def check(self, kinds: PhysicalKinds, refusals: list[Refusal]) -> None:
+    def check(
+        self, kinds: PhysicalKinds, refusals: list[Refusal], segment_assignments: Iterable[Entry]
+    ) -> None:
+        assignments_by_place: dict[Place, Entry] | None = None
         courses = self.segment_marks >= 0
         for row in courses.nonzero()[0].tolist():
             for i, part in enumerate(cast(list[int], self.segments.targets_at(row).tolist())):
                 if not kinds.carrier[part]:
+                    whole = self.segment_place(row)
+                    entry = self.entry(row, "segments")
+                    if entry is None or entry.place != whole:
+                        if assignments_by_place is None:
+                            assignments_by_place = {item.place: item for item in segment_assignments}
+                        entry = assignments_by_place[whole]
+                    if isinstance(entry, SegmentNames):
+                        place = entry.item_place(i)
+                    else:
+                        assert isinstance(entry.value, tuple)
+                        place = entry.value[i].place
                     name = self.table.addresses[part]
                     refusals.append(
                         Refusal(
                             "wrong-kind",
                             f"a segment names a place {name!r}",
-                            (self.segment_place(row, i),),
+                            (place,),
                             (name,),
                         )
                     )
