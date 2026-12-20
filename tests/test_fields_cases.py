@@ -475,7 +475,7 @@ def _observation(
     if offered:
         texts = replace(texts, result_docs=len(offered))
     if operation == "reports":
-        # Report-only cases with a legal model now exercise the former report's read.
+        # These inputs check only that the model exposes no reports attribute.
         assert not hasattr(model, "reports")
         return
     if operation == "digest":

@@ -1,5 +1,5 @@
-# STATEMENT: a crossing read from membership (section 6; the experiment's x-uv.yaml without its map, invented): u and v,
-# one wire uv of 3, red names u, blue names v and w; vw, blue's at both ends, is unused; 4 offered at q = 1.
+# The unowned wire uv crosses from red at u to blue at v.
+# It has capacity 3 for an offer of 4 at q = 1.
 units: {resolution: 1}
 network:
   nodes: {u: {}, v: {}, w: {}}

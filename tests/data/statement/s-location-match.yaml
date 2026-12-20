@@ -1,5 +1,5 @@
 
-# its own number and kind are checked after (a location is one place).
+# Only the eastern room matches the device's location.
 physical:
   site:
     physical:

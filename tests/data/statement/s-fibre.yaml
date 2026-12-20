@@ -1,5 +1,5 @@
-# STATEMENT: a physical element's `hardware`, priced by its length (section 7; invented): seg and other, each named by
-# two routes, priced once; a counted pair, each member once; loose has no length.
+# Two routes reference the same physical segments.
+# Each installed component is priced once.
 components:
   Fiber: {attrs.kind: fiber, capex_per_length: 20}
 physical:

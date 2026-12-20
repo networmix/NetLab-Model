@@ -1,4 +1,4 @@
-# STATEMENT: uniform/ladder/rung-5-physical.yaml, in form E: sites are places, the duct a failure domain, `via` for what runs over.
+# Sites are places, the duct is a failure domain and via names a carrier.
 physical:
   DC1:          {attrs.kind: site}
   DC2:          {attrs.kind: site}

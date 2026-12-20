@@ -572,7 +572,7 @@ def test_producer_scalars(tmp_path: Path, key: str, count: object, tag: object, 
                     "z": {},
                 },
                 "links": {
-                    "w": {"ends": ["rack", "z"], "capacity": 4.5 if isinstance(capacity, np.float64) else 4}
+                    "w": {"ends": ["rack", "z"], "capacity": 4.5 if isinstance(capacity, np.floating) else 4}
                 },
             }
         }

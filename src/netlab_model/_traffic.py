@@ -68,7 +68,7 @@ from ._resolution import IncompleteFamily, batch_width, population_address, requ
 from ._schema import field as field_spec
 from ._schema import field_steps, mapping, names, record_role, role_fields, role_states
 from ._selection import select_entry
-from ._statements import bound_condition_rows, check_bound_operands
+from ._statements import bound_condition_rows, check_bound_operands, check_question_demand_selection
 from ._tables import Table
 
 
@@ -395,15 +395,9 @@ class Traffic:
             local = np.where(inside, original - group.start, -1)  # pyright: ignore[reportUnknownMemberType]
             arrays.extend(self._population_demands(group, local))
         result = union_blocks(arrays, writer.size)
-        found = (result >= 0).any(axis=-1)
-        if not found.all():
-            slot = int((~found).nonzero()[0][0]) if found.ndim else 0
-            raise refuse(
-                "selection-finds-nothing",
-                f"{label} finds nothing",
-                entry.place,
-                elements=(population_address(writer, slot),),
-            )
+        check_question_demand_selection(
+            result, entry, lambda slot: population_address(writer, slot), label=label
+        )
         return result
 
     def _question_ends(self, writer: Population, label: str) -> tuple[tuple[str, ...], Ints | None]:

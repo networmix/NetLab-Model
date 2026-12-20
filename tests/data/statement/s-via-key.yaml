@@ -1,5 +1,5 @@
 
-# counts for one link and carrier agree or are refused.
+# Both assignments give L[2] two circuits over rail[2].
 physical:
   A:    {}
   B:    {}

@@ -63,8 +63,9 @@ from ._records import (
     refuse,
 )
 from ._schema import Cells, field, field_steps
-from ._sections import check_location, equipment_assignment, segments_column
+from ._sections import check_location, equipment_assignment, one_reference, segments_column
 from ._selection import select_entry
+from ._statements import check_question_demand_selection
 from ._tables import LinkTable, Table
 
 _RULE_ROSTERS = frozenset({("questions", "demands"), ("physical", "segments")})
@@ -793,6 +794,14 @@ def assign(
     if receive is not None and receive.agreement == "union":
         chosen = select_contribution(reads, receive.target, statement)
         return add_contribution(table, path, rows, chosen, statement, places)
+    demand_targets = None
+    if (kind, path) == ("questions", "demands"):
+        if not len(rows):
+            return table
+        demand_targets = _question_demand_targets(reads, statement)
+        check_question_demand_selection(
+            demand_targets, statement, lambda slot: table.addresses[int(rows[slot])]
+        )
     column = _stated_column(table, path)
     if kind == "links" and path in DIRECTIONAL_FIELDS and isinstance(raw, Mapping):
         assert isinstance(column, (NumericColumn, ValueColumn))
@@ -896,26 +905,40 @@ def assign(
         columns[head] = root
     updated = table._with_fields(columns=columns, effective={path: effect})  # pyright: ignore[reportPrivateUsage]
     if (kind, path) in _RULE_ROSTERS:
-        updated = _assign_roster(updated, path, rows, statement, reads, places)
+        updated = _assign_roster(updated, path, rows, statement, reads, places, demand_targets)
     return with_equipment_places(updated) if equipment else updated
 
 
+def _question_demand_targets(reads: Mapping[str, Table], statement: Entry) -> Ints:
+    selected = select_entry(reads, "demands", statement)
+    demands = reads["demands"]
+    groups = cast(FlagColumn, demands.column("is_set")).values
+    if groups[selected].any():
+        members = demands.rows(f"/{address}/**" for address in demands.address(selected[groups[selected]]))
+        selected = union_blocks((selected[~groups[selected]], members[~groups[members]]), 1)
+    return selected
+
+
 def _assign_roster(
-    table: Table, path: str, rows: Ints, statement: Entry, reads: Mapping[str, Table], places: PlaceIndex
+    table: Table,
+    path: str,
+    rows: Ints,
+    statement: Entry,
+    reads: Mapping[str, Table],
+    places: PlaceIndex,
+    selected: Ints | None,
 ) -> Table:
     prior = table.relation(path)
     target = prior.target_kind
-    if path == "segments" and isinstance(statement.value, tuple):
-        selected = concat([select_contribution(reads, target, item) for item in statement.value])
-    else:
-        selected = select_contribution(reads, target, statement)
-        demand_table = reads[target]
-        groups = cast(FlagColumn, demand_table.column("is_set")).values
-        if groups[selected].any():
-            members = demand_table.rows(
-                f"/{address}/**" for address in demand_table.address(selected[groups[selected]])
-            )
-            selected = union_blocks((selected[~groups[selected]], members[~groups[members]]), 1)
+    if selected is None:
+        assert path == "segments" and isinstance(statement.value, tuple)
+        physical = reads[target]
+        selected = concat(
+            [
+                one_reference(physical, select_entry(reads, target, item), item, "a segment", "carrier")
+                for item in statement.value
+            ]
+        )
     changed = set(map(int, rows))
     new_rows: list[Ints] = []
     marks: list[tuple[int, ...] | None] = []

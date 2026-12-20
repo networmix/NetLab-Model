@@ -326,14 +326,14 @@ class Assembly:
         tables = self.tables
         tables["domains"] = containment(tables, self.domain_membership, places, refusals)
 
-    def finish(self, refusals: list[Refusal]) -> None:
+    def finish(self, refusals: list[Refusal], segment_assignments: Iterable[Entry]) -> None:
         self.read_physical()
         physical, nodes = self.tables["physical"], self.tables["nodes"]
         kinds = PhysicalKinds(physical, nodes)
         issues: list[Refusal] = []
         kinds.check_places(self.fills["physical"], issues)
         if self.geometry is not None:
-            self.geometry.check(kinds, issues)
+            self.geometry.check(kinds, issues, segment_assignments)
         if not issues:
             check_measured_delays(physical, kinds, self.fills["physical"].places, issues)
         refusals.extend(issues)

@@ -49,12 +49,15 @@ def _check_position(position: OutputPosition) -> None:
         raise ValueError("output row position and expansion need nonnegative Python integers")
 
 
+def all_python_ints(values: Iterable[object]) -> bool:
+    """Object arrays must hold exact Python integers, excluding booleans and NumPy scalars."""
+    return all(type(value) is int for value in values)
+
+
 def check_counts(values: NDArray[np.int64] | NDArray[np.object_], shape: tuple[int, ...], label: str) -> None:
     if values.shape != shape:
         raise ValueError(f"{label} needs shape {shape}, got {values.shape}")
-    if values.dtype.kind not in "iu" and (
-        values.dtype.kind != "O" or any(type(value) is not int for value in values.flat)
-    ):
+    if values.dtype.kind not in "iu" and (values.dtype.kind != "O" or not all_python_ints(values.flat)):
         raise ValueError(f"{label} needs whole counts")
     if (values < 0).any():
         raise ValueError(f"{label} needs nonnegative counts")

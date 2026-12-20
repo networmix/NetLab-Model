@@ -1,5 +1,5 @@
-# STATEMENT: added to statement/s-depth.yaml (invented): a path from DC2 to PoP2 whose one route passes the place PoP1,
-# and "PoP1 failed" said both ways: the node, and the place of the same name; the place DC3 failed.
+# The route from DC2 to PoP2 passes through the place PoP1.
+# The node and the place named PoP1 can fail separately.
 physical:
   seg-dc2-pop1:  {attrs.kind: segment, ends: [DC2, PoP1], length: 60}
   seg-pop1-pop2: {attrs.kind: segment, ends: [PoP1, PoP2], length: 50}

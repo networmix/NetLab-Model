@@ -1,12 +1,12 @@
 # The NetLab modelling language
 
 This page teaches the language a NetLab model is written in. It is for a modeller who writes or reviews model files.
-Each part says what a section is for, lists its fields, and shows one small complete model with the answer it gives.
+The field tables describe each section. The examples show how to read a model and ask questions.
 [Results and outcomes](results.md) explains how to read answers and tables, and [known modelling
-limits](limits.md) lists what release 1 does not do.
+limits](limits.md) describes unsupported inputs and alternatives.
 
-Every example on this page runs as shown: save the YAML under the name its first line gives, and run the Python
-beside it in the same folder.
+Save each YAML block under the name on its first line. Run the Python examples in that folder.
+Examples that import `ngraph` or run its command line require [NetGraph](../README.md#calculate-delivery-with-netgraph).
 
 **Contents.** [1. A model file](#1-a-model-file) ·
 [2. Records, families and blueprints](#2-records-families-and-blueprints) ·
@@ -20,9 +20,8 @@ beside it in the same folder.
 
 **How to read a field table.** *Value* is what the field holds: a *name* (see part 2), *text*, a *flag* (`true` or
 `false`), a *whole number*, a *number*, a *quantity* (a number of 0 or more, in the model's unit where it has one), an
-*address* naming one element, or a *selection* naming several (part 3). A field marked **defining** makes or shapes records:
-it is written in the record or its blueprint, and a rule cannot set it. Every other field is a *fact*, which a rule
-may set (part 7). A field marked **held** is said of what a record holds: a held record takes it from its nearest
+*address* naming one element, or a *selection* naming several (part 3). A **defining** field shapes records and must be written in the record or its blueprint.
+Rules can set facts on the element types listed in [part 7](#7-rules). A field marked **held** is said of what a record holds: a held record takes it from its nearest
 holder unless it states its own.
 
 ## Unwritten fields
@@ -49,6 +48,7 @@ another model file.
 | `domains` | named sets of nodes, links and physical elements, with facets | 8 |
 | `demands` | traffic demands and sets of them | 9 |
 | `failures` | failure sets, policies and groups of them | 10 |
+| `maintenance` | plans that drain selected elements | 10, 19 |
 | `questions` | what to ask of the model | 11 |
 | `components` | equipment, with prices and power | 13 |
 | `results` | recorded forwarding tables, written by a producer | 15 |
@@ -102,12 +102,12 @@ type spelling.yaml:5:33
 a plain scalar read differently by YAML 1.1 and 1.2: '1e3'. Write the number as YAML 1.2 reads it (`1000`, `1.0e+3`), or quote it for text
 ```
 
-Every refusal names its rule, its places (file, line and column) and what to write instead. Written as `1000`, the
-file reads.
+Here the refusal identifies the rule and the value's file, line and column. Writing `1000` lets the file load.
 
 ## 2. Records, families and blueprints
 
-Every section is a map of named records, except `rules`, which is a list. One record model serves every section.
+Most sections map names to records. `network` groups `nodes` and `links`, `rules` is a list,
+`units` holds settings and `vars` holds named values.
 
 **Names.** A name is not empty, holds no white space and none of `/ . [ ] $ * ~ ,`, and is none of `match`,
 `nodes`, `links`, `network`, `physical`, `blueprints`, `rules`, `domains`, `demands`, `failures`,
@@ -135,13 +135,14 @@ Under a holding key, each name's value is a record (a map). An empty map, `nodes
 there (an address, a list, a map with `match`) is refused: write each held record under its name, or use a domain
 to group records that exist (part 8).
 
-**Fields every record takes.**
+**Common fields.** These apply to nodes, links, physical elements, domains, demands, failures, questions,
+components and results.
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
 | `attrs` | free tags: a map of text keys to text, numbers, flags, lists or maps | none | read only by selections; `attrs.kind` is the record's sort by convention |
 | `count` | whole number | one record | **defining**; `count: n` makes members `name[1]` to `name[n]`; `count: 0` makes none; a negative count is refused |
-| `expand` | `{vars: {...}, mode: cartesian or zip}` | none | **defining**; makes one member per row of its columns |
+| `expand` | `{vars: [{i: [1, 2]}], mode: cartesian}` or `mode: zip` | none | **defining**; makes one member per row of its columns |
 | `blueprint` | a blueprint's name | none | **defining**; the record takes the blueprint's inside |
 | `params` | a map from a field's dotted path to its value | none | **defining**; on a blueprint, its defaults; on an instance, its own values |
 
@@ -275,8 +276,8 @@ statement gives. Tables list rows in the order of addresses (part 3).
 
 ## 3. Addresses and selections
 
-An address names one element by its path in its tree; a selection names several. Every field that names model
-elements takes the same forms.
+An address is a path in a tree. It can name one element, a family or a pattern of members.
+A selection can further filter the matches. Fields that require a single address say so.
 
 **An address is read from the holder.** In a record held by another, a name is looked up among the holder's records;
 a leading `/` reads from the root of the section. There is no search outward: a name missing where the lookup starts
@@ -306,7 +307,8 @@ may omit its section key. A selection that writes only `match` then reads every 
 A string is an address, never a regular expression. A field that takes a single element refuses a selection that
 names more than one or names an element of the wrong kind.
 
-**Selecting one direction.** In a failure set, `{links: ab, from: a}` selects only the direction that
+**Selecting one direction.** In a failure set, a maintenance selection or an exclusion,
+`{links: ab, from: a}` selects only the direction that
 leaves `a`. Resolve the links and apply `match` first. The sending node must be an end of every link
 that remains. Other fields that take whole links refuse the directional selection. A whole wire can
 still be identified by its record and both concrete ends.
@@ -332,7 +334,7 @@ false}`. `match` reads a declared field, a derived column such as `forwards`, or
 (`invalid-condition`).
 
 **Nothing found.** An address without `*` or `**` that names no declaration is refused (`name-does-not-resolve`).
-A selection that finds nothing is refused when it is used in a model (`selection-finds-nothing`). A `*` step over
+A selection that must match at least one element is refused if empty (`selection-finds-nothing`). A `*` step over
 a branch with no next step skips that branch. A comparison on an unstated `length` is refused, naming the elements.
 
 An out-of-service element can be left out of the model. A network without it is another model.
@@ -670,14 +672,14 @@ print(links.column("forwards").decode(rows))
 The physical world is a second tree, under `physical`: the places things stand in (sites, buildings, rooms, patch
 panels) and the elements that join two places (fibre paths, routes, rails, segments). A node stands at a place by
 its `location`; a link runs over an element by `via`. These are the only references between the two
-trees. A model without a physical section means what it means.
+trees. A network can omit `physical` when it needs no locations or carriers.
 
 **Physical element fields** (`physical`; holds `physical`):
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
 | `ends` | two addresses of places | the chain's or the holder's | **defining**, **held**; an element with ends joins them, one without is a place |
-| `segments` | list of elements with ends | none | what the element consists of, end to end; a gap, a branch or a ring is refused (`broken-chain`) |
+| `segments` | ordered list of addresses | none | what the element consists of, end to end; a gap, a branch or a ring is refused (`broken-chain`) |
 | `length` | quantity, in the unit of length | derive from its segments or inherit from its holder | a chain writes a total only if a segment has no length, and the total must cover the measured segments |
 | `delay` | nonnegative number in the time unit | derive from its pieces | measured one-way delay of an element with ends |
 | `delay_per_length` | nonnegative number in time units per length unit | the nearest holder's, if stated | coefficient for the medium. No default. |
@@ -686,8 +688,13 @@ trees. A model without a physical section means what it means.
 Derived columns: `end_a`, `end_b`.
 
 **Inside.** What an element holds lies inside it. A carrier has ends, its own or those of its chain or holder.
-A record without ends is a place. A `via`, a key of its map, and an entry of `segments` name a carrier with ends,
-not a place (`wrong-kind`).
+A record without ends is a place. A `via`, a key of its map, and an entry of `segments` name a carrier with ends
+(`wrong-kind` if they name a place).
+
+**`segments`.** Each address in a list written in a record or set by a rule must find one carrier per element
+using that list. Several distinct matches cause `names-two`. An empty result, for example when naming a
+family with `count: 0`, causes `selection-finds-nothing`. To use several members of a family in one chain,
+list their addresses in order.
 
 **`location`.** A node stands at its own location or, if unwritten, its holder's. A node fails with that place or
 any place that holds it, not with a place inside it. A node with no location stands nowhere.
@@ -877,7 +884,7 @@ A rule sets facts on the elements a selection names. Rules sit in the top-level 
 
 | Field | Value | Notes |
 | --- | --- | --- |
-| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `questions`, `components`, `results` | the selection, by its section key (one of them) | a rule over `blueprints` or `rules` is refused |
+| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `questions`, `components`, `results` | the selection, by its section key (one of them) | rules cannot select `blueprints`, `rules` or `maintenance` |
 | `match` | condition | part 3 |
 | `set` | a map of fields to values | facts only: a defining or derived field is refused (`not-settable`) |
 | `expand` | `{vars, mode}` | the rule runs once for each row, its variables bound |
@@ -1022,7 +1029,7 @@ is closed to it. It takes `ab`, which admits 4 of its 10; 6 are `lost_capacity`.
 | `routing` | `shortest_paths`, `centralized_te`, `pinned` or `wcmp_controller` | refused | shortest paths by metric; a controller that places the traffic on any paths; routes the model writes; a controller that sets the weights of shortest-path groups |
 | `admission` | `controlled` or `none` | `controlled` | `controlled` admits the largest amount whose split fits on every link (admission control, RFC 2753); `none` sends the whole offer and drops what a link cannot take |
 | `allocation` | `equal`, `weighted` or `optimized` | `equal` | `shortest_paths`, `pinned`: how a router splits over its next hops; `weighted` follows the vector `edge_weights` names, or the capacities where it names none; `optimized` under `shortest_paths` only |
-| `source_allocation` | `equal` or `optimized` | `shortest_paths`: `optimized` with `allocation: optimized`, otherwise `equal`; `centralized_te`: `optimized` | `shortest_paths`, `centralized_te`: how the sources of one flow share its rate; `optimized` lets the controller choose, one synthetic head only for a counted optimized mesh. Uncounted TE optimizes over the physical sources. With equal or weighted next-hop splits the sources must split equally. Optimized next-hop routing also permits an explicit equal source split. `weighted` needs a weight for each source, which the language does not write yet (`release-1`; 4.13) |
+| `source_allocation` | `equal` or `optimized` | `shortest_paths`: `optimized` with `allocation: optimized`, otherwise `equal`; `centralized_te`: `optimized` | `shortest_paths`, `centralized_te`: how the sources of one flow share its rate; `optimized` lets the controller choose, one synthetic head only for a counted optimized mesh. Uncounted TE optimizes over the physical sources. With equal or weighted next-hop splits the sources must split equally. Optimized next-hop routing also permits an explicit equal source split. `weighted` is refused (`release-1`) because the model has no field for source weights. |
 | `edge_weights` | the name of a vector under `weights` | none | with `allocation: weighted` |
 | `tie_break` | `fewer_hops`, `higher_capacity`, `higher_available_capacity` or `higher_headroom` | `fewer_hops` | `shortest_paths`: among paths of equal metric |
 | `multipath`, `parallel_edges` | flag | `true` | `shortest_paths`: every equal path, or one; parallel links as several next hops, or one |
@@ -1047,7 +1054,7 @@ head and tail and places the traffic on them.
 
 | Mesh field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `demands` | selection of demands | refused | the demands it carries, of those its domain carries; `{match: {priority: 0}}` takes every such demand of priority 0; a selected set expands to its demand leaves once. Apply a match to those leaves' effective facts, including inherited priorities. A child's explicit priority takes precedence over its parent's |
+| `demands` | selection of demands | refused | the demands it carries, of those its domain carries; `{match: {priority: 0}}` takes demands with a written or inherited zero priority; a selected set expands to its demand leaves once. Apply a match to those leaves' effective facts, including inherited priorities. A child's explicit priority takes precedence over its parent's |
 | `count` | whole number from 1 to 10000, or `{up_to: <whole number from 1 to 10000>}` | refused | the LSPs between each head and tail: exactly that many, or at most that many |
 | `routing` | `centralized_te` or `distributed_te` | refused | a controller places the LSPs; or each head computes its own (constrained shortest paths) |
 | `admission` | `controlled` or `none` | `controlled` | as for a forwarding |
@@ -1438,8 +1445,8 @@ LSP set can use only paths allowed by every demand that uses it.
 | Two meshes, bulk excludes L | 6 | 8 | L 6, ab 8, bc 8 |
 
 The shared mesh's total grant is the same with or without the exclusion. Only the loads show the detour.
-At the default resolution of 1/1024 the shared grant of 10 splits as 4389/1024 and 5851/1024, which is why
-this example uses resolution 1.
+With `resolution: auto` NetGraph chooses `q = 1/1024` for this network. The shared grant of 10 splits
+into 4389/1024 for the user and 5851/1024 for replication.
 
 ```python
 from pathlib import Path
@@ -1496,7 +1503,7 @@ exclusion or drops by its own admission and forwarding rules.
 | Recorded drop at A, controlled | 8 | 0 | 8 | 0 | 0 | 0 | 0 |
 | Recorded drop at A, `none` | 8 | – | – | 0 | 8 | 8 | 0 |
 
-The computed rows above have the same loss under either admission mode. The table cases can be read directly:
+The computed rows above have the same loss under either admission mode. The Python example supplies the table's model digest before asking for replay.
 
 ```yaml
 # excluded-link.yaml
@@ -1569,8 +1576,7 @@ served or a round grants nothing.
 
 Two requests of 10 on a link of 9 receive 5 and 4. Requests of 16 and 8 on a link of 12 receive 8 and 4.
 Requests of 100, 1 and 1 on a link of 2 receive 2, 0 and 0. The first two keys of the large claim, 1/200 and 3/200,
-are both below 1/2, the first key of either small claim. On the spindle, eight requests of 24 receive six grants
-of 16 and two of 24.
+are both below 1/2, the first key of either small claim.
 
 A pooled branch may choose among installed tails without moving its earlier choices. With a cheap and a dear tail
 each reachable by a unit link, an earlier one-unit claim that can use either takes the cheap tail. A later one-unit
@@ -1677,11 +1683,13 @@ wins over drop on the same element. Only a down end excuses a demand's traffic. 
 A dropped place drops the nodes standing at it, and a dropped carrier drops each link that runs over it. Count
 only live circuits when applying a drop. If only some of a link's live circuits would drop, the case is refused
 (`release-1`), naming the failure record, carrier and link. Write the circuits as member links, or use `effect: down`
-if routing sees the loss. Case 0 has no failures, with its own chance; the maintenance state's drains still apply.
+if routing sees the loss. Case 0 is the starting condition. In an ordinary static study it has no failures of its own.
+The maintenance state's drains still apply. A [replay](#15-recorded-forwarding-tables) or a
+[gate](#maintenance-in-time) can start with failures already in force.
 
 **Exact and drawn studies.** Without `iterations`, a study is exact: every case of every mode of weight above zero,
 each with its exact chance (the mode's weight over the sum, times its sets').
-In a snapshot study, equal cases are combined. A study
+In a static study without a base, cases with the same consequences are combined. A study
 past one million outcomes is refused (`release-1`). With `iterations` and `seed`, `ask` draws the study's cases.
 
 Draw `i`, indexed from zero, seeds Python's `Random` with `[seed, i]` encoded as compact UTF-8 JSON, the same
@@ -1696,8 +1704,8 @@ its candidates in resolved pool order.
   `u` per positive-weight element and keeps the k smallest `log(-log(u)) - log(weight)` scores. An exact study
   counts subsets.
 
-For a snapshot study, `ask` resolves the consequences of each draw and combines equal cases. Case 0 is healthy, with count zero
-if no draw produced it. The other cases follow in first-draw order. Each case keeps its count and the union
+For a static study without a base, `ask` combines draws with equal consequences. Case 0 has count zero
+if no draw produced the starting condition. The other cases follow in first-draw order. Each case keeps its count and the union
 of its direct causes. The trace retains the first draw's index, the selected mode's index, and the picks in rule and pool order.
 
 A triangle with three failure records, each its own study:
@@ -1816,8 +1824,7 @@ A state's task identities include the plan address, the target section and the c
 identity from part 4 for wires. A directed target pairs that wire identity (`link`) with its sending node (`from`),
 so it cannot be confused with the whole wire. Repeating an action does not apply its metric twice. Hard wins on an
 element drained both ways. A node drain always includes its address. You can still drain one sending direction as a
-link target. A node policy that keeps the node reachable while removing it from transit, like IS-IS overload, is on the
-[roadmap](roadmap.md#deferred).
+link target. A node drain cannot remove a node from transit while leaving its address unchanged.
 
 `maintenance: [upgrade]` asks on every allowed state. Several plans in a list may run together, each under its own
 limits. `maintenance: {upgrade: {any: 1}}` asks on each task alone, without the empty state. A state's drains apply
@@ -1930,16 +1937,16 @@ three tasks.
 
 ## 11. Questions
 
-A question asks NetGraph about the model's traffic: where it goes, how much can flow, or how far it can grow.
-`ask(model, name)` builds the request. Run the model with `ngraph run MODEL`, or answer the request from Python as
-shown in [results and outcomes](results.md#asking-a-question). A record holding `questions` groups questions that
-are asked individually.
+`ask(model, name)` builds the request for one question. NetGraph solves static questions.
+Use `ngraph run MODEL` for a model of static questions, or pass the request to the
+[Python solver](results.md#asking-a-question). NetLab-Sim runs [time questions](#19-time-questions).
+A record holding `questions` groups questions that are asked individually.
 
 | `type` | Asks | Answered by |
 | --- | --- | --- |
 | `placement` | where demands go: offered, delivered and lost per demand and case | NetGraph, also for a recorded table (part 15) |
 | `max_flow` | the maximum flow from `source` to `destination` in each case | NetGraph |
-| `max_scale` | the largest whole multiple of `resolution`, at most `up_to` when written, at which the demands fit in a case; with `failures` or `maintenance`, the least of the cases' factors. A demand's offer is its rate times its scale (1 when no scale is stated), rounded up to whole units of `q`. The factor fits only if placement delivers every non-excused share without loss at that resolution | NetGraph |
+| `max_scale` | the largest whole multiple of `resolution`, at most `up_to` when written, at which the demands fit in a case; with `failures` or `maintenance`, the least of the cases' factors. Multiply each rate by its effective demand scale and the candidate factor, then round up once to whole units of `q`. The factor fits only if placement delivers every non-excused share without loss at that resolution | NetGraph |
 | `loss_over_time` | lost traffic, demand downtime and the progress of a timed run | NetLab-Sim (part 19) |
 
 Cost and power are a function of the model, `model_cost(model)` (part 13), and network statistics a function of the
@@ -1957,6 +1964,10 @@ Its written and rule contributions are united after all rules. The restriction a
 including the native healthy reading. Excluding any leaf of an actual pair is refused at `ask`. Placement and
 maximum scale read the exclusions on the demands they ask.
 
+A stated `demands` selection, in the question or supplied by a rule, must select at least one demand leaf
+after expanding its groups. Otherwise the model refuses it with `selection-finds-nothing`. A selected leaf
+with zero rate or zero scale counts. Loading a saved model also refuses a stated selection with no leaves.
+
 **Question fields** (`questions`). Each type takes the fields its row names; another field is refused.
 
 | Field | Value | Unwritten | Types | Notes |
@@ -1968,7 +1979,7 @@ maximum scale read the exclusions on the demands they ask.
 | `group_mode` | `per_group` or `group_pairwise` | refused where both ends are grouped | `max_flow` | written only where both ends are grouped |
 | `exclude` | one capture target item or a list of them | nothing excluded | `max_flow` | fixed across all cases and pairs |
 | `failures` | names of failure sets or policies | the healthy case only | all | each name makes a study (part 10) |
-| `iterations`, `seed` | whole numbers | an exact study | all | written together: a drawn study |
+| `iterations`, `seed` | positive whole count and nonnegative whole seed | an exact study | all | write both for a drawn study with `failures` or `random_failures` |
 | `horizon` | finite positive time | refused | `loss_over_time` | exclusive end of the run |
 | `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
 | `outages` | list of `{failures, start, end}` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19) |
@@ -1992,22 +2003,22 @@ does not inherit a quantum. The amount offered is the rate
 times the effective scale of the demand times the scale of the placement; the scales of nested demand sets
 multiply. To combine a literal with a question's factor, write the literal on the demand set and the name on the
 placement. To offer zero, write `scale: 0` on the demand or its set. For conversion to units, see part 16.
-For a pooled `combine` demand with several leaves at an end and `admission: none`, write a literal placement
-scale rather than a search reference.
+If a `combine` branch still has several leaves at either end after grouping and uses `admission: none`,
+write a literal placement scale. A search reference is refused.
 
 **The largest scale.** A `max_scale` question states `resolution`, the step of its answer, and may state `up_to`,
 a whole multiple of `resolution`. A case's factor is the largest whole multiple of `resolution`, at most `up_to` when
 written, at which the demands fit in that case. With `resolution: 0.25` and `up_to: 3`, the factors a case can
 answer are 1/4, 1/2, ... 3; if the demands fit up to 1.3 and no further, the case answers 5/4. NetGraph judges each
 case on its own. A `max_scale` with `failures` or `maintenance` answers the least of the factors of the cases it
-judges: each plan state's base and every case with a chance above zero. The least factor fits in the cases that give
+judges: each plan state's base and every case with positive chance or draw count. The least factor fits in the cases that give
 it, and each study gives its cases' factors. A case has no feasible factor if none of the allowed multiples fits.
 The answer then has no scale, and a placement that reads it is refused, naming the question. A case in which every
 multiple fits, such as one whose failures excuse every demand, limits nothing and takes no part in the least factor.
 Only when no case it judges is limited, and `up_to` is not written, is the question refused; write `up_to` to bound
 it. The factor is the largest multiple that fits, not the largest below which every multiple fits: where routing or
 admission change with the amounts, a smaller factor can fail where a larger one fits. How the solver finds the
-factor is its own: the model states no search controls.
+factor is its own: the model states the grid, leaving the search algorithm to the solver.
 
 **Maximum flow between groups.** An end groups its leaves by one readable field, as in part 9: a leaf of a grouped
 end without the field is refused (write a `match` to leave it out). An ungrouped end is one group without a label.
@@ -2172,7 +2183,7 @@ where two keys name one demand. A value equal to its bound meets it. Every bound
 question's demands.
 
 **The verdict.** A question with a bound is `held` when every case it judges meets every bound, and `violated` when
-one breaks one. For each plan state the question judges the state's base without failures, regardless of its chance
+one breaks one. For each plan state the question judges the starting case, regardless of its chance
 or draw count. It also judges each failure case with positive chance in an exact study or positive occurrences in a
 drawn study. `violating` lists every break, in the order of the
 states, the studies and their cases: the state, the study and the case; the bound; the demands or the direction it
@@ -2180,9 +2191,8 @@ was read on; the value and the limit. For `max_utilization` the direction is the
 in typed model-address order among equals. Within a case the rows list `max_loss` breaks in typed demand-key order,
 then `max_utilization`, then `max_delay` breaks in typed demand-key order. A scalar bound uses the question's
 full demand selection. The list is the witness of the verdict, and what a run keeps (part 11) never removes
-it. A bound reads the successful placement of each eligible case. A question without a bound has no verdict and an empty list. A case NetGraph could not forward has no losses to
-compare: the question is refused, naming the state, the study and the case (`engine-refused`). A bound reads every
-case of its question that counts under these rules. To bound the base and its failures differently, ask two questions.
+it. A bound reads the successful placement of each eligible case. A question without a bound has no verdict and an empty list. If NetGraph cannot forward a case that a bound must judge, `attach` raises `BoundRefused`
+with the state, study and case (`engine-refused`). To bound the base and its failures differently, ask two questions.
 
 ### Delay bound
 
@@ -2193,8 +2203,8 @@ question's demands. A map gives one group per key, in typed address order, indep
 Keys may name overlapping groups, but
 each key must name at least one of the question's demands (`selection-finds-nothing`). One percentile applies
 to every group. If omitted it is 100. Writing it without `max_delay` is refused (`presence`).
-An empty `max_delay` map states no bound, just like an empty `max_loss` map. If it has an otherwise valid
-`delay_percentile`, the percentile has no group to apply to.
+Outside a [maintenance gate](#maintenance-in-time), an empty `max_delay` or `max_loss` map states
+no bound. With an empty `max_delay` map, an otherwise valid `delay_percentile` has no group to apply to.
 
 Count the offered volume after excused traffic has been taken out. Count as within only the volume delivered
 over paths at or below the time limit. If 94 of 100 offered units arrive in time and six are lost, the bound at
@@ -2362,7 +2372,7 @@ For the same model expressed in metres, write the span as 12,000 and its price p
 ## 15. Recorded forwarding tables
 
 Record a forwarding from a controller, a router dump or a simulator in `results`. A placement that names the
-table walks its installed next hops without computing routes. The model digest binds the table to the network
+table walks its installed next hops without computing routes. The view digest binds the table to the network and domains
 on which it was recorded. Compare forwardings by their bound rows, regardless of record or row order.
 
 | Field | What to write |
@@ -2556,13 +2566,15 @@ first ([results and outcomes](results.md)).
 ## 16. Units
 
 `units` states the model's units once, for the whole model. A library states none.
+Each field can read a named value from `vars`, as in `units: {length: $distance-unit}`.
+Reading or building the model reports `unbound-variable` at a reference with no definition.
 
 | `units` field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
 | `rate` | `kb/s`, `Mb/s`, `Gb/s` or `Tb/s` | `Gb/s` | every rate, capacity and `max_loss` is in it |
 | `length` | `m` or `km` | `km` | every length is in it: an element's `length`, a condition's threshold, and the denominator of `capex_per_length` and `delay_per_length` |
 | `time` | `s` or `ms` | `s` | every time in a model or its time answer, including propagation delay and the numerator of `delay_per_length` |
-| `resolution` | `auto`, or a power of two from 2^-32 to 2^32 | `auto` | NetGraph's quantum `q`. Available capacity rounds down to whole units of `q`. A positive capacity below one unit refuses the question, including after a partial circuit cut (0.9 at `q = 1`, for example). Amounts that must fit round up. A demand's offer is its rate times its scale (1 when no scale is stated), rounded up to whole units of `q`. |
+| `resolution` | `auto`, or a power of two from 2^-32 to 2^32 | `auto` | NetGraph's quantum `q`. Available capacity rounds down to whole units of `q`. A positive capacity below one unit refuses the question, including after a partial circuit cut (0.9 at `q = 1`, for example). Amounts that must fit round up. Multiply the rate by the effective demand scale and any question factor, then round up once to whole units of `q`. |
 | `precision` | number above 0 and at most 0.5 | 0.001 | the precision NetGraph chooses `q` from at `auto` |
 
 Choose a finer fixed resolution if a question is refused because a capacity is below one unit.
@@ -2624,9 +2636,8 @@ Leave `resolution` at `auto` to judge closer to the stated capacity.
 
 ## 17. Refusals
 
-A model that the rules do not decide is refused with an explicit error: nothing takes a default, a first statement or
-a guess. Each refusal has a rule word, a message that says what to write, and the places it rests on. These are the
-words a model can meet when it is read or asked:
+A refusal has a rule, a message and any known source locations. The table covers common refusals when
+reading a model or asking a question.
 
 | Word | What it refuses | What to write |
 | --- | --- | --- |
@@ -2638,7 +2649,7 @@ words a model can meet when it is read or asked:
 | `presence` | a required field left out: a forwarding link's `capacity`, a demand's `rate`, a `required` gap, a question's `demands` | the field |
 | `range` | a number or list out of its range | a value in range |
 | `name-does-not-resolve` | an address one of whose steps names nothing declared | the right name; `/` to read from the root |
-| `selection-finds-nothing` | a selection that selects nothing | a selection that names something, or `any: all` on a failure set |
+| `selection-finds-nothing` | a selection that selects nothing | a selection with at least one match, even for `any: all` |
 | `names-two`, `wrong-kind` | two elements, or one of another kind, where one is due | one element of the right kind |
 | `names-holder` | a holder at a forwarding link's, a demand's or a question's end | one of the leaves the message lists |
 | `link-has-no-pair` | a link record whose ends make no pair of different nodes | two different nodes, both leaves for a forwarding link |
@@ -2709,7 +2720,7 @@ question's `quiet_time`. With the default 0, any such stretch of positive length
 at 40 s is followed by covered time to a horizon of 50 s converges at 40 s under `quiet_time: 10` and does not
 converge under `quiet_time: 11`. The module binds the question
 and its causes for NetLab-Sim and reads recorded [time tables](results.md#time-answers). The simulator
-executes the request through its adapter. It can hand back typed time tables through the ordinary
+can return typed time tables through the
 `Result(request.token, q, (TimeStudy(runs, records=captures),))` and `attach(model, request, result)` calls.
 Time questions refuse demands with an exclusion (`release-1`).
 Supply one `TimeStudy` per request study and one `TimeRunResult` per expected run, identified by its context.
@@ -2723,7 +2734,7 @@ timers and offsets use the written decimal rule above.
 ### Time facts
 
 All times are finite numbers in `units.time`. Timers may be zero. The horizon and each task's duration must
-be positive. These facts can be written on their elements or set by rules.
+be positive. The timer and process fields below can be written on their elements or set by rules.
 
 | Field | Where | When it starts or what absence means |
 | --- | --- | --- |
@@ -2739,7 +2750,7 @@ restarting its timer. Local repair removes an installed member at the router's o
 is invisible to routing. If it ends before its mitigation timer expires, it is not drained. Mitigation
 releases only its own drain. A hard maintenance drain withdraws its sending directions at once.
 
-### Faults and drawings
+### Faults and random draws
 
 `failures` applies each initial case at zero and holds it through the horizon. Each named set or policy is a
 separate study. An `outages` row names one failure set under `failures`, with `start` and optionally `end`
@@ -2765,8 +2776,16 @@ positive for time to failure and nonnegative for time to repair.
 
 Give `shape` or `sigma` only with its distribution. Constant durations and zero-duration repairs consume no
 random draw. Each other duration consumes one uniform draw. A zero-duration repair produces an empty fault
-interval, leaving the network unchanged. Only starts before the horizon are kept, but the last repair may
-lie past it.
+interval, leaving the network unchanged.
+
+A process with a positive constant duration adds each constant as the exact authored number and each sampled
+duration as the exact value of its binary64 draw. Other processes accumulate their times in binary64. For
+each required step, the process adds the binary64 projections of the current time and duration. The sum must
+be finite, and a positive duration must advance the projected time. An exact endpoint must also convert to a
+finite binary64 value.
+
+Faults start strictly before the horizon. A repair that reaches or passes the horizon keeps its full duration
+and ends the process for that run.
 
 With processes, write `seed` and `iterations` together. The module uses a separate stream per occurrence and
 typed concrete element. Adding another selected element cannot change an existing element's draws. Repeated
@@ -2780,7 +2799,11 @@ Fixed outages and the plan apply in every run.
 Each task of a plan used in time needs a `duration`. A question that names a list of plans executes them together
 starting at zero, constrained by the plans' `limits`, `windows` and `gate`. A window is `{start, end}` with
 `0 <= start < end`. The whole task must fit. When no windows are stated a task may start any time before the
-horizon. A gate names a question group whose members all have a static bound. The gate sees the candidate drain
+horizon. A gate names a group of static placement questions. Give each member an effective bound.
+Each `max_loss` or `max_delay` map in a gate question needs at least one limit. Reading or building the model
+rejects an empty map at that field (`invalid-question`), even if no time question uses the plan.
+A limit of zero is valid, for example `max_loss: {gold: 0}`.
+The gate sees the candidate drain
 together with all already active causes. If a running task's policy breaks, the task finishes, but no new task
 starts while it is broken.
 
@@ -2843,7 +2866,7 @@ print([(fault.start, fault.end) for fault in run.process_faults(request.model, r
 ```
 
 ```text
-[(100.0, 110.0), (210.0, 220.0)]
+[(100, 110), (210, 220)]
 ```
 
 The next start at 320 s lies outside the horizon.

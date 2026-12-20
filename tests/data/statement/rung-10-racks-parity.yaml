@@ -1,4 +1,4 @@
-# STATEMENT: ladder-3/rung-10/racks-parity.yaml in a counting form taken (22:20): `every 2nd from $p` is gone; no `variant`.
+# Pair odd racks with odd spines and even racks with even spines.
 blueprints:
   hall:
     links:

@@ -3,13 +3,11 @@
 A YAML block on a page is a file: its first line is a comment naming it (``# fabric.yaml``),
 and it is written into a fresh directory with the page's other files. A Python block runs
 on its own in that directory. The ``text`` block right after it is its exact output; a
-Python block with no ``text`` block after it prints nothing. Every file is read by some
-Python block of its page, so a model that stops reading fails here.
+Python block with no ``text`` block after it prints nothing. Each file name must appear in a
+Python block on the same page.
 
-This suite checks the JSON syntax of the README's ``ngraph run`` excerpt. The
-end-to-end check belongs with ``test_three_node`` in NetGraph's
-``tests/frontend/test_documented_models.py``. A block that imports NetGraph runs
-where NetGraph is installed.
+The parallel-link example also compares the NetGraph CLI's JSON output with the displayed fields.
+Examples that use NetGraph run where it is installed.
 """
 
 from __future__ import annotations
@@ -18,13 +16,18 @@ import contextlib
 import io
 import json
 import re
+import shlex
+import shutil
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = ("README.md", "docs/language.md", "docs/results.md")
+PARALLEL_LINKS = "docs/parallel-links.md"
+PAGES = ("README.md", "docs/language.md", "docs/results.md", PARALLEL_LINKS)
 _FENCE = re.compile(r"^```([a-z]*)\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 _FILE = re.compile(r"# ([\w.-]+\.yaml)\n")
 
@@ -110,3 +113,21 @@ def test_example_prints_what_the_page_says(
     if "ngraph" in example.code.text:
         pytest.importorskip("ngraph.frontend")
     assert _run(example.code, page) == example.output
+
+
+def test_parallel_links_cli_matches_json_excerpt(tmp_path: Path) -> None:
+    blocks = _blocks(PARALLEL_LINKS)
+    (command,) = (block.text for block in blocks if block.language == "sh")
+    (excerpt,) = (block.text for block in blocks if block.language == "json")
+    name, *args = shlex.split(command)
+    cli = shutil.which(name, path=str(Path(sys.executable).parent))
+    if cli is None:
+        pytest.skip(f"{name} is unavailable in this Python environment")
+    for filename, text in _files(PARALLEL_LINKS).items():
+        (tmp_path / filename).write_text(text, encoding="utf-8")
+    completed = subprocess.run(
+        [cli, *args], cwd=tmp_path, check=True, stdout=subprocess.PIPE, text=True, timeout=8
+    )
+    answer = json.loads(completed.stdout)["answers"][0]
+    demands = answer["result"]["studies"][0]["cases"][0]["demands"]
+    assert {"q": answer["q"], "demands": demands} == json.loads(excerpt)

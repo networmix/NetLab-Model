@@ -150,7 +150,7 @@ def matching_addresses(wanted: Addresses, present: Addresses) -> Ints:
             for _, width, counted, space in reversed(pool.patterns[pattern_id]):
                 if not counted:
                     continue
-                local, index = divmod(local, width)  # pyright: ignore[reportUnknownVariableType]
+                local, index = np.divmod(local, width)
                 if space is None:
                     part -= 1
                     data[rows, part] = index + 1

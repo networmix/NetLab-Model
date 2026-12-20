@@ -1,4 +1,4 @@
-# STATEMENT: a class stated in two files (section 6): this file writes its demands (invented).
+# Members of the demand set whose priority is in s-composed-a.yaml.
 network:
   nodes: {X: {}, Y: {}}
 demands:

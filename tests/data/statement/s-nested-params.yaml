@@ -1,4 +1,4 @@
-# STATEMENT: a nested blueprint's parameter, said by the nested instance's own `params` (sentence 4; invented).
+# The nested instance supplies its own blueprint parameter.
 blueprints:
   pod:
     params: {leaf.count: 4}

@@ -1,6 +1,6 @@
-# STATEMENT: a case is the set of nodes and links down after the consequences (section 6; invented): two picks that
-# take down the same link are one case; two that leave equal capacity on different links are two; a link in circuits
-# has its circuits down in it.
+# A static case is identified by its failure consequences.
+# Cuts on different wires remain distinct even if they leave the same capacity.
+# Partial circuit cuts retain the failed carrier and count.
 network:
   nodes: {X: {location: A}, Y: {location: B}}
   links:

@@ -1,6 +1,6 @@
-# STATEMENT: a rule's tag and a wire's pair (section 6, the view and the pair; invented): u, v and w; trunk takes the
-# links tagged `layer: trunk`, vw so far; red names u, blue names v; uv, unowned, is red's at u and blue's at v. The run
-# adds one rule tagging uv.
+# The trunk domain selects wires with the trunk tag.
+# Red names u and blue names v.
+# Tagging uv changes the domain that owns the wire.
 units: {resolution: 1}
 network:
   nodes: {u: {}, v: {}, w: {}}

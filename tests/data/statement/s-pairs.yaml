@@ -1,5 +1,5 @@
-# STATEMENT: `among` gone into `ends: [X, X]` (decided 2026-11-17 22:53): one link for each unordered pair of two
-# different leaves, once in a record; `count` for parallel copies.
+# Identical family selections make each unordered pair of distinct nodes once.
+# A count gives parallel copies.
 network:
   nodes:
     site:

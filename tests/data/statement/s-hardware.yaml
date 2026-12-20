@@ -1,5 +1,5 @@
-# STATEMENT: a link's `hardware`, the one explicit place for an end's optic (section 7): one value where both ends carry
-# the same, a map by end where they differ; a node's `default_optic` where the link leaves an end unsaid (invented).
+# A link can give both ends one optic specification or name each end separately.
+# An unspecified end can use the platform's default optic.
 components:
   Box:  {capex: 1000, power: 100, power_max: 150}
   O25:  {capex: 100, power: 6, power_max: 8}

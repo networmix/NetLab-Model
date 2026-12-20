@@ -1,5 +1,5 @@
-# NOT THE STATEMENT: the coordinator's question (messages/20261117-160512, 5), run small on an invented network. DC2's
-# devices are doors to an inside not written (`combine`); DC1's pods are where the traffic is.
+# The DC1 pods are traffic endpoints.
+# The DC2 gateways share traffic to an unspecified interior.
 network:
   nodes:
     DC1:  {nodes: {pod: {count: 4}}}

@@ -1,5 +1,5 @@
-# STATEMENT: a `max_flow` question naming a forwarding model (section 6): two equal-cost exits of capacity 1 and 3
-# (invented); NetGraph's own MaxFlow gives each answer.
+# Two equal-cost paths have capacities 1 and 3.
+# Maximum flow can use both paths.
 network:
   nodes: {S: {}, A: {}, B: {}, T: {}}
   links:

@@ -122,6 +122,12 @@ def _variable_name(text: str) -> bool:
     return text.startswith("$") and valid_name(text[1:])
 
 
+def unbound_unit_refusal(value: object, place: Place) -> Refusal | None:
+    if isinstance(value, str) and _variable_name(value):
+        return Refusal("unbound-variable", f"unbound variable {value}. Define it in `vars`", (place,))
+    return None
+
+
 def _pattern_variables(address: AddressParts) -> Iterator[tuple[str, str]]:
     for step, index in address[1]:
         if _variable_name(step):
@@ -199,18 +205,20 @@ def report_named_read(issue: Refusal, reads: Iterable[NamedRead], *, record: Pla
             return record.key_path
         return _record_path(path) or None
 
+    # An empty selection reported at a list item already has an operand scope.
+    record_scopes = {
+        (source, owner(source, path))
+        for source, path in places
+        if spans_fields
+        and not (issue.rule == "selection-finds-nothing" and path and isinstance(path[-1], Index))
+    }
     matches: list[NamedRead] = []
     for read in reads:
         site = read[0]
         path = site.key_path
-        record_path = owner(site.source, path) if spans_fields else None
-        if any(
-            site.source == source
-            and (
-                path[: len(other)] == other
-                or other[: len(path)] == path
-                or (record_path is not None and record_path == owner(source, other))
-            )
+        record_path = owner(site.source, path) if record_scopes else None
+        if (record_path is not None and (site.source, record_path) in record_scopes) or any(
+            site.source == source and (path[: len(other)] == other or other[: len(path)] == path)
             for source, other in places
         ):
             matches.append(read)
@@ -1638,11 +1646,8 @@ def _typed_value(
         targets = names(cast(object, target)) if isinstance(target, list) else (cast(str, target),)
         targets = tuple(name.split(".")[-1] for name in targets)
         options: Cells | None = None
-        if not isinstance(value.value, str):
+        if isinstance(value.value, (dict, tuple)):
             options = mapping(spec.get("options", selection_options()))
-        if isinstance(value.value, dict):
-            selectors = set(targets)
-            assert options is not None
             selector = mapping(spec.get("selector", {}))
             if selector.get("read_as") == "refused":
                 stem = key.rsplit(".", 1)[-1]
@@ -1653,6 +1658,9 @@ def _typed_value(
                     value.place,
                     missing_rule=detail,
                 )
+        if isinstance(value.value, dict):
+            selectors = set(targets)
+            assert options is not None
             problems: list[Refusal] = []
             if "links" in selectors and full_link_reference(value):
                 return _reference(value, label, root=spec.get("scope") == "root", target="links")

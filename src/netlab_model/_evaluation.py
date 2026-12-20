@@ -1020,6 +1020,9 @@ class Evaluation:
         self.refusals.extend(self.preview)
         return self._with_domain_contributions(self.state)
 
+    def segment_assignments(self) -> Iterable[Entry]:
+        return (edit.statement for edit in self.edits.get("physical", ()) if edit.path == "segments")
+
     def _with_domain_contributions(self, state: Assembly) -> Assembly:
         state.domain_membership = self._domain_membership(state)
         return state

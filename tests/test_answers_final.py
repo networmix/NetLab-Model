@@ -1,4 +1,4 @@
-"""Public witnesses for the four final answers-document corrections."""
+"""Check wire identities, pair buffers and optional outputs in answers documents."""
 
 from dataclasses import replace
 from fractions import Fraction

@@ -1,5 +1,5 @@
-# STATEMENT: one named value read as a link's ends and a domain's nodes
-# (invented).
+# The pair variable supplies the link endpoints.
+# The same variable selects the two members of domain d.
 vars:
   pair: [A, B]
 network:

@@ -1,8 +1,8 @@
 
 
-# them (crossing/table-D.yaml, its map gone). Keys only at routers their domains have; `receive` at the target. It
-# carries the three demands under the cut: a row on a `spine-plane` wire sends from dc2 at the spine and the lookup
-# goes on in plane[k] at the plane's device (section 6, the pair). Round 17's table: t-rung9-one-dc2.yaml.
+# Forwarding with the dc2-dc3 link down.
+# Each spine-plane hop leaves the spine in dc2.
+# The receiving device looks up the next hop in its plane domain.
 results:
   tables-b:
     model:

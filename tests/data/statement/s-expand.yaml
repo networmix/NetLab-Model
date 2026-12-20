@@ -1,5 +1,5 @@
 
-# addressed by their values; `$d` in a condition (section 4); a demand family (invented).
+# Expansion values identify each family member.
 network:
   nodes:
     city: {expand: {vars: [{c: [n1, n2, m1, m2]}]}}

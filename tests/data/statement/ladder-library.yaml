@@ -1,5 +1,5 @@
 
-# sections a library defines besides its own `vars`.
+# Blueprints and components for ladder.yaml.
 blueprints:
   building:
     nodes:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import cast, overload
 
@@ -60,13 +60,17 @@ class _StringSequence(Sequence[str]):
     def __getitem__(self, index: slice) -> Sequence[str]: ...
 
     def __getitem__(self, index: int | slice) -> str | Sequence[str]:
+        size = len(self)
         if isinstance(index, slice):
-            return tuple(self._string(i) for i in range(*index.indices(len(self))))
-        if not -len(self) <= index < len(self):
+            return self._render_rows(range(*index.indices(size)))
+        if not -size <= index < size:
             raise IndexError(index)
-        return self._string(index)
+        return self._renderer()(index)
 
-    def _string(self, index: int) -> str:
+    def _render_rows(self, rows: Iterable[int]) -> tuple[str, ...]:
+        return tuple(map(self._renderer(), rows))
+
+    def _renderer(self) -> Callable[[int], str]:
         raise NotImplementedError
 
 
@@ -81,8 +85,13 @@ class Addresses(_StringSequence):
     def __len__(self) -> int:
         return len(self.codes)
 
-    def _string(self, index: int) -> str:
-        return render(self.patterns[int(self.codes[index])], int(self.local[index]))
+    def _renderer(self) -> Callable[[int], str]:
+        patterns, codes, local = self.patterns, self.codes, self.local
+
+        def address(row: int) -> str:
+            return render(patterns[int(codes[row])], int(local[row]))
+
+        return address
 
     def match(
         self, parts: tuple[tuple[str, StepIndex], ...], query: Entry, *, label: str = "address"
@@ -210,8 +219,13 @@ class LinkAddresses(_StringSequence):
     def __len__(self) -> int:
         return len(self.codes)
 
-    def _string(self, index: int) -> str:
-        return self.members[int(self.codes[index])]
+    def _renderer(self) -> Callable[[int], str]:
+        members, codes = self.members, self.codes
+
+        def address(row: int) -> str:
+            return members[int(codes[row])]
+
+        return address
 
 
 @dataclass(frozen=True, slots=True, eq=False)

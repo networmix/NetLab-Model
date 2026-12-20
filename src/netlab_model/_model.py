@@ -407,8 +407,10 @@ class Model:
         entries: list[Entry] = []
         sources: list[_Source] = []
         for source in self._sources:
+            entry = _source_entry(source, issues)
             if source.name == place.source:
-                if (blocked := _unreached(_source_entry(source, issues), path)) is not None:
+                if (blocked := _unreached(entry, path)) is not None:
+                    del entry
                     raise refuse(
                         "invalid-question",
                         f"with_seed: question {question!r} is written through {blocked.value!r}; "
@@ -416,9 +418,12 @@ class Model:
                         blocked.place,
                         elements=(question,),
                     )
+                path = cast(tuple[str | int, ...], path)
+                entry = _replaced(entry, path, value, issues)
                 overrides = {**dict(source.overrides), path: marshal.dumps(value)}
                 source = replace(source, overrides=tuple(overrides.items()))
-            entries.append(_source_entry(source, issues))
+            entries.append(entry)
+            del entry
             sources.append(source)
         if issues:
             raise Refused(issues)
@@ -566,8 +571,8 @@ def _assemble(
         if refusals:
             raise Refused(ordered_refusals(refusals, names))
         dynamic |= composition.grouped_shapes
-    if dynamic:
-        evaluation = Evaluation(planned, places, names, composition)
+    evaluation = Evaluation(planned, places, names, composition) if dynamic else None
+    if evaluation is not None:
         state = evaluation.execute()
     else:
         state = assemble_tables(fields(planned, "document"), places, refusals)
@@ -585,7 +590,7 @@ def _assemble(
         state.read_metric(refusals)
         state.resolve_delay_keys(refusals)
     if not refusals:
-        state.finish(refusals)
+        state.finish(refusals, () if evaluation is None else evaluation.segment_assignments())
     if not refusals:
         state.contain_domains(refusals)
     labels: DemandLabels = ({}, {})

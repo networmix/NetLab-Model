@@ -1,12 +1,14 @@
 """Check the shapes and row references of an assembled stored model."""
 
 from collections.abc import Callable, Mapping
+from dataclasses import fields
 from typing import Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
 
 from ._columns import (
+    Absent,
     Column,
     Coordinates,
     Effective,
@@ -21,7 +23,10 @@ from ._columns import (
     State,
     ValueColumn,
 )
-from ._model import Model
+from ._grammar import unbound_unit_refusal
+from ._model import Model, Stated, Units
+from ._records import RecordValue
+from ._statements import first_empty_demand_selection
 from ._tables import Table
 
 _Array = NDArray[Any]
@@ -259,3 +264,23 @@ def check_structure(model: Model, records: list[object], place_at: _At) -> None:
                 _rows(getattr(record, field), rows)
             at("source")
             _indices(record.source, len(record.sources))
+        elif isinstance(record, Units):
+            for field in fields(record):
+                unit: Stated[RecordValue] | Absent = getattr(record, field.name)
+                if isinstance(unit, Stated) and (issue := unbound_unit_refusal(unit.value, unit.place)):
+                    at(field.name)
+                    raise InvalidStoredForm(f"units.{field.name}: {issue.message}")
+
+    questions = model.questions
+    demands = questions.get_relation("demands")
+    if demands is not None:
+        offsets = demands.offsets
+        row = first_empty_demand_selection(offsets[:-1] < offsets[1:], demands.state == State.STATED)
+        if row is not None:
+            index = next(index for index, record in enumerate(records) if record is demands)
+            place_at(index, "offsets")
+            detail = f"question {questions.addresses[row]!r} demands finds nothing"
+            code = int(demands.places[row])
+            if code >= 0 and (marks := demands.pool[code]):
+                detail += f" (selection at {model.place(marks[0])})"
+            raise InvalidStoredForm(detail)

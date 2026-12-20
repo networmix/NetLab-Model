@@ -460,7 +460,10 @@ def _load_array(blob: bytes, entry: _JsonObject) -> _Array:
     dtype = _string(entry["dtype"])
     shape = tuple(_integer(axis) for axis in _list(entry["shape"]))
     with BytesIO(blob) as stream:
-        array = np.lib.format.read_array(stream, allow_pickle=False)  # pyright: ignore[reportUnknownMemberType]
+        array = cast(
+            NDArray[np.generic],
+            np.lib.format.read_array(stream, allow_pickle=False),  # pyright: ignore[reportUnknownMemberType]
+        )
         if stream.tell() != len(blob):
             raise InvalidStoredForm("array member has bytes beyond its NumPy array")
     if array.dtype.str != dtype or array.shape != shape:

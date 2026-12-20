@@ -1,6 +1,6 @@
-# STATEMENT: statement/s-depth.yaml's paths a and b written as one counted family (invented): what differs, each
-# member's routes' fibre, is in the member's own record; the rails' records stand once in the family's record and
-# name their route from the holder, a root thing with `/`, so no record binds the member's number.
+# The counted family shares its rail declarations.
+# Each member names the fibre for its own route.
+# The rails reference that route relative to their holder.
 physical:
   path:
     attrs.kind: path

@@ -1,4 +1,4 @@
-# STATEMENT: the exact reading of a failure set and a policy (section 6), its smallest cases (FAILURES.md 6; invented).
+# Failure sets and weighted modes include invalid picks with the undeclared field choice.
 network:
   nodes: {P: {}, Q: {}}
   links:

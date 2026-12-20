@@ -1,3 +1,3 @@
-# STATEMENT: the overlay of s-overlay.yaml, from another file: north's members' rails over their own feed (invented).
+# Give the northern members from s-overlay.yaml their own feed.
 physical:
   'long[north][*]': {physical: {rail: {segments: ['/feed[$h]']}}}

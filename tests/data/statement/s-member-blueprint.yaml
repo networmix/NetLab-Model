@@ -1,5 +1,5 @@
-# STATEMENT: a keyed member's own `blueprint` (sentence 4; invented): path[1] of one rail, path[2] of two; twin's member
-# 2 restating the family's blueprint, once.
+# The two members use different rail counts.
+# One member repeats its family's blueprint.
 blueprints:
   one: {physical: {rail: {count: 1}}}
   two: {physical: {rail: {count: 2}}}

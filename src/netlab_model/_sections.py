@@ -195,6 +195,13 @@ def projected_fields(kind: str, names: Iterable[str]) -> list[str]:
     return sorted(projected)
 
 
+def _segment_value_key(value: RecordValue) -> object:
+    # Packed names and the equivalent ordinary sequence share a pool slot.
+    if isinstance(value, (list, tuple)) and all(type(part) is str for part in value):
+        return tuple(value)
+    return model_value_key(value)
+
+
 def generic_tables(
     sections: Mapping[str, Entry],
     blueprints: Mapping[str, Entry],
@@ -240,11 +247,14 @@ def generic_tables(
             if position.get("type") in {"integer", "number"}:
                 cols[name] = fill.numeric(name, sizes, layout.order)
             else:
+                identity = value_key if kind == "results" else model_value_key
+                if kind == "physical" and name == "segments":
+                    identity = _segment_value_key
                 cols[name] = fill.value(
                     name,
                     sizes,
                     layout.order,
-                    identity=value_key if kind == "results" else model_value_key,
+                    identity=identity,
                     keep_entries=position.get("con") == "Map"
                     or position.get("distinct") is True
                     or position.get("use") == "Studies"
@@ -271,11 +281,6 @@ def generic_tables(
                 refusals.extend(replace(issue, elements=(address,)) for issue in issues)
         tables[kind] = fill.freeze(layout, cols)
     return fills, layouts, tables
-
-
-def _distinct_entries(entry: Entry) -> tuple[Entry, ...]:
-    body = entry.value
-    return body if isinstance(body, tuple) else (entry,)
 
 
 def _reference_block(
@@ -420,9 +425,13 @@ def _reference_block(
         if not selected:
             return EMPTY
         picked = merge_context_rows(selected, contexts)
-        if picked.shape[0] == 1:
+        if picked.shape[1] > 1:
+            picked = union_blocks((picked,), len(picked))
+        elif len(picked) == 1:
             return picked[0]
-        return picked if bound or local_rows is not None else picked.repeat(writer.width, axis=0)
+        if picked.ndim == 1 or bound or local_rows is not None:
+            return picked
+        return picked.repeat(writer.width, axis=0)
 
     def lookup(clause: Entry) -> Ints:
         if clause.address is None:
@@ -516,30 +525,26 @@ def segments(
                 (fill.roots[key].start for key in statement.names), np.int64, len(statement.names)
             )
             return layout.rank[positions]
-        entries = _distinct_entries(statement)
-        for item in entries:
-            if isinstance(item.value, (dict, tuple)):
-                missing = "a selection as a segments entry"
-                raise refuse(
-                    "missing-rule",
-                    f"{missing}: name each entry by its address",
-                    item.place,
-                    missing_rule=missing,
-                )
+        assert isinstance(statement.value, tuple)
+        if not statement.value:
+            raise refuse("selection-finds-nothing", "segments names no physical element", statement.place)
+        receiver = require_receiver(kind, "segments")
         members = [
-            _reference_block(group, require_receiver(kind, "segments"), item, tables, fills, layouts)
-            for item in entries
+            one_reference(
+                physical,
+                _reference_block(group, receiver, item, tables, fills, layouts),
+                item,
+                "a segment",
+                "carrier",
+            )
+            for item in statement.value
         ]
         if any(item.ndim == 2 for item in members):
-            rows = np.concatenate(  # pyright: ignore[reportUnknownMemberType]
-                [np.broadcast_to(item, (group.size, item.shape[-1])) for item in members],  # pyright: ignore[reportUnknownMemberType]
+            return np.concatenate(  # pyright: ignore[reportUnknownMemberType]
+                [np.broadcast_to(item, (group.size, 1)) for item in members],  # pyright: ignore[reportUnknownMemberType]
                 axis=1,
             )
-        else:
-            rows = concat(members)
-        if rows.size == 0:
-            raise refuse("selection-finds-nothing", "segments names no physical element", statement.place)
-        return rows
+        return concat(members)
 
     candidates = (
         previous.pending
@@ -588,9 +593,11 @@ def segments(
 def segments_column(relation: Relation, physical: Table) -> ValueColumn:
     marks = cast(list[int], relation.places.tolist())
     addresses = physical.addresses
+    assert isinstance(addresses, Addresses)
+    render_rows = addresses._render_rows  # pyright: ignore[reportPrivateUsage]
     return value_column(
         (
-            tuple(addresses[i] for i in relation.targets_at(row).tolist()) if code >= 0 else None
+            render_rows(relation.targets_at(row).tolist()) if code >= 0 else None
             for row, code in enumerate(marks)
         ),
         [relation.pool[code][0] if code >= 0 else -1 for code in marks],
@@ -598,11 +605,11 @@ def segments_column(relation: Relation, physical: Table) -> ValueColumn:
     )
 
 
-def _one_reference(
+def one_reference(
     table: Table, rows: Ints, entry: Entry, label: str, noun: str = "place", advice: str = ""
-) -> None:
+) -> Ints:
     if rows.ndim == 1 and len(rows) == 1 and rows[0] >= 0:
-        return
+        return rows
     view = rows.reshape(1, -1) if rows.ndim == 1 else rows
     sizes = (view >= 0).sum(axis=1)
     if len(plural := (sizes > 1).nonzero()[0]):
@@ -613,6 +620,7 @@ def _one_reference(
         )
     if rows.shape[-1] != 1 or (rows < 0).any():
         raise refuse("selection-finds-nothing", f"{label} must name one {noun}{advice}", entry.place)
+    return rows
 
 
 def component_targets(
@@ -651,7 +659,7 @@ def component_targets(
             and (parents == parents[0]).all()
         )
         if not held_family:
-            _one_reference(
+            one_reference(
                 table,
                 rows,
                 statement,
@@ -900,7 +908,7 @@ def read_equipment(
 
 
 def check_location(table: Table, rows: Ints, entry: Entry) -> None:
-    _one_reference(table, rows, entry, "location")
+    one_reference(table, rows, entry, "location")
 
 
 def locations(
@@ -1271,7 +1279,7 @@ def publish_ends(
             receiver = require_receiver("physical", "ends")
             rows = _reference_block(group, receiver, part, tables, fills, layouts)
             if receiver.cardinality == "one":
-                _one_reference(table, rows, part, "a physical end")
+                one_reference(table, rows, part, "a physical end")
             result.append(rows)
         return tuple(result)
 
@@ -1303,7 +1311,7 @@ def publish_ends(
                             )
                             try:
                                 found = _reference_block(group, receiver, operand, tables, fills, layouts)
-                                _one_reference(table, found, operand, "a physical end")
+                                one_reference(table, found, operand, "a physical end")
                             except Refused as error:
                                 refusals.extend(
                                     relation_refusals(

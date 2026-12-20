@@ -12,6 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._columns import Ints, NumericColumn, PlaceIndex, ReferenceColumn, State, ValueColumn
+from ._grammar import unbound_unit_refusal
 from ._integer_text import model_number
 from ._layout import Layout, RowsFill
 from ._records import (
@@ -71,27 +72,29 @@ _RESOLUTIONS = tuple(Fraction(2) ** exponent for exponent in range(-32, 33))
 
 def unit_refusals(units: Mapping[str, Entry]) -> list[Refusal]:
     refusals: list[Refusal] = []
-    if (resolution := units.get("resolution")) is not None:
-        value = resolution.value
-        if value != "auto" and (
-            not isinstance(value, (int, float)) or isinstance(value, bool) or value not in _RESOLUTIONS
+    for key, entry in units.items():
+        value = entry.value
+        if issue := unbound_unit_refusal(value, entry.place):
+            refusals.append(issue)
+        elif (
+            key == "resolution"
+            and value != "auto"
+            and (not isinstance(value, (int, float)) or isinstance(value, bool) or value not in _RESOLUTIONS)
         ):
             refusals.append(
                 Refusal(
                     "range",
                     "write resolution: auto or a power of two from 2^-32 to 2^32",
-                    (resolution.place,),
+                    (entry.place,),
                 )
             )
-    if (precision := units.get("precision")) is not None:
-        value = precision.value
-        if (
+        elif key == "precision" and (
             not isinstance(value, (int, float, Fraction))
             or isinstance(value, bool)
             or not 0 < model_number(value) <= 0.5
         ):
             refusals.append(
-                Refusal("range", "write precision greater than zero and at most 0.5", (precision.place,))
+                Refusal("range", "write precision greater than zero and at most 0.5", (entry.place,))
             )
     return refusals
 
@@ -272,6 +275,16 @@ def bound_rows(demands: Table, selected: Ints, name: str) -> tuple[int, ...]:
     return tuple(matched)
 
 
+def _declared_gates(maintenance: Table) -> dict[str, str]:
+    """Keep the written gate name for diagnostics, even for plans no question runs."""
+    names: dict[str, str] = {}
+    if (gate := maintenance.get_column("gate")) is not None:
+        for row in map(int, (gate.state == State.STATED).nonzero()[0]):
+            name = cast(str, gate.value_at(row))
+            names.setdefault(name.removeprefix("/"), name)
+    return names
+
+
 def question_refusals(
     tables: Mapping[str, Table],
     fills: Mapping[str, RowsFill],
@@ -284,6 +297,7 @@ def question_refusals(
     selected = questions.relation("demands")
     layout = layouts["questions"]
     refusals = _draw_refusals(questions, places)
+    gates = _declared_gates(tables["maintenance"])
     relevant = (
         (questions.column("scale").state == State.STATED)
         | (questions.column("forwarding").state == State.STATED)
@@ -322,6 +336,20 @@ def question_refusals(
                 continue
             column = cast(ValueColumn, questions.column(field))
             at = places.place(int(column.place[row]))
+            if not bounds and gates:
+                group = question.rpartition("/")[0]
+                while group and group not in gates:
+                    group = group.rpartition("/")[0]
+                if group:
+                    name = gates[group]
+                    refusals.append(
+                        Refusal(
+                            "invalid-question",
+                            f"Gate {name!r}: {question!r} has an empty {field} map. Write at least one limit",
+                            (at,),
+                            (name, question),
+                        )
+                    )
             for key in bounds:
                 if not bound_rows(demands, selected.targets_at(row), key):
                     refusals.append(

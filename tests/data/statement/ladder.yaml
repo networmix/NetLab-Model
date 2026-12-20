@@ -1,6 +1,6 @@
 
-# libraries), joined from the 19 parts the examples are cut from (ladder-3 with statement/ in place of its files);
-# its blueprints and components are in its library, statement/ladder-library.yaml.
+# Read this model with ladder-library.yaml.
+# The library supplies blueprints and components.
 vars:
   traffic-classes: [gold, silver, base]
 network:

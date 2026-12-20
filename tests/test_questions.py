@@ -258,7 +258,6 @@ def test_square_mesh_hands_the_matrix_and_outages_to_netgraph(tmp_path: Path) ->
         )
 
 
-@pytest.mark.skip(reason="engine-pending: check raw square_mesh amounts with NetGraph T5")
 def test_square_mesh_fair_amounts_on_n2_n3_outage() -> None:
     frontend = pytest.importorskip("ngraph.frontend")
     run = cast(Callable[[n.Request], n.Result[n.ResultStudy]], frontend.run)
@@ -280,7 +279,7 @@ def test_square_mesh_fair_amounts_on_n2_n3_outage() -> None:
         ]
         for row in study.delivery(case)
     }
-    # AGREED-FAIR-signed §3.4 and §10: N3→N2 wins the whole-unit address tie.
+    # Address order gives N3→N2 the extra unit.
     assert (delivered["N3", "N2"], delivered["N4", "N2"]) == (87_382, 87_381)
 
 
@@ -297,14 +296,13 @@ def test_part_nine_hands_off_labelled_gold_and_bulk(tmp_path: Path) -> None:
         assert request.network.capacity.from_a.decode(range(2)) == [10, 2]
 
 
-@pytest.mark.skip(reason="engine-pending: check Part 9 placement with NetGraph T5")
 def test_part_nine_gold_and_bulk_delivery() -> None:
     frontend = pytest.importorskip("ngraph.frontend")
     run = cast(Callable[[n.Request], n.Result[n.ResultStudy]], frontend.run)
     model = n.build_model(yaml.safe_load(_example("demands.yaml")))
     request = n.ask(model, "fit")
     (study,) = n.attach(model, request, run(request)).studies
-    # AGREED-FAIR-signed §10 and AGREED-AMEND-signed Part 1.9: gold takes 5 + 2, bulk the remaining 5.
+    # Gold takes 5 from s1 and 2 from s2, leaving 5 on s1 for bulk.
     assert study.leaf_value("delivered", 0) == [5, 2, 5]
     assert study.value("delivered", 0) == [7, 5]
 

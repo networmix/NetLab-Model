@@ -1,5 +1,5 @@
-# NOT THE STATEMENT: added to q-fabric.yaml: DC2's inside written as one node, joined to each door by a link as wide as
-# that door's uplink (it limits nothing the door does not); the demands end at it, one leaf, so no `mode`.
+# Connect each DC2 gateway to one internal destination.
+# Each internal link has the same capacity as its gateway's uplink.
 network:
   nodes:
     DC2: {nodes: {fabric: {attrs.role: inside}}}

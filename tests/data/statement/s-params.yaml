@@ -1,5 +1,5 @@
-# STATEMENT: a blueprint's `params` (sentence 4): its default, and an instance's override, before anything is built
-# (invented).
+# A blueprint declares a default parameter.
+# An instance supplies a different value.
 blueprints:
   clos:
     params: {leaf.count: 4}

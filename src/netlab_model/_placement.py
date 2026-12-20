@@ -110,6 +110,7 @@ from ._result_outputs import (
     TunnelFlow,
     TunnelPlan,
     TunnelSource,
+    all_python_ints,
     case_index,
     check_counts,
     check_failure,
@@ -168,7 +169,7 @@ def _count_grid(values: _CountGrid) -> _Counts:
 def _owned_load(counts: _Counts) -> _Counts:
     if counts.dtype == np.dtype(np.int64):
         result = immutable(counts, np.int64)
-    elif counts.dtype == np.dtype(np.object_) and all(type(value) is int for value in counts.flat):
+    elif counts.dtype == np.dtype(np.object_) and all_python_ints(counts.flat):
         result = counts.copy()
         result.setflags(write=False)
     else:
@@ -181,7 +182,7 @@ def _owned_load(counts: _Counts) -> _Counts:
 def _own_leaf_counts(values: _Counts) -> _Counts:
     if values.dtype == np.dtype(np.int64):
         return immutable(values, np.int64)
-    if values.dtype != np.dtype(object) or any(type(value) is not int for value in values.flat):
+    if values.dtype != np.dtype(object) or not all_python_ints(values.flat):
         raise ValueError("leaf counts must use int64 or exact Python integers")
     exact = values.copy()
     exact.setflags(write=False)
@@ -343,7 +344,7 @@ class Request:
 
     @cached_property
     def pairs(self) -> ReplayPairs:
-        """The healthy placement pairs used to replay a forwarding table."""
+        """The healthy pairs of a placement or time question, before failures and drains."""
         if self.type not in {"placement", "loss_over_time"}:
             raise AttributeError("pairs are available on requests for placement or time")
         return prepare_pairs(self)
@@ -879,7 +880,7 @@ class Study:
     def loaded(
         self, case: SupportsIndex, *, basis: LoadBasis = "traffic"
     ) -> list[tuple[int, int, Exact, Exact]]:
-        """Read a replay's directed wire loads, largest first."""
+        """Return nonzero replay loads in descending order, with each direction's pre-failure capacity."""
         _load_basis(basis)
         if self._result.replay is None:
             raise ValueError("ordered directed loads require a table replay")
@@ -1516,7 +1517,7 @@ def ask(
         model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
         offered = (results,) if isinstance(results, Results) else tuple(results or ())
         if not isinstance(name, str):
-            raise refuse("invalid-question", "Use ask(model, name) for a question with a bound")
+            raise refuse("invalid-question", "Pass a question address as text to ask(model, name)")
         row = _question_row(model, name)
         asked = model.questions.addresses[row]
         _check_base(model, row, base)

@@ -8,6 +8,7 @@ from itertools import product
 from typing import cast
 
 import numpy as np
+from numpy.typing import NDArray
 
 from ._columns import Effective, Ints, ReferenceColumn, State, immutable
 from ._field_rules import address_position, condition_path, receiver
@@ -46,6 +47,25 @@ from ._selection import check_condition_references, end_targets, select_entry
 from ._tables import Table
 
 Bound = dict[str, Entry]
+
+
+def first_empty_demand_selection(
+    has_members: NDArray[np.bool_], stated: NDArray[np.bool_] | bool = True
+) -> int | None:
+    empty = stated & ~has_members
+    return int(empty.argmax()) if empty.any() else None
+
+
+def check_question_demand_selection(
+    rows: Ints, statement: Entry, address_at: Callable[[int], str], *, label: str | None = None
+) -> None:
+    missing = first_empty_demand_selection((rows >= 0).any(axis=-1).reshape(-1))
+    if missing is not None:
+        address = address_at(missing)
+        subject = label if label is not None else f"question {address!r} demands"
+        raise refuse(
+            "selection-finds-nothing", f"{subject} finds nothing", statement.place, elements=(address,)
+        )
 
 
 def selector_kind(body: Mapping[str, Entry]) -> str:

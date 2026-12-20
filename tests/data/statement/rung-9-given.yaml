@@ -1,4 +1,4 @@
-# STATEMENT: ladder-3/rung-9/given.yaml; a single-case replay of the table's own case (dc2-dc3 failed), the healthy case
-# having no table; the ingress of each source said beside the table.
+# Replay tables-b in its capture condition.
+# The forwarding map specifies the ingress domains for the sources.
 questions:
   given-tables: {type: placement, demands: base, forwarding: {table: tables-b, domain: {'DC1/bldg/pod': dc1, 'DC2/hall/rack': dc2}}}

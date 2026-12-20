@@ -1,5 +1,5 @@
-# STATEMENT: the exact chance of a weighted pick of 2 of 3 (section 6): the sum over the orders that give the set
-# (invented weights 1, 2, 3).
+# Pick two of three elements with weights 1, 2 and 3.
+# Sum the probabilities of both orders for each pair.
 network:
   nodes: {P: {}, Q: {}}
   links:

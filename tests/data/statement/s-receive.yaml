@@ -1,5 +1,5 @@
-# STATEMENT: delivery at the pair's own target (section 6; invented): rack r inside H, reached through H's edge e;
-# `edge-only` stops at e with a receive for H, `to-rack` carries on to r.
+# Rack r is inside H, behind edge e.
+# Compare a receive action at the edge with forwarding to the rack.
 network:
   nodes:
     s: {}
