@@ -21,6 +21,8 @@ This project follows Keep a Changelog and Semantic Versioning.
   its event times and time-study results, even with the same seed.
 - Report an undefined named value in any model unit at its source when reading or building the model.
   Refuse saved models that still contain an unresolved unit.
+- **Questions** — Refuse demand selections supplied by rules that expand to no demand leaves.
+  Refuse saved models with a stated question demand selection that has no leaves.
 
 ## [0.3.0] - 2026-12-13
 

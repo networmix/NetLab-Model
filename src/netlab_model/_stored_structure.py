@@ -26,6 +26,7 @@ from ._columns import (
 from ._grammar import unbound_unit_refusal
 from ._model import Model, Stated, Units
 from ._records import RecordValue
+from ._statements import first_empty_demand_selection
 from ._tables import Table
 
 _Array = NDArray[Any]
@@ -269,3 +270,17 @@ def check_structure(model: Model, records: list[object], place_at: _At) -> None:
                 if isinstance(unit, Stated) and (issue := unbound_unit_refusal(unit.value, unit.place)):
                     at(field.name)
                     raise InvalidStoredForm(f"units.{field.name}: {issue.message}")
+
+    questions = model.questions
+    demands = questions.get_relation("demands")
+    if demands is not None:
+        offsets = demands.offsets
+        row = first_empty_demand_selection(offsets[:-1] < offsets[1:], demands.state == State.STATED)
+        if row is not None:
+            index = next(index for index, record in enumerate(records) if record is demands)
+            place_at(index, "offsets")
+            detail = f"question {questions.addresses[row]!r} demands finds nothing"
+            code = int(demands.places[row])
+            if code >= 0 and (marks := demands.pool[code]):
+                detail += f" (selection at {model.place(marks[0])})"
+            raise InvalidStoredForm(detail)

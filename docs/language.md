@@ -1959,6 +1959,10 @@ Its written and rule contributions are united after all rules. The restriction a
 including the native healthy reading. Excluding any leaf of an actual pair is refused at `ask`. Placement and
 maximum scale read the exclusions on the demands they ask.
 
+A stated `demands` selection, in the question or supplied by a rule, must select at least one demand leaf
+after expanding its groups. Otherwise the model refuses it with `selection-finds-nothing`. A selected leaf
+with zero rate or zero scale counts. Loading a saved model also refuses a stated selection with no leaves.
+
 **Question fields** (`questions`). Each type takes the fields its row names; another field is refused.
 
 | Field | Value | Unwritten | Types | Notes |
