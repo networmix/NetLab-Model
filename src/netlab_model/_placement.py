@@ -64,6 +64,7 @@ from ._grammar import address_order
 from ._integer_text import exact_number, model_number
 from ._link_directions import Amount, DirectedLink, LinkColumn
 from ._link_directions import pair as sending_pair
+from ._loads import LoadRoster, LoadSizeLimit, bind_loads, check_roster, check_series_types
 from ._maintenance import BASE, ActionTargets, PlanState, TaskIdentity, plan_states
 from ._model import Model, Results, Stated
 from ._projections import placed_entry
@@ -254,6 +255,14 @@ class RequestNetwork:
         if self.delay_refusals:
             raise Refused(tuple(self.delay_refusals.values()))
         return self.delay
+
+    def bind_loads(self, loads: bool | tuple[str, ...]) -> tuple[LoadRoster, ...] | None:
+        """Resolve a load selection to the directions a time study records, its `TimeStudy.scopes`.
+
+        `False` selects nothing and gives `None`. `True` selects both sides of every wire, and a tuple those
+        of every wire at the listed link addresses, written exactly as the model's link rows give them.
+        """
+        return bind_loads(self._model, self, loads)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -475,6 +484,7 @@ class Result(Generic[_ResultStudyT]):
     studies: tuple[_ResultStudyT, ...]
     native: object = None
     evidence: StaticEvidence | None = dataclass_field(default=None, kw_only=True)
+    load_size_limit: LoadSizeLimit | None = dataclass_field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1006,6 +1016,7 @@ class Answer(Generic[_StudyT]):
     load_basis: Literal["traffic"] = dataclass_field(init=False, default="traffic")
     request: Request | None = dataclass_field(default=None, kw_only=True, repr=False)
     evidence: StaticEvidence | None = dataclass_field(default=None, kw_only=True)
+    load_size_limit: LoadSizeLimit | None = dataclass_field(default=None, kw_only=True)
 
 
 def _load_basis(basis: LoadBasis) -> None:
@@ -2834,7 +2845,17 @@ def check_time_input(
     checked = read_time_study(tuple(run.record() for run in study.runs), study.records, here)
     with answer_field((*here[:2], "q")):
         _request_q(request, q)
-    return checked, bind_time_runs(request, planned, checked.time_runs, here, view, document)
+    with answer_field((*here, "scopes")):
+        check_roster(request.network, study.scopes)
+    for i, run in enumerate(study.runs):
+        with answer_field((*here, "runs", i, "loads")):
+            check_series_types(run.loads)
+    # A row does not write its load series. Return it before the runs take their planned order.
+    runs = tuple(
+        replace(run, loads=supplied.loads)
+        for run, supplied in zip(checked.time_runs, study.runs, strict=True)
+    )
+    return checked, bind_time_runs(request, planned, runs, here, view, document)
 
 
 def _exact_q(q: object, owner: str = "a result") -> Fraction:
@@ -2855,14 +2876,40 @@ def _request_q(request: Request, q: Fraction) -> Fraction:
 def check_time_producers(model: Model, request: Request) -> None:
     """Refuse a time request or planned run that another model produced, before any of its rows is read.
 
-    The request is the model's own, but its time request and runs are separate values that can be swapped.
+    The request is the model's own, but its time request, network and runs are separate values that can be
+    swapped.
     """
     assert request.time is not None
     where = f"question {request.question!r}"
     check_producer(request.time.model, model, f"{where}: the time request")
+    network = model_identity(request.network._model)  # pyright: ignore[reportPrivateUsage]
+    check_producer(network, model, f"{where}: the network")
     for i, study in enumerate(request.studies):
         for k, run in enumerate(study.time_runs):
             check_producer(run.model, model, f"{where}: study {i} ({study.name!r}) run {k}")
+
+
+def bind_size_limit(answer: Answer[TimeStudy]) -> LoadSizeLimit | None:
+    """Give an answer's size limit the coordinates it names, the question's own or one of its runs'."""
+    limit = answer.load_size_limit
+    if limit is None:
+        return None
+    if not isinstance(cast(object, limit), LoadSizeLimit):
+        raise ValueError(f"load_size_limit: expected a LoadSizeLimit, not {type(limit).__name__}")
+    runs = tuple(run for study in answer.studies for run in study.runs)
+    if any(study.scopes is not None for study in answer.studies) or any(
+        run.loads is not None for run in runs
+    ):
+        raise ValueError("a time answer holds either load series or the size limit they exceeded")
+    question: Mapping[str, RecordValue] = {
+        "model": {"digest": answer.view_digest, "document_digest": answer.document_digest},
+        "question": answer.question,
+    }
+    named = value_key(limit.context)
+    for context in (question, *(run.context for run in runs)):
+        if value_key(context) == named:
+            return replace(limit, context=context)
+    raise ValueError("the load size limit names neither this question nor one of its runs")
 
 
 def _attach_time(
@@ -2911,7 +2958,9 @@ def _attach_time(
         if reasons:
             runs = tuple(_unavailable_captures(run, reasons) for run in runs)
             records = MappingProxyType({name: row for name, row in records.items() if name not in reasons})
-        attached.append(TimeStudy(runs, records, bound_records=MappingProxyType(bound_records)))
+        attached.append(
+            TimeStudy(runs, records, bound_records=MappingProxyType(bound_records), scopes=supplied.scopes)
+        )
     answer = Answer(
         request.question,
         rate,
@@ -2923,7 +2972,9 @@ def _attach_time(
         request=request,
         view_digest=view,
         document_digest=document,
+        load_size_limit=result.load_size_limit,
     )
+    answer = replace(answer, load_size_limit=bind_size_limit(answer))
     check_attached_time(model, request, answer, view)
     return answer
 
@@ -2951,6 +3002,8 @@ def attach(
     if result.token is not request.token:
         raise ValueError("result belongs to another request")
     if request.solver != "netlab-sim":
+        if result.load_size_limit is not None:
+            raise ValueError("only a time result carries a load size limit")
         q = _exact_q(result.q)
         # A recorded table's quantum names the case that departs before the units' fixed quantum.
         _check_replay_q(request, q)

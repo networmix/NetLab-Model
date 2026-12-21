@@ -17,6 +17,7 @@ from typing import Any, TypeAlias, cast
 
 from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSearch
 from ._delay_bounds import delay_counts, late_share
+from ._grammar import address_order
 from ._integer_text import decimal_integer
 from ._model import Results, build_results
 from ._records import Index, Place, Refused
@@ -414,6 +415,64 @@ def _case_weight(case: Object, context: Object, run: PathKey, drawn: bool) -> Fr
     return weight
 
 
+def _load_roster(roster: Object, here: PathKey) -> None:
+    """Check that a scope's directions are distinct and in address order."""
+    seen: set[tuple[str, str, str]] = set()
+    previous = None
+    for i, direction in enumerate(roster["directions"]):
+        key = direction["link"], direction["from"], direction["to"]
+        if key in seen:
+            raise _Invalid((*here, "directions", i), "duplicate load direction")
+        seen.add(key)
+        order = tuple(map(address_order, key))
+        if previous is not None and order < previous:
+            raise _Invalid((*here, "directions", i), "load directions must be in address order")
+        previous = order
+
+
+def _exact(value: int | str) -> int | Fraction:
+    # Integers are most of a series, and much cheaper to compare than fractions.
+    return value if isinstance(value, int) else amount(value)
+
+
+def _load_series(
+    series: Object, roster: Object, covered: list[int | str], q: int | Fraction, here: PathKey
+) -> None:
+    """Check one run's series against the study's roster, the run's coverage and the answer's quantum."""
+    if series["scope"] != roster["scope"]:
+        raise _Invalid((*here, "scope"), "load scope differs from the study's")
+    directions: list[Object] = series["directions"]
+    if len(directions) != len(roster["directions"]):
+        raise _Invalid((*here, "directions"), "loads need one entry for each direction of the study's scope")
+    first, last = map(_exact, covered)
+    for i, direction in enumerate(directions):
+        reached, previous = first, None
+        for j, row in enumerate(direction["intervals"]):
+            start, end, value, capacity = map(_exact, row)
+            wrong = None
+            if start != reached or end <= start:
+                wrong = "load intervals must follow one another without a gap, each of positive length"
+            elif value > capacity:
+                wrong = "a load must not exceed its capacity"
+            elif value % q or capacity % q:
+                wrong = "loads and capacities must be multiples of the answer's quantum"
+            elif previous == (value, capacity):
+                wrong = "neighbouring load intervals with equal amounts must be merged"
+            if wrong is not None:
+                raise _Invalid((*here, "directions", i, "intervals", j), wrong)
+            reached, previous = end, (value, capacity)
+        if reached != last:
+            raise _Invalid((*here, "directions", i, "intervals"), "load intervals must cover the run exactly")
+    reached = None
+    for i, (start, end) in enumerate(map(_exact, period) for period in series["loop_intervals"]):
+        if start < first or end <= start or end > last or (reached is not None and start <= reached):
+            raise _Invalid(
+                (*here, "loop_intervals", i),
+                "loop intervals must be ordered, nonempty, merged and inside the run's coverage",
+            )
+        reached = end
+
+
 def _time(
     study: Object,
     answer: Object,
@@ -422,6 +481,12 @@ def _time(
     metadata: dict[str, object],
 ) -> tuple[str, object, object]:
     records: Object = study["records"]
+    scopes: list[Object] | None = study.get("scopes")
+    if metadata.setdefault("scopes", scopes is not None) != (scopes is not None):
+        raise _Invalid((*here, "scopes"), "all studies of a question have load series, or none has")
+    for i, roster in enumerate(scopes or ()):
+        _load_roster(roster, (*here, "scopes", i))
+    quantum = _exact(answer["q"])
     runs: list[Object] = []
     used: set[str] = set()
     context_keys: set[tuple[str, object, object]] = set()
@@ -435,6 +500,10 @@ def _time(
         for field in ("horizon", "quiet_time", "rate_unit", "time_unit", "precision"):
             if metadata.setdefault(field, meta[field]) != meta[field]:
                 raise _Invalid((*at, "run", field), "runs of a question must share their metadata")
+        if ("loads" in row) != (scopes is not None):
+            raise _Invalid((*at, "loads"), "a run has load series exactly when its study has their scopes")
+        for j, (series, roster) in enumerate(zip(row.pop("loads", ()), scopes or (), strict=True)):
+            _load_series(series, roster, meta["covered"], quantum, (*at, "loads", j))
         case: Object = row.pop("case")
         weights.append(_case_weight(case, context, at, "count" in study["runs"][0]["case"]))
         source = _freeze({key: value for key, value in case.items() if key not in ("chance", "count")})
@@ -1007,6 +1076,7 @@ def build_answers(document: Mapping[str, object]) -> Object:
     needed = {"netlab-model"}
     questions: set[str] = set()
     document_digest: str | None = None
+    has_series = False
     for i, answer in enumerate(data["answers"]):
         here: PathKey = ("answers", i)
         if answer["question"] in questions:
@@ -1021,11 +1091,18 @@ def build_answers(document: Mapping[str, object]) -> Object:
         result = answer["result"]
         if solver == "netlab-sim":
             document_digest = _time_answer(answer, digest, here, document_digest)
+            has_series = has_series or any("scopes" in study for study in result["studies"])
         else:
             report = answer["units_report"]
             if "q" in report and amount(report["q"]) != amount(answer["q"]):
                 raise _Invalid((*here, "units_report", "q"), "units report quantum differs from answer")
             _static(answer, result, digest, here)
+    version = "netlab-answers/3" if has_series else "netlab-answers/2"
+    if data["schema"] != version:
+        raise _Invalid(
+            ("schema",),
+            f"expected {version!r} for a document {'with' if has_series else 'without'} load series",
+        )
     if needed != data["provenance"]["versions"].keys():
         raise _Invalid(("provenance", "versions"), f"expected exactly {', '.join(sorted(needed))}")
     return data

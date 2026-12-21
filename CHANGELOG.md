@@ -4,6 +4,15 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Load series** — A time study can hold the load and capacity of selected link directions over
+  every covered moment of its runs. `RequestNetwork.bind_loads` resolves the selection to
+  directions. `attach` and `project_answers` check the series that a solver returns, and
+  `Answer.load_size_limit` says when it dropped them because of their size.
+- **Answers documents** — A document with at least one load series is `netlab-answers/3`. Other
+  documents stay `netlab-answers/2`. `read_answers` and `build_answers` read both versions.
+
 ### Changed
 
 - **Physical model** — Preparing lists of physical segments avoids repeated work while preserving

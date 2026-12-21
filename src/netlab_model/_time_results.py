@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Literal, SupportsIndex, cast
 from ._columns import State
 from ._grammar import address_order, supplied_value
 from ._integer_text import decimal_text
+from ._loads import LoadRoster, LoadSeries
 from ._records import (
     Entry,
     Index,
@@ -85,9 +86,13 @@ class TimeRunResult:
     events: tuple[Row, ...]
     delivery: tuple[Row, ...] | None = None
     tables_at: tuple[Row, ...] | None = None
+    loads: tuple[LoadSeries, ...] | None = None
 
     def record(self) -> dict[str, RecordValue]:
-        """Return a document row, encoding exact amounts as fraction text."""
+        """Return a document row, encoding exact amounts as fraction text.
+
+        The row leaves out `loads`, whose directions only the study's `scopes` name.
+        """
         record: dict[str, RecordValue] = {
             "context": self.context,
             "run": self.run,
@@ -120,6 +125,12 @@ class TimeStudy:
     bound_records: Mapping[str, BoundTable] = field(
         default_factory=dict[str, "BoundTable"], compare=False, repr=False, kw_only=True
     )
+    scopes: tuple[LoadRoster, ...] | None = field(default=None, kw_only=True)
+
+    @property
+    def load_basis(self) -> Literal["traffic"] | None:
+        """The basis of the runs' load series, or `None` without series."""
+        return None if self.scopes is None else "traffic"
 
     def value(
         self,

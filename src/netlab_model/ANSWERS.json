@@ -1,10 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://netgraph.dev/schemas/netlab-answers/2",
-  "title": "NetLab answers version 2",
+  "$id": "https://netgraph.dev/schemas/netlab-answers/3",
+  "title": "NetLab answers versions 2 and 3",
+  "description": "Version 3 is a document with at least one load series, and version 2 one with none. This schema accepts the fields of both under either version. build_answers and read_answers also check that the version matches them.",
   "type": "object",
   "properties": {
-    "schema": {"const": "netlab-answers/2"},
+    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3"]},
     "provenance": {"$ref": "#/$defs/Provenance"},
     "answers": {"type": "array", "items": {"$ref": "#/$defs/Answer"}}
   },
@@ -1855,6 +1856,56 @@
       "required": ["model", "forwarding", "offers"],
       "additionalProperties": false
     },
+    "LoadScope": {
+      "type": "object",
+      "properties": {"kind": {"const": "domain"}, "address": {"$ref": "#/$defs/Address"}},
+      "required": ["kind", "address"],
+      "additionalProperties": false
+    },
+    "LoadDirection": {
+      "type": "object",
+      "properties": {
+        "link": {"$ref": "#/$defs/Address"},
+        "from": {"$ref": "#/$defs/Address"},
+        "to": {"$ref": "#/$defs/Address"}
+      },
+      "required": ["link", "from", "to"],
+      "additionalProperties": false
+    },
+    "LoadRoster": {
+      "type": "object",
+      "properties": {
+        "scope": {"$ref": "#/$defs/LoadScope"},
+        "directions": {"type": "array", "items": {"$ref": "#/$defs/LoadDirection"}}
+      },
+      "required": ["scope", "directions"],
+      "additionalProperties": false
+    },
+    "LoadInterval": {
+      "description": "Start, end, value and capacity.",
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {"$ref": "#/$defs/NonnegativeAmount"}
+    },
+    "LoadSeries": {
+      "type": "object",
+      "properties": {
+        "scope": {"$ref": "#/$defs/LoadScope"},
+        "directions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"intervals": {"type": "array", "items": {"$ref": "#/$defs/LoadInterval"}}},
+            "required": ["intervals"],
+            "additionalProperties": false
+          }
+        },
+        "loop_intervals": {"type": "array", "items": {"$ref": "#/$defs/TimePeriod"}}
+      },
+      "required": ["scope", "directions", "loop_intervals"],
+      "additionalProperties": false
+    },
     "TimeRun": {
       "type": "object",
       "properties": {
@@ -1867,7 +1918,8 @@
         "events": {"type": "array", "items": {"$ref": "#/$defs/TimeEvent"}},
         "peak": {"$ref": "#/$defs/TimePeak"},
         "delivery": {"type": "array", "items": {"$ref": "#/$defs/TimeDelivery"}},
-        "tables_at": {"type": "array", "items": {"$ref": "#/$defs/TimeCapture"}}
+        "tables_at": {"type": "array", "items": {"$ref": "#/$defs/TimeCapture"}},
+        "loads": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/$defs/LoadSeries"}}
       },
       "required": ["context", "case", "run", "loss", "downtime", "convergence", "events"],
       "additionalProperties": false
@@ -1876,12 +1928,19 @@
       "type": "object",
       "properties": {
         "runs": {"type": "array", "items": {"$ref": "#/$defs/TimeRun"}},
+        "load_basis": {"const": "traffic"},
+        "scopes": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/$defs/LoadRoster"}},
         "records": {"type": "object", "additionalProperties": {"$ref": "#/$defs/RecordedTable"}},
         "seed": {"type": "integer", "minimum": 0},
         "iterations": {"type": "integer", "minimum": 0}
       },
       "required": ["runs", "records"],
-      "dependentRequired": {"seed": ["iterations"], "iterations": ["seed"]},
+      "dependentRequired": {
+        "seed": ["iterations"],
+        "iterations": ["seed"],
+        "load_basis": ["scopes"],
+        "scopes": ["load_basis"]
+      },
       "additionalProperties": false
     },
     "TimeResult": {

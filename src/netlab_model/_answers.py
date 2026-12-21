@@ -53,6 +53,7 @@ from ._placement import (
     ScopeKey,
     Study,
     Violation,
+    bind_size_limit,
     check_scale,
     check_time_input,
     check_time_producers,
@@ -800,6 +801,11 @@ class _Projector:
         }
         if question_type == "loss_over_time":
             check_time_producers(self.model, request)
+            if answer.document_digest != self.document_digest:
+                raise ValueError(
+                    f"question {answer.question!r}: the answer belongs to another model document"
+                )
+            bind_size_limit(cast(Answer[TimeStudy], answer))
             here = (*here, "result", "studies")
             with answer_field(here):
                 rows = [
@@ -810,6 +816,8 @@ class _Projector:
                 ]
             doc["result"] = {"kind": question_type, "studies": rows}
             return doc
+        if answer.load_size_limit is not None:
+            raise ValueError("only a time answer carries a load size limit")
         forwarding = request.forwarding
         recorded = (
             isinstance(forwarding, BoundTable)
@@ -1449,7 +1457,21 @@ def _time_run(
                     )
             captures.append(capture)
         projected["tables_at"] = captures
+    if run.loads is not None:
+        projected["loads"] = [
+            {
+                "scope": _load_scope(series.scope),
+                "directions": [{"intervals": intervals} for intervals in series.directions],
+                "loop_intervals": series.loop_intervals,
+            }
+            for series in run.loads
+        ]
     return projected
+
+
+def _load_scope(scope: ScopeKey) -> Object:
+    kind, address = scope
+    return {"kind": kind, "address": address}
 
 
 def _time_study(
@@ -1549,6 +1571,17 @@ def _time_study(
     }
     if planned.kind == "drawn":
         projected.update(seed=planned.seed, iterations=planned.iterations)
+    if study.scopes is not None:
+        projected["load_basis"] = study.load_basis
+        projected["scopes"] = [
+            {
+                "scope": _load_scope(roster.scope),
+                "directions": [
+                    {"link": key.link, "from": key.from_, "to": key.to} for key in roster.directions
+                ],
+            }
+            for roster in study.scopes
+        ]
     return projected
 
 
@@ -1729,8 +1762,12 @@ def project_answers(
     projector = _Projector(model)
     digest = view_digest(model)
     parts: list[Object] = []
+    has_series = False
     for i, answer in enumerate(answers):
         request = _need(answer.request, "attached request")
+        has_series = has_series or any(
+            isinstance(study, TimeStudy) and study.scopes is not None for study in answer.studies
+        )
         if request.model is not model or answer.view_digest != digest or request.question != answer.question:
             raise ValueError("answers: answer belongs to a different model or question")
         parts.append(projector.answer(_unbased(request), answer, ("answers", i)))
@@ -1739,7 +1776,7 @@ def project_answers(
             Object,
             _encode(
                 {
-                    "schema": "netlab-answers/2",
+                    "schema": "netlab-answers/3" if has_series else "netlab-answers/2",
                     "provenance": {
                         "view_digest": digest,
                         "versions": {"netlab-model": __version__, **versions},

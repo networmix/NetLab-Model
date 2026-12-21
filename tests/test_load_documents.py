@@ -1,0 +1,427 @@
+"""Check a time study's load series at attachment, at projection and in an answers document."""
+
+import json
+from collections.abc import Callable
+from copy import deepcopy
+from dataclasses import replace
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from test_time_attach import e1_model, e1_rows
+
+import netlab_model as n
+
+VERSIONS = {"netlab-sim": "sim"}
+SCOPE = ("domain", "net")
+END, INSTALL = Fraction(1, 10), Fraction(1, 20)
+Study = n.TimeStudy
+Loads = tuple[n.LoadSeries, ...]
+
+
+def level(value: Any, capacity: Any = 11) -> tuple[n.LoadInterval, ...]:
+    return (n.LoadInterval(0, END, value, capacity),)
+
+
+def rerouted(before: Any, after: Any) -> tuple[n.LoadInterval, ...]:
+    return (n.LoadInterval(0, INSTALL, before, 11), n.LoadInterval(INSTALL, END, after, 11))
+
+
+def series(*directions: tuple[n.LoadInterval, ...], loops: Any = ()) -> Loads:
+    return (n.LoadSeries(SCOPE, directions, loops),)
+
+
+# Demand A to D of 10 splits evenly until router A installs its route around the failed B-D.
+CONTROL = series(level(5), level(0))
+CUT = series(rerouted(5, 10), level(0))
+
+
+def supplied(
+    *, loads: tuple[Loads | None, Loads | None] = (CONTROL, CUT), **changes: Any
+) -> tuple[n.Model, n.Request, Study]:
+    model = e1_model()
+    request = n.ask(model, "loss")
+    runs = tuple(replace(run, loads=part) for run, part in zip(e1_rows(request), loads, strict=True))
+    fields: dict[str, Any] = {"scopes": request.network.bind_loads(("A-C",)), **changes}
+    return model, request, n.TimeStudy(runs, **fields)
+
+
+def attached(
+    model: n.Model, request: n.Request, study: Study, q: Fraction = Fraction(1)
+) -> n.Answer[n.TimeStudy]:
+    return n.attach(model, request, n.Result(request.token, q, (study,)))
+
+
+def reference() -> dict[str, Any]:
+    model, request, study = supplied()
+    return n.project_answers(model, [attached(model, request, study)], versions=VERSIONS)
+
+
+def test_the_reference_case_is_written_and_read_as_version_3(tmp_path: Path) -> None:
+    # Both sides of A-B, A-C, B-D and C-D, in this order.
+    idle = level(0)
+    control = series(*(side for _ in range(4) for side in (level(5), idle)), loops=())
+    cut = series(
+        *(rerouted(5, 0), idle),
+        *(rerouted(5, 10), idle),
+        *(level(0, 0), level(0, 0)),
+        *(rerouted(5, 10), idle),
+        loops=((0, Fraction(1, 40)), (INSTALL, END)),
+    )
+    model, request, study = supplied(loads=(control, cut))
+    scopes = request.network.bind_loads(True)
+    answer = attached(model, request, replace(study, scopes=scopes))
+    assert answer.studies[0].scopes == scopes
+    assert [run.loads for run in answer.studies[0].runs] == [control, cut]
+
+    document = n.project_answers(model, [answer], versions=VERSIONS)
+    assert document["schema"] == "netlab-answers/3"
+    (written,) = document["answers"][0]["result"]["studies"]
+    scope = {"kind": "domain", "address": "net"}
+    assert written["load_basis"] == "traffic"
+    assert written["scopes"] == [
+        {
+            "scope": scope,
+            "directions": [
+                {"link": "A-B", "from": "A", "to": "B"},
+                {"link": "A-B", "from": "B", "to": "A"},
+                {"link": "A-C", "from": "A", "to": "C"},
+                {"link": "A-C", "from": "C", "to": "A"},
+                {"link": "B-D", "from": "B", "to": "D"},
+                {"link": "B-D", "from": "D", "to": "B"},
+                {"link": "C-D", "from": "C", "to": "D"},
+                {"link": "C-D", "from": "D", "to": "C"},
+            ],
+        }
+    ]
+    unused = {"intervals": [[0, "1/10", 0, 11]]}
+    failed = {"intervals": [[0, "1/10", 0, 0]]}
+    detour = {"intervals": [[0, "1/20", 5, 11], ["1/20", "1/10", 10, 11]]}
+    assert written["runs"][0]["loads"] == [
+        {
+            "scope": scope,
+            "directions": [{"intervals": [[0, "1/10", 5, 11]]}, unused] * 4,
+            "loop_intervals": [],
+        }
+    ]
+    assert written["runs"][1]["loads"] == [
+        {
+            "scope": scope,
+            "directions": [
+                {"intervals": [[0, "1/20", 5, 11], ["1/20", "1/10", 0, 11]]},
+                unused,
+                detour,
+                unused,
+                failed,
+                failed,
+                detour,
+                unused,
+            ],
+            "loop_intervals": [[0, "1/40"], ["1/20", "1/10"]],
+        }
+    ]
+    path = tmp_path / "answers.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert n.read_answers(path) == document
+
+
+def test_amounts_are_multiples_of_a_fractional_quantum() -> None:
+    model, request, study = supplied(loads=(series(level(Fraction(9, 2)), level(0)), CUT))
+    answer = attached(model, request, study, Fraction(1, 2))
+    document = n.project_answers(model, [answer], versions=VERSIONS)
+    (written,) = document["answers"][0]["result"]["studies"]
+    assert written["runs"][0]["loads"][0]["directions"][0] == {"intervals": [[0, "1/10", "9/2", 11]]}
+    with pytest.raises(ValueError, match=r"runs/0/loads/0/directions/0/intervals/0: .*multiples"):
+        attached(model, request, study)
+
+
+def test_empty_coverage_keeps_the_roster_and_no_interval() -> None:
+    model, request, study = supplied(loads=(series((), ()), series((), ())))
+    stopped = tuple(
+        replace(
+            run,
+            run={**run.run, "status": "incomplete_baseline", "covered": (0, 0)},
+            convergence={"reason": "incomplete_baseline"},
+            loss=(),
+            downtime=(),
+            events=(),
+            peak=None,
+            delivery=None,
+        )
+        for run in study.runs
+    )
+    answer = attached(model, request, replace(study, runs=stopped))
+    document = n.project_answers(model, [answer], versions=VERSIONS)
+    assert document["schema"] == "netlab-answers/3"
+    (written,) = document["answers"][0]["result"]["studies"]
+    assert len(written["scopes"][0]["directions"]) == 2
+    assert [run["loads"][0]["directions"] for run in written["runs"]] == [[{"intervals": []}] * 2] * 2
+    loaded = tuple(replace(run, loads=CONTROL) for run in stopped)
+    with pytest.raises(ValueError, match=r"directions/0/intervals: load intervals must cover the run"):
+        attached(model, request, replace(study, runs=loaded))
+
+
+def test_a_version_3_document_can_hold_an_answer_without_series() -> None:
+    authored: Any = n.model_document(e1_model())
+    authored["questions"]["again"] = authored["questions"]["loss"]
+    model = n.build_model(authored)
+    first, second = n.ask(model, "loss"), n.ask(model, "again")
+    runs = tuple(replace(run, loads=part) for run, part in zip(e1_rows(first), (CONTROL, CUT), strict=True))
+    loaded = attached(model, first, n.TimeStudy(runs, scopes=first.network.bind_loads(("A-C",))))
+    plain = attached(model, second, n.TimeStudy(e1_rows(second)))
+    mixed = n.project_answers(model, [plain, loaded], versions=VERSIONS)
+    assert mixed["schema"] == "netlab-answers/3"
+    assert n.build_answers(mixed) == mixed
+    alone = n.project_answers(model, [plain], versions=VERSIONS)
+    assert alone["schema"] == "netlab-answers/2"
+    assert mixed["answers"][0] == alone["answers"][0]
+    (study,) = alone["answers"][0]["result"]["studies"]
+    assert not {"load_basis", "scopes"} & study.keys()
+    assert not any("loads" in run for run in study["runs"])
+    with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/2'"):
+        n.build_answers({**alone, "schema": "netlab-answers/3"})
+    with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/3'"):
+        n.build_answers({**mixed, "schema": "netlab-answers/2"})
+
+
+def test_every_study_of_a_question_has_series_or_none_has() -> None:
+    document = reference()
+    studies = document["answers"][0]["result"]["studies"]
+    other = deepcopy(studies[0])
+    for run in other["runs"]:
+        run["context"]["study"] = "other"
+    studies.append(other)
+    assert n.build_answers(document) == document
+    del other["load_basis"], other["scopes"]
+    for run in other["runs"]:
+        del run["loads"]
+    with pytest.raises(ValueError, match=r"studies/1/scopes: all studies of a question"):
+        n.build_answers(document)
+
+
+Edit = Callable[[dict[str, Any], dict[str, Any]], object]
+
+
+def intervals(*rows: list[Any]) -> Edit:
+    """Replace the cut run's intervals from A to C."""
+    return lambda _study, loads: loads["directions"][0].update(intervals=list(rows))
+
+
+def loops(*periods: list[Any]) -> Edit:
+    return lambda _study, loads: loads.update(loop_intervals=list(periods))
+
+
+def both_scopes(study: dict[str, Any], _loads: dict[str, Any]) -> None:
+    for part in (study, *study["runs"]):
+        part["scopes" if part is study else "loads"][0]["scope"]["kind"] = "mesh"
+
+
+BROKEN: list[tuple[Edit, str]] = [
+    (lambda s, _: [s.pop("scopes"), s.pop("load_basis")], r"runs/0/loads: a run has load series exactly"),
+    (lambda s, _: s["runs"][1].pop("loads"), r"runs/1/loads: a run has load series exactly"),
+    (lambda s, _: s.pop("load_basis"), r"load_basis: required"),
+    (lambda s, _: s.pop("scopes"), r"scopes: required"),
+    (lambda s, _: s.update(load_basis="wire"), r"load_basis: expected 'traffic'"),
+    (lambda s, _: s["runs"][1]["run"].update(rate_unit="Mb/s"), r"runs/1/run/rate_unit"),
+    (lambda s, _: s["runs"][1]["run"].update(time_unit="ms"), r"runs/1/run/time_unit"),
+    (both_scopes, r"/scope/kind: expected 'domain'"),
+    (lambda _, r: r["scope"].update(address="other"), r"runs/1/loads/0/scope: load scope differs"),
+    (lambda s, _: s["scopes"].append(s["scopes"][0]), r"scopes: wrong array length"),
+    (lambda s, _: s.update(scopes=[]), r"scopes: wrong array length"),
+    (lambda s, _: s["runs"][1].update(loads=[]), r"runs/1/loads: wrong array length"),
+    (lambda s, _: s["runs"][1]["loads"].append(s["runs"][1]["loads"][0]), r"runs/1/loads: wrong array"),
+    (
+        lambda s, _: s["scopes"][0]["directions"].__setitem__(1, s["scopes"][0]["directions"][0]),
+        r"scopes/0/directions/1: duplicate",
+    ),
+    (lambda s, _: s["scopes"][0]["directions"].reverse(), r"scopes/0/directions/1: .*address order"),
+    (lambda _, r: r["directions"].pop(), r"loads/0/directions: loads need one entry"),
+    (
+        lambda _, r: r["directions"].append(r["directions"][1]),
+        r"loads/0/directions: loads need one entry",
+    ),
+    (intervals(), r"directions/0/intervals: .*cover the run"),
+    (intervals([0, "1/20", 5, 11]), r"directions/0/intervals: .*cover the run"),
+    (intervals([0, "1/5", 5, 11]), r"directions/0/intervals: .*cover the run"),
+    (intervals(["1/20", "1/10", 5, 11]), r"intervals/0: .*without a gap"),
+    (intervals([0, "1/40", 5, 11], ["1/20", "1/10", 10, 11]), r"intervals/1: .*without a gap"),
+    (intervals([0, "1/20", 5, 11], ["1/40", "1/10", 10, 11]), r"intervals/1: .*without a gap"),
+    (intervals([0, 0, 0, 11], [0, "1/10", 5, 11]), r"intervals/0: .*positive length"),
+    (intervals([0, "1/20", 5, 11], ["1/20", "1/10", 5, 11]), r"intervals/1: .*merged"),
+    (intervals([0, "1/10", 12, 11]), r"intervals/0: .*exceed its capacity"),
+    (intervals([0, "1/10", -1, 11]), r"intervals/0/2: expected at least 0"),
+    (intervals([0, "1/10", "9/2", 11]), r"intervals/0: .*multiples"),
+    (intervals([0, "1/10", 5, "21/2"]), r"intervals/0: .*multiples"),
+    (intervals([0, "1/10", 5.0, 11]), r"intervals/0/2: .*floating-point"),
+    (intervals([0, "2/20", 5, 11]), r"intervals/0/1: .*reduced fraction"),
+    (intervals([0, "1/10", 5]), r"intervals/0: wrong array length"),
+    (intervals([0, "1/10", 5, 11, 0]), r"intervals/0: wrong array length"),
+    (loops(["1/20", "1/10"], [0, "1/40"]), r"loop_intervals/1: .*ordered"),
+    (loops([0, 0]), r"loop_intervals/0: .*nonempty"),
+    (loops([0, "1/20"], ["1/20", "1/10"]), r"loop_intervals/1: .*merged"),
+    (loops([0, "1/5"]), r"loop_intervals/0: .*inside"),
+    (loops(["-1/20", "1/20"]), r"loop_intervals/0: .*inside"),
+]
+
+
+@pytest.mark.parametrize(("edit", "where"), BROKEN)
+def test_a_document_with_a_wrong_series_is_refused(edit: Edit, where: str) -> None:
+    document = reference()
+    assert n.build_answers(document) == document
+    (study,) = document["answers"][0]["result"]["studies"]
+    edit(study, study["runs"][1]["loads"][0])
+    with pytest.raises(ValueError, match=where):
+        n.build_answers(document)
+
+
+PLAIN_ROWS: Any = ((0, END, 5, 11),)
+LISTED_ROWS: Any = [*level(5)]
+
+
+@pytest.mark.parametrize(
+    ("loads", "where"),
+    [
+        (series(level("5"), level(0)), "direction 0: expected integers or Fraction values, got '5'"),
+        (series(level("9/2"), level(0)), "direction 0: expected integers or Fraction values, got '9/2'"),
+        (series(level(5), level(0, 11.0)), "direction 1: expected integers"),
+        (series(level(True), level(0)), "direction 0: expected integers"),
+        (series(level(np.int64(5)), level(0)), "direction 0: expected integers"),
+        (series(level(5), level(0), loops=((0, "1/20"),)), "loop intervals: expected integers"),
+        (series(level(5), level(0), loops=([0, INSTALL],)), "loop intervals: write each as a"),
+        (series(PLAIN_ROWS, level(0)), "direction 0: write each interval as a LoadInterval"),
+        (series(LISTED_ROWS, level(0)), "direction 0: write its intervals as a tuple"),
+        ([*CONTROL], "as a LoadSeries of tuples"),
+        (({"scope": SCOPE},), "as a LoadSeries of tuples"),
+    ],
+)
+def test_live_series_hold_typed_rows_of_exact_numbers(loads: Any, where: str) -> None:
+    model, request, study = supplied()
+    answer = attached(model, request, study)
+    control, cut = answer.studies[0].runs
+    changed = (replace(control, loads=loads), cut)
+    with pytest.raises(ValueError, match=f"runs/0/loads: .*{where}"):
+        attached(model, request, replace(study, runs=changed))
+    with pytest.raises(ValueError, match=f"runs/0/loads: .*{where}"):
+        n.project_answers(
+            model, [replace(answer, studies=(replace(answer.studies[0], runs=changed),))], versions=VERSIONS
+        )
+
+
+def direction(link: str, a: str, b: str) -> n.LoadDirection:
+    return n.LoadDirection(link, a, b)
+
+
+@pytest.mark.parametrize(
+    ("directions", "where"),
+    [
+        ((direction("A-C", "C", "A"), direction("A-C", "A", "C")), "the roster differs"),
+        ((direction("A-C", "A", "C"), direction("A-C", "A", "C")), "the roster differs"),
+        ((direction("A-C", "A", "C"),), "the roster differs"),
+        ((direction("A-C", "A", "D"), direction("A-C", "D", "A")), "the roster differs"),
+        ((), "the roster differs"),
+        ((direction("A-X", "A", "C"), direction("A-X", "C", "A")), "no wire has the link address 'A-X'"),
+        ((("A-C", "A", "C"), ("A-C", "C", "A")), "write each scope as the LoadRoster"),
+    ],
+)
+def test_a_roster_is_the_one_its_links_have_on_the_model(directions: Any, where: str) -> None:
+    model, request, study = supplied()
+    answer = attached(model, request, study)
+    scopes = (n.LoadRoster(SCOPE, directions),)
+    with pytest.raises(ValueError, match=where):
+        attached(model, request, replace(study, scopes=scopes))
+    with pytest.raises(ValueError, match=where):
+        n.project_answers(
+            model, [replace(answer, studies=(replace(answer.studies[0], scopes=scopes),))], versions=VERSIONS
+        )
+
+
+def test_a_roster_takes_its_wires_from_the_model_when_the_network_is_replaced() -> None:
+    model, request, study = supplied()
+    # The links are A-B, A-C, B-D and C-D, so this network has A-C lead to B.
+    network = replace(request.network, b=request.network.b[[1, 0, 2, 3]])
+    assert network.bind_loads(("A-C",)) == study.scopes
+    changed = replace(request, network=network)
+    answer = attached(model, changed, study)
+    assert answer.studies[0].scopes == study.scopes
+    forged = (n.LoadRoster(SCOPE, (direction("A-C", "A", "B"), direction("A-C", "B", "A"))),)
+    with pytest.raises(ValueError, match="the roster differs"):
+        attached(model, changed, replace(study, scopes=forged))
+    with pytest.raises(ValueError, match="the roster differs"):
+        n.project_answers(
+            model, [replace(answer, studies=(replace(answer.studies[0], scopes=forged),))], versions=VERSIONS
+        )
+
+    # H holds the wire H/x and carries no traffic itself. This network lists the row of H as a wire.
+    authored: Any = n.model_document(model)
+    authored["network"]["links"]["H"] = {"ends": ["B", "C"], "links": {"x": {"capacity": 11}}}
+    model = n.build_model(authored)
+    request = n.ask(model, "loss")
+    assert request.network.link_rows.tolist() == [0, 1, 2, 3, 5]
+    rows = request.network.link_rows.copy()
+    rows[-1] = 4
+    network = replace(request.network, link_rows=rows)
+    assert network.bind_loads(True) == request.network.bind_loads(True)
+    with pytest.raises(n.Refused, match="no wire has the link address 'H'"):
+        network.bind_loads(("H",))
+    changed = replace(request, network=network)
+    runs = tuple(replace(run, loads=part) for run, part in zip(e1_rows(request), (CONTROL, CUT), strict=True))
+    study = n.TimeStudy(runs, scopes=request.network.bind_loads(("H/x",)))
+    answer = attached(model, changed, study)
+    forged = (n.LoadRoster(SCOPE, (direction("H", "B", "C"), direction("H", "C", "B"))),)
+    with pytest.raises(ValueError, match="no wire has the link address 'H'"):
+        attached(model, changed, replace(study, scopes=forged))
+    with pytest.raises(ValueError, match="no wire has the link address 'H'"):
+        n.project_answers(
+            model, [replace(answer, studies=(replace(answer.studies[0], scopes=forged),))], versions=VERSIONS
+        )
+
+
+def test_a_roster_of_another_models_network_is_refused() -> None:
+    model, request, study = supplied()
+    answer = attached(model, request, study)
+    authored: Any = n.model_document(model)
+    authored["network"]["links"]["foreign"] = authored["network"]["links"].pop("A-C")
+    network = n.resolved_network(n.build_model(authored))
+    changed = replace(request, network=network)
+    foreign = replace(study, scopes=network.bind_loads(("foreign",)))
+    refusal = "question 'loss': the network comes from another model"
+    with pytest.raises(ValueError, match=refusal):
+        attached(model, changed, foreign)
+    with pytest.raises(ValueError, match=refusal):
+        n.project_answers(
+            model,
+            [replace(answer, request=changed, studies=(replace(answer.studies[0], scopes=foreign.scopes),))],
+            versions=VERSIONS,
+        )
+
+
+def test_a_roster_names_the_models_routing_domain_once() -> None:
+    model, request, study = supplied()
+    assert study.scopes is not None
+    (roster,) = study.scopes
+    renamed = replace(roster, scope=("domain", "other"))
+    for scopes in ((renamed,), (roster, roster), ()):
+        with pytest.raises(ValueError, match="the roster differs"):
+            attached(model, request, replace(study, scopes=scopes))
+
+
+def test_attach_needs_the_scopes_and_every_runs_series_together() -> None:
+    parts: list[tuple[tuple[Loads | None, Loads | None], dict[str, Any]]] = [
+        ((CONTROL, None), {}),
+        ((None, None), {}),
+        ((CONTROL, CUT), {"scopes": None}),
+    ]
+    for loads, changes in parts:
+        with pytest.raises(ValueError, match="a run has load series exactly when its study"):
+            attached(*supplied(loads=loads, **changes))
+
+
+def test_a_results_document_does_not_take_a_series() -> None:
+    _, _, study = supplied()
+    row: dict[str, Any] = dict(study.runs[0].record())
+    assert n.build_results({"time_runs": [row]}).time_runs[0].loads is None
+    with pytest.raises(n.Refused, match="undeclared field 'time_runs.loads'"):
+        row["loads"] = ()
+        n.build_results({"time_runs": [row]})

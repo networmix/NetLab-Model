@@ -31,7 +31,7 @@ language reference](language.md) says how to write the model each example reads.
 | `view_digest(model)` | a model | the digest of its network and domains, `sha256:` and 64 hex digits |
 | `forwarding_records(answer, names, *, producer=None)` | a replay answer and a name per (study index, case index) | a `results` document for `read_results` or `build_results` |
 | `read_results(path)`, `build_results(document)` | a document holding `results`, `time_runs` or both | `Results`, with recorded forwarding for `ask(..., results=...)` and readable time tables |
-| `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers/2` document |
+| `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers/2` document, or `netlab-answers/3` if an answer holds load series |
 | `project_study(study)` | an attached static study asked without `base` | its plan state and cases as that document writes them, without readings, JSON-ready |
 | `read_answers(path)`, `build_answers(document)` | a JSON file or a mapping in the same format | a checked, detached document, with exact amounts in their written form |
 
@@ -648,6 +648,14 @@ The [replay example](language.md#15-recorded-forwarding-tables) shows one such a
 `model_cost(model)` returns one set of exact totals for the installed equipment. A question's maintenance
 state does not change the inventory. Both calls work on a model without questions.
 
+`network.bind_loads(loads)` on a `RequestNetwork` resolves which link directions a time study records. `False`
+selects nothing and gives `None`. `True` selects both sides of every wire. A tuple of link addresses selects both
+sides of every wire at each address. Write an address exactly as `model.links.addresses` gives it, with the index
+of a counted member. The call returns a one-element tuple `(roster,)`. A `LoadRoster(scope, directions)` holds
+the routing domain as `("domain", address)`, and each `LoadDirection(link, from_, to)` in address order. The call
+refuses a selection it cannot resolve to distinct wires, and a network without a single routing domain that holds
+every router.
+
 Read `Request` from `ask`, dispatch on `solver` and return a `Result` with the identical `token`. Answer
 inside `with request.answering():`, so that a `Refused` the solver raises names the request's question and base
 for gate evidence. `attach` consumes that result and the original model and request. Model rows are zero-based identifiers
@@ -754,6 +762,28 @@ these identities, the request's fixed resolution if stated, and the context, run
 axis. Each peak direction must name exactly one wire in
 the request and a sending end on that wire, even when no capture was requested. Record each wire and sending end
 only once per peak, regardless of spelling. `Answer.studies` exposes the validated studies.
+
+A study that records loads gives the tuple from `bind_loads` as `TimeStudy.scopes`. Set
+`loads=(LoadSeries(roster.scope, directions, loop_intervals),)` on each of its runs. `directions[j]` holds the
+`LoadInterval(start, end, value, capacity)` rows of the roster's direction `j`. `TimeRunResult.record()` leaves
+the series out, because only the study names its directions. `value` is the traffic rate that passed and `capacity`
+the rate in force, both in the run's rate unit.
+
+`attach` and `project_answers` check a series, and refuse the whole answer if one of these does not hold:
+
+- All studies and runs of the question have series, or none has.
+- The roster is the one `bind_loads` returns for its links, and every run has its scope and one entry per direction.
+- The intervals of each direction cover `run.covered` exactly, in order. A direction that carried nothing has an
+  interval with `value` 0. Neighbours with equal amounts are merged. With empty coverage every direction has no interval.
+- `value` and `capacity` are multiples of `Result.q`, and `value` lies between 0 and `capacity`.
+- `loop_intervals` are `(start, end)` pairs in order, inside the coverage, and neither overlap nor touch.
+- Every row is a `LoadInterval`, every sequence a tuple, and every amount and time an `int` or a `Fraction`.
+
+A solver that drops a question's series because they grew too large returns `scopes` and `loads` as `None` in
+every study and run, and says why in `Result.load_size_limit`. A `LoadSizeLimit(name, value, unit, context)`
+names the limit and the run that exceeded it, by that run's context. If the roster alone exceeds the limit, the
+context holds only `model` and `question`. `attach` checks these coordinates and keeps the diagnostic in
+`Answer.load_size_limit`. An answers document does not hold it.
 
 Amounts and times are exact integers or `Fraction` values in Python. A document can give a fractional
 value as text, for example `'10/11'`. `TimeRunResult.record()` writes fractions in that form. A float
@@ -1002,9 +1032,29 @@ records to `build_results({"results": records})` to replay the forwarding.
 A capture marked `not_replayable` keeps the reason without a snapshot. A capture outside coverage
 is `not_captured` and keeps the reason the run stopped.
 
+A study with load series writes `load_basis: traffic` and one entry in `scopes`, with the `scope` and the `directions`
+as `{link, from, to}`. Each of its runs writes one entry in `loads`: the same `scope`, `directions` in the order of the
+study's, and `loop_intervals`. A direction is `{"intervals": [[start, end, value, capacity], ...]}`. In this excerpt
+the direction from A to C carries 5 and then 10 of a capacity of 11. The direction from C to A is idle.
+
+```json
+{"load_basis": "traffic",
+ "scopes": [{"scope": {"kind": "domain", "address": "net"},
+             "directions": [{"link": "A-C", "from": "A", "to": "C"}, {"link": "A-C", "from": "C", "to": "A"}]}],
+ "runs": [{"loads": [{"scope": {"kind": "domain", "address": "net"},
+                      "directions": [{"intervals": [[0, 50, 5, 11], [50, 100, 10, 11]]},
+                                     {"intervals": [[0, 100, 0, 11]]}],
+                      "loop_intervals": []}]}]}
+```
+
+A document in which at least one answer has series is `netlab-answers/3`. Every other document is `netlab-answers/2`,
+in the form it had before. Without the model, a reader checks a series only against the document itself. It cannot
+tell whether the roster is complete for the network, or why a question has no series.
+
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references.
-Neither needs a model or engine to read the document. They refuse a different schema version, missing
+Neither needs a model or engine to read the document. They read versions 2 and 3, and refuse another version, a
+version that does not match whether the document holds load series, missing
 or unexpected fields, and floating-point values. `read_answers` refuses a JSON object that repeats a member name at that
 member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 

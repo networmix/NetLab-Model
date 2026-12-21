@@ -1,7 +1,7 @@
 # Time load series
 
-**This page is a design for maintainers. No part of it is in the product yet.** The [roadmap](../roadmap.md) records
-its state under M-18. What time answers hold today is described in [Time answers](../results.md#time-answers).
+**This page is a design for maintainers.** The [roadmap](../roadmap.md) records the state of NetLab-Model's part under
+M-18. What time answers hold today is described in [Time answers](../results.md#time-answers).
 
 A time load series records how much traffic each selected direction of a link carried, and how much capacity it had,
 over every covered moment of a time run. NetLab-Sim measures it, NetLab-Model defines and checks its form, and NetLab

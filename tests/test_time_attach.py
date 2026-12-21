@@ -97,6 +97,7 @@ def test_a_time_request_and_its_runs_are_read_only_on_their_model() -> None:
     assert foreign.time is not None
     mixed = (
         (replace(request, time=foreign.time), "the time request"),
+        (replace(request, network=foreign.network), "the network"),
         (
             replace(request, studies=(replace(request.studies[0], time_runs=foreign.studies[0].time_runs),)),
             "study 0 ('cut-bd') run 0",
