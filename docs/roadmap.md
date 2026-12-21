@@ -91,6 +91,13 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   for each case. The writer already emits the order defined under [Bounds and the verdict](language.md#12-bounds-and-the-verdict).
   Swapping loss and utilization witnesses for the same case changes their display order, not the values or verdict.
 
+- **The same families and coordinates for a blueprint and its inline form.** State and test that a network written
+  with blueprints and the same network written inline, without blueprints, give equal `Table.families` and
+  `Table.coordinates` for equal addresses: the family of a member within its holder, the order of axes, the index
+  value, kind and rank for `count` and `expand`, text indexes such as `"1"` and large integers. NetLab groups nodes
+  into frames by these tables and today checks the two forms agree only on its own example networks. Worth doing when
+  a reader needs the guarantee for documents it did not write.
+
 - **A value's origin through rules, variables, map keys and save/load.** Keep the file place or API
   argument that supplied each value, tracking a map key separately from its value. This is deferred
   because it changes how values are read, substituted, stored in columns and saved, while the
