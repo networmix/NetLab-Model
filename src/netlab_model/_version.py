@@ -1,3 +1,3 @@
 """Package version used by the build and the stored-model manifest."""
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"
