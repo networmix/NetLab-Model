@@ -127,19 +127,26 @@ def test_time_operands_refused_at_the_field(
 
 
 @pytest.mark.parametrize("effect", ["drop", "down"])
-def test_mitigation_is_a_fact_of_the_dropped_element(effect: str) -> None:
+def test_nobody_mitigates_a_drop_unless_a_time_is_written(effect: str) -> None:
     doc = time_document()
     doc["failures"] = {"fault": {"links": "ab", "effect": effect}}
-    doc["questions"]["q"]["failures"] = ["fault"]
-    if effect == "drop":
-        with pytest.raises(n.Refused) as exc:
-            n.ask(n.build_model(doc), "q")
-        assert exc.value.refusals[0].rule == "missing-fact"
-        assert "mitigation_time" in exc.value.refusals[0].message
-        assert exc.value.refusals[0].elements == ("ab (A, B)",)
+    question = doc["questions"]["q"]
+    question.pop("failures", None)
+    question["outages"] = [{"failures": "fault", "start": 0}]
+    unwritten = n.build_model(doc)
     doc["network"]["links"]["ab"]["mitigation_time"] = "never"
-    request = n.ask(n.build_model(doc), "q")
-    assert request.model.links.column("mitigation_time").value_at(0) == "never"
+    never = n.build_model(doc)
+    cases: list[n.EffectiveTimeCase] = []
+    for model in (unwritten, never):
+        time = n.ask(model, "q").time
+        assert time is not None
+        (fault,) = time.outages
+        resolver = n.TimeCaseResolver(model)
+        assert resolver.mitigation_time(fault, 0) == "never"
+        case = resolver.resolve((fault,), mitigations=(fault,))
+        assert case.drains == n.PlanState()
+        cases.append(case)
+    assert cases[0].failures == cases[1].failures
 
 
 @pytest.mark.parametrize("limits", [False, True])

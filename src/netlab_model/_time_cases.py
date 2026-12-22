@@ -18,6 +18,7 @@ from ._integer_text import exact_number, model_number
 from ._link_directions import DirectedFailure, LinkDirections
 from ._maintenance import DrainActions, DrainTarget, PlanState
 from ._model import Model
+from ._question_reading import written_field
 from ._random_stream import seeded_stream
 from ._records import Number, refuse
 from ._studies import StudyPlan, draw_picks, exact_picks
@@ -193,7 +194,7 @@ class TimeCaseResolver:
         self._drains: DrainActions | None = None
 
     def mitigation_time(self, fault: TimedFault, index: int) -> Number | str:
-        """Return the monitor time of the fault's cause at `index`, or 'never'.
+        """Return the monitor time of the fault's cause at `index`, or 'never' if none is written.
 
         The fault must come from this resolver's model, as `resolve` requires. The monitor is read on the
         cause's originating element, not on a link that it drops indirectly.
@@ -209,8 +210,8 @@ class TimeCaseResolver:
         target = row.selected.link if isinstance(row, DirectedFailure) else row
         if kind == "domains":
             check_drop_target(model, pick, fact_place(model, model.domains, target))
-        value = required_fact(model, model.tables()[kind], target, "mitigation_time")
-        return "never" if value == "never" else model_number(cast(Number, value))
+        value = written_field(model.tables()[kind], target, "mitigation_time")
+        return "never" if value in (None, "never") else model_number(cast(Number, value))
 
     def _effect(
         self, faults: Iterable[TimedFault], extra: tuple[Picked, ...] = (), *, grouped: bool = False

@@ -572,7 +572,7 @@ kinds:
     fields:
       time_to_failure: {use: TimeToFailure, absent: no process}
       time_to_repair: {use: TimeToRepair, absent: no process}
-      mitigation_time: {use: MitigationTime, absent: refused when the element is dropped}
+      mitigation_time: {use: MitigationTime, absent: never}
       detection_time: {use: Timer, absent: refused when detection is needed}
       fib_update_time: {use: Timer, absent: refused when its table changes}
       asn: {con: Scalar, type: integer, range: {min: 1, max: 4294967295}, absent: refused when the node routes by bgp}
@@ -600,7 +600,7 @@ kinds:
     fields:
       time_to_failure: {use: TimeToFailure, absent: no process}
       time_to_repair: {use: TimeToRepair, absent: no process}
-      mitigation_time: {use: MitigationTime, absent: refused when the element is dropped}
+      mitigation_time: {use: MitigationTime, absent: never}
       ends:
         unwritten: {derived: "a held link's: its holder's ends", else: refused}
         con: Seq
@@ -665,7 +665,7 @@ kinds:
     fields:
       time_to_failure: {use: TimeToFailure, absent: no process}
       time_to_repair: {use: TimeToRepair, absent: no process}
-      mitigation_time: {use: MitigationTime, absent: refused when the element is dropped}
+      mitigation_time: {use: MitigationTime, absent: never}
       ends:
         unwritten: {derived: "its chain's ends or its holder's; else the record is a place", else: absent}
         con: Seq

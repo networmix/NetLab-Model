@@ -1234,7 +1234,7 @@ and where several routing domains hold the sending node, the node's rule (below)
   makes B prepend in its announcements toward A. For a drain in both directions, both ends prepend. Node and link
   prepends add up. With `forwarding.igp`, write `metric` too: `soft: {metric: M, as_path_prepend: N}`. M rises on the links
   inside the AS, and a drained link inside it changes only its metric. `hard` and `last_resort` are refused under `bgp`
-  (`no-drain-policy`), so an element that drops traffic there needs `mitigation_time: never`.
+  (`no-drain-policy`), so an element that drops traffic there cannot have a finite `mitigation_time`.
   N can be too small. If the other way out is longer by two numbers, N of 1 moves nothing. The model does not refuse
   this, since the traffic must stay when there is no other way out. The answer shows it as loss when the element
   goes down.
@@ -2836,7 +2836,7 @@ be positive. The timer and process fields below can be written on their elements
 | `spf_delay` | routing domain | From learning a change until the new routing table is ready. Under `bgp`, the table of its `igp` |
 | `decision_delay` | routing domain | Under `bgp`: from learning a change until the new BGP table is ready and its updates are sent |
 | `fib_update_time` | node | From a new routing table until the whole forwarding table is installed |
-| `mitigation_time` | node, link or physical element | From a `drop` until mitigation drains the element hard. Write `never` if nobody reacts |
+| `mitigation_time` | node, link or physical element | From a `drop` until mitigation drains the failed element hard. Without it, or with `never`, nobody reacts |
 | `time_to_failure`, `time_to_repair` | node, link or physical element | Durations from the end of the process's last fault (or the start of the run), and from its next failure, respectively. Neither is needed on elements that do not run a process |
 
 A question that needs a missing fact is refused with its element or domain. A short failure that ends before

@@ -12,6 +12,11 @@ This project follows Keep a Changelog and Semantic Versioning.
   refused. Under `bgp`, `drain: {soft: {as_path_prepend: N}}` drains a node or link by a longer AS path.
   With an IGP, also specify a metric increase. An internal link drain changes only that metric.
 
+### Changed
+
+- **Silent failures** — An element without `mitigation_time` now counts as `never`: nobody reacts to its
+  `drop`. `ask` used to refuse such a question with `missing-fact`.
+
 ## [0.3.2] - 2026-12-22
 
 ### Added

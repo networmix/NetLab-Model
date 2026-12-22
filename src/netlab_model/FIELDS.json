@@ -2575,7 +2575,7 @@
         },
         "mitigation_time": {
           "use": "MitigationTime",
-          "absent": "refused when the element is dropped"
+          "absent": "never"
         },
         "detection_time": {
           "use": "Timer",
@@ -2934,7 +2934,7 @@
         },
         "mitigation_time": {
           "use": "MitigationTime",
-          "absent": "refused when the element is dropped"
+          "absent": "never"
         }
       }
     },
@@ -3080,7 +3080,7 @@
         },
         "mitigation_time": {
           "use": "MitigationTime",
-          "absent": "refused when the element is dropped"
+          "absent": "never"
         }
       }
     },
