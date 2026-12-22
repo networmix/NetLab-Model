@@ -163,12 +163,12 @@ The duct cut now leaves the PoP2 path in service and delivery returns to 80 Gb/s
 - **Read time loss by interface.** In `netlab-answers/4` each load series
   records loss by direction or router, cause and priority. An empty loss
   series records zero over its coverage. Version 3 has no loss readings.
-  [Answers documents](https://github.com/networmix/NetLab-Model/blob/v0.3.1/docs/results.md#answers-documents)
+  [Answers documents](https://github.com/networmix/NetLab-Model/blob/v0.3.2/docs/results.md#answers-documents)
 
-- Build models with reusable blueprints or add equipment costs. [Language reference](https://github.com/networmix/NetLab-Model/blob/v0.3.1/docs/language.md)
-- Read delivery, loss and validation errors. [Results and outcomes](https://github.com/networmix/NetLab-Model/blob/v0.3.1/docs/results.md)
-- [Read a placement result in capacity units](https://github.com/networmix/NetLab-Model/blob/v0.3.1/docs/parallel-links.md)
-- Check which inputs the language supports. [Modelling limits](https://github.com/networmix/NetLab-Model/blob/v0.3.1/docs/limits.md)
+- Build models with reusable blueprints or add equipment costs. [Language reference](https://github.com/networmix/NetLab-Model/blob/v0.3.2/docs/language.md)
+- Read delivery, loss and validation errors. [Results and outcomes](https://github.com/networmix/NetLab-Model/blob/v0.3.2/docs/results.md)
+- [Read a placement result in capacity units](https://github.com/networmix/NetLab-Model/blob/v0.3.2/docs/parallel-links.md)
+- Check which inputs the language supports. [Modelling limits](https://github.com/networmix/NetLab-Model/blob/v0.3.2/docs/limits.md)
 - Solve static questions from the command line. [NetGraph](https://github.com/networmix/NetGraph/blob/v0.28.0/README.md)
 - Measure service loss during routing convergence. [NetLab-Sim](https://github.com/networmix/NetLab-Sim/blob/v0.2.0/README.md)
 - Build and run models as part of a study. [NetLab](https://github.com/networmix/NetLab/blob/v0.8.0/README.md)

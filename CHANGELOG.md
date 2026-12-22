@@ -4,6 +4,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-22
+
 ### Added
 
 - **Time loss series** — `LoadSeries.loss` records loss rates by interface or router, cause and
