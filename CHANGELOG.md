@@ -4,6 +4,14 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **BGP** — A domain can write `routing: bgp`, with `asn` on its nodes, `decision_delay`, and
+  `igp: shortest_paths` for the links inside an AS. `ask` derives the sessions of a `loss_over_time`
+  question and gives them to the solver as `Request.bgp`. A static question that would compute BGP is
+  refused. Under `bgp`, `drain: {soft: {as_path_prepend: N}}` drains a node or link by a longer AS path.
+  With an IGP, also specify a metric increase. An internal link drain changes only that metric.
+
 ## [0.3.2] - 2026-12-22
 
 ### Added

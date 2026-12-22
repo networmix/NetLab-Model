@@ -380,6 +380,8 @@ def document(
         record["demands"] = "p"
     if kind == "question" and first == "delay_percentile":
         record["max_delay"] = 0
+    if p.path[-1].name == "as_path_prepend":
+        record["forwarding"] = {"routing": "bgp"}
     if kind in {"units", "plan", "rule"}:
         section = _DATA[kind]["section"]
         doc[section] = [fields] if kind == "rule" else fields

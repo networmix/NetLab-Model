@@ -507,6 +507,28 @@ class DemandForwardings:
         return tuple(models), tuple(indices)
 
 
+def drain_domains(model: Model, node: int, link: int | None = None) -> list[int]:
+    """Find the domains whose drain policies apply to a node or sending direction."""
+    domains = model.domains
+    members = domains.relation("routers")
+    holding = [
+        domain
+        for domain in map(int, routing_mask(domains).nonzero()[0])
+        if node in members.targets_at(domain)
+    ]
+    if link is not None:
+        ends = tuple(
+            int(cast(ReferenceColumn, model.links.column(end)).targets[link]) for end in ("end_a", "end_b")
+        )
+        if node not in ends:
+            raise ValueError("the sending node is not an end of this link")
+        if len(holding) <= 1:
+            pair = cast(ReferenceColumn, model.links.column("pair_a" if node == ends[0] else "pair_b"))
+            pair_domain = int(pair.targets[link])
+            return [] if pair_domain < 0 else [pair_domain]
+    return holding
+
+
 def drain_policy(
     model: Model,
     kind: Literal["nodes", "links"],
@@ -516,29 +538,14 @@ def drain_policy(
     from_: int | None = None,
 ) -> RecordValue:
     """Resolve the policy for a node or for one direction at its sending node."""
-    domains = model.domains
-    members = domains.relation("routers")
-    ends = ()
     if kind == "links":
         if from_ is None:
             raise ValueError("a link drain policy needs its sending node")
-        ends = tuple(
-            int(cast(ReferenceColumn, model.links.column(end)).targets[row]) for end in ("end_a", "end_b")
-        )
-        if from_ not in ends:
-            raise ValueError("the sending node is not an end of this link")
         node = from_
     else:
         node = row
-    holding = [
-        domain
-        for domain in map(int, routing_mask(domains).nonzero()[0])
-        if node in members.targets_at(domain)
-    ]
-    if ends and len(holding) <= 1:
-        pair = cast(ReferenceColumn, model.links.column("pair_a" if node == ends[0] else "pair_b"))
-        pair_domain = int(pair.targets[row])
-        holding = [] if pair_domain < 0 else [pair_domain]
+    domains = model.domains
+    holding = drain_domains(model, node, row if kind == "links" else None)
     table = model.nodes if kind == "nodes" else model.links
     identity = model.nodes.addresses[row] if kind == "nodes" else model.links.identity(row)
     if kind == "links":
@@ -556,6 +563,19 @@ def drain_policy(
         sites.append(model.place(site))
         if action in values_here:
             values.append(values_here[action])
+    if action == "hard":
+        for domain, site in zip(holding, sites, strict=True):
+            forwarding = domains.column("forwarding")
+            if forwarding.state[domain] != State.STATED:
+                continue
+            if cast(Mapping[str, RecordValue], forwarding.value_at(domain))["routing"] == "bgp":
+                name = domains.addresses[domain]
+                raise refuse(
+                    "no-drain-policy",
+                    f"Cannot drain {identity!r}: {name}: a hard drain is unavailable under bgp",
+                    site,
+                    elements=(identity, name),
+                )
     if not values or len(values) != len(holding) or any(value != values[0] for value in values[1:]):
         if not sites:
             sites.append(model.place(int(table.column("address").place[row])))

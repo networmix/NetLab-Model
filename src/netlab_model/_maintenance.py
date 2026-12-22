@@ -56,6 +56,9 @@ class PlanState:
     `exclude.nodes` removes whole nodes. `last_resort.nodes` marks only the nodes' addresses;
     their outgoing directions are in `last_resort.links` and `last_resort.edges`.
     `prefix_metric` pairs a node row with the metric added to reaching its address.
+    `as_path_prepend` pairs a node row with how many more times it repeats an AS number in its paths.
+    `link_as_path_prepend` gives a link between two ASes, the end that repeats its number more times
+    in the paths it sends over the link, and how many.
     """
 
     tasks: tuple[TaskIdentity, ...] = ()
@@ -64,6 +67,8 @@ class PlanState:
     prefix_metric: tuple[tuple[int, int], ...] = ()
     last_resort: ActionTargets = ActionTargets()
     soft: ActionTargets = ActionTargets()
+    as_path_prepend: tuple[tuple[int, int], ...] = ()
+    link_as_path_prepend: tuple[tuple[int, int, int], ...] = ()
 
 
 BASE = PlanState()
@@ -379,6 +384,12 @@ class DrainActions:
             expanded = self.targets(roots, links)
         return (name, kind, target_name), plan.drain, frozenset(expanded)
 
+    def _between_ases(self, link: int) -> bool:
+        from ._time import required_fact
+
+        a, b = (required_fact(self.model, self.model.nodes, row, "asn") for row in self.topology.rows(link))
+        return a != b
+
     def _targets(self, nodes: set[int], edges: set[Edge]) -> ActionTargets:
         links = {
             row
@@ -412,6 +423,8 @@ class DrainActions:
         last_nodes: set[int] = set()
         hike: dict[Edge, list[tuple[int, DrainTarget]]] = defaultdict(list)
         prefixes: list[tuple[int, int]] = []
+        prepends: list[tuple[int, int]] = []
+        link_prepends: list[tuple[int, int, int]] = []
         for action, selected in (("hard", hard), ("soft", soft)):
             drain = cast(Drain, action)
             for target in sorted(selected):
@@ -440,6 +453,16 @@ class DrainActions:
                         last_nodes.add(row)
                 else:
                     assert isinstance(policy, Mapping)
+                    if (copies := cast(int | None, policy.get("as_path_prepend"))) is not None:
+                        # Only the links inside an AS have an IGP metric to raise.
+                        directions = [edge for edge in directions if not self._between_ases(edge[0])]
+                        if kind == "nodes":
+                            prepends.append((row, copies))
+                        elif not directions:
+                            a, b = self.topology.rows(row)
+                            link_prepends.append((row, b if sender == a else a, copies))
+                        if "metric" not in policy:
+                            continue
                     amount = cast(int, policy["metric"])
                     if kind == "nodes":
                         if amount >= 2**62:
@@ -485,4 +508,6 @@ class DrainActions:
             prefix_metric=tuple(prefixes),
             last_resort=self._targets(last_nodes, last),
             soft=self._targets(soft_nodes, soft_edges),
+            as_path_prepend=tuple(prepends),
+            link_as_path_prepend=tuple(sorted(link_prepends)),
         )

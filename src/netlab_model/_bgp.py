@@ -1,0 +1,238 @@
+"""Derive what BGP runs on in a routing domain, and judge the drains written for it."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import TYPE_CHECKING, NoReturn, cast
+
+import numpy as np
+
+from ._arrays import frozen_array
+from ._columns import State
+from ._integer_text import model_number
+from ._layout import concat
+from ._link_directions import LinkDirections
+from ._members import IntArray
+from ._records import Number, Place, RecordValue, Refusal, Refused, refuse
+from ._routing import drain_domains, routing_mask
+from ._size import TooLarge, admit, row_limit
+from ._time import fact_place, required_fact, written_field
+
+if TYPE_CHECKING:
+    from ._forwarding import ForwardingModel
+    from ._maintenance import PlanState
+    from ._model import Model
+    from ._placement import RequestNetwork
+
+# The private 32-bit AS numbers (RFC 6996).
+_PRIVATE_ASNS = range(4200000000, 4294967295)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class BgpSessions:
+    """One position per session: eBGP in the order of the links, then iBGP."""
+
+    a: IntArray
+    b: IntArray
+    link: IntArray
+    """The link whose two ports an eBGP session joins, or -1 for iBGP between two loopbacks."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class BgpPlan:
+    """What the intact network runs. A failure closes a session and does not change this plan."""
+
+    domain: int
+    asn: Mapping[int, int]
+    sessions: BgpSessions
+    igp_links: tuple[int, ...]
+    """The links inside an AS. The IGP runs on these and no others."""
+    drain_asn: int
+    """The AS number a drained router puts into the paths it sends inside its own AS."""
+    decision_delay: Number
+    spf_delay: Number | None
+
+
+def refuse_computed(model: Model, policy: ForwardingModel) -> NoReturn:
+    assert policy.domain is not None
+    name = model.domains.addresses[policy.domain]
+    raise refuse(
+        "release-1",
+        f"{name}: a static question does not compute bgp. Ask a loss_over_time question",
+        policy.place(("routing",)),
+        elements=(name,),
+    )
+
+
+def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel) -> BgpPlan:
+    assert policy.domain is not None
+    nodes, links, domain = model.nodes, model.links, policy.domain
+    name = model.domains.addresses[domain]
+    routing = policy.place(("routing",))
+    if len(network.routing_domains) != 1:
+        names = tuple(model.domains.address(routing_mask(model.domains).nonzero()[0]))
+        raise refuse(
+            "release-1", f"bgp needs one routing domain. Found {', '.join(names)}", routing, elements=names
+        )
+    routers = sorted(map(int, network.leaves))
+    if outside := set(routers).difference(map(int, model.domains.relation("routers").targets_at(domain))):
+        names = tuple(nodes.address(sorted(outside)))
+        raise refuse(
+            "release-1",
+            f"{name}: bgp needs one routing domain that holds every node. Outside it: {', '.join(names)}",
+            routing,
+            elements=(name, *names),
+        )
+    igp = "igp" in policy.options
+    asn = {row: cast(int, required_fact(model, nodes, row, "asn")) for row in routers}
+    group = {row: row for row in routers}
+
+    def root(row: int) -> int:
+        while group[row] != row:
+            group[row] = row = group[group[row]]
+        return row
+
+    external: list[int] = []
+    internal: list[int] = []
+    for i, (link, a, b) in enumerate(
+        zip(network.link_rows.tolist(), network.a.tolist(), network.b.tolist(), strict=True)
+    ):
+        if asn[a] != asn[b]:
+            external.append(i)
+            continue
+        if not igp:
+            wire = links.identity(link)
+            raise refuse(
+                "rule-refused",
+                f"{wire} joins two routers of AS {asn[a]}. Write igp: shortest_paths in the forwarding of "
+                f"{name!r}, or give {nodes.addresses[a]!r} and {nodes.addresses[b]!r} different asn values",
+                fact_place(model, links, link),
+                routing,
+                elements=(wire, name),
+            )
+        internal.append(link)
+        group[root(a)] = root(b)
+    meshes: dict[int, list[int]] = {}
+    for row in routers:
+        meshes.setdefault(root(row), []).append(row)
+    _admit_sessions(model, len(external), meshes, name, routing)
+    delays = network.require_delay()
+    for i, link in enumerate(network.link_rows.tolist()):
+        if not (delays.from_a.value_at(i) and delays.from_b.value_at(i)):
+            wire = links.identity(link)
+            raise refuse(
+                "range",
+                f"{wire}: a BGP message needs a positive delay to cross the link",
+                fact_place(model, links, link, "delay"),
+                elements=(wire,),
+            )
+
+    def timer(field: str) -> Number:
+        return model_number(cast(Number, required_fact(model, model.domains, domain, field)))
+
+    return BgpPlan(
+        domain,
+        MappingProxyType(asn),
+        _sessions(network, external, meshes),
+        tuple(internal),
+        _drain_asn(model),
+        timer("decision_delay"),
+        timer("spf_delay") if igp else None,
+    )
+
+
+def _admit_sessions(
+    model: Model, external: int, meshes: Mapping[int, list[int]], name: str, place: Place
+) -> None:
+    """A full mesh grows as the square of its routers: check the count before the sessions are made."""
+    count = external + sum(len(members) * (len(members) - 1) // 2 for members in meshes.values())
+    limit = row_limit.set(model._max_rows)  # pyright: ignore[reportPrivateUsage]
+    try:
+        admit(count, f"BGP sessions of {name!r}", place, elements=(name,))
+    except TooLarge as error:
+        raise Refused(error.refusals) from None
+    finally:
+        row_limit.reset(limit)
+
+
+def _sessions(network: RequestNetwork, external: list[int], meshes: Mapping[int, list[int]]) -> BgpSessions:
+    left: list[IntArray] = [network.a[external]]
+    right: list[IntArray] = [network.b[external]]
+    for members in meshes.values():
+        if len(members) < 2:
+            continue
+        rows = np.asarray(members, dtype=np.int64)
+        first, second = np.triu_indices(len(rows), 1)
+        left.append(rows[first])
+        right.append(rows[second])
+    a, b = concat(left), concat(right)
+    link = np.full(len(a), -1, dtype=np.int64)
+    link[: len(external)] = network.link_rows[external]
+    return BgpSessions(frozen_array(a), frozen_array(b), frozen_array(link))
+
+
+def _drain_asn(model: Model) -> int:
+    """The largest private number that no node has, so that no router drops a path for holding it."""
+    taken = {cast(int | None, written_field(model.nodes, row, "asn")) for row in range(len(model.nodes))}
+    return next(number for number in reversed(_PRIVATE_ASNS) if number not in taken)
+
+
+def refuse_mesh_prepend(model: Model, policy: ForwardingModel, state: PlanState) -> NoReturn:
+    assert policy.mesh is not None
+    if state.as_path_prepend:
+        node, _ = state.as_path_prepend[0]
+        row = drain_domains(model, node)[0]
+    else:
+        link, advertiser, _ = state.link_as_path_prepend[0]
+        a, b = LinkDirections(model.links, model.nodes).rows(link)
+        # A link drain makes the opposite end prepend back toward the drained direction's sender.
+        row = drain_domains(model, b if advertiser == a else a, link)[0]
+    domains = model.domains
+    name = domains.addresses[row]
+    raise refuse(
+        "no-drain-policy",
+        f"{name}: drain.soft.as_path_prepend is not read by {policy.routing} in mesh {policy.mesh!r}",
+        fact_place(model, domains, row, "drain", ("soft", "as_path_prepend")),
+        policy.place(("routing",)),
+        elements=(name, policy.mesh),
+    )
+
+
+def drain_refusals(model: Model) -> list[Refusal]:
+    """Judge each written drain by the routing of its domain."""
+    domains = model.domains
+    issues: list[Refusal] = []
+    for row in map(int, (domains.column("drain").state == State.STATED).nonzero()[0]):
+        drain = cast(Mapping[str, RecordValue], written_field(domains, row, "drain"))
+        forwarding = written_field(domains, row, "forwarding")
+        policy: Mapping[str, RecordValue] = forwarding if isinstance(forwarding, Mapping) else {}
+        soft = drain.get("soft")
+        fields: Mapping[str, RecordValue] = soft if isinstance(soft, Mapping) else {}
+        path, problem = (("soft",) if soft is not None else ()), None
+        if policy.get("routing") != "bgp":
+            if "as_path_prepend" in fields:
+                path = ("soft", "as_path_prepend")
+                reader = policy.get("routing")
+                problem = "drain.soft.as_path_prepend " + (
+                    f"is not read by {reader}" if reader else "needs routing: bgp"
+                )
+        elif "hard" in drain:
+            path, problem = ("hard",), "a hard drain is unavailable under bgp"
+        elif "as_path_prepend" not in fields:
+            problem = "write drain.soft.as_path_prepend under bgp"
+        elif "metric" in fields and "igp" not in policy:
+            path, problem = ("soft", "metric"), "drain.soft.metric needs an igp"
+        elif "metric" not in fields and "igp" in policy:
+            problem = "write drain.soft.metric with an igp"
+        if problem is not None:
+            name = domains.addresses[row]
+            error = refuse(
+                "no-drain-policy",
+                f"{name}: {problem}",
+                fact_place(model, domains, row, "drain", path),
+                elements=(name,),
+            )
+            issues.extend(error.refusals)
+    return issues

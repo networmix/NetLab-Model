@@ -1360,6 +1360,7 @@
           "type": "enum",
           "allowed": [
             "shortest_paths",
+            "bgp",
             "centralized_te",
             "pinned",
             "wcmp_controller",
@@ -1367,6 +1368,14 @@
           ],
           "required": true,
           "unwritten": "refused"
+        },
+        "igp": {
+          "con": "Scalar",
+          "type": "enum",
+          "allowed": [
+            "shortest_paths"
+          ],
+          "absent": "no IGP under bgp"
         },
         "admission": {
           "con": "Scalar",
@@ -1410,7 +1419,7 @@
         },
         "multipath": {
           "use": "Flag",
-          "absent": "true under shortest_paths"
+          "absent": "true under shortest_paths and bgp"
         },
         "parallel_edges": {
           "use": "Flag",
@@ -2575,6 +2584,15 @@
         "fib_update_time": {
           "use": "Timer",
           "absent": "refused when its table changes"
+        },
+        "asn": {
+          "con": "Scalar",
+          "type": "integer",
+          "range": {
+            "min": 1,
+            "max": 4294967295
+          },
+          "absent": "refused when the node routes by bgp"
         }
       }
     },
@@ -3222,7 +3240,15 @@
                         "range": {
                           "min": 0
                         },
-                        "required": true
+                        "required_without": "as_path_prepend"
+                      },
+                      "as_path_prepend": {
+                        "con": "Scalar",
+                        "type": "integer",
+                        "range": {
+                          "min": 1,
+                          "max": 255
+                        }
                       }
                     }
                   }
@@ -3256,6 +3282,10 @@
         "spf_delay": {
           "use": "Timer",
           "absent": "refused when routing changes"
+        },
+        "decision_delay": {
+          "use": "Timer",
+          "absent": "refused when bgp computes routes"
         }
       }
     },

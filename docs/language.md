@@ -402,6 +402,7 @@ forwarding link, of a demand and of a `max_flow` question are leaves; naming a h
 | `location` | address of a physical place | none: stands in no place | **held**: a held node stands where its holder does unless it states a finer place inside it (part 6) |
 | `hardware` | `{component: C, count: n, default_optic: O}` | none | on a leaf only; the node's platform and the optic its links' ends take where a link names none (part 13) |
 | `local_repair` | flag | refused where an answer depends on it | before recomputation, the router drops a failed member of its ECMP or WCMP group and splits traffic over the remaining members |
+| `asn` | whole number from 1 to 4294967295 | refused where the node routes by `bgp` | the node's AS number (part 8) |
 | `switchover` | flag | refused where an answer depends on it | the tunnel head moves traffic from a failed LSP to the live LSPs of its mesh (RFC 4427) |
 
 Write either flag as `true` or `false` on a node under `network.nodes`. They matter only when traffic uses
@@ -948,8 +949,9 @@ domains (a duct, a power feed), as routing domains, and as plain groups. Domains
 | `failure` | `{}` | none | makes it a failure domain: its failure fails its members |
 | `forwarding` | a forwarding (below) | none | how the domain routes and admits the demands no mesh takes |
 | `meshes` | a map of names to meshes (below) | none | LSP meshes, each for the demands it selects |
-| `drain` | `{soft: {metric: <whole number>} or last_resort, hard: exclude}` | none | how a drain of the domain's elements is carried out (below) |
+| `drain` | `{soft: {metric: <whole number>, as_path_prepend: <whole number>} or last_resort, hard: exclude}` | none | how a drain of the domain's elements is carried out (below) |
 | `transit` | flag | `false` | whether the routing domain carries traffic between other domains (below) |
+| `spf_delay`, `decision_delay` | time | refused where an answer depends on it | how long the routing takes to compute ([time facts](#time-facts)) |
 
 Derived relations: `contains_nodes`, `contains_links`, `contains_physical`, `contains_domains` (computed, never
 declared), `routers`. A cycle of domains that hold or name one another is refused.
@@ -1026,13 +1028,14 @@ is closed to it. It takes `ab`, which admits 4 of its 10; 6 are `lost_capacity`.
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `routing` | `shortest_paths`, `centralized_te`, `pinned` or `wcmp_controller` | refused | shortest paths by metric; a controller that places the traffic on any paths; routes the model writes; a controller that sets the weights of shortest-path groups |
+| `routing` | `shortest_paths`, `bgp`, `centralized_te`, `pinned` or `wcmp_controller` | refused | shortest paths by metric; BGP between autonomous systems (below); a controller that places the traffic on any paths; routes the model writes; a controller that sets the weights of shortest-path groups |
 | `admission` | `controlled` or `none` | `controlled` | `controlled` admits the largest amount whose split fits on every link (admission control, RFC 2753); `none` sends the whole offer and drops what a link cannot take |
 | `allocation` | `equal`, `weighted` or `optimized` | `equal` | `shortest_paths`, `pinned`: how a router splits over its next hops; `weighted` follows the vector `edge_weights` names, or the capacities where it names none; `optimized` under `shortest_paths` only |
 | `source_allocation` | `equal` or `optimized` | `shortest_paths`: `optimized` with `allocation: optimized`, otherwise `equal`; `centralized_te`: `optimized` | `shortest_paths`, `centralized_te`: how the sources of one flow share its rate; `optimized` lets the controller choose, one synthetic head only for a counted optimized mesh. Uncounted TE optimizes over the physical sources. With equal or weighted next-hop splits the sources must split equally. Optimized next-hop routing also permits an explicit equal source split. `weighted` is refused (`release-1`) because the model has no field for source weights. |
 | `edge_weights` | the name of a vector under `weights` | none | with `allocation: weighted` |
 | `tie_break` | `fewer_hops`, `higher_capacity`, `higher_available_capacity` or `higher_headroom` | `fewer_hops` | `shortest_paths`: among paths of equal metric |
-| `multipath`, `parallel_edges` | flag | `true` | `shortest_paths`: every equal path, or one; parallel links as several next hops, or one |
+| `multipath`, `parallel_edges` | flag | `true` | `shortest_paths`: every equal path, or one; parallel links as several next hops, or one. `bgp` reads `multipath` alone: every equal BGP path, or one; equal IGP paths to its next hop all stay in use |
+| `igp` | `shortest_paths` | none: no IGP | `bgp`: the routing inside each AS |
 | `scope`, `igp_domain`, `bgp_edge` | `next_hop`, `group` or `all_routers`; `{nodes: <selection>}` each | `next_hop`; refused | `wcmp_controller`: two disjoint, nonempty sets of devices |
 | `routes`, `supports`, `weights`, `forwarding_groups` | maps of named definitions | none; `routes` refused for `pinned` | below; `pinned` sends over every route of `routes` |
 
@@ -1048,6 +1051,79 @@ a link or children. The router is the sending node: a group's leaf and a weight 
 names a link, and a `from` that names another node is refused (`not-its-end`). An edge of a support is one direction
 of a link, `{link: <name>, from: <node>}`. Add `to` if the link record and sending node still match several wires
 (part 4). The module resolves addresses and NetGraph checks the forwarding on that topology.
+
+**BGP.** Use `routing: bgp` for routing between autonomous systems (RFC 4271). Model derives the sessions.
+Route selection, announcements, drains and FIB installation require a BGP-capable NetLab-Sim.
+Write `asn` on every node, by record, rule or `expand` column, and `decision_delay` on the domain. The sessions
+follow from the numbers and the links:
+
+- A link between two AS numbers carries one eBGP session, between its two ports.
+- A link inside an AS belongs to the IGP. Write `forwarding.igp: shortest_paths` and set `spf_delay` on the domain.
+  Without `forwarding.igp`, a link between two nodes of one AS is refused.
+- Nodes of one AS that such links connect form a full mesh of iBGP sessions, one between each two loopbacks. Parts of
+  an AS that no IGP link connects are separate meshes, with no session between them.
+
+Every node announces its own address. A failure closes a session; it does not change which sessions the network has.
+
+```yaml
+# bgp.yaml
+units: {rate: Gb/s, time: ms, resolution: 1}
+network:
+  nodes: {R: {asn: 65000}, E1: {asn: 65000}, E2: {asn: 65000}, X: {asn: 65100}}
+  links:
+    R-E1: {ends: [R, E1], metric: 10}
+    R-E2: {ends: [R, E2], metric: 20}
+    E1-X: {ends: [E1, X]}
+    E2-X: {ends: [E2, X]}
+rules:
+  - {nodes: '**', set: {detection_time: 20, fib_update_time: 50, local_repair: true}}
+  - {links: '**', set: {capacity: 100, delay: 1}}
+domains:
+  wan:
+    nodes: '**'
+    forwarding: {routing: bgp, igp: shortest_paths, admission: none}
+    spf_delay: 10
+    decision_delay: 10
+    drain: {soft: {metric: 1000, as_path_prepend: 1}}
+demands: {out: {source: R, destination: X, rate: 80}}
+failures: {exit: {links: E1-X, effect: down}}
+questions: {loss: {type: loss_over_time, demands: out, failures: exit, horizon: 1000}}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("bgp.yaml")
+bgp = ask(model, "loss").bgp
+names = model.nodes.addresses
+for a, b, link in zip(bgp.sessions.a, bgp.sessions.b, bgp.sessions.link):
+    print(names[a], names[b], "iBGP" if link < 0 else f"eBGP on {model.links.addresses[link]}")
+print("IGP on", *(model.links.addresses[link] for link in bgp.igp_links))
+```
+
+```text
+E1 X eBGP on E1-X
+E2 X eBGP on E2-X
+E1 E2 iBGP
+E1 R iBGP
+E2 R iBGP
+IGP on R-E1 R-E2
+```
+
+Only a `loss_over_time` question computes BGP. A static question that would compute it is refused (`release-1`). A
+recorded table under `domain: wan` and a `max_flow` question need no BGP computation. Use one routing domain
+covering every leaf node (`release-1`). A message crosses each link in the link's `delay`, so every link needs one
+above zero in both directions.
+
+These are defaults of this release, not properties of BGP. A real network can differ in each:
+
+| Default | Where a real network differs |
+| --- | --- |
+| eBGP accepts and announces every route | without a written policy, RFC 8212 lets nothing through. Here any AS carries traffic between its neighbours |
+| no minimum interval between announcements (MRAI 0) | a nonzero interval slows the second and later changes |
+| a full iBGP mesh over one IGP, one address on each node | route reflectors, or planes with an IGP each |
+| among equal paths, a router prefers paths without the reserved drain ASN. It then compares AS paths lexicographically, ordering the reserved ASN above all ordinary ASNs, and uses node order if the paths still tie. The router announces one path and retains multipath forwarding | routers compare BGP identifiers |
+| a session comes up in the delay of its path once | an exchange of several messages |
 
 **A mesh** is a set of LSPs (RFC 4972, a TE mesh group): for the demands it selects, it lays `count` LSPs between each
 head and tail and places the traffic on them.
@@ -1142,13 +1218,29 @@ and where several routing domains hold the sending node, the node's rule (below)
   the equal IGP cost to the next hops that lets iBGP split traffic across them. The model raises the node's outgoing
   directions and assigns its own address a prefix metric of M. It changes nothing on the neighbours' directions.
   A route through the node pays M on departure. With shortest paths, the node's first hops all rise equally, so its
-  outgoing choices do not change. M is written, as practice differs. A domain that drains by BGP depreference
-  (AS-path prepend or MED) writes this policy too: the depreference is modelled as the same rise in metric.
+  outgoing choices do not change. M is written, as practice differs. Under `shortest_paths`, a network that drains by
+  AS-path prepend or MED can be approximated by this rise in metric. Under `bgp`, write `as_path_prepend`.
 - `soft: last_resort`: prefer a route that avoids all marked directions. A drained node marks both its outgoing
   directions and its own address. Among routes to one destination, in hop-by-hop routing each router prefers a
   clear continuation from its own position. In TE, each crossing of a marked direction counts once after admission,
   so a path over two marked directions ranks behind one over a single mark when no clear path fits. An ordinary
   metric breaks ties between paths with the same mark count.
+
+- `soft: {as_path_prepend: N}`, under `bgp` only: make the paths through the element look N numbers longer, 1 to 255. A
+  drained node repeats its own AS number N more times to its neighbours in other ASes. To its neighbours in its own AS
+  it sends N copies of a number set aside for the drain, because they reject a path that holds their own. The model
+  picks that number: the largest private 32-bit AS number that no node has. The node's own choice of routes does not
+  change, so it keeps sending traffic out while the others move away. On a link between two ASes, a drain from A to B
+  makes B prepend in its announcements toward A. For a drain in both directions, both ends prepend. Node and link
+  prepends add up. With `forwarding.igp`, write `metric` too: `soft: {metric: M, as_path_prepend: N}`. M rises on the links
+  inside the AS, and a drained link inside it changes only its metric. `hard` and `last_resort` are refused under `bgp`
+  (`no-drain-policy`), so an element that drops traffic there needs `mitigation_time: never`.
+  N can be too small. If the other way out is longer by two numbers, N of 1 moves nothing. The model does not refuse
+  this, since the traffic must stay when there is no other way out. The answer shows it as loss when the element
+  goes down.
+
+A computed question using a TE mesh is refused if any of its states requires a BGP prepend, even alongside a
+metric increase. An internal link drain changes only the metric and is allowed.
 
 A node's outgoing-direction actions apply in hop-by-hop routing and TE. `pinned` routes are written, so a soft drain
 does not change them; a hard drain still removes the element.
@@ -1156,6 +1248,7 @@ does not change them; a hard drain still removes the element.
 | Routing | Prefix metric | Last-resort address |
 | --- | --- | --- |
 | Hop-by-hop (`shortest_paths`, `wcmp_controller`) | Add M to the cost of reaching the address | Use a marked address only when no clear member of the pool is reachable |
+| `bgp` with an `igp` | Add M to the cost of reaching the address inside the AS | Refused |
 | TE (`centralized_te`, including meshes, and `distributed_te` meshes) | Not used. TE computes paths over the link metrics and adds no cost at an address | Use a marked tail only when no clear tail fits |
 | `pinned` | Not used. The routes are written | Not used. The routes are written |
 
@@ -2666,7 +2759,7 @@ reading a model or asking a question.
 | `routing-domain-inside` | a routing domain wholly inside another | give it a member of its own |
 | `no-forwarding` | the sources have no single carrying domain, or their domain lacks a forwarding or matching mesh | give the demand one carrying scope |
 | `two-meshes` | two meshes in the carrying domain select a demand | change one selection |
-| `no-drain-policy` | no applicable drain policy, or the holding domains disagree | write the policy on the named domains |
+| `no-drain-policy` | no applicable drain policy, one that the domain's routing does not read, or the holding domains disagree | write the policy on the named domains |
 | `missing-fact` | a fact needed by the question is unwritten, such as a node's `local_repair` or `switchover` | write the named fact on the named element |
 | `missing-rule` | a form the language has no rule for yet: a reference under a holding key, a selection inside `segments`, a reversed range, a range with variable bounds, a negative `count`, a variable in a parameter's path, among others | the alternative the message names |
 | `too-deep` | a value nested more than 100 levels | fewer levels |
@@ -2740,14 +2833,16 @@ be positive. The timer and process fields below can be written on their elements
 | Field | Where | When it starts or what absence means |
 | --- | --- | --- |
 | `detection_time` | node | From the loss of an adjacent link or neighbour until the router reports it |
-| `spf_delay` | routing domain | From learning a change until the new routing table is ready |
+| `spf_delay` | routing domain | From learning a change until the new routing table is ready. Under `bgp`, the table of its `igp` |
+| `decision_delay` | routing domain | Under `bgp`: from learning a change until the new BGP table is ready and its updates are sent |
 | `fib_update_time` | node | From a new routing table until the whole forwarding table is installed |
 | `mitigation_time` | node, link or physical element | From a `drop` until mitigation drains the element hard. Write `never` if nobody reacts |
 | `time_to_failure`, `time_to_repair` | node, link or physical element | Durations from the end of the process's last fault (or the start of the run), and from its next failure, respectively. Neither is needed on elements that do not run a process |
 
 A question that needs a missing fact is refused with its element or domain. A short failure that ends before
 detection is not reported. A new change joins an already waiting SPF calculation or FIB installation without
-restarting its timer. Local repair removes an installed member at the router's own detection. A drop itself
+restarting its timer. The first new table from any routing source starts the installation. A port change alone does
+not. A table from another source joins it. Local repair removes an installed member at the router's own detection. A drop itself
 is invisible to routing. If it ends before its mitigation timer expires, it is not drained. Mitigation
 releases only its own drain. A hard maintenance drain withdraws its sending directions at once.
 

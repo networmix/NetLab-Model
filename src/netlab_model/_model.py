@@ -852,9 +852,10 @@ def _assemble(
     )
     if issues := mesh_selection_refusals(model):
         raise Refused(ordered_refusals(issues, names))
+    from ._bgp import drain_refusals
     from ._time import time_model_refusals
 
-    if issues := time_model_refusals(model):
+    if issues := [*time_model_refusals(model), *drain_refusals(model)]:
         raise Refused(ordered_refusals(issues, names))
     return model
 

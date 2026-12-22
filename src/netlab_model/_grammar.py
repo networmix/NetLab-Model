@@ -1834,8 +1834,14 @@ def _typed_value(
         if constructor == "Record":
             for child, position in mapping(spec.get("fields", {})).items():
                 required_position = expand(mapping(position))
-                if child not in children and required_position.get("required"):
+                other = required_position.get("required_without")
+                needed = (
+                    other not in children if isinstance(other, str) else required_position.get("required")
+                )
+                if child not in children and needed:
                     message = f"{label} {key} must state {child}"
+                    if other == "as_path_prepend":
+                        message += ", or as_path_prepend under bgp"
                     if required_position.get("con") == "Seq":
                         message += f". Write {child}: [] for an empty list"
                     raise refuse("presence", message, value.place)

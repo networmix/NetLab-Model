@@ -383,7 +383,7 @@ types:
   ForwardingModel:
     con: Record
     fields:
-      {routing: {con: Scalar, type: enum, allowed: [shortest_paths, centralized_te, pinned, wcmp_controller, distributed_te], required: true, unwritten: refused}, admission: {con: Scalar, type: enum, allowed: [controlled, none], default: controlled}, allocation: {con: Scalar, type: enum, allowed: [equal, weighted, optimized], absent: equal under shortest_paths or pinned}, source_allocation: {con: Scalar, type: enum, allowed: [equal, optimized, weighted], absent: 'optimized under optimized shortest_paths or centralized_te, equal under other shortest_paths'}, tie_break: {con: Scalar, type: enum, allowed: [fewer_hops, higher_capacity, higher_available_capacity, higher_headroom], absent: fewer_hops under shortest_paths}, multipath: {use: Flag, absent: true under shortest_paths}, parallel_edges: {use: Flag, absent: true under shortest_paths}, edge_weights: {use: Name, absent: use capacities for weighted allocation}, scope: {con: Scalar, type: enum, allowed: [next_hop, group, all_routers], absent: next_hop under wcmp_controller}, igp_domain: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, bgp_edge: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, routes: {con: Map, key: {use: Name}, value: {use: ForwardingRoute}, absent: required under pinned}, supports: {con: Map, key: {use: Name}, value: {use: ForwardingSupport}, absent: no supports}, weights: {con: Map, key: {use: Name}, value: {use: ForwardingWeight}, absent: no weight vectors}, forwarding_groups: {con: Map, key: {use: Name}, value: {use: ForwardingGroup}, absent: no forwarding groups}, prefer_headroom: {use: Flag, absent: not available outside a mesh}}
+      {routing: {con: Scalar, type: enum, allowed: [shortest_paths, bgp, centralized_te, pinned, wcmp_controller, distributed_te], required: true, unwritten: refused}, igp: {con: Scalar, type: enum, allowed: [shortest_paths], absent: no IGP under bgp}, admission: {con: Scalar, type: enum, allowed: [controlled, none], default: controlled}, allocation: {con: Scalar, type: enum, allowed: [equal, weighted, optimized], absent: equal under shortest_paths or pinned}, source_allocation: {con: Scalar, type: enum, allowed: [equal, optimized, weighted], absent: 'optimized under optimized shortest_paths or centralized_te, equal under other shortest_paths'}, tie_break: {con: Scalar, type: enum, allowed: [fewer_hops, higher_capacity, higher_available_capacity, higher_headroom], absent: fewer_hops under shortest_paths}, multipath: {use: Flag, absent: true under shortest_paths and bgp}, parallel_edges: {use: Flag, absent: true under shortest_paths}, edge_weights: {use: Name, absent: use capacities for weighted allocation}, scope: {con: Scalar, type: enum, allowed: [next_hop, group, all_routers], absent: next_hop under wcmp_controller}, igp_domain: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, bgp_edge: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, routes: {con: Map, key: {use: Name}, value: {use: ForwardingRoute}, absent: required under pinned}, supports: {con: Map, key: {use: Name}, value: {use: ForwardingSupport}, absent: no supports}, weights: {con: Map, key: {use: Name}, value: {use: ForwardingWeight}, absent: no weight vectors}, forwarding_groups: {con: Map, key: {use: Name}, value: {use: ForwardingGroup}, absent: no forwarding groups}, prefer_headroom: {use: Flag, absent: not available outside a mesh}}
   TableModel:
     con: Record
     fields:
@@ -575,6 +575,7 @@ kinds:
       mitigation_time: {use: MitigationTime, absent: refused when the element is dropped}
       detection_time: {use: Timer, absent: refused when detection is needed}
       fib_update_time: {use: Timer, absent: refused when its table changes}
+      asn: {con: Scalar, type: integer, range: {min: 1, max: 4294967295}, absent: refused when the node routes by bgp}
       local_repair: {use: Flag, absent: "not stated; required where it changes local delivery"}
       switchover: {use: Flag, absent: "not stated; required where it changes mesh delivery"}
       location: {use: Reference, target: physical, population: place, takes: one, scope: root, effect: itself, empty: refused, unit: member, held: true, absent: "stands in no place", read_as: resolved, column: {form: effective, name: location}}
@@ -693,6 +694,7 @@ kinds:
     derived: {contains_nodes: {form: relation, name: contains_nodes}, contains_links: {form: relation, name: contains_links}, contains_physical: {form: relation, name: contains_physical}, contains_domains: {form: relation, name: contains_domains}, routers: {form: relation, name: routers}}
     fields:
       spf_delay: {use: Timer, absent: refused when routing changes}
+      decision_delay: {use: Timer, absent: refused when bgp computes routes}
       nodes: {use: Selection, combine: union, target: network.nodes, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: nodes}, read_as: resolved, absent: "no nodes"}
       links: {use: Selection, combine: union, target: network.links, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: links}, read_as: resolved, absent: "no links"}
       physical: {use: Selection, combine: union, target: physical, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: physical}, read_as: resolved, absent: "no physical elements"}
@@ -734,7 +736,13 @@ kinds:
                     type: integer
                     range:
                       min: 0
-                    required: true
+                    required_without: as_path_prepend
+                  as_path_prepend:
+                    con: Scalar
+                    type: integer
+                    range:
+                      min: 1
+                      max: 255
             absent: no realization for this drain
           hard:
             con: Scalar

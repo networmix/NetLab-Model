@@ -122,6 +122,7 @@ _COMMON_PATHS = frozenset({"tie_break", "parallel_edges"})
 _WEIGHTED = frozenset({"allocation", "edge_weights", "weights"})
 _FORWARDING_FIELDS = {
     "shortest_paths": _WEIGHTED | _COMMON_PATHS | {"source_allocation", "multipath"},
+    "bgp": frozenset({"igp", "multipath"}),
     "centralized_te": frozenset({"source_allocation"}),
     "pinned": _WEIGHTED | {"routes", "supports"},
     "wcmp_controller": frozenset({"scope", "igp_domain", "bgp_edge", "forwarding_groups"}),

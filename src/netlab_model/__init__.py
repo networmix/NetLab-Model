@@ -39,6 +39,8 @@ from ._answers import project_answers as project_answers
 from ._answers import project_study as project_study
 from ._answers_schema import build_answers as build_answers
 from ._answers_schema import read_answers as read_answers
+from ._bgp import BgpPlan as BgpPlan
+from ._bgp import BgpSessions as BgpSessions
 from ._columns import Absent as Absent
 from ._columns import Column as Column
 from ._columns import CoordinateKind as CoordinateKind
@@ -183,6 +185,8 @@ __all__ = [
     "ActionTargets",
     "Answer",
     "Apart",
+    "BgpPlan",
+    "BgpSessions",
     "BoundRefused",
     "BoundTable",
     "CaseContext",

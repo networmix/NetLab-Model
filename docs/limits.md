@@ -17,7 +17,8 @@ its selection, or pass a larger `max_rows` to the [build call](results.md#the-ca
 
 The limit does not cover the size of a row (its fields and values), the number of diagnostics (routing
 domains with equal members report every pair), the rows that all steps of one rule's `expand` select
-together, an address that repeats `**`, or selections and questions on a model already built.
+together, an address that repeats `**`, or selections and questions on a model already built. One count on a built
+model is covered: the BGP sessions a question derives, since a full mesh of n routers has n(n-1)/2.
 
 ## Other limits
 

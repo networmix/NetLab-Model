@@ -28,6 +28,7 @@ from ._answer_evidence import (
     UnitsReport,
 )
 from ._answers_schema import PathKey, answer_field, read_time_study
+from ._bgp import BgpPlan, bgp_plan, refuse_computed, refuse_mesh_prepend
 from ._carriers import link_delays
 from ._columns import (
     Absent,
@@ -345,6 +346,7 @@ class Request:
     delay_percentile: Exact | None = None
     scale_resolution: Exact | None = None
     scale_up_to: Exact | None = None
+    bgp: BgpPlan | None = None
 
     @cached_property
     def demand_trees(self) -> tuple[DemandTree, ...]:
@@ -1748,9 +1750,18 @@ def _question_request(
             ingress_domain = cast(Mapping[str, RecordValue] | None, prior_forwarding.get("domain"))
         forwarding = InstalledBefore(producer_name, models, captured, ingress_domain)
 
+    computes = forwarding is None or isinstance(forwarding, InstalledBefore) and forwarding.table is None
     if has_exclusions:
-        computes = forwarding is None or isinstance(forwarding, InstalledBefore) and forwarding.table is None
         _check_exclusion_forwarding(model, demands, models, question_type, computes)
+    policies = models if computes else ()
+    mesh = next((policy for policy in policies if policy.mesh is not None), None)
+    bgp_policy = next((policy for policy in policies if policy.routing == "bgp"), None)
+    bgp = None
+    if bgp_policy is not None:
+        if question_type == "loss_over_time":
+            bgp = bgp_plan(model, network, bgp_policy)
+        elif mesh is None:
+            refuse_computed(model, bgp_policy)
 
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     planned = plans(model.failures, records, "questions", row)
@@ -1809,6 +1820,12 @@ def _question_request(
         )
     if maintenance is None and not planned and bound is not None and base is None:
         bases = (PlanState(exclude=bound.capture.hard, soft=bound.capture.soft),)
+    if mesh is not None:
+        for state in bases:
+            if state.as_path_prepend or state.link_as_path_prepend:
+                refuse_mesh_prepend(model, mesh, state)
+        if bgp_policy is not None:
+            refuse_computed(model, bgp_policy)
     if (
         maintenance is not None
         and iterations is None
@@ -1848,6 +1865,7 @@ def _question_request(
         delay_percentile=delay_percentile,
         scale_resolution=scale_resolution,
         scale_up_to=scale_up_to,
+        bgp=bgp,
     )
     if question_type in {"placement", "loss_over_time"}:
         check_pair_ranges(request)
