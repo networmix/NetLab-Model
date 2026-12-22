@@ -25,6 +25,7 @@ from ._columns import Family, Ints, immutable
 from ._integer_text import decimal_text
 from ._members import Axis, MemberSpace
 from ._records import Entry, StepIndex
+from ._size import admit
 
 Step = tuple[str, int, bool, MemberSpace | None]
 
@@ -126,8 +127,9 @@ class Addresses(_StringSequence):
                 parts = (*prefixes[row], *parts)
             matched = forest.rows(parts, written)
             if len(matched):
+                admit(contexts * len(matched), "reference", query.place)
                 blocks.append(ContextRows(matched[None, :], np.asarray([row], dtype=np.int64)))
-        return immutable(merge_context_rows(blocks, contexts), np.int64)
+        return immutable(merge_context_rows(blocks, contexts, query, "reference"), np.int64)
 
     def _index(self) -> _Forest:
         forest = self._forest

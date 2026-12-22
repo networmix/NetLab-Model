@@ -8,6 +8,10 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 - **Time loss series** — `LoadSeries.loss` records loss rates by interface or router, cause and
   priority in `netlab-answers/4`. Versions 2 and 3 remain readable.
+- **Build row limit** — A build that would make more than 10,000,000 rows in a table, a relation or a
+  selection is refused with rule `too-large` before the rows are made. Pass `max_rows` to
+  `read_model`, `build_model`, `read_results` or `build_results` to change the limit. `with_vars` and
+  `with_seed` keep it.
 
 ### Changed
 

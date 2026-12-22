@@ -19,6 +19,7 @@ from ._records import Entry, Number, RecordValue, Refusal, Refused, refuse
 from ._resolution import IncompleteFamily
 from ._schema import relation_fields
 from ._sections import _reference_block, check_failure_pick, member_selection  # pyright: ignore[reportPrivateUsage]
+from ._size import admit
 from ._tables import LinkTable, Table
 
 _PICKS = ("any", "probability")
@@ -109,6 +110,7 @@ class FailureReader:
         self.roles = self.failures.column("failure_kind")
         self.children: dict[int, list[int]] = {}
         self.group_sets: dict[int, tuple[int, ...]] = {}
+        self.policy_members = 0
         self.link_directions: SelectedDirections | None = None
 
     def read(self) -> FailureRecords:
@@ -404,6 +406,8 @@ class FailureReader:
             self.layouts,
             local_rows=rows,
         ).ravel()
+        self.policy_members += len(pool)
+        admit(self.policy_members, "failure policy members", body[key].place)
         return self.failure_set(body, key, immutable(pool, np.int64), values, address)
 
     def expand_group(self, root: int) -> tuple[int, ...]:
@@ -436,6 +440,7 @@ class FailureReader:
         assert layout is not None
         targets: list[tuple[int, ...]] = [()] * len(table)
         places: list[tuple[int, ...] | None] = [None] * len(table)
+        total = 0
         for group in groups:
             if not group.size or group.incomplete:
                 continue
@@ -476,6 +481,8 @@ class FailureReader:
                             (address,),
                         )
                     )
+                total += len(selected)
+                admit(total, f"{kind} failures", entry.place)
                 targets[row] = tuple(selected)
                 places[row] = (self.places.add(entry.place),)
         return relation(targets, places, "failures")

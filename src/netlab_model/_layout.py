@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -57,6 +58,7 @@ from ._records import (
     refuse,
 )
 from ._schema import derived, generic_fields
+from ._size import admit, row_limit
 from ._tables import LinkTable, Table
 
 
@@ -119,12 +121,14 @@ def rank_rows(ranks: Ints, rows: Ints) -> Ints:
     return selected
 
 
-def union_blocks(arrays: Sequence[Ints], contexts: int) -> Ints:
+def union_blocks(arrays: Sequence[Ints], contexts: int, entry: Entry | None = None) -> Ints:
     if not arrays:
         return EMPTY
     if all(part.ndim == 1 or len(part) == 1 for part in arrays):
         joined = concat(tuple(part.ravel() for part in arrays))
         return np.unique(joined[joined >= 0])  # pyright: ignore[reportUnknownMemberType]
+    if entry is not None:
+        admit(contexts * sum(part.shape[-1] for part in arrays), "selection", entry.place)
     parts: list[Ints] = []
     for part in arrays:
         row = part.reshape(1, -1) if part.ndim == 1 else part
@@ -345,6 +349,7 @@ class RowsFill:
             group = Population(
                 name, self.size, 1, 1, False, parent, entry, body, children=leaf, owner_kind=self.kind
             )
+            self._check_size(group)
             self.groups.append(group)
             members[name] = group
             self.size += 1
@@ -383,6 +388,11 @@ class RowsFill:
             self.end_codes[code] = mark
         return self.end_codes[code]
 
+    def _check_size(self, group: Population) -> None:
+        if self.size + group.size > row_limit.get():
+            groups = [*self.groups, group]
+            _refuse_size(self.kind, groups, [group.size for group in groups], ("count", "expand"))
+
     def add(
         self,
         name: str,
@@ -409,6 +419,7 @@ class RowsFill:
             origin=origin,
             owner_kind=self.kind,
         )
+        self._check_size(group)
         _check_nested_bindings(group)
         self.size += size
         self.groups.append(group)
@@ -984,16 +995,36 @@ class RowsFill:
         return table._with_fields(effective=updates)  # pyright: ignore[reportPrivateUsage]
 
 
+def _refuse_size(label: str, groups: Sequence[Population], counts: list[int], keys: tuple[str, ...]) -> None:
+    """Name the family that adds the most rows, all its keyed parts together."""
+    sizes: Counter[tuple[Population | None, str]] = Counter()
+    for group, count in zip(groups, counts, strict=True):
+        sizes[group.parent, group.name] += count
+    largest = max(groups, key=lambda group: sizes[group.parent, group.name])
+    site = next((largest.body[name] for name in keys if name in largest.body), largest.entry)
+    path, parent = largest.name, largest.parent
+    while parent is not None:
+        path, parent = f"{parent.name}/{path}", parent.parent
+    admit(sum(counts), f"{label} (largest family {path!r})", site.place, elements=(path,))
+
+
 def block_relation(
     groups: Sequence[Population],
     operands: Sequence[Ints],
     places: Sequence[int | tuple[int, ...]],
     order: Ints,
     target_kind: str,
+    name: str,
 ) -> Relation:
     """Repeat one declared target roster for each row made by its record."""
     if not groups:
         return Relation(immutable([0], np.int64), EMPTY, _EMPTY_STATES, _EMPTY_CODES, (), target_kind)
+    counts = [
+        group.size * len(rows) if rows.ndim == 1 else rows.size
+        for group, rows in zip(groups, operands, strict=True)
+    ]
+    if sum(counts) > row_limit.get():
+        _refuse_size(f"{groups[0].owner_kind} {name}", groups, counts, (name,))
     n = len(order)
     blocks: list[Ints] = []
     sizes = np.zeros(n, dtype=np.int64)

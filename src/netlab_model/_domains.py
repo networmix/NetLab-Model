@@ -15,6 +15,7 @@ from ._order import strong_components
 from ._records import Place, Refusal
 from ._schema import COMPUTATIONS, mapping, relation_fields
 from ._schema import field as field_spec
+from ._size import admit
 from ._tables import Table
 
 _READS = cast(list[Mapping[str, object]], mapping(COMPUTATIONS["containment"])["reads"])
@@ -217,6 +218,7 @@ def _close(
     pools: dict[str, dict[tuple[int, ...], tuple[int, tuple[int, ...]]]] = {kind: {} for kind in kinds}
     codes: dict[str, dict[int, int]] = {kind: {} for kind in kinds}
 
+    totals = dict.fromkeys(kinds, 0)
     for domain in order:
         contained: dict[str, set[int]] = {kind: set() for kind in kinds}
         sources: dict[str, list[int]] = {kind: [] for kind in kinds}
@@ -258,6 +260,8 @@ def _close(
                                 sources[other].append(mark)
         for kind in kinds:
             if targets_in_kind := contained[kind]:
+                totals[kind] += len(targets_in_kind)
+                admit(totals[kind], f"domains contains_{kind}", places.place(sources[kind][0]))
                 ordered: Sequence[int] = sorted(targets_in_kind)
                 if domain in shared:
                     roster = tuple(ordered)

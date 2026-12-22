@@ -98,6 +98,7 @@ from ._schema import field as field_spec
 from ._schema import names as schema_names
 from ._sections import excluded_field_refusals, member_selection, projected_fields
 from ._selection import select_typed
+from ._size import DEFAULT_MAX_ROWS, TooLarge, checked_max_rows, row_limit
 from ._tables import LinkTable, Rows, Table
 from ._time_results import TimeRunResult, TimeStudy, capture_records, read_time_rows, time_studies
 from ._traffic import DemandLabels, demand_labels
@@ -283,6 +284,7 @@ class Model:
         repr=False
     )
     _named_reads: tuple[NamedRead, ...] = field(repr=False)
+    _max_rows: int = field(default=DEFAULT_MAX_ROWS, repr=False)
     _document_digest: str | tuple[Refusal, ...] | None = field(init=False, default=None, repr=False)
     _digest_lock: RLock = field(init=False, default_factory=RLock, repr=False)
     _view_digest: str | None = field(init=False, default=None, repr=False)
@@ -309,6 +311,7 @@ class Model:
 
     def _init_digest_cache(self) -> None:
         """Initialize derived fields on a model restored without the constructor."""
+        object.__setattr__(self, "_max_rows", DEFAULT_MAX_ROWS)
         object.__setattr__(self, "_document_digest", None)
         object.__setattr__(self, "_digest_lock", RLock())
         object.__setattr__(self, "_view_digest", None)
@@ -401,7 +404,7 @@ class Model:
             raise refuse("unbound-variable", f"no vars definition for {names}")
         if issues:
             raise Refused(issues)
-        return _load(entries, tuple(sources), issues)
+        return _load(entries, tuple(sources), issues, self._max_rows)
 
     def with_seed(self, question: str, seed: int) -> Model:
         """Rebuild the model with a drawn question's written seed replaced by `seed`."""
@@ -495,7 +498,7 @@ class Model:
             sources.append(source)
         if issues:
             raise Refused(issues)
-        return _load(entries, tuple(sources), issues)
+        return _load(entries, tuple(sources), issues, self._max_rows)
 
     def _edit_question_vars(self, changes: Mapping[str, object]) -> Model | None:
         inputs = self._edit_inputs
@@ -845,6 +848,7 @@ def _assemble(
         _table_ingress=MappingProxyType(ingress),
         _statements=statements,
         _named_reads=named.diagnostics(),
+        _max_rows=int(row_limit.get()),
     )
     if issues := mesh_selection_refusals(model):
         raise Refused(ordered_refusals(issues, names))
@@ -868,7 +872,12 @@ def _named_values(
     )
 
 
-def _load(entries: list[Entry], sources: tuple[_Source, ...], refusals: list[Refusal]) -> Model:
+def _load(
+    entries: list[Entry],
+    sources: tuple[_Source, ...],
+    refusals: list[Refusal],
+    max_rows: int = DEFAULT_MAX_ROWS,
+) -> Model:
     names = [source.name for source in sources]
     before = len(refusals)
     named = _named_values(entries, sources, refusals)
@@ -877,6 +886,7 @@ def _load(entries: list[Entry], sources: tuple[_Source, ...], refusals: list[Ref
     binding = NAMED_VALUES.set(named if named.definitions else None)
     originals: dict[int, Entry] = {}
     authored = authored_values.set(originals)
+    admission = row_limit.set(max_rows)
     try:
         # Keep the written token for writing, but validate the supplied value.
         for index, entry in enumerate(entries):
@@ -909,12 +919,15 @@ def _load(entries: list[Entry], sources: tuple[_Source, ...], refusals: list[Ref
         entries.clear()
         with member_index_scope(), member_agreement_scope():
             model = _assemble(declarations, sources, names, statements, dynamic, named)
-    except Refused as error:
+    except (Refused, TooLarge) as error:
         if named.reads:
             reads = named.diagnostics()
             raise Refused(tuple(report_named_read(issue, reads) for issue in error.refusals)) from error
+        if isinstance(error, TooLarge):
+            raise Refused(error.refusals) from None
         raise
     finally:
+        row_limit.reset(admission)
         authored_values.reset(authored)
         NAMED_VALUES.reset(binding)
     if statements.compound_vars or may_share_path(statements.documents):
@@ -975,12 +988,19 @@ def _check_library_definitions(
             )
 
 
-def read_model(path: str | PathLike[str], libraries: Iterable[str | PathLike[str]] = ()) -> Model:
+def read_model(
+    path: str | PathLike[str],
+    libraries: Iterable[str | PathLike[str]] = (),
+    *,
+    max_rows: int = DEFAULT_MAX_ROWS,
+) -> Model:
     """Read one YAML model and its libraries of definitions."""
-    return _read_documents((path, *libraries), libraries=True)
+    return _read_documents((path, *libraries), libraries=True, max_rows=checked_max_rows(max_rows))
 
 
-def _read_documents(paths: Iterable[str | PathLike[str]], *, libraries: bool = False) -> Model:
+def _read_documents(
+    paths: Iterable[str | PathLike[str]], *, libraries: bool = False, max_rows: int = DEFAULT_MAX_ROWS
+) -> Model:
     entries: list[Entry] = []
     sources: list[_Source] = []
     refusals: list[Refusal] = []
@@ -1000,17 +1020,20 @@ def _read_documents(paths: Iterable[str | PathLike[str]], *, libraries: bool = F
             entries.append(entry)
             sources.append(_Source(name, raw, library=library))
             del entry
-    return _load(entries, tuple(sources), refusals)
+    return _load(entries, tuple(sources), refusals, max_rows)
 
 
 def build_model(
-    document: Mapping[T, object] | Document, libraries: Iterable[Mapping[T, object]] = ()
+    document: Mapping[T, object] | Document,
+    libraries: Iterable[Mapping[T, object]] = (),
+    *,
+    max_rows: int = DEFAULT_MAX_ROWS,
 ) -> Model:
     """Build one model, from a producer's mapping or a read document, and its libraries of definitions."""
     written = tuple(libraries)
     if any(isinstance(library, Document) for library in written):
         raise TypeError("libraries must be mappings: a Document is accepted only as the model document")
-    return _build((document, *written), libraries=True)
+    return _build((document, *written), libraries=True, max_rows=checked_max_rows(max_rows))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1037,7 +1060,7 @@ class Results:
         return self._model.sources
 
 
-def _load_results(entry: Entry, source: _Source, issues: list[Refusal]) -> Results:
+def _load_results(entry: Entry, source: _Source, issues: list[Refusal], max_rows: int) -> Results:
     position = mapping(READING["results"])
     allowed = schema_names(position["holds"])
     for key, value in fields(entry, "results document").items():
@@ -1053,7 +1076,7 @@ def _load_results(entry: Entry, source: _Source, issues: list[Refusal]) -> Resul
         raise Refused(ordered_refusals(issues, (source.name,)))
     body = fields(entry, "results document")
     forwarding = replace(entry, value={key: item for key, item in body.items() if key != "time_runs"})
-    model = _load([forwarding], (source,), issues)
+    model = _load([forwarding], (source,), issues, checked_max_rows(max_rows))
     timed = read_time_rows(body["time_runs"], model.results) if "time_runs" in body else ()
     return Results(model, timed, capture_records(model.results, timed))
 
@@ -1072,25 +1095,30 @@ def _diagnostic_null(place: Place) -> bool:
     )
 
 
-def build_results(document: Mapping[T, object]) -> Results:
+def build_results(document: Mapping[T, object], *, max_rows: int = DEFAULT_MAX_ROWS) -> Results:
     """Read a producer's recorded results without composing them into a model."""
     source = "<results#1>"
     issues: list[Refusal] = []
 
     entry = producer_entry(document, Place(source), issues, nullable=_diagnostic_null)
-    return _load_results(entry, _Source(source, b"", producer=True), issues)
+    return _load_results(entry, _Source(source, b"", producer=True), issues, max_rows)
 
 
-def read_results(path: str | PathLike[str]) -> Results:
+def read_results(path: str | PathLike[str], *, max_rows: int = DEFAULT_MAX_ROWS) -> Results:
     """Read a file holding recorded results."""
     filename = Path(path)
     require_document_reader(str(filename))
     issues: list[Refusal] = []
     entry, raw = read_entry(filename, issues, nullable=_diagnostic_null)
-    return _load_results(entry, _Source(str(filename), raw), issues)
+    return _load_results(entry, _Source(str(filename), raw), issues, max_rows)
 
 
-def _build(documents: Sequence[Mapping[T, object] | Document], *, libraries: bool = False) -> Model:
+def _build(
+    documents: Sequence[Mapping[T, object] | Document],
+    *,
+    libraries: bool = False,
+    max_rows: int = DEFAULT_MAX_ROWS,
+) -> Model:
     entries: list[Entry] = []
     sources: list[_Source] = []
     refusals: list[Refusal] = []
@@ -1118,7 +1146,7 @@ def _build(documents: Sequence[Mapping[T, object] | Document], *, libraries: boo
                 )
             )
             del entry
-    return _load(entries, tuple(sources), refusals)
+    return _load(entries, tuple(sources), refusals, max_rows)
 
 
 def model_document(model: Model) -> dict[str, DocumentValue]:

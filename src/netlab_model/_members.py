@@ -36,6 +36,7 @@ from ._records import (
 )
 from ._schema import HOLDS, Cells, child_field, kind_cells, mapping, names
 from ._schema import field as field_spec
+from ._size import admit
 
 IntArray = NDArray[np.int64]
 Coordinate = int | str
@@ -390,7 +391,7 @@ def _agree_expansion(
             raise refuse("stated-twice", "expansion declarations disagree", entry.place, other.place)
 
 
-def _expand(entry: Entry, count: int | None, written_count: Entry | None) -> MemberSpace:
+def _expand(name: str, entry: Entry, count: int | None, written_count: Entry | None) -> MemberSpace:
     shape = _expansion(entry, count=written_count)
     _agree_expansion(entry, shape, count=written_count)
     names, values, zipped = shape
@@ -400,14 +401,17 @@ def _expand(entry: Entry, count: int | None, written_count: Entry | None) -> Mem
         for i, column in enumerate(columns.values())
     ]
     lengths = [len(column) for column in values]
+    size = lengths[0] if zipped else prod(lengths)
+    sites = (entry.place,) if written_count is None else (entry.place, written_count.place)
+    # An empty expansion still allocates its count, and a zero count its expansion.
+    admit(max(size, 1) * (count or 1), f"family {name!r} expansion", *sites, elements=(name,))
     if zipped:
-        rows = np.arange(lengths[0], dtype=np.int64)
+        rows = np.arange(size, dtype=np.int64)
         axes = tuple(
             Axis(column, rows, None, places=sites) for column, sites in zip(values, places, strict=True)
         )
     else:
         axes_parts: list[Axis] = []
-        size = prod(lengths)
         order = np.arange(size, dtype=np.int64)
         for i, column in enumerate(values):
             index = order // prod(lengths[i + 1 :]) % lengths[i] if size else order
@@ -951,9 +955,11 @@ def batches(records: Mapping[str, Entry], refusals: list[Refusal], kind: str) ->
                     raise refuse(
                         "name-does-not-resolve", f"{name!r} declares no indexed members", extras[0][1].place
                     )
+                assert written is not None
+                admit(count, f"family {name!r}", written.place, elements=(name,))
                 space = MemberSpace((), (count_axis(count),), count_suppliers=suppliers)
             else:
-                space = _expand(expand, count, written)
+                space = _expand(name, expand, count, written)
             partitions = _overlay_partitions(name, original, space, extras or (), refusals, kind=kind)
             for rows, entry, aliases in partitions:
                 coordinates = _overlay_space(space, rows, aliases)

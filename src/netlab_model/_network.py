@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from itertools import product
 from types import MappingProxyType
@@ -79,6 +80,7 @@ from ._resolution import (
 )
 from ._schema import field
 from ._selection import filter_rows
+from ._size import admit, row_limit
 from ._statements import addresses, bound_condition_rows, check_bound_operands, substitute
 from ._tables import LinkTable, Table, WireBindings
 
@@ -449,6 +451,8 @@ class Network:
                 )
                 for item in entry.value
             ]
+            contexts = len(items[0]) if writer is None else writer.size
+            admit(contexts * sum(item.shape[1] for item in items), label, entry.place)
             if writer is not None and any(len(item) != len(items[0]) for item in items):
                 items = [_member_end_rows(item, writer) for item in items]
             return np.concatenate(items, axis=1)  # pyright: ignore[reportUnknownMemberType]
@@ -462,13 +466,13 @@ class Network:
             ranks = rank_rows(self._end_layout.rank, rows)
             selected = None
             if writer is not None and bindings and "match" in entry.value:
-                member_ranks = _member_end_rows(ranks, writer)
+                replicate = writer.size // len(ranks)
 
                 def select(statement: Entry, local: int) -> Ints:
                     return filter_rows(
                         tables,
                         tables["nodes"],
-                        member_ranks[local],
+                        ranks[local // replicate],
                         fields(statement, label),
                         population_address(holder, local // _scope_width(writer, holder)),
                     )
@@ -504,7 +508,7 @@ class Network:
             if not recursive or not any(child.size for child in group.children.values())
         ]
         contexts = writer.size if writer is not None else 1 if holder is None else holder.size
-        return merge_context_rows(rows, contexts)
+        return merge_context_rows(rows, contexts, entry, label)
 
     def _bound_ends(
         self,
@@ -600,6 +604,7 @@ class Network:
                     duplicates = values[:, 1:] == values[:, :-1]
                     values[:, 1:][duplicates] = -1
                     values = packed_rows(values)
+                admit(contexts * values.shape[1], label, selector.place)
                 if writer is not None and len(values) != contexts and len(values) != 1:
                     values = values.repeat(contexts // len(values), axis=0)
                 expanded = np.broadcast_to(values, (contexts, values.shape[1]))  # pyright: ignore[reportUnknownMemberType]
@@ -644,6 +649,19 @@ class Network:
         self._end_tables = tables
         self._end_layout = node_layout
         cohorts: dict[tuple[int, int, int], list[_WireRecipe]] = {}
+        total = 0
+        pairs: Counter[str] = Counter()
+        sites: dict[str, Place] = {}
+
+        def add_pairs(rows: int, address: str, ends: Entry) -> None:
+            nonlocal total
+            total += rows
+            pairs[address] += rows
+            sites[address] = ends.place
+            if total > row_limit.get():
+                name = max(pairs, key=pairs.__getitem__)
+                admit(total, f"links (largest family {name!r})", sites[name], elements=(name,), pairs=True)
+
         scopes: list[
             tuple[Population | None, Population | None, Mapping[str, Entry], tuple[str, Place] | None]
         ] = [
@@ -700,6 +718,7 @@ class Network:
                                 _free_end_variables(statement, end_writer),
                                 end_writer=end_writer,
                                 leaves=not holds_links,
+                                add_pairs=lambda rows: add_pairs(rows, address, statement),
                             ),
                             lambda a, b: (
                                 all(equal_rows(x, y) for x, y in zip(a[1], b[1], strict=True))
@@ -730,6 +749,7 @@ class Network:
                         left, right, flipped = self._link_ends(
                             ends, label, holder, node_layout.rank, writer, leaves=not holds_links
                         )
+                    add_pairs(group.size * left.shape[1] * right.shape[1], address, ends)
                     replicate = group.size // len(left)
                     key = (left.shape[1], right.shape[1], replicate)
                     operands = cast(tuple[Entry, Entry], ends.value)
@@ -770,6 +790,7 @@ class Network:
         *,
         end_writer: Population,
         leaves: bool,
+        add_pairs: Callable[[int], None],
     ) -> tuple[_Wires, tuple[Ints, Ints]]:
         operands = cast(tuple[Entry, Entry], entry.value)
         items_by_end = tuple(tuple(_pairing_items(end)) for end in operands) if shared else ((), ())
@@ -862,7 +883,9 @@ class Network:
                     for side in item_rosters
                 ]
                 unique: dict[tuple[int, int], bool] = {}
-                for key in sorted(keys[0].keys() & keys[1].keys()):
+                common = sorted(keys[0].keys() & keys[1].keys())
+                add_pairs(sum(len(keys[0][key]) * len(keys[1][key]) for key in common))
+                for key in common:
                     for u, v in product(sorted(set(keys[0][key])), sorted(set(keys[1][key]))):
                         if u == v:
                             continue

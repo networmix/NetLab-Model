@@ -1,5 +1,26 @@
 # Known modelling limits
 
+## Rows per build
+
+A model build makes at most 10,000,000 rows, by default, in each table, in each relation (such as the
+ends of all demands or the members of all domains) and in each matrix it uses to resolve a
+selection. The same number bounds the combinations of one `expand`. The size is checked before the
+rows are made, so a mistyped `count` is refused instead of filling the memory.
+
+Some sizes are upper bounds: links count every combination of their ends, including self-pairs and
+repeats, a rule's contribution counts members that are already present, and a selection counts its
+longest row for every member. A build close to the limit can therefore be refused although its
+finished tables would fit.
+
+A build above the limit raises `Refused` with rule `too-large`. Reduce the population or narrow
+its selection, or pass a larger `max_rows` to the [build call](results.md#the-calls).
+
+The limit does not cover the size of a row (its fields and values), the number of diagnostics (routing
+domains with equal members report every pair), the rows that all steps of one rule's `expand` select
+together, an address that repeats `**`, or selections and questions on a model already built.
+
+## Other limits
+
 - **Exclusions.** A computed `wcmp_controller` and time questions do not take restricted demands.
   A recorded table under a WCMP domain can replay a restricted demand if its reachable rows respect the exclusion.
   An exclusion names nodes, links and sending directions, not physical carriers or whole domains. To keep off

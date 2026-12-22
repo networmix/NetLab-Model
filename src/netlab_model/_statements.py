@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import replace
 from itertools import product
+from math import prod
 from typing import cast
 
 import numpy as np
@@ -44,6 +45,7 @@ from ._records import (
 from ._resolution import population_address
 from ._schema import Cells, selection_options
 from ._selection import check_condition_references, end_targets, select_entry
+from ._size import admit
 from ._tables import Table
 
 Bound = dict[str, Entry]
@@ -271,10 +273,11 @@ def bound_condition_rows(
     if not wanted:
         return None
     rows: list[Ints] = []
-    locals_ = range(writer.size) if local_rows is None else map(int, local_rows)
+    locals_ = range(writer.size) if local_rows is None else local_rows.tolist()
     for row, local in enumerate(locals_):
         values = {name: _axis_operand(bindings[name], int(bindings[name].axis.codes[row])) for name in wanted}
         rows.append(select(_bind_conditions(entry, values), local).ravel())
+        admit(len(locals_) * len(rows[-1]), f"{writer.owner_kind} {writer.name!r} selection", entry.place)
     result = np.full((len(rows), max(map(len, rows), default=0)), -1, dtype=np.int64)
     for local, row in enumerate(rows):
         result[local, : len(row)] = row
@@ -578,5 +581,7 @@ def expansion_rows(entry: Entry | None) -> Iterator[Bound]:
     named = fields(body["vars"], "expansion columns")
     values = [cast(tuple[Entry, ...], column.value) for column in named.values()]
     mode = body.get("mode")
-    for items in zip(*values, strict=True) if mode is not None and mode.value == "zip" else product(*values):
+    zipped = mode is not None and mode.value == "zip"
+    admit(len(values[0]) if zipped else prod(map(len, values)), "rule expansion", entry.place)
+    for items in zip(*values, strict=True) if zipped else product(*values):
         yield dict(zip(named, items, strict=True))

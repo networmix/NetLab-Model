@@ -48,6 +48,7 @@ from ._resolution import population_address
 from ._schema import SETTABLE_REFUSAL, field, field_steps, role_states
 from ._sections import segments
 from ._selection import filter_rows, link_pairs
+from ._size import admit
 from ._statements import (
     expanded,
     expansion_rows,
@@ -735,12 +736,14 @@ class Evaluation:
                     holders[index] = (addresses[index], substitute(step.statement, bindings))
         owner = action.rule.entry.place if action.rule is not None else cast(Declaration, record).path
         values: dict[str, Entry] = {}
+        total = 0
         for holder, statement in holders:
             try:
                 steps = address_parts(Entry(holder, statement.place), "holder")[1] if holder and start else ()
                 scope = address_text((False, steps[: len(start)]))
                 values[holder] = grouped_values(state.tables, statement, scope, self.group_fields)
-
+                total += len(cast(tuple[Entry, ...], values[holder].value))
+                admit(total, "expansion columns", statement.place)
             except Refused as error:
                 if record is None:
                     raise

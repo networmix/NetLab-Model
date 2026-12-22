@@ -58,6 +58,7 @@ from ._records import (
     refuse,
 )
 from ._schema import Cells, address_start, field, selection_options
+from ._size import admit
 from ._tables import LinkTable, Rows, Table
 
 Mask = NDArray[np.bool_]
@@ -587,7 +588,7 @@ def select_entry(
     if isinstance(clause.value, str):
         return address(clause)
     if isinstance(clause.value, tuple):
-        return union_blocks([selection(item) for item in clause.value], contexts)
+        return union_blocks([selection(item) for item in clause.value], contexts, clause)
     body = fields(clause, "selection")
     if kind == "links" and full_link_reference(clause):
         links = cast(LinkTable, tables[kind])
@@ -711,6 +712,7 @@ def _scoped_match(
             if not len(relation.targets):
                 result &= _missing_matches(rule)
                 continue
+            admit(indexes.size * int(sizes.max(initial=0)), "selection relations", rule.place)
             slots = np.arange(int(sizes.max(initial=0)), dtype=np.int64)
             at = relation.offsets[indexes][..., None] + slots
             inside = (slots < sizes[..., None]) & active[..., None]
@@ -787,6 +789,7 @@ def filter_rows(
     candidates = np.zeros(len(table), dtype=np.bool_)
     candidates[rows[rows >= 0]] = True
     if operand_lookup is not None and rows.size:
+        admit(contexts * rows.shape[-1], "selection", condition.place)
         rows = np.broadcast_to(rows, (contexts, rows.shape[-1]))  # pyright: ignore[reportUnknownMemberType]
         scoped = _scoped_match(tables, table, rows, condition, holder, candidates, operand_lookup)
     else:

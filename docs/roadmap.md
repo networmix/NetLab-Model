@@ -62,6 +62,11 @@ available until its row says so.
 
 Not scheduled. One entry per item: what it is, and why it is not scheduled or what would make it worth doing.
 
+- **One refusal for the same fault in a family.** Large families of demands can produce a
+  copy of the same diagnostic for every member, consuming memory even when their tables fit
+  the build limit. Report one refusal per family for each identical fault and preserve its
+  source place and distinct member-specific faults.
+
 - **Reuse assembly for edits to the network.** A step that changes a few values (link capacities, a
   demand set) gets the same model as `build_model` on the edited document, re-checking only what the change
   reaches. Skipping a computation safely requires tracking every input of every check. Changing a parent's place

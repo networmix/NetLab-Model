@@ -68,6 +68,7 @@ from ._resolution import IncompleteFamily, batch_width, population_address, requ
 from ._schema import field as field_spec
 from ._schema import field_steps, mapping, names, record_role, role_fields, role_states
 from ._selection import select_entry
+from ._size import admit
 from ._statements import bound_condition_rows, check_bound_operands, check_question_demand_selection
 from ._tables import Table
 
@@ -215,7 +216,7 @@ class Traffic:
                         )
                     )
             contexts = writer.size if local_rows is None else len(local_rows)
-            return union_blocks((merge_context_rows(parts, contexts),), contexts)
+            return union_blocks((merge_context_rows(parts, contexts, clause, label),), contexts)
 
         options = mapping(field_spec(writer.owner_kind, name)["options"])
 
@@ -330,6 +331,7 @@ class Traffic:
                 )
             if mask is not None:
                 shape = group.size, rows.shape[-1]
+                admit(shape[0] * shape[1], f"{label} {name}", end.place)
                 rows = np.broadcast_to(rows, shape).copy()  # pyright: ignore[reportUnknownMemberType]
                 rows[mask < 0] = -1
             return rows, self.demands.places.add(end.place)
@@ -339,14 +341,15 @@ class Traffic:
             pass
         return EMPTY, -1
 
-    def _population_demands(self, group: Population, local: Ints) -> Iterator[Ints]:
+    def _population_demands(self, group: Population, local: Ints, entry: Entry, label: str) -> Iterator[Ints]:
         if group.children:
             for family in group.children.values():
                 for child in (family, *family.variants):
+                    admit(local.size * child.width, label, entry.place)
                     children = local[:, :, None] * child.width + np.arange(child.width)
                     if (local < 0).any():
                         children[local < 0] = -1
-                    yield from self._population_demands(child, children.reshape(len(local), -1))
+                    yield from self._population_demands(child, children.reshape(len(local), -1), entry, label)
         else:
             yield local + (local >= 0) * group.start
 
@@ -371,7 +374,7 @@ class Traffic:
                 rows = block.rows
                 parts.append(replace(block, rows=rank_rows(layout.rank, rows + (rows >= 0) * group.start)))
             contexts = writer.size if local_rows is None else len(local_rows)
-            return union_blocks((merge_context_rows(parts, contexts),), contexts)
+            return union_blocks((merge_context_rows(parts, contexts, clause, label),), contexts)
 
         def select(statement: Entry, local: int) -> Ints:
             local_rows = np.asarray([local], dtype=np.int64)
@@ -388,12 +391,16 @@ class Traffic:
             else rank_rows(layout.order, selected)
         )
         arrays: list[Ints] = []
+        total = 0
         selected_groups = layout.addresses.codes[selected[selected >= 0]]
         for code in np.unique(selected_groups):  # pyright: ignore[reportUnknownMemberType]
             group = self.demands.groups[int(code)]
             inside = (original >= group.start) & (original < group.start + group.size)
             local = np.where(inside, original - group.start, -1)  # pyright: ignore[reportUnknownMemberType]
-            arrays.extend(self._population_demands(group, local))
+            for rows in self._population_demands(group, local, entry, label):
+                total += rows.size
+                admit(total, label, entry.place)
+                arrays.append(rows)
         result = union_blocks(arrays, writer.size)
         check_question_demand_selection(
             result, entry, lambda slot: population_address(writer, slot), label=label
@@ -538,7 +545,7 @@ class Traffic:
         self, fill: RowsFill, layout: Layout, changed: set[str] | None = None
     ) -> dict[str, Relation]:
         return {
-            name: block_relation(fill.groups, rows, places, layout.order, target)
+            name: block_relation(fill.groups, rows, places, layout.order, target, name)
             for name, (rows, places, target) in self._rosters(fill).items()
             if changed is None or name in changed
         }

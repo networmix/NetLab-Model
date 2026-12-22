@@ -27,6 +27,7 @@ from ._records import (
     require_binding_role,
 )
 from ._records import referenced_variables as referenced_variables
+from ._size import admit
 
 
 def join_address(holder: str, member: str) -> str:
@@ -187,6 +188,7 @@ def resolve(
             try:
                 matches = literal(address_at(entry, bindings, row), initial[row : row + 1])
                 if matches:
+                    admit(len(local) * sum(block.rows.size for _, block in matches), label, entry.place)
                     context = np.asarray([row], dtype=np.int64)
                     result.extend((group, replace(block, contexts=context)) for group, block in matches)
             except Refused as error:

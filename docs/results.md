@@ -8,8 +8,8 @@ language reference](language.md) says how to write the model each example reads.
 
 | Call | Takes | Returns |
 | --- | --- | --- |
-| `read_model(path, libraries=())` | a model file and its library files | a `Model` |
-| `build_model(document, libraries=())` | the same as mappings and lists, from a producer; or the model as a [`Document`](#a-tools-own-files), with libraries as mappings | a `Model`, `==` to the one its text reads |
+| `read_model(path, libraries=(), *, max_rows=10_000_000)` | a model file and its library files | a `Model` |
+| `build_model(document, libraries=(), *, max_rows=10_000_000)` | the same as mappings and lists, from a producer; or the model as a [`Document`](#a-tools-own-files), with libraries as mappings | a `Model`, `==` to the one its text reads |
 | `read_document(source, *, name)` | the bytes or text of any YAML input a tool captured, whose root is a map, and the name its places give | a [`Document`](#a-tools-own-files): its plain data, the place of each value, any value as a document of its own |
 | `model_document(model)` | a model | the composed declarations as new plain maps, lists and scalars, in the order and with the values `write_model` writes |
 | `model.with_vars(changes)` | a map from existing [named values](language.md#2-records-families-and-blueprints) to their replacements | a `Model` with the replacements checked at their uses; the original is unchanged |
@@ -30,10 +30,16 @@ language reference](language.md) says how to write the model each example reads.
 | `routing_mask(domains)` | `model.domains` | a boolean per domain row, true for a routing domain: one that states forwarding, meshes, drain or transit |
 | `view_digest(model)` | a model | the digest of its network and domains, `sha256:` and 64 hex digits |
 | `forwarding_records(answer, names, *, producer=None)` | a replay answer and a name per (study index, case index) | a `results` document for `read_results` or `build_results` |
-| `read_results(path)`, `build_results(document)` | a document holding `results`, `time_runs` or both | `Results`, with recorded forwarding for `ask(..., results=...)` and readable time tables |
+| `read_results(path, *, max_rows=10_000_000)`, `build_results(document, *, max_rows=10_000_000)` | a document holding `results`, `time_runs` or both | `Results`, with recorded forwarding for `ask(..., results=...)` and readable time tables |
 | `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers/2`, `netlab-answers/3` or `netlab-answers/4` document |
 | `project_study(study)` | an attached static study asked without `base` | its plan state and cases as that document writes them, without readings, JSON-ready |
 | `read_answers(path)`, `build_answers(document)` | a JSON file or a mapping in the same format | a checked, detached document, with exact amounts in their written form |
+
+Pass a positive integer as `max_rows` to set the [build limit](limits.md#rows-per-build).
+`with_vars` and `with_seed` use the limit of their input model. Equality, digests and saved models
+are independent of this setting. Edits to a model reopened with `load_model` use the default
+limit. To use a different limit for subsequent edits, including after `load_model`, rebuild
+the model with `build_model(model_document(model), max_rows=N)` before calling `with_vars`.
 
 When loading a stored model, each JSON member can nest up to 512 objects and arrays, including the root container.
 Brackets inside strings do not count.

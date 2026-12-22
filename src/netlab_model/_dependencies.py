@@ -7,6 +7,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import cached_property
 from itertools import product
+from math import prod
 from typing import Generic, TypeVar, cast
 
 from ._field_rules import (
@@ -69,6 +70,7 @@ from ._schema import (
     mapping,
     relation_fields,
 )
+from ._size import admit
 from ._statements import addresses, grouped_variables, selector, selector_kind, substitute
 
 _ALL: Pattern = (("**", None),)
@@ -216,7 +218,9 @@ def _literal_suppliers(value: Entry, expansion: Entry | None) -> Iterator[Entry]
         return
     mode = fields(expansion, "expand").get("mode")
     sequences = [items for _, items in supplied]
-    rows = zip(*sequences) if mode is not None and mode.value == "zip" else product(*sequences)
+    zipped = mode is not None and mode.value == "zip"
+    admit(len(sequences[0]) if zipped else prod(map(len, sequences)), "rule expansion", expansion.place)
+    rows = zip(*sequences) if zipped else product(*sequences)
     for items in rows:
         try:
             yield substitute(value, dict(zip((name for name, _ in supplied), items, strict=True)))

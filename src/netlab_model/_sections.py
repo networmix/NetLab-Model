@@ -114,6 +114,7 @@ from ._schema import (
 from ._schema import field as field_spec
 from ._schema import names as schema_names
 from ._selection import recursive_address, select_entry
+from ._size import admit
 from ._statements import bound_condition_rows, check_bound_operands
 from ._tables import Table
 
@@ -384,6 +385,7 @@ def _reference_block(
                 owners = cast(ReferenceColumn, tables[target].column("member")).targets
                 start = owners.searchsorted(members, side="left")  # pyright: ignore[reportUnknownMemberType]
                 stop = owners.searchsorted(members, side="right")  # pyright: ignore[reportUnknownMemberType]
+                admit(start.size * int((stop - start).max(initial=0)), "reference", clause.place)
                 wires = start[:, :, None] + np.arange(int((stop - start).max(initial=0)))
                 wires[wires >= stop[:, :, None]] = -1
                 rows = wires.reshape(contexts, -1)
@@ -424,13 +426,14 @@ def _reference_block(
         ]
         if not selected:
             return EMPTY
-        picked = merge_context_rows(selected, contexts)
+        picked = merge_context_rows(selected, contexts, clause, "reference")
         if picked.shape[1] > 1:
             picked = union_blocks((picked,), len(picked))
         elif len(picked) == 1:
             return picked[0]
         if picked.ndim == 1 or bound or local_rows is not None:
             return picked
+        admit(writer.size * picked.shape[1], "reference", clause.place)
         return picked.repeat(writer.width, axis=0)
 
     def lookup(clause: Entry) -> Ints:
@@ -579,7 +582,7 @@ def segments(
         places = previous.places.copy() if previous is not None else [-1] * len(fill.groups)
         for index, rows, place in resolved:
             rosters[index], places[index] = rows, place
-        relation = block_relation(fill.groups, rosters, places, layout.order, kind)
+        relation = block_relation(fill.groups, rosters, places, layout.order, kind, "segments")
         columns: dict[str, Column] = {}
         if (relation.places >= 0).any():
             columns["segments"] = segments_column(relation, physical)
@@ -1044,7 +1047,7 @@ def member_relations(
     def publish(names: set[str], before: int | None) -> None:
         declared.update(
             {
-                name: block_relation(fill.groups, values[name], bundles[name], layout.order, name)
+                name: block_relation(fill.groups, values[name], bundles[name], layout.order, name, name)
                 for name in relation_names
                 if name in names
             }
@@ -1085,7 +1088,7 @@ def member_relations(
                 prepare(group, name, entry)
             if entry.agreement == "union":
                 statements = resolve_contributions(entry, resolve_selection)
-                rows = union_blocks([value for _, value in statements], group.size)
+                rows = union_blocks([value for _, value in statements], group.size, entry)
                 places = [fill.places.add(statement.place) for statement, _ in statements]
                 if membership is not None:
                     sources = layout.rank[group.rows]

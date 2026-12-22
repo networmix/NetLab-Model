@@ -20,6 +20,7 @@ from ._members import (
     scalar_ranks,
 )
 from ._records import Entry, Refused, StepIndex, refuse
+from ._size import admit
 
 
 class IncompleteFamily(Exception):
@@ -32,7 +33,7 @@ class ContextRows:
     contexts: Ints | None = None
 
 
-def merge_context_rows(blocks: Sequence[ContextRows], contexts: int) -> Ints:
+def merge_context_rows(blocks: Sequence[ContextRows], contexts: int, entry: Entry, label: str) -> Ints:
     if not blocks:
         return np.empty((contexts, 0), dtype=np.int64)
     if all(block.contexts is None for block in blocks):
@@ -43,6 +44,7 @@ def merge_context_rows(blocks: Sequence[ContextRows], contexts: int) -> Ints:
     for block in blocks:
         scope = slice(None) if block.contexts is None else block.contexts
         widths[scope] += block.rows.shape[1]
+    admit(contexts * int(widths.max(initial=0)), label, entry.place)
     output = np.full((contexts, int(widths.max(initial=0))), -1, dtype=np.int64)
     widths.fill(0)
     for block in blocks:

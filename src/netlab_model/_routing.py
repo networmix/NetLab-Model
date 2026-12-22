@@ -28,6 +28,7 @@ from ._integer_text import number_repr
 from ._layout import EMPTY, concat
 from ._records import Entry, Place, RecordValue, Refusal, Refused, plain_value, refuse
 from ._selection import select_entry
+from ._size import admit, row_limit
 from ._tables import Table
 
 if TYPE_CHECKING:
@@ -171,11 +172,16 @@ def _check_inside(
                     inside(row, other)
 
 
-def _end_names(names: Relation, ends: Ints, forwards: _FLAGS) -> Relation:
+def _end_names(names: Relation, ends: Ints, forwards: _FLAGS, links: Table, places: PlaceIndex) -> Relation:
     if not len(names.targets):
         return _empty_relation(len(ends), "domains")
     # The index includes an empty row for an end of a non-forwarding link.
-    return names.take(np.where(forwards, ends, len(names.state) - 1))  # pyright: ignore[reportUnknownMemberType]
+    picked = np.where(forwards, ends, len(names.state) - 1)  # pyright: ignore[reportUnknownMemberType]
+    lengths = _lengths(names)[picked]
+    if (total := int(lengths.sum())) > row_limit.get():
+        code = int(links.column("address").place[lengths.argmax()])
+        admit(total, "routing domains of link ends", places.place(code))
+    return names.take(picked)
 
 
 def _pairs(links: Table, domains: Table, owners: Relation, names_a: Relation, names_b: Relation) -> Table:
@@ -252,7 +258,11 @@ def publish_routing(tables: dict[str, Table], places: PlaceIndex, refusals: list
     )
     forwards = _forwarding(links)
     tables["links"] = _pairs(
-        links, domains, owners, _end_names(names, a, forwards), _end_names(names, b, forwards)
+        links,
+        domains,
+        owners,
+        _end_names(names, a, forwards, links, places),
+        _end_names(names, b, forwards, links, places),
     )
 
 

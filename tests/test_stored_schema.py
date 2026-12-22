@@ -30,6 +30,8 @@ _DATA = Path(__file__).parent / "data"
 _SCHEMA = cast(dict[str, Any], json.loads(Path(netlab_model.__file__).with_name("STORED.json").read_text()))
 _CLASSES = cast(dict[str, dict[str, Any]], _SCHEMA["classes"])
 _HOMES = {"value", "cache", "snapshot"}
+# Restored to the default by the Model loader, outside the stored format.
+_CALL_OPTIONS = {"Model": {"_max_rows"}}
 _SCALARS = frozenset((type(None), bool, int, float, Fraction, str, bytes, range))
 _SOURCES = [
     pytest.param("statement", "files", id="statement"),
@@ -124,6 +126,8 @@ class _Walk:
         homes = cast(dict[str, dict[str, str]], spec["fields"])
         for item in dataclasses.fields(cast(Any, value)):
             home = homes.get(item.name, {}).get("home")
+            if home is None and item.name in _CALL_OPTIONS.get(name, ()):
+                continue
             if home is None:
                 self.problem(f"the field {name}.{item.name} is not in the schema", where)
             elif home == "snapshot":
@@ -147,7 +151,7 @@ def test_the_schema_names_what_the_code_has() -> None:
             wrong.append(f"{spec['module']}.{name}: no such dataclass")
             continue
         homes = cast(dict[str, dict[str, str]], spec["fields"])
-        fields = {item.name for item in dataclasses.fields(cls)}
+        fields = {item.name for item in dataclasses.fields(cls)} - _CALL_OPTIONS.get(name, set())
         if fields != set(homes):
             only_code, only_schema = sorted(fields - set(homes)), sorted(set(homes) - fields)
             wrong.append(f"{name}: only the code has {only_code}, only the schema {only_schema}")

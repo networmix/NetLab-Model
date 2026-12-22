@@ -65,6 +65,7 @@ from ._records import (
 from ._schema import Cells, field, field_steps
 from ._sections import check_location, equipment_assignment, one_reference, segments_column
 from ._selection import select_entry
+from ._size import admit
 from ._statements import check_question_demand_selection
 from ._tables import LinkTable, Table
 
@@ -959,6 +960,7 @@ def _assign_roster(
             old = places.ordered((*old, site))
         new_rows.append(targets)
         marks.append(old or None)
+    admit(sum(map(len, new_rows)), f"{table.kind} {path}", statement.place)
     resolved = relation(new_rows, marks, target)
     if (table.kind, path) == ("physical", "segments"):
         canonical = segments_column(resolved, reads[target])
@@ -982,6 +984,7 @@ def add_contribution(
     prior = table.relation(path)
     site = places.add(statement.place)
     changed = {int(row) for row in rows}
+    admit(len(prior.targets) + len(changed) * len(targets), f"{table.kind} {path}", statement.place)
     marks: list[tuple[int, ...] | None] = []
     for row, code in enumerate(prior.places):
         old = prior.pool[int(code)] if code >= 0 else ()

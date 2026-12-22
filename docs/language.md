@@ -2670,6 +2670,7 @@ reading a model or asking a question.
 | `missing-fact` | a fact needed by the question is unwritten, such as a node's `local_repair` or `switchover` | write the named fact on the named element |
 | `missing-rule` | a form the language has no rule for yet: a reference under a holding key, a selection inside `segments`, a reversed range, a range with variable bounds, a negative `count`, a variable in a parameter's path, among others | the alternative the message names |
 | `too-deep` | a value nested more than 100 levels | fewer levels |
+| `too-large` | a build exceeds its [row limit](limits.md#rows-per-build) | a smaller population or selection, or a larger `max_rows` in the build call |
 | `recursive-record` | a producer's document, given to `build_model`, that contains itself | a document without cycles (copy the shared part) |
 | `not-its-end` | a key of a value by direction, or a `from`, that is not an end of the link; in a recorded table, a hop sent from an end outside the row's domain | an end of the link, or a hop sent from the row's domain |
 | `ambiguous-ends` | a held wire can align with its holder in two ways and the direction matters | distinct holder sides, or a concrete sending end for a failure |
