@@ -14,7 +14,7 @@ from functools import cache
 from math import isfinite
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Self, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Never, Self, TypeAlias, TypeVar, cast
 
 import numpy as np
 import yaml
@@ -266,6 +266,33 @@ def ordered_refusals(refusals: Sequence[Refusal], sources: Sequence[str]) -> tup
     )
 
 
+_Key = TypeVar("_Key")
+_Value = TypeVar("_Value")
+
+
+def _read_only(*_: object, **__: object) -> Never:
+    raise TypeError("a model record is read-only")
+
+
+class FrozenMap(dict[_Key, _Value]):
+    """Keep record maps compatible with the declaration reader and archive."""
+
+    __slots__ = ()
+
+    def __new__(cls, data: Mapping[_Key, _Value]) -> Self:
+        result = super().__new__(cls)
+        super(FrozenMap, result).update(data)
+        return result
+
+    def __init__(self, data: Mapping[_Key, _Value]) -> None:
+        pass
+
+    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = __ior__ = _read_only
+
+    def __reduce__(self) -> tuple[type[Self], tuple[dict[_Key, _Value]]]:
+        return type(self), (dict(self),)
+
+
 @dataclass(frozen=True, slots=True)
 class Entry:
     value: Scalar | dict[str, Entry] | tuple[Entry, ...]
@@ -277,6 +304,10 @@ class Entry:
     suppliers: tuple[Place, ...] = field(default=(), kw_only=True)
     alternative: str | None = field(default=None, kw_only=True)
     key_address: AddressParts | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if type(self.value) is dict:
+            object.__setattr__(self, "value", FrozenMap(self.value))
 
 
 @dataclass(frozen=True, slots=True)

@@ -173,8 +173,12 @@ for each link record and member), `physical`, `domains`, `demands`, `failures`, 
 `components` and `results`. `model.tables()` gives them by name in `model.kinds` order, and `model.units` holds the units, each a
 `Stated(value, place)` or `Absent()`.
 
-The tables belong to one model and cannot be replaced individually. Model arrays are read-only.
-Each access returns a fresh view, so changing a view's shape or dtype leaves other readers' values intact.
+Tables belong to the model that assembled them and cannot be replaced individually. Models can
+share tables when an edit changes only questions. Arrays and maps in model-owned records are
+read-only, including records restored with `load_model`. To edit a record for local use, make a
+copy of the map you want to change. To edit the model's declarations, use the plain editable data
+from `model_document` and pass the revised document to `build_model`.
+Each array access returns a fresh view, so changing a view's shape or dtype leaves other readers' values intact.
 
 | A table's | Gives |
 | --- | --- |
@@ -293,6 +297,12 @@ states the seed it drew with. An exact question or a group, a seed whose value o
 value of `expand`), a question or a rule's `set` written whole as a named value, a Boolean, a negative number
 and anything other than a whole number are refused at the place that stops the change. A study repeated with several seeds is several
 models, one effective document each. A time run's process faults draw with the seed of its study.
+
+`with_seed` can reuse the network for a seed written directly on a plain question. `with_vars` can
+reuse it when the changed numeric values supply only such seeds or grid resolutions. Both calls
+check the replacement in the same model language. Edits through libraries, indexed declarations,
+templates, or other consumers of the changed value go through model assembly. The first edit after
+`load_model` also goes through assembly.
 
 `ask(model, name, base=state)` asks a static question on a time run's state, for a simulator's gate. `state`
 is the `EffectiveTimeCase` that `TimeCaseResolver.resolve` gave for the run's active causes and tasks, with

@@ -321,7 +321,7 @@ class Composition:
             containing_instance=instance[1] if instance is not None else None,
         )
         if takes_blueprint:
-            merged.pop("blueprint")
+            merged = {key: value for key, value in merged.items() if key != "blueprint"}
         return self._inside(merged, kind, address, (address, record.place) if takes_blueprint else instance)
 
     def _inside(

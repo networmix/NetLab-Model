@@ -5,6 +5,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import cast, overload
 
 import numpy as np
@@ -136,7 +137,7 @@ class Addresses(_StringSequence):
         return forest
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(frozen=True, slots=True, eq=False)
 class _Branch:
     pattern: Pattern
     width: int
@@ -144,15 +145,15 @@ class _Branch:
     space: MemberSpace | None
     start: int = -1
     incomplete: bool = False
-    children: dict[str, _Branch] = field(default_factory=lambda: dict[str, _Branch]())
-    variants: list[_Branch] = field(default_factory=lambda: list[_Branch]())
+    children: Mapping[str, _Branch] = field(default_factory=lambda: dict[str, _Branch]())
+    variants: Sequence[_Branch] = field(default_factory=lambda: list[_Branch]())
     variant_lookup: VariantLookup | None = field(default=None, init=False)
 
 
 @array_views("order", "starts")
 @dataclass(frozen=True, slots=True, eq=False)
 class _Forest:
-    roots: dict[str, _Branch]
+    roots: Mapping[str, _Branch]
     order: Ints
     starts: Ints
 
@@ -170,15 +171,20 @@ class _Forest:
                     current = _Branch(pattern[:level], width, counted, space)
                     known[identity] = current
                     if family := children.get(name):
-                        family.variants.append(current)
+                        cast(list[_Branch], family.variants).append(current)
                     else:
                         children[name] = current
-                parent, children = current, current.children
+                parent, children = current, cast(dict[str, _Branch], current.children)
             if parent is not None:
-                parent.start = code
+                object.__setattr__(parent, "start", code)
+        for branch in known.values():
+            object.__setattr__(branch, "children", MappingProxyType(branch.children))
+            object.__setattr__(branch, "variants", tuple(branch.variants))
         order = np.lexsort((addresses.local, addresses.codes))  # pyright: ignore[reportUnknownMemberType]
         sizes = np.bincount(addresses.codes, minlength=len(addresses.patterns))
-        return cls(roots, immutable(order, np.int64), immutable(sizes.cumsum() - sizes, np.int64))
+        return cls(
+            MappingProxyType(roots), immutable(order, np.int64), immutable(sizes.cumsum() - sizes, np.int64)
+        )
 
     def _walk_rows(self, parts: tuple[tuple[str, StepIndex], ...], query: Entry, label: str) -> Ints:
         def show(group: AddressShape | None, row: int) -> str:

@@ -236,9 +236,13 @@ beside it:
 - Python returns the diagnostic together with the publication's result.
 - NetLab stores it in the record's `provenance.loads`, by question, with the original selection and the link to the
   document. The record's integrity check covers it.
-- A `/3` record with such a diagnostic also sets `reuse_refusal`, because the reuse key does not cover the selection
-  held in the diagnostic. `settings.time_outputs` keeps its earlier form in `/3`, so there the diagnostic is the only
-  source of the selection. A `/4` record holds the selection in `settings.time_outputs.loads`.
+- A `/3` record of a run that asked for loads always keeps the selection in `provenance.loads.selection`, also when
+  no time question was answered. The diagnostics are beside it in `provenance.loads.questions`, by question, and may
+  be empty. Without `provenance.loads`, a `/3` record did not ask for loads. `settings.time_outputs` keeps its earlier
+  form in `/3`. A `/4` record holds the selection in `settings.time_outputs.loads`, and has `provenance.loads` only
+  when a question exceeded the limit.
+- A `/3` record with a diagnostic also sets `reuse_refusal`, because the reuse key does not cover the selection.
+- The record does not store the advice. It is constant text that `LoadSizeLimit` gives on reading.
 - A record that has both a series and a refusal for one question is refused on reading.
 
 For a question without a series, a standalone answers document of either version does not establish why. Report the

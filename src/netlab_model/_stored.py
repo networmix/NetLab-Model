@@ -28,7 +28,7 @@ from ._arrays import stored_field
 from ._columns import PackedAttributes, PackedPaths, PlaceTable
 from ._integer_text import decimal_integer, decimal_text
 from ._model import Model, _Source, _StatementSnapshot  # pyright: ignore[reportPrivateUsage]
-from ._records import SURROGATE_TEXT, KeyPath, Place, Refused, has_surrogate, refuse
+from ._records import SURROGATE_TEXT, FrozenMap, KeyPath, Place, Refused, has_surrogate, refuse
 from ._schema import STATEMENT_SHA256
 from ._stored_structure import InvalidStoredForm, check_structure
 from ._version import __version__
@@ -636,7 +636,7 @@ class _Decoder:
                     if decoded in mapping:
                         raise InvalidStoredForm("typed mapping repeats a key")
                     mapping[decoded] = self.value(item, inline=inline)
-                return mapping if tag == "d" else MappingProxyType(mapping)
+                return FrozenMap(mapping) if tag == "d" else MappingProxyType(mapping)
             case ["o", item]:
                 index = _index(item, len(self.records))
                 spec = self.specs[index]

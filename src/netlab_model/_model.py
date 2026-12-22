@@ -20,13 +20,22 @@ from ._assembly import assemble_tables
 from ._blueprints import check_blueprint_parameters, check_blueprints, member_index_scope
 from ._canonical import FlatComparison, authored_records, may_share_path, named_declarations
 from ._canonical import declarations as declaration_snapshot
-from ._columns import Absent, NumericColumn, PlaceIndex, PlaceTable, ValueColumn, immutable
+from ._columns import (
+    Absent,
+    NumericColumn,
+    PlaceIndex,
+    PlaceTable,
+    State,
+    ValueColumn,
+    immutable,
+    value_column,
+)
 from ._composition import Composition
 from ._cost import equipment_refusals
 from ._dependencies import declaration_sections, grouped
 from ._evaluation import Evaluation
 from ._failures import FailureReader, FailureRecords, FailureSet
-from ._flat import json_entry, model_entry, records
+from ._flat import FlatRows, json_entry, model_entry, records
 from ._flow_ends import grouped_flow_refusals
 from ._grammar import (
     KINDS,
@@ -42,10 +51,11 @@ from ._grammar import (
     normalize_document,
     replacement_refusal,
     report_named_read,
+    supplied_value,
     unreplaced_file_places,
 )
 from ._holding import capacity_presence
-from ._integer_text import model_number
+from ._integer_text import model_number, number_repr
 from ._link_directions import SelectedDirections
 from ._maintenance import MaintenancePlan, read_maintenance
 from ._members import check_expansion
@@ -56,6 +66,7 @@ from ._records import (
     DocumentValue,
     Entry,
     FilePlaces,
+    FrozenMap,
     Index,
     KeyPath,
     Place,
@@ -83,6 +94,7 @@ from ._records import (
 from ._resolution import held
 from ._routing import mesh_selection_refusals, publish_routing
 from ._schema import LIBRARY, LIBRARY_SECTIONS, READING, mapping, record_role, relation_fields
+from ._schema import field as field_spec
 from ._schema import names as schema_names
 from ._sections import excluded_field_refusals, member_selection, projected_fields
 from ._selection import select_typed
@@ -191,11 +203,38 @@ def _source_entry(source: _Source, refusals: list[Refusal]) -> Entry:
     return _with_overrides(entry, source.overrides, refusals) if source.overrides else entry
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class _StatementInputs:
     documents: tuple[Entry, ...]
     originals: Mapping[int, Entry]
     compound_vars: bool
+
+
+_EDIT_FIELDS = frozenset({"seed", "resolution"})
+_QUESTION_STRUCTURE = frozenset({"questions", "expand", "blueprint", "params", "match", "count", "override"})
+
+
+def _names_questions(entry: Entry) -> bool:
+    if isinstance(entry, FlatRows):
+        return False
+    value = entry.value
+    if isinstance(value, dict):
+        if any("questions" in key for key in value if isinstance(cast(object, key), str)):
+            return True
+        if any(
+            _names_questions(child)
+            for child in value.values()
+            if isinstance(child.value, (dict, tuple)) or child.others
+        ):
+            return True
+    elif isinstance(value, tuple):
+        if any(
+            _names_questions(child)
+            for child in value
+            if isinstance(child.value, (dict, tuple)) or child.others
+        ):
+            return True
+    return any(map(_names_questions, entry.others))
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +249,12 @@ class _StatementSnapshot:
     comparison: bytes
     authored: bytes
     write_refusals: tuple[Refusal, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _EditableStatements:
+    inputs: _StatementInputs
+    written: _WrittenStatements | _StatementSnapshot
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -234,7 +279,9 @@ class Model:
     _maintenance_plans: Mapping[int, MaintenancePlan] = field(repr=False)
     _demand_labels: DemandLabels = field(repr=False)
     _table_ingress: Mapping[int, tuple[TableIngress, ...]] = field(repr=False)
-    _statements: _StatementInputs | _WrittenStatements | _StatementSnapshot = field(repr=False)
+    _statements: _StatementInputs | _WrittenStatements | _StatementSnapshot | _EditableStatements = field(
+        repr=False
+    )
     _named_reads: tuple[NamedRead, ...] = field(repr=False)
     _document_digest: str | tuple[Refusal, ...] | None = field(init=False, default=None, repr=False)
     _digest_lock: RLock = field(init=False, default_factory=RLock, repr=False)
@@ -244,6 +291,21 @@ class Model:
         # Tables are one assembly. They cannot be supplied or replaced separately.
         for kind in KINDS:
             object.__setattr__(self, kind, _tables[kind])
+
+    @property
+    def _edit_inputs(self) -> _StatementInputs | None:
+        inputs = self._statements
+        if isinstance(inputs, _EditableStatements):
+            return inputs.inputs
+        if (
+            isinstance(inputs, _StatementInputs)
+            and len(self._sources) == len(inputs.documents) == 1
+            and not self._sources[0].part
+            and not inputs.compound_vars
+            and self.questions
+        ):
+            return inputs
+        return None
 
     def _init_digest_cache(self) -> None:
         """Initialize derived fields on a model restored without the constructor."""
@@ -304,10 +366,12 @@ class Model:
         """Rebuild the model after replacing named values in their defining documents."""
         if not changes:
             return self
+        pending = dict(changes)
+        if (edited := self._edit_question_vars(pending)) is not None:
+            return edited
         entries: list[Entry] = []
         sources: list[_Source] = []
         issues: list[Refusal] = []
-        pending = dict(changes)
         for source in self._sources:
             entry = _source_entry(source, issues)
             body = fields(entry, "document")
@@ -403,6 +467,10 @@ class Model:
         if sum(source.name == place.source for source in self._sources) != 1:
             raise refuse("invalid-question", f"with_seed: several sources are named {place.source!r}", place)
         path = tuple(step.position if isinstance(step, Index) else step for step in place.key_path)
+        if own and not any(read[0] == place for read in self._named_reads):
+            override = {cast(tuple[str | int, ...], path): marshal.dumps(value)}
+            if (edited := self._edit_questions({place: value}, override, self._named_reads)) is not None:
+                return edited
         issues: list[Refusal] = []
         entries: list[Entry] = []
         sources: list[_Source] = []
@@ -428,6 +496,134 @@ class Model:
         if issues:
             raise Refused(issues)
         return _load(entries, tuple(sources), issues)
+
+    def _edit_question_vars(self, changes: Mapping[str, object]) -> Model | None:
+        inputs = self._edit_inputs
+        if inputs is None or not changes or any(type(name) is not str for name in changes):
+            return None
+        body = fields(inputs.documents[0], "document")
+        if (section := body.get("vars")) is None:
+            return None
+        definitions = fields(section, "vars")
+        numbers: dict[str, int | float] = {}
+        overrides: dict[tuple[str | int, ...], bytes] = {}
+        for name in sorted(changes):
+            value = changes[name]
+            old = definitions.get(name)
+            if old is None or type(old.value) not in (int, float) or type(value) not in (int, float):
+                return None
+            number = cast(int | float, value)
+            numbers[name] = number
+            overrides["vars", name] = marshal.dumps(number)
+        targets: dict[Place, int | float] = {}
+        reads: list[NamedRead] = []
+        used: set[str] = set()
+        for place, name, text, overridden in self._named_reads:
+            if name in numbers:
+                number = numbers[name]
+                if place in targets:
+                    return None
+                targets[place] = number
+                used.add(name)
+                text, overridden = number_repr(number), True
+            reads.append((place, name, text, overridden))
+        if used != numbers.keys():
+            return None
+        return self._edit_questions(targets, overrides, tuple(reads))
+
+    def _edit_questions(
+        self,
+        targets: Mapping[Place, int | float],
+        overrides: Mapping[tuple[str | int, ...], bytes],
+        reads: tuple[NamedRead, ...],
+    ) -> Model | None:
+        inputs = self._edit_inputs
+        if inputs is None:
+            return None
+        document = inputs.documents[0]
+        body = fields(document, "document")
+        section = body.get("questions")
+        if section is None or section.others or not isinstance(section.value, dict):
+            return None
+        questions = dict(section.value)
+        if any(
+            not isinstance(record.value, dict)
+            or record.others
+            or record.key_address is not None
+            or "[" in name
+            or not _QUESTION_STRUCTURE.isdisjoint(record.value)
+            for name, record in questions.items()
+        ):
+            return None
+        table = self.questions
+        updates: dict[str, dict[int, RecordValue]] = {}
+        originals = dict(inputs.originals)
+        for place, value in targets.items():
+            path = place.key_path
+            if len(path) != 3 or path[0] != "questions":
+                return None
+            name, key = path[1:]
+            if not isinstance(name, str) or not isinstance(key, str) or key not in _EDIT_FIELDS:
+                return None
+            if key == "seed" and type(value) is not int:
+                return None
+            record = questions.get(name)
+            if record is None:
+                return None
+            record_body = fields(record, "question")
+            entry = record_body.get(key)
+            if entry is None or entry.place != place or entry.others or type(entry.value) not in (int, float):
+                return None
+            original = originals.get(id(entry.place))
+            if path in overrides and original is not None and isinstance(original.value, str):
+                return None
+            column = table._columns.get(key)  # pyright: ignore[reportPrivateUsage]
+            if (
+                not isinstance(column, ValueColumn) or column.entries is not None or key in table._effective  # pyright: ignore[reportPrivateUsage]
+            ):
+                return None
+            rows = table.rows((name,))
+            if len(rows) != 1:
+                return None
+            row = int(rows[0])
+            at = int(column.place[row])
+            if at < 0 or self.place(at) != place or column.state[row] != State.STATED:
+                return None
+            issues: list[Refusal] = []
+            try:
+                raw = producer_entry(value, entry.place, issues)
+                supplied = supplied_value("questions", key, raw, field_spec("questions", key))
+            except Refused:
+                return None
+            if issues:
+                return None
+            updates.setdefault(key, {})[row] = plain_value(supplied)
+            questions[name] = replace(record, value={**record_body, key: supplied})
+            if path in overrides:
+                originals.pop(id(entry.place), None)
+        if any(_names_questions(entry) for key, entry in body.items() if key not in {"questions", "vars"}):
+            return None
+        columns: dict[str, ValueColumn] = {}
+        for key, changes in updates.items():
+            column = cast(ValueColumn, table.column(key))
+            values = [
+                changes.get(row, column.value_at(row)) if state == State.STATED else None
+                for row, state in enumerate(column.state)
+            ]
+            columns[key] = value_column(values, column.place)
+        document = replace(document, value={**body, "questions": replace(section, value=questions)})
+        document = _with_overrides(document, ((p, v) for p, v in overrides.items() if p[0] == "vars"), [])
+        source = self._sources[0]
+        source = replace(source, overrides=tuple({**dict(source.overrides), **overrides}.items()))
+        tables = self.tables()
+        tables["questions"] = table._with_fields(columns=columns)  # pyright: ignore[reportPrivateUsage]
+        return replace(
+            self,
+            _tables=tables,
+            _sources=(source,),
+            _statements=_StatementInputs((document,), FrozenMap(originals), False),
+            _named_reads=reads,
+        )
 
     def _report_named_refusals(self, error: Refused) -> Refused:
         if not self._named_reads:
@@ -507,11 +703,18 @@ class Model:
             snapshot = _StatementSnapshot(
                 written.comparison.complete(written.authored), written.authored, written.write_refusals
             )
-            object.__setattr__(self, "_statements", snapshot)
+            self._remember_statements(snapshot)
             return snapshot
+
+    def _remember_statements(self, written: _WrittenStatements | _StatementSnapshot) -> None:
+        inputs = self._edit_inputs
+        cached = written if inputs is None else _EditableStatements(inputs, written)
+        object.__setattr__(self, "_statements", cached)
 
     def _written_statements(self) -> _WrittenStatements | _StatementSnapshot:
         snapshot = self._statements
+        if isinstance(snapshot, _EditableStatements):
+            return snapshot.written
         if isinstance(snapshot, _StatementInputs):
             # Typing a blueprint can split a dotted key while building the
             # snapshot. Carry its written value to the new place in this copy.
@@ -539,7 +742,7 @@ class Model:
                 else _StatementSnapshot(comparison, authored, ordered)
             )
             # Publish the complete immutable result. Concurrent first calls may compute the same snapshot.
-            object.__setattr__(self, "_statements", snapshot)
+            self._remember_statements(snapshot)
         return snapshot
 
 
@@ -702,7 +905,7 @@ def _load(entries: list[Entry], sources: tuple[_Source, ...], refusals: list[Ref
         dynamic = _check_expansions(declarations, refusals)
         if refusals:
             raise Refused(ordered_refusals(refusals, names))
-        statements = _StatementInputs(tuple(entries), originals, named.compound)
+        statements = _StatementInputs(tuple(entries), FrozenMap(originals), named.compound)
         entries.clear()
         with member_index_scope(), member_agreement_scope():
             model = _assemble(declarations, sources, names, statements, dynamic, named)

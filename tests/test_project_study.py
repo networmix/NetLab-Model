@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from fractions import Fraction
 from typing import Any, cast
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -13,6 +14,7 @@ from test_answers_document import VERSIONS
 from test_time_fix2 import two_demand_capture
 
 import netlab_model as n
+from netlab_model._studies import _DrawRule  # pyright: ignore[reportPrivateUsage]
 
 EMPTY: dict[str, list[Any]] = {"nodes": [], "links": [], "edges": []}
 FACTS = {"index", "down", "drop", "circuits", "causes", "chance", "occurrences", "trace"}
@@ -286,6 +288,18 @@ def test_drains_and_tasks_are_written_by_address(model: n.Model, plan: str) -> N
         {"name": None, "kind": "exact", "state": state, "drained": drained, "cases": [case(0, [])]}
         for state, drained in DRAINS[plan]
     ]
+
+
+@pytest.mark.parametrize("count, expected", [(1, (11,)), (2, (5, 11)), (5, (2, 5, 8, 11, 17))])
+def test_weighted_draw_breaks_score_ties_by_candidate_index(count: int, expected: tuple[int, ...]) -> None:
+    # Equal nonzero draws tie at indices 5 and 8. Zero draws tie for last at 2 and 14.
+    positive = tuple((index, 0.0) for index in (2, 5, 8, 11, 14, 17))
+    rule = _DrawRule(range(18), count, positive=positive)
+    rng = Mock()
+    rng.random.side_effect = (0.0, 0.5, 0.5, 0.875, 0.0, 0.25)
+
+    assert rule.select(rng) == expected
+    assert rng.random.call_count == len(positive)
 
 
 def test_a_drawn_study_states_its_draws(model: n.Model) -> None:

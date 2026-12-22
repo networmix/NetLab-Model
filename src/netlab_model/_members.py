@@ -19,6 +19,7 @@ from ._records import (
     CountingForm,
     CrossedParameterOverlay,
     Entry,
+    FrozenMap,
     IndexTerm,
     ParameterCrossing,
     Place,
@@ -180,8 +181,8 @@ class MemberSpace:
     counting_aliases: tuple[tuple[str, CountingForm], ...] = ()
     count_suppliers: tuple[Place, ...] = ()
     _lookup: CoordinateLookup | None = field(default=None, init=False)
-    _axis_rows: dict[int, tuple[IntArray, IntArray]] = field(
-        default_factory=lambda: dict[int, tuple[IntArray, IntArray]](), init=False
+    _axis_rows: Mapping[int, tuple[IntArray, IntArray]] = field(
+        default_factory=lambda: FrozenMap({}), init=False
     )
 
     @property
@@ -207,11 +208,13 @@ class MemberSpace:
         return lookup
 
     def rows_in_axis(self, at: int, left: int, right: int) -> IntArray:
-        if at not in self._axis_rows:
+        cached = self._axis_rows.get(at)
+        if cached is None:
             ranks = self.axes[at].rank_column()
             order = ranks.argsort(kind="stable")
-            self._axis_rows[at] = (ranks[order], immutable(order, np.int64))
-        ranks, order = self._axis_rows[at]
+            cached = (immutable(ranks[order], np.int64), immutable(order, np.int64))
+            object.__setattr__(self, "_axis_rows", FrozenMap({**self._axis_rows, at: cached}))
+        ranks, order = cached
         start = int(ranks.searchsorted(left))  # pyright: ignore[reportUnknownMemberType]
         stop = int(ranks.searchsorted(right))  # pyright: ignore[reportUnknownMemberType]
         return order[start:stop]
@@ -265,7 +268,7 @@ def _axis_index(values: Sequence[Coordinate]) -> AxisIndex:
     numbers = tuple(cast(int, value) for kind, value in ordered if kind == 0)
     return AxisIndex(
         keys,
-        ranks,
+        FrozenMap(ranks),
         numbers,
         tuple(value - i for i, value in enumerate(numbers)),
         immutable([value for value in numbers if 0 < value < 2**63], np.int64),

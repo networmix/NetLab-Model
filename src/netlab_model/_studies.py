@@ -276,12 +276,14 @@ class _DrawRule:
             return tuple(self.pool)
         if self.positive is None:
             return tuple(sorted(rng.sample(self.pool, self.count)))
-        scores: list[tuple[float, int]] = []
-        for index, log_weight in self.positive:
-            uniform = rng.random()
-            scores.append((log(-log(uniform)) - log_weight if uniform else inf, index))
-        selected = [index for _, index in nsmallest(self.count, scores)]
-        return tuple(sorted(selected))
+        # Store only scores to avoid a tracked tuple for each candidate.
+        scores = [
+            log(-log(uniform)) - log_weight if (uniform := rng.random()) else inf
+            for _, log_weight in self.positive
+        ]
+        # Ties keep input order, which from_pick builds in ascending candidate index.
+        selected = nsmallest(self.count, range(len(scores)), key=scores.__getitem__)
+        return tuple(sorted(self.positive[position][0] for position in selected))
 
 
 def draw_picks(

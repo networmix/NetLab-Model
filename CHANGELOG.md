@@ -4,6 +4,18 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- **Question edits** — `Model.with_seed` and `Model.with_vars` reuse the built network when they
+  change only a directly written question seed or grid resolution in a simple document.
+  Models that support these edits keep their parsed declarations. Large models with `vars`
+  therefore use more memory, and `write_model` can be slower.
+- **Model records** — Mappings in model-owned records, including records in loaded archives,
+  are read-only. To edit declarations, change the plain data from `model_document(model)` and
+  build a model from it. To change only a returned record for a script's own use, copy that mapping first.
+- **Weighted failure draws** — `ask` builds drawn studies with fewer temporary objects while
+  preserving the selected cases and their order.
+
 ## [0.3.1] - 2026-12-22
 
 ### Added

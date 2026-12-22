@@ -17,6 +17,7 @@ from ._members import Axis
 from ._records import (
     AddressParts,
     Entry,
+    FrozenMap,
     Place,
     RecordValue,
     Refused,
@@ -74,6 +75,9 @@ Occurrence = tuple[str | int, ...]
 class BoundAddress:
     parts: AddressParts
     axes: Mapping[str, Axis]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "axes", FrozenMap(self.axes))
 
     def at(self, row: int) -> str:
         return address_text(self.parts, {name: axis.value(row) for name, axis in self.axes.items()})

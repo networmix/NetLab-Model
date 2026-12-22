@@ -14,6 +14,7 @@ from ._grammar import address_parts, address_text, valid_name
 from ._records import (
     AddressParts,
     Entry,
+    FrozenMap,
     Index,
     Place,
     RecordValue,
@@ -44,6 +45,19 @@ class FlatRows(Entry):
     attributes: tuple[dict[str, Attribute], ...] = ()
     columns: Mapping[str, tuple[int, ...]] | None = None
     absolute: Mapping[str, AddressParts] | None = None
+
+    def __post_init__(self) -> None:
+        Entry.__post_init__(self)
+        plain = {id(attrs): attrs for attrs in self.attributes if type(attrs) is dict}
+        if plain:
+            frozen = {key: FrozenMap(attrs) for key, attrs in plain.items()}
+            object.__setattr__(self, "attributes", tuple(frozen.get(id(a), a) for a in self.attributes))
+        columns: Mapping[str, tuple[int, ...]] | None = self.columns
+        absolute: Mapping[str, AddressParts] | None = self.absolute
+        if columns is not None and not isinstance(columns, FrozenMap):
+            object.__setattr__(self, "columns", FrozenMap(columns))
+        if absolute is not None and not isinstance(absolute, FrozenMap):
+            object.__setattr__(self, "absolute", FrozenMap(absolute))
 
     def records(self) -> Iterator[tuple[str, dict[str, Any]]]:
         for i, name in enumerate(self.names):

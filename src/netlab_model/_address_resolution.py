@@ -72,7 +72,8 @@ class AddressShape(Protocol):
     @property
     def variants(self) -> Sequence[AddressShape]: ...
 
-    variant_lookup: VariantLookup | None
+    @property
+    def variant_lookup(self) -> VariantLookup | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,7 +255,8 @@ def walk_address(
             if ranks is not None:
                 lookup = family.variant_lookup
                 if lookup is None:
-                    lookup = family.variant_lookup = VariantLookup.make(family)
+                    lookup = VariantLookup.make(family)
+                    object.__setattr__(family, "variant_lookup", lookup)
                 if lookup is not None:
                     return [
                         match
