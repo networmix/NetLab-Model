@@ -160,10 +160,10 @@ The duct cut now leaves the PoP2 path in service and delivery returns to 80 Gb/s
 
 ## Where to go next
 
-- Build models with reusable blueprints or add equipment costs. [Language reference](https://github.com/networmix/NetLab-Model/blob/v0.3.0/docs/language.md)
-- Read delivery, loss and validation errors. [Results and outcomes](https://github.com/networmix/NetLab-Model/blob/v0.3.0/docs/results.md)
-- [Read a placement result in capacity units](https://github.com/networmix/NetLab-Model/blob/v0.3.0/docs/parallel-links.md)
-- Check which inputs the language supports. [Modelling limits](https://github.com/networmix/NetLab-Model/blob/v0.3.0/docs/limits.md)
+- Build models with reusable blueprints or add equipment costs. [Language reference](https://github.com/networmix/NetLab-Model/blob/v0.3.1/docs/language.md)
+- Read delivery, loss and validation errors. [Results and outcomes](https://github.com/networmix/NetLab-Model/blob/v0.3.1/docs/results.md)
+- [Read a placement result in capacity units](https://github.com/networmix/NetLab-Model/blob/v0.3.1/docs/parallel-links.md)
+- Check which inputs the language supports. [Modelling limits](https://github.com/networmix/NetLab-Model/blob/v0.3.1/docs/limits.md)
 - Solve static questions from the command line. [NetGraph](https://github.com/networmix/NetGraph/blob/v0.28.0/README.md)
 - Measure service loss during routing convergence. [NetLab-Sim](https://github.com/networmix/NetLab-Sim/blob/v0.2.0/README.md)
 - Build and run models as part of a study. [NetLab](https://github.com/networmix/NetLab/blob/v0.8.0/README.md)
