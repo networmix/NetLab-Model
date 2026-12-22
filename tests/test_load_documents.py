@@ -425,3 +425,107 @@ def test_a_results_document_does_not_take_a_series() -> None:
     with pytest.raises(n.Refused, match="undeclared field 'time_runs.loads'"):
         row["loads"] = ()
         n.build_results({"time_runs": [row]})
+
+
+def test_measured_zero_is_distinct_from_an_older_document(tmp_path: Path) -> None:
+    model, request, study = supplied()
+    old = n.project_answers(model, [attached(model, request, study)], versions=VERSIONS)
+    runs = tuple(replace(run, loads=(replace(run.loads[0], loss=()),)) for run in study.runs if run.loads)
+    fresh = n.project_answers(model, [attached(model, request, replace(study, runs=runs))], versions=VERSIONS)
+    path = tmp_path / "answers.json"
+    for doc, version, measured in [(old, 3, False), (fresh, 4, True)]:
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        saved = n.read_answers(path)
+        assert saved["schema"] == f"netlab-answers/{version}"
+        rounds = saved["answers"][0]["result"]["studies"][0]["runs"]
+        for run in rounds:
+            assert ("loss" in run["loads"][0]) is measured
+            if measured:
+                assert run["loads"][0]["loss"] == []
+
+
+def loss_document() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    model, request, study = supplied()
+    bulk = n.LoadLoss("capacity", 1, (n.LossInterval(INSTALL, END, 3),), out=0)
+    first = n.LoadLoss("no_route", 0, (n.LossInterval(0, END, 2),), in_=0)
+    second = n.LoadLoss("no_route", 1, (n.LossInterval(INSTALL, END, 3),), in_=0)
+    own = n.LoadLoss("no_route", -1, (n.LossInterval(0, END, 2),), at="D")
+    cut = replace(CUT[0], directions=(rerouted(5, 11), level(0)), loss=(bulk, first, second, own))
+    runs = (
+        replace(study.runs[0], loads=(replace(CONTROL[0], loss=()),)),
+        replace(study.runs[1], loads=(cut,)),
+    )
+    doc = n.project_answers(model, [attached(model, request, replace(study, runs=runs))], versions=VERSIONS)
+    rows = doc["answers"][0]["result"]["studies"][0]["runs"][1]["loads"][0]["loss"]
+    return doc, rows
+
+
+def test_loss_projection_names_the_input_and_preserves_exact_intervals(tmp_path: Path) -> None:
+    doc, rows = loss_document()
+    assert rows == [
+        {"out": 0, "cause": "capacity", "priority": 1, "intervals": [["1/20", "1/10", 3]]},
+        {"in": 0, "cause": "no_route", "priority": 0, "intervals": [[0, "1/10", 2]]},
+        {"in": 0, "cause": "no_route", "priority": 1, "intervals": [["1/20", "1/10", 3]]},
+        {"at": "D", "cause": "no_route", "priority": -1, "intervals": [[0, "1/10", 2]]},
+    ]
+    path = tmp_path / "losses.json"
+    path.write_text(json.dumps(doc), encoding="utf8")
+    assert n.read_answers(path) == doc
+
+
+@pytest.mark.parametrize(
+    ("index", "changes", "where"),
+    [
+        (0, {"out": 2}, r"0/out: .*no direction"),
+        (0, {"in": 0}, r"0: .*exactly one"),
+        (0, {"cause": "typo"}, r"0/cause: expected one of"),
+        (0, {"cause": "no_route"}, r"0/out: .*cannot occur"),
+        (0, {"priority": False}, r"0/priority: expected integer"),
+        (0, {"intervals": [[0, "1/10", 3]]}, r"0/intervals: .*requires full"),
+        (0, {"intervals": [["1/20", "1/5", 3]]}, r"0/intervals/0: .*coverage"),
+        (0, {"intervals": [["1/20", "1/10", 0]]}, r"0/intervals/0/2"),
+        (1, {"intervals": [[0, "1/20", 2], ["1/20", "1/10", 2]]}, r"1/intervals/1: .*merged"),
+        (1, {"intervals": [[0, "1/10", 2], ["1/20", "1/10", 3]]}, r"1/intervals/1: .*ordered"),
+        (1, {"intervals": [[0, "1/10", "1/2"]]}, r"1/intervals/0/2: .*quantum"),
+        (2, {"intervals": [[0, "1/10", 4]]}, r"1/intervals: input loss exceeds"),
+        (2, {"priority": 0}, r"2: loss rows must be unique"),
+    ],
+)
+def test_wrong_loss_row_is_refused_at_its_place(index: int, changes: dict[str, Any], where: str) -> None:
+    doc, rows = loss_document()
+    rows[index].update(changes)
+    with pytest.raises(ValueError, match=rf"loads/0/loss/{where}"):
+        n.build_answers(doc)
+
+
+@pytest.mark.parametrize("marks", [[], [[0, "1/40"]], [["1/40", "1/10"]]])
+def test_loop_loss_must_fit_inside_a_mark(marks: list[list[int | str]]) -> None:
+    doc, rows = loss_document()
+    rows[1]["cause"] = "loop"
+    series = doc["answers"][0]["result"]["studies"][0]["runs"][1]["loads"][0]
+    series["loop_intervals"] = marks
+    with pytest.raises(ValueError, match=r"loss/1/intervals/0: loop loss must be inside a loop interval"):
+        n.build_answers(doc)
+    series["loop_intervals"] = [[0, "1/10"]]
+    n.build_answers(doc)
+
+
+@pytest.mark.parametrize("cause", ["down", "drop"])
+def test_blocked_direction_cannot_carry_on_any_part_of_a_loss_interval(cause: str) -> None:
+    doc, rows = loss_document()
+    series = doc["answers"][0]["result"]["studies"][0]["runs"][1]["loads"][0]
+    series["directions"][1]["intervals"] = [[0, "1/20", 0, 11], ["1/20", "1/10", 1, 11]]
+    rows.insert(1, {"out": 1, "cause": cause, "priority": 0, "intervals": [[0, "1/10", 2]]})
+    with pytest.raises(ValueError, match=r"loss/1/intervals: down or drop loss requires zero load"):
+        n.build_answers(doc)
+    rows[1]["intervals"] = [[0, "1/20", 2]]
+    n.build_answers(doc)
+
+
+def test_the_document_version_must_match_the_loss_fields() -> None:
+    doc, _ = loss_document()
+    with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/4'"):
+        n.build_answers({**doc, "schema": "netlab-answers/3"})
+    del doc["answers"][0]["result"]["studies"][0]["runs"][0]["loads"][0]["loss"]
+    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: version 4 requires"):
+        n.build_answers(doc)

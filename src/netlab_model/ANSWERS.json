@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://netgraph.dev/schemas/netlab-answers/3",
-  "title": "NetLab answers versions 2 and 3",
-  "description": "Version 3 is a document with at least one load series, and version 2 one with none. This schema accepts the fields of both under either version. build_answers and read_answers also check that the version matches them.",
+  "$id": "https://netgraph.dev/schemas/netlab-answers/4",
+  "title": "NetLab answers versions 2 through 4",
+  "description": "Version 2 has no load series, version 3 has load series without loss, and version 4 records loss with the series. build_answers and read_answers also check that the version matches the fields.",
   "type": "object",
   "properties": {
-    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3"]},
+    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4"]},
     "provenance": {"$ref": "#/$defs/Provenance"},
     "answers": {"type": "array", "items": {"$ref": "#/$defs/Answer"}}
   },
@@ -1888,6 +1888,31 @@
       "maxItems": 4,
       "items": {"$ref": "#/$defs/NonnegativeAmount"}
     },
+    "LossInterval": {
+      "description": "Start, end and loss rate.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "prefixItems": [
+        {"$ref": "#/$defs/NonnegativeAmount"},
+        {"$ref": "#/$defs/NonnegativeAmount"},
+        {"$ref": "#/$defs/PositiveAmount"}
+      ]
+    },
+    "LoadLoss": {
+      "type": "object",
+      "oneOf": [{"required": ["out"]}, {"required": ["in"]}, {"required": ["at"]}],
+      "properties": {
+        "out": {"type": "integer", "minimum": 0},
+        "in": {"type": "integer", "minimum": 0},
+        "at": {"$ref": "#/$defs/Address"},
+        "cause": {"enum": ["capacity", "down", "drop", "hard_drain", "loop", "no_route"]},
+        "priority": {"type": "integer"},
+        "intervals": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/LossInterval"}}
+      },
+      "required": ["cause", "priority", "intervals"],
+      "additionalProperties": false
+    },
     "LoadSeries": {
       "type": "object",
       "properties": {
@@ -1901,7 +1926,8 @@
             "additionalProperties": false
           }
         },
-        "loop_intervals": {"type": "array", "items": {"$ref": "#/$defs/TimePeriod"}}
+        "loop_intervals": {"type": "array", "items": {"$ref": "#/$defs/TimePeriod"}},
+        "loss": {"type": "array", "items": {"$ref": "#/$defs/LoadLoss"}}
       },
       "required": ["scope", "directions", "loop_intervals"],
       "additionalProperties": false

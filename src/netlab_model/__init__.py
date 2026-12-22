@@ -77,9 +77,11 @@ from ._grammar import address_order as address_order
 from ._link_directions import DirectedLink as DirectedLink
 from ._loads import LoadDirection as LoadDirection
 from ._loads import LoadInterval as LoadInterval
+from ._loads import LoadLoss as LoadLoss
 from ._loads import LoadRoster as LoadRoster
 from ._loads import LoadSeries as LoadSeries
 from ._loads import LoadSizeLimit as LoadSizeLimit
+from ._loads import LossInterval as LossInterval
 from ._maintenance import ActionTargets as ActionTargets
 from ._maintenance import PlanState as PlanState
 from ._maintenance import task_order as task_order
@@ -237,9 +239,11 @@ __all__ = [
     "LoadBasis",
     "LoadDirection",
     "LoadInterval",
+    "LoadLoss",
     "LoadRoster",
     "LoadSeries",
     "LoadSizeLimit",
+    "LossInterval",
     "MarginalCostBin",
     "MarginalCurve",
     "MemberWeight",

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+from bisect import bisect_right
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
@@ -17,7 +19,7 @@ from typing import Any, TypeAlias, cast
 
 from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSearch
 from ._delay_bounds import delay_counts, late_share
-from ._grammar import address_order
+from ._grammar import AddressOrder, address_order
 from ._integer_text import decimal_integer
 from ._model import Results, build_results
 from ._records import Index, Place, Refused
@@ -464,6 +466,7 @@ def _load_series(
         if reached != last:
             raise _Invalid((*here, "directions", i, "intervals"), "load intervals must cover the run exactly")
     reached = None
+    loops: list[tuple[int | Fraction, int | Fraction]] = []
     for i, (start, end) in enumerate(map(_exact, period) for period in series["loop_intervals"]):
         if start < first or end <= start or end > last or (reached is not None and start <= reached):
             raise _Invalid(
@@ -471,6 +474,94 @@ def _load_series(
                 "loop intervals must be ordered, nonempty, merged and inside the run's coverage",
             )
         reached = end
+        loops.append((start, end))
+
+    if "loss" in series:
+        _load_losses(series["loss"], directions, loops, first, last, q, (*here, "loss"))
+
+
+def _load_losses(
+    rows: list[Object],
+    directions: list[Object],
+    loops: list[tuple[int | Fraction, int | Fraction]],
+    first: int | Fraction,
+    last: int | Fraction,
+    q: int | Fraction,
+    here: PathKey,
+) -> None:
+    previous: tuple[int, int | AddressOrder, str, int] | None = None
+    bounds: dict[tuple[str, int], dict[int | Fraction, int | Fraction]] = {}
+    paths: dict[tuple[str, int], PathKey] = {}
+    loop_starts = [start for start, _ in loops]
+    for i, row in enumerate(rows):
+        at = (*here, i)
+        locations = [(order, key) for order, key in enumerate(("out", "in", "at")) if key in row]
+        if len(locations) != 1:
+            raise _Invalid(at, "write exactly one of out, in or at")
+        ((order, side),) = locations
+        place, cause = row[side], row["cause"]
+        if side != "at" and place >= len(directions):
+            raise _Invalid((*at, side), "loss names no direction in this scope")
+        if (
+            cause in {"capacity", "down"}
+            and side != "out"
+            or cause in {"hard_drain", "no_route"}
+            and side == "out"
+            or cause == "loop"
+            and side != "in"
+        ):
+            raise _Invalid((*at, side), f"{cause} loss cannot occur at {side}")
+        key = (order, address_order(place) if side == "at" else place, cause, row["priority"])
+        if previous is not None and key <= previous:
+            raise _Invalid(at, "loss rows must be unique and in location, cause and priority order")
+        previous = key
+        reached, last_value = first, None
+        changes = None
+        if side != "at":
+            kind = "in" if side == "in" else cause if cause == "capacity" else "blocked"
+            bound = (kind, place)
+            changes = bounds.setdefault(bound, defaultdict(int))
+            paths.setdefault(bound, (*at, "intervals"))
+        for j, interval in enumerate(row["intervals"]):
+            start, end, value = map(_exact, interval)
+            point = (*at, "intervals", j)
+            if start < reached or end <= start or end > last:
+                raise _Invalid(point, "loss intervals must be ordered, nonempty and inside the run coverage")
+            if start == reached and value == last_value:
+                raise _Invalid(point, "neighbouring loss intervals with equal rates must be merged")
+            if value % q:
+                raise _Invalid((*point, 2), "loss rates must be multiples of the answer's quantum")
+            if cause == "loop":
+                mark = bisect_right(loop_starts, start) - 1
+                if mark < 0 or end > loops[mark][1]:
+                    raise _Invalid(point, "loop loss must be inside a loop interval")
+            reached, last_value = end, value
+            if changes is not None:
+                changes[start] += value
+                changes[end] -= value
+
+    for bound, changes in bounds.items():
+        kind, direction = bound
+        events = iter(sorted(changes.items()))
+        instant, delta = next(events)
+        rate = 0
+        for start, end, carried, capacity in (map(_exact, row) for row in directions[direction]["intervals"]):
+            while instant <= start:
+                rate += delta
+                instant, delta = next(events, (last, 0))
+            while True:
+                if kind == "in" and rate > carried:
+                    raise _Invalid(paths[bound], f"input loss exceeds the load of direction {direction}")
+                if kind == "capacity" and rate and carried != capacity:
+                    raise _Invalid(paths[bound], f"capacity loss requires full direction {direction}")
+                if kind == "blocked" and rate and carried:
+                    raise _Invalid(
+                        paths[bound], f"down or drop loss requires zero load on direction {direction}"
+                    )
+                if instant >= end:
+                    break
+                rate += delta
+                instant, delta = next(events, (last, 0))
 
 
 def _time(
@@ -1068,6 +1159,25 @@ def _search(case: Object, q: Fraction, at: PathKey) -> None:
         seen.add(i)
 
 
+def answers_version(answers: Sequence[Object], *, declared: str | None = None) -> str:
+    version = 2
+    for i, answer in enumerate(answers):
+        if answer["solver"] != "netlab-sim":
+            continue
+        for j, study in enumerate(answer["result"]["studies"]):
+            for k, run in enumerate(study["runs"]):
+                if not (loads := run.get("loads")):
+                    continue
+                has_loss = "loss" in loads[0]
+                if declared == "netlab-answers/4" and not has_loss:
+                    raise _Invalid(
+                        ("answers", i, "result", "studies", j, "runs", k, "loads", 0, "loss"),
+                        "version 4 requires loss on every load series",
+                    )
+                version = max(version, 4 if has_loss else 3)
+    return f"netlab-answers/{version}"
+
+
 def build_answers(document: Mapping[str, object]) -> Object:
     """Check and copy a detached answers document, keeping exact numbers in wire form."""
     data = cast(Object, _plain(document))
@@ -1076,7 +1186,6 @@ def build_answers(document: Mapping[str, object]) -> Object:
     needed = {"netlab-model"}
     questions: set[str] = set()
     document_digest: str | None = None
-    has_series = False
     for i, answer in enumerate(data["answers"]):
         here: PathKey = ("answers", i)
         if answer["question"] in questions:
@@ -1091,18 +1200,14 @@ def build_answers(document: Mapping[str, object]) -> Object:
         result = answer["result"]
         if solver == "netlab-sim":
             document_digest = _time_answer(answer, digest, here, document_digest)
-            has_series = has_series or any("scopes" in study for study in result["studies"])
         else:
             report = answer["units_report"]
             if "q" in report and amount(report["q"]) != amount(answer["q"]):
                 raise _Invalid((*here, "units_report", "q"), "units report quantum differs from answer")
             _static(answer, result, digest, here)
-    version = "netlab-answers/3" if has_series else "netlab-answers/2"
+    version = answers_version(data["answers"], declared=data["schema"])
     if data["schema"] != version:
-        raise _Invalid(
-            ("schema",),
-            f"expected {version!r} for a document {'with' if has_series else 'without'} load series",
-        )
+        raise _Invalid(("schema",), f"expected {version!r} for the document's load series")
     if needed != data["provenance"]["versions"].keys():
         raise _Invalid(("provenance", "versions"), f"expected exactly {', '.join(sorted(needed))}")
     return data

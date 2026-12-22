@@ -4,6 +4,11 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Time loss series** — `LoadSeries.loss` records loss rates by interface or router, cause and
+  priority in `netlab-answers/4`. Versions 2 and 3 remain readable.
+
 ### Changed
 
 - **Question edits** — `Model.with_seed` and `Model.with_vars` reuse the built network when they

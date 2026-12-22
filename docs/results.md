@@ -31,7 +31,7 @@ language reference](language.md) says how to write the model each example reads.
 | `view_digest(model)` | a model | the digest of its network and domains, `sha256:` and 64 hex digits |
 | `forwarding_records(answer, names, *, producer=None)` | a replay answer and a name per (study index, case index) | a `results` document for `read_results` or `build_results` |
 | `read_results(path)`, `build_results(document)` | a document holding `results`, `time_runs` or both | `Results`, with recorded forwarding for `ask(..., results=...)` and readable time tables |
-| `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers/2` document, or `netlab-answers/3` if an answer holds load series |
+| `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers/2`, `netlab-answers/3` or `netlab-answers/4` document |
 | `project_study(study)` | an attached static study asked without `base` | its plan state and cases as that document writes them, without readings, JSON-ready |
 | `read_answers(path)`, `build_answers(document)` | a JSON file or a mapping in the same format | a checked, detached document, with exact amounts in their written form |
 
@@ -1057,15 +1057,25 @@ the direction from A to C carries 5 and then 10 of a capacity of 11. The directi
                       "loop_intervals": []}]}]}
 ```
 
-A document in which at least one answer has series is `netlab-answers/3`. Every other document is `netlab-answers/2`,
-in the form it had before. Without the model, a reader checks a series only against the document itself. It cannot
-tell whether the roster is complete for the network, or why a question has no series.
+In `netlab-answers/4`, each load series also has `loss` rows by cause and demand priority. For a direction A→B
+that carries 100 Gb/s out of 130 over 10 seconds, with all 30 Gb/s of loss in priority 1, the series includes
+`{"out": 0, "cause": "capacity", "priority": 1, "intervals": [[0, 10, 30]]}` if A→B is direction 0.
+That is 37.5 GB lost. Each `LoadLoss` locates the loss with one of `out` (sending side), `in_` (receiving
+side, written as `in` in JSON), or `at` (the router that originated the traffic). Each `LossInterval` holds
+`start`, `end` and the loss rate. Rows are ordered by location kind (out, in, at), then by direction index or
+router address order, cause and priority.
+
+A recorded `loop` loss falls within a `loop_intervals` mark. A direction carries zero traffic throughout
+each interval of `out` loss caused by `down` or `drop`.
+
+An empty `loss` array records zero for the selected directions and all routers over the run's coverage.
+In `netlab-answers/3`, load series omit `loss` (Python `None`), so the loss readings were not recorded.
+Documents without load series remain at `netlab-answers/2`.
 
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references.
-Neither needs a model or engine to read the document. They read versions 2 and 3, and refuse another version, a
-version that does not match whether the document holds load series, missing
-or unexpected fields, and floating-point values. `read_answers` refuses a JSON object that repeats a member name at that
+Neither needs a model or engine. They read versions 2 through 4 and refuse a version that disagrees with the
+fields present, missing or unexpected fields, and floating-point values. `read_answers` refuses a JSON object that repeats a member name at that
 member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 
 ## Other exported types

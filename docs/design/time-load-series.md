@@ -196,6 +196,10 @@ that made the selection compares the roster with it, also when coverage is incom
 A document read without its model is checked only against itself. It cannot prove what was asked for, or that the
 roster is complete for the network. The run does not repeat the selection.
 
+A reader checks losses against the recorded directions and coverage, leaves unselected directions unknown and treats
+router-originated `at` rows as complete, while Sim tests check router balance and loss totals against placement
+delivery before selection, even with `delivery` disabled.
+
 ## Size limit
 
 The number of changes in a run is not known before it is simulated, so a series can outgrow what is practical to keep.
@@ -222,11 +226,11 @@ The version is chosen separately for each document and for the record that holds
 | Published | NetLab-Model document | NetLab record |
 | --- | --- | --- |
 | no time series: static answers only, collection off, or the limit exceeded for every question that asked | `netlab-answers/2` | `netlab-run/3` |
-| at least one question with a series, including an empty roster or coverage `[0, 0)` | `netlab-answers/3` for the document with the series | `netlab-run/4` for the record that holds it |
+| at least one question with a series and no loss readings | `netlab-answers/3` | `netlab-run/4` for NetLab versions that publish it |
+| at least one question with a series that includes loss readings, even if its `loss` array is empty | `netlab-answers/4` | requires NetLab support for the updated answers document |
 
-A `/3` document may also hold answers without a series. In a `/4` record, documents without a series stay at `/2`. Old
-readers refuse a version they do not know. New readers read both versions, each by its own schema. Published documents
-are not rewritten.
+A document with series may also hold answers without a series. Readers accept the older versions and published
+documents keep their original format. See [the results reference](../results.md#answers-documents) for the loss rows.
 
 ### Keeping the reason when there is no series
 
@@ -245,7 +249,7 @@ beside it:
 - The record does not store the advice. It is constant text that `LoadSizeLimit` gives on reading.
 - A record that has both a series and a refusal for one question is refused on reading.
 
-For a question without a series, a standalone answers document of either version does not establish why. Report the
+For a question without a series, a standalone answers document does not establish why. Report the
 reason as unknown unless accompanying metadata establishes it.
 
 ## Reading a series
@@ -272,8 +276,8 @@ the inspector that calls the view still apply. Paging and cursors are deferred.
 
 | Component | Duties |
 | --- | --- |
-| NetLab-Model | Bind the selection to the network. Define the form of the roster and the series, and check them. Read and write both document versions. Carry the size-limit diagnostic with the live answer, outside the document. M-18 names the public operation that binds a selection and the carrier of the diagnostic, and has both reviewed before the implementation starts. |
-| NetLab-Sim | Add `Outputs.loads`. In `measure`, before replacing the report, iterate `model.directions(interval_state, all_wires=True)`. Filter by the bound keys. Read `carried` and `capacity` from the report, applying `Wire.present` in the wire's endpoint order. Record `(0, 0)` for an absent side: one configured with capacity 0, whatever the report gives for it. Derive loop intervals from positive `LOOP` losses in the placement report, even when `delivery` is off. Create no events and keep no earlier network states for this. With collection off, leave `native` and all other results unchanged. |
+| NetLab-Model | Bind the selection to the network. Define the form of the roster and the series, and check them. Read and write answers versions 2 through 4. Carry the size-limit diagnostic with the live answer, outside the document. M-18 names the public operation that binds a selection and the carrier of the diagnostic, and has both reviewed before the implementation starts. |
+| NetLab-Sim | Add `Outputs.loads`. In `measure`, before replacing the report, iterate `model.directions(interval_state, all_wires=True)`. Filter by the bound keys. Read `carried` and `capacity` from the report, applying `Wire.present` in the wire's endpoint order. Record `(0, 0)` for an absent side: one configured with capacity 0, whatever the report gives for it. Derive loop intervals from positive `LOOP` losses in the placement report, even when `delivery` is off. Create no events and keep no earlier network states for this. Use the same placement and ordinary measurement whether collection is requested or omitted. |
 | NetLab | Carry `loads` through the `TimeSelection` mapping, `Outputs` normalization, settings transport, `run`, `ModelJob`, study plans, publication and reading. In `read_run`, check the version, settings, digests, coordinates and roster. Store the diagnostic. Give the same values and states through `TimeRun.loads` from a live answer and from a record, also without NetLab-Sim installed. Show the series in the Timeline. |
 
 ## Acceptance

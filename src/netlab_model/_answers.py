@@ -29,6 +29,7 @@ from ._answers_schema import (
     Object,
     PathKey,
     answer_field,
+    answers_version,
     build_answers,
     check_gate_entry,
     check_time_answer,
@@ -41,6 +42,7 @@ from ._given_table import BoundTable
 from ._grammar import address_order
 from ._integer_text import decimal_text, exact_number
 from ._link_directions import DirectedFailure, LinkDirections
+from ._loads import LoadLoss
 from ._maintenance import ActionTargets, TaskIdentity
 from ._model import Model
 from ._placement import (
@@ -1463,10 +1465,21 @@ def _time_run(
                 "scope": _load_scope(series.scope),
                 "directions": [{"intervals": intervals} for intervals in series.directions],
                 "loop_intervals": series.loop_intervals,
+                **({"loss": [_project_loss(row) for row in series.loss]} if series.loss is not None else {}),
             }
             for series in run.loads
         ]
     return projected
+
+
+def _project_loss(row: LoadLoss) -> Object:
+    places = {"out": row.out, "in": row.in_, "at": row.at}
+    return {
+        **{k: v for k, v in places.items() if v is not None},
+        "cause": row.cause,
+        "priority": row.priority,
+        "intervals": row.intervals,
+    }
 
 
 def _load_scope(scope: ScopeKey) -> Object:
@@ -1762,12 +1775,8 @@ def project_answers(
     projector = _Projector(model)
     digest = view_digest(model)
     parts: list[Object] = []
-    has_series = False
     for i, answer in enumerate(answers):
         request = _need(answer.request, "attached request")
-        has_series = has_series or any(
-            isinstance(study, TimeStudy) and study.scopes is not None for study in answer.studies
-        )
         if request.model is not model or answer.view_digest != digest or request.question != answer.question:
             raise ValueError("answers: answer belongs to a different model or question")
         parts.append(projector.answer(_unbased(request), answer, ("answers", i)))
@@ -1776,7 +1785,7 @@ def project_answers(
             Object,
             _encode(
                 {
-                    "schema": "netlab-answers/3" if has_series else "netlab-answers/2",
+                    "schema": answers_version(parts),
                     "provenance": {
                         "view_digest": digest,
                         "versions": {"netlab-model": __version__, **versions},

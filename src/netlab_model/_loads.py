@@ -39,6 +39,26 @@ class LoadInterval(NamedTuple):
     capacity: Exact
 
 
+class LossInterval(NamedTuple):
+    """Loss rate from ``start`` until just before ``end``."""
+
+    start: Exact
+    end: Exact
+    value: Exact
+
+
+@dataclass(frozen=True, slots=True)
+class LoadLoss:
+    """Loss of one cause and priority at exactly one output, input or router."""
+
+    cause: str
+    priority: int
+    intervals: tuple[LossInterval, ...]
+    out: int | None = None
+    in_: int | None = None
+    at: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class LoadRoster:
     """A scope's selected directions in address order."""
@@ -54,6 +74,7 @@ class LoadSeries:
     scope: ScopeKey
     directions: tuple[tuple[LoadInterval, ...], ...]
     loop_intervals: tuple[tuple[Exact, Exact], ...] = ()
+    loss: tuple[LoadLoss, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,3 +217,14 @@ def check_series_types(loads: tuple[LoadSeries, ...] | None) -> None:
             if type(period) is not tuple:
                 raise ValueError(f"loop intervals: write each as a (start, end) tuple, not {period!r}")
             _check_exact(period, "loop intervals")
+        if series.loss is None:
+            continue
+        if type(series.loss) is not tuple:
+            raise ValueError("loss: write the rows as a tuple")
+        for i, loss in enumerate(series.loss):
+            if not isinstance(cast(object, loss), LoadLoss) or type(loss.intervals) is not tuple:
+                raise ValueError(f"loss/{i}: write a LoadLoss with a tuple of intervals")
+            for interval in loss.intervals:
+                if not isinstance(cast(object, interval), LossInterval):
+                    raise ValueError(f"loss/{i}: write each interval as a LossInterval")
+                _check_exact(interval, f"loss/{i}")
