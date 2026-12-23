@@ -2889,7 +2889,10 @@ releases only its own drain. A hard maintenance drain withdraws its sending dire
 
 A time question can use the `centralized_te` meshes of one domain. A controller places their LSPs as strict paths and
 places them again as the network changes. Write the domain's own `forwarding` too: the demands no mesh takes use it,
-and the meshes rely on it.
+and the meshes rely on it. Use `shortest_paths`, `open_r` or `bgp` on the domain. With Open/R, including
+`igp: open_r` under BGP, both loopbacks follow the same IGP. The controller reads the published adjacencies
+and the higher cost of each pair of directions, including soft drains. A change still spreading can miss a read.
+`ask` checks the routing modes of the selected scopes before requiring controller and detection times.
 
 ```yaml
 # tunnels-in-time.yaml

@@ -21,6 +21,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- For `loss_over_time`, `ask` reports an unsupported domain or mesh routing mode before
+  asking for controller or detection times. This includes the domain beneath a mesh-only demand.
 - **Repair at a tunnel head** — `local_repair` now covers a failed first link of an LSP, and `switchover` only a
   failure further along. This changes the static answer for a head with `local_repair: true` and
   `switchover: false`. A head splits 40 over two LSPs and the first link of one fails: 20 of 40 were delivered,

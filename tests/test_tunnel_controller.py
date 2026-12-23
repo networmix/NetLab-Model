@@ -272,3 +272,18 @@ def test_the_records_compare_by_value() -> None:
     tunnel = n.Tunnel("gold", 0, 1, (0,), 1)
     assert tunnel == replace(tunnel) and tunnel != replace(tunnel, weight=2)
     assert n.TunnelOffer("gold", 0, 1, 0) == n.TunnelOffer("gold", 0, 1, Fraction(0))
+
+
+@pytest.mark.parametrize("question", ["plain", "tunnels", "loss"])
+def test_check_selected_routing_before_requesting_timers(question: str) -> None:
+    bound = model(
+        ("bgp, igp: shortest_paths", "centralized_te"),
+        (", resolution: 1", ""),
+        ("detection_time: 20, ", ""),
+        ("    controller_delay: 1000\n", ""),
+    )
+    with pytest.raises(n.Refused, match="does not implement centralized_te") as error:
+        n.ask(bound, question)
+    (reason,) = error.value.refusals
+    assert reason.elements == ("wan",)
+    assert reason.places[0].key_path == ("domains", "wan", "forwarding", "routing")

@@ -127,7 +127,14 @@ from ._schema import ASK, derived, field_steps, mapping, names
 from ._studies import StudyPlan, check_ceiling, draw_cases, exact_cases, plans
 from ._table_studies import case_rows, study_tables
 from ._tables import Table
-from ._time import TimeRequest, base_conflict, check_producer, model_identity, time_request
+from ._time import (
+    TimeRequest,
+    base_conflict,
+    check_producer,
+    check_time_routing,
+    model_identity,
+    time_request,
+)
 from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
 from ._time_results import TimeRunResult, TimeStudy, leaf_key
 from ._traffic import EndLabels
@@ -1815,6 +1822,9 @@ def _question_request(
     mesh = next((policy for policy in policies if policy.mesh is not None), None)
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     planned = plans(model.failures, records, "questions", row)
+    if question_type == "loss_over_time":
+        for policy in policies:
+            check_time_routing(model, policy)
     timing = time_request(model, row, planned) if question_type == "loss_over_time" else None
     controller = None if timing is None else tunnel_controller(model, row, timing, policies)
     # Tunnels of a time question run over the domain's own routing, even if no demand uses it directly.

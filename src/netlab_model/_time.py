@@ -36,6 +36,7 @@ from ._tables import LinkTable, Table
 from ._traffic import group_label_reader
 
 if TYPE_CHECKING:
+    from ._forwarding import ForwardingModel
     from ._model import Model
 
 ElementKind = Literal["nodes", "links", "physical"]
@@ -553,6 +554,28 @@ def check_drop_target(model: Model, pick: Picked, site: Place) -> None:
         f"Time failure {failure!r} cannot drop domain {domain!r}. {hint}",
         site,
         elements=elements,
+    )
+
+
+def check_time_routing(model: Model, policy: ForwardingModel) -> None:
+    """Check selected time-question scopes before asking for controller or node timers."""
+    if policy.domain is None:
+        return
+    name = model.domains.addresses[policy.domain]
+    if policy.mesh is None:
+        if policy.routing in {"shortest_paths", "open_r", "bgp"}:
+            return
+        scope = "this scope"
+    else:
+        if policy.routing == "centralized_te":
+            return
+        name = f"{name}/{policy.mesh}"
+        scope = "a mesh"
+    raise refuse(
+        "release-1",
+        f"{name}: NetLab-Sim does not implement {policy.routing} for {scope}",
+        policy.place(("routing",)),
+        elements=(name,),
     )
 
 
