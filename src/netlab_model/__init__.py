@@ -62,6 +62,7 @@ from ._controller import TunnelController as TunnelController
 from ._controller import TunnelOffer as TunnelOffer
 from ._cost import Apart as Apart
 from ._cost import Cost as Cost
+from ._cost import CostPart as CostPart
 from ._cost import CostRow as CostRow
 from ._cost import Installed as Installed
 from ._cost import PhysicalPrice as PhysicalPrice
@@ -207,6 +208,7 @@ __all__ = [
     "CoordinateKind",
     "Coordinates",
     "Cost",
+    "CostPart",
     "CostRow",
     "DeadCap",
     "DelayBound",
