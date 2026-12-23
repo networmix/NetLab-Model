@@ -192,3 +192,19 @@ def test_overlapping_ends_need_a_different_node_as_a_partner() -> None:
         f"{warning.place}: 1 of 2 nodes at end 1 of link 'w' has no match for $i: a[2]; "
         "2 of 3 nodes at end 2 of link 'w' have no match for $i: a[1], a[2]"
     )
+
+
+def test_warning_place_does_not_depend_on_how_places_are_read(tmp_path: Path) -> None:
+    network = (
+        '"network":{"nodes":{"a":{"count":3},"b":{"count":2}},'
+        '"links":{"w":{"ends":["a[$i]","b[$i]"],"capacity":10}}}'
+    )
+    # Places with numbers are read in runs only in compact text of 64 KiB and more.
+    places = ",".join(f'"c{i}":{{"attrs":{{"lat":{i / 100},"lon":-{i}}}}}' for i in range(3000))
+    source = tmp_path / "large.json"
+    source.write_text(f'{{"physical":{{{places}}},{network}}}')
+    text = source.read_text()
+    assert len(text) > 65536
+    (warning,) = read_model(source).warnings
+    assert warning.ends == (UnpairedEnd(1, 1, 3, ("a[3]",)),)
+    assert (warning.place.line, warning.place.column) == (1, text.index('"a[$i]"') + 1)
