@@ -527,5 +527,5 @@ def test_the_document_version_must_match_the_loss_fields() -> None:
     with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/4'"):
         n.build_answers({**doc, "schema": "netlab-answers/3"})
     del doc["answers"][0]["result"]["studies"][0]["runs"][0]["loads"][0]["loss"]
-    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: version 4 requires"):
+    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 and 5 require"):
         n.build_answers(doc)

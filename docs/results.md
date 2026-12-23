@@ -684,6 +684,8 @@ of both kinds of identifiers when translating to and from the solver.
 | `RequestNetwork` | `link_rows` gives forwarding link rows. `a` and `b` are their node rows. `capacity` (rate unit), `metric` (declared integer routing metric) and `delay` (exact one-way propagation time) each hold `from_a` and `from_b` aligned with those senders. `leaves` gives leaf node rows. `units` gives the rate scale and the one time unit. `routing_domains` gives router rows and effective transit per domain. `node_local_repair` and `node_switchover` give the stated flags by model node row, or `None` where unwritten. A solver refuses with `missing-fact`, naming the node and fact, if the answer depends on an unwritten flag. |
 | `ForwardingModel.routing` | In static computation, `open_r` uses equal shortest paths with both directions already set to the larger cost in `network.metric` and in each state's overrides. If either capacity is zero, every state excludes the link in `state.exclude.links` and the capacity columns keep their original values. For recomputed routes, a directional `down` puts both directions in `cases.edges`. Causes retain the selected direction. There is no extra `prefix_metric`. In time questions, `open_r` gives each link-state agent its own directional metrics. Under `bgp`, `options["igp"]` selects `open_r` or `shortest_paths` when an IGP is present. Read written timer overrides with `request.time.open_r_timers(model, domain)` in model time units. |
 | `BgpPlan` | What the network runs under `routing: bgp` with nothing failed, checked by `ask`. `domain` is the domain row. `asn` gives each node row its AS number. `sessions` is a `BgpSessions`. `igp_links` are the link rows inside an AS, the only ones the IGP uses. `drain_asn` is a private AS number that no node has, for the paths a drained router sends inside its AS. `decision_delay` and `spf_delay` are in model time units; `spf_delay` is `None` without an `igp`. |
+| `TunnelController` | `Request.controller` of a time question that uses a mesh, otherwise `None`. `domain` is the domain row and `forwarding` its own `ForwardingModel`, which `bgp` also follows. `period`, `delay` and `phase` are in model time units: between two reads, from a read until the routers have the tunnels, and from zero to the first read. `mode` says how the question chose the phase: `worst` is a whole period and the default, `mean` half a period, `given` a number. A run writes `record()` as `run.controller`. |
+| `TopologyEdge`, `TunnelOffer`, `Tunnel` | What a simulator and a tunnel placer exchange at each read. A `TopologyEdge` is one direction the controller knows: link row `link`, sending node row `from_`, `metric` and `capacity`. A `TunnelOffer` is the `rate` that node row `head` sends into `mesh` toward node row `tail`; zero still asks for tunnels. A `Tunnel` is a strict path of that triple, its `links` in order from the head, with an integer `weight`. `mesh` is the name in its domain. |
 | `BgpSessions` | Three read-only arrays of one length, one position per session. `link` is the link row of an eBGP session between the ports of its ends, `a` and `b`, as `RequestNetwork` orders them. It is -1 for an iBGP session between the loopbacks of node rows `a` < `b`. The eBGP sessions come first, in the order of `RequestNetwork.link_rows`. |
 | `RequestUnits` | `rate` names the rate unit, `resolution` is q in that unit or `"auto"`, and `precision` is the relative precision target for choosing q. `time` is `s` or `ms` and applies to all delays. |
 | `RequestDemands` | Model rows `rows` are ordered by priority then by address. `source` and `destination` relate each demand position to node rows. `forwarding` indexes `Request.forwarding_models`. `scale` is the exact product of stated scales on the demand and its sets. Each label tuple follows its end’s rows. The required `exclude` tuple gives one resolved `ActionTargets` per demand position. |
@@ -757,14 +759,19 @@ coordinates name one planned run, and the module writes its case from the reques
 
 | Table in one context | Additional key | Values |
 | --- | --- | --- |
-| `run` | — | `status`, asked `horizon`, actually `covered` interval, `time_unit`, `rate_unit`, `precision`, the question's `quiet_time`, and the stop reason when relevant |
+| `run` | — | `status`, asked `horizon`, actually `covered` interval, `time_unit`, `rate_unit`, `precision`, the question's `quiet_time`, the stop reason when relevant, and for a question that uses a mesh `controller: {period, delay, phase, mode}`. `mode` is `worst`, `mean` or `given`, as the question wrote `controller_phase`. Read it there: a phase equal to the period may also be a number given |
 | `loss` | `period`, `leaf: {demand, expansion}` | Lost `volume` in rate unit × time unit |
 | `downtime` | `period`, `demand` | `duration` for which that demand was short across its leaves |
 | `delivery` | `interval`, `leaf` | Optional constant `offered`, `delivered`, `excused` and `loss` by cause, in rate units |
 | `peak` | — | Exact `utilization`, first attaining offset `start` and all tied `directions` there, in typed address order. A direction is `{link, from}`, with `to` when needed to identify one wire |
 | `convergence` | — | `start` of the final stable interval, if certified, separate from `last_fib_update`. An unestablished reading may carry its `reason` |
-| `events` | `instant`, `position`, `element` or task identity | The event `kind`, its cause and the change to the effective case. Waits record what held the task and any violating cases |
+| `events` | `instant`, `position`, `element` or task identity | The event `kind`, its cause and the change to the effective case. Waits record what held the task and any violating cases. Tunnels have two kinds, below |
 | `tables_at` | `instant` | Optional `table` naming a recorded forwarding snapshot under `results`, or its unavailability `reason` |
+
+`tunnel_down` is recorded when a link that a tunnel uses goes down. Its element is `{tunnel: {mesh, head, tail, links,
+weight}}` and its cause the first such link from the head. `tunnels_installed` is recorded when
+every router that a controller cycle changes has its groups, or those of a later cycle. Its element is the domain, with the number `cycle` (1 for the first read
+after zero), the time `read`, and the tunnels `removed` and `added`. A cycle that changes nothing records no event.
 
 Intervals are pairs `[start, end]` that mean **start inclusive, end exclusive**. Events at a covered instant
 are ordered as they happened. Simultaneous unordered changes form one batch with one effective transition.
@@ -1081,9 +1088,12 @@ An empty `loss` array records zero for the selected directions and all routers o
 In `netlab-answers/3`, load series omit `loss` (Python `None`), so the loss readings were not recorded.
 Documents without load series remain at `netlab-answers/2`.
 
+A document with a time run that used tunnels is `netlab-answers/5`. Its runs write `run.controller` and the two tunnel
+events. Its load series, if any, have `loss` as in version 4.
+
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references.
-Neither needs a model or engine. They read versions 2 through 4 and refuse a version that disagrees with the
+Neither needs a model or engine. They read versions 2 through 5 and refuse a version that disagrees with the
 fields present, missing or unexpected fields, and floating-point values. `read_answers` refuses a JSON object that repeats a member name at that
 member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 

@@ -136,6 +136,13 @@ types:
             rate_unit: {con: Scalar, type: enum, allowed: [kb/s, Mb/s, Gb/s, Tb/s], required: true}
             precision: {use: PositiveTimeAmount, required: true}
             quiet_time: {use: TimeAmount, required: true}
+            controller:
+              con: Record
+              fields:
+                period: {use: PositiveTimeAmount, required: true}
+                delay: {use: TimeAmount, required: true}
+                phase: {use: PositiveTimeAmount, required: true}
+                mode: {con: Scalar, type: enum, allowed: [worst, mean, given], required: true}
             requested_tables: {con: Seq, order: kept, item: {use: TimeAmount}}
         loss:
           con: Seq
@@ -206,6 +213,10 @@ types:
               change: {con: Opaque}
               batch: {use: TimeIndex}
               reason: {con: Opaque}
+              cycle: {use: TimeIndex}
+              read: {use: TimeAmount}
+              removed: {con: Opaque}
+              added: {con: Opaque}
         tables_at:
           con: Seq
           order: kept
@@ -705,6 +716,8 @@ kinds:
       fastinit_hello_time: {use: PositiveTime, absent: 500 ms under open_r}
       debounce_max: {use: Timer, absent: 250 ms under open_r}
       decision_delay: {use: Timer, absent: refused when bgp computes routes}
+      controller_period: {use: PositiveTime, absent: 30 s}
+      controller_delay: {use: Timer, absent: refused when a time question uses a mesh}
       nodes: {use: Selection, combine: union, target: network.nodes, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: nodes}, read_as: resolved, absent: "no nodes"}
       links: {use: Selection, combine: union, target: network.links, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: links}, read_as: resolved, absent: "no links"}
       physical: {use: Selection, combine: union, target: physical, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: physical}, read_as: resolved, absent: "no physical elements"}
@@ -1016,6 +1029,7 @@ kinds:
         - maintenance
         - horizon
         - quiet_time
+        - controller_phase
         - outages
         - random_failures
         max_scale:
@@ -1043,6 +1057,12 @@ kinds:
         unwritten: refused
       horizon: {use: PositiveTime, unwritten: refused}
       quiet_time: {use: Timer, absent: "0: any covered stretch after the last event settles the run"}
+      controller_phase:
+        con: OneOf
+        absent: "worst: the first read comes a whole period after zero"
+        alternatives:
+          - {shape: number, type: {use: PositiveTime}}
+          - {shape: string, type: {con: Scalar, type: enum, allowed: [worst, mean]}}
       outages:
         con: Seq
         order: kept

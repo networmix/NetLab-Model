@@ -591,6 +591,8 @@ def _time(
         for field in ("horizon", "quiet_time", "rate_unit", "time_unit", "precision"):
             if metadata.setdefault(field, meta[field]) != meta[field]:
                 raise _Invalid((*at, "run", field), "runs of a question must share their metadata")
+        if metadata.setdefault("controller", meta.get("controller")) != meta.get("controller"):
+            raise _Invalid((*at, "run", "controller"), "runs of a question must share their metadata")
         if ("loads" in row) != (scopes is not None):
             raise _Invalid((*at, "loads"), "a run has load series exactly when its study has their scopes")
         for j, (series, roster) in enumerate(zip(row.pop("loads", ()), scopes or (), strict=True)):
@@ -1166,13 +1168,15 @@ def answers_version(answers: Sequence[Object], *, declared: str | None = None) -
             continue
         for j, study in enumerate(answer["result"]["studies"]):
             for k, run in enumerate(study["runs"]):
+                if "controller" in run["run"]:
+                    version = 5
                 if not (loads := run.get("loads")):
                     continue
                 has_loss = "loss" in loads[0]
-                if declared == "netlab-answers/4" and not has_loss:
+                if declared in ("netlab-answers/4", "netlab-answers/5") and not has_loss:
                     raise _Invalid(
                         ("answers", i, "result", "studies", j, "runs", k, "loads", 0, "loss"),
-                        "version 4 requires loss on every load series",
+                        "versions 4 and 5 require loss on every load series",
                     )
                 version = max(version, 4 if has_loss else 3)
     return f"netlab-answers/{version}"
@@ -1207,7 +1211,7 @@ def build_answers(document: Mapping[str, object]) -> Object:
             _static(answer, result, digest, here)
     version = answers_version(data["answers"], declared=data["schema"])
     if data["schema"] != version:
-        raise _Invalid(("schema",), f"expected {version!r} for the document's load series")
+        raise _Invalid(("schema",), f"expected {version!r} for the document's time runs")
     if needed != data["provenance"]["versions"].keys():
         raise _Invalid(("provenance", "versions"), f"expected exactly {', '.join(sorted(needed))}")
     return data

@@ -12,6 +12,19 @@ This project follows Keep a Changelog and Semantic Versioning.
   direction excludes the link from the initial routes too. A `drop` keeps the routes.
 - Time questions accept `routing: open_r` and `igp: open_r` under BGP, with domain timers
   for discovery, liveness, flaps, publication, calculation and removal. They require a solver with Open/R support.
+- **Tunnels in time questions** — A `loss_over_time` question can use the `centralized_te` meshes of a domain.
+  Write `controller_delay` on the domain, `controller_period` if it is not 30 s, and `controller_phase` on the
+  question for the time to the controller's first read: `worst`, the default, is a whole period, `mean` half a
+  period, and a number that time. `ask` gives the solver `Request.controller`, and each run records the values it
+  used and, as `mode`, how the phase was chosen.
+  Answers with tunnels are `netlab-answers/5`, with the events `tunnel_down` and `tunnels_installed`.
+
+### Changed
+
+- **Repair at a tunnel head** — `local_repair` now covers a failed first link of an LSP, and `switchover` only a
+  failure further along. This changes the static answer for a head with `local_repair: true` and
+  `switchover: false`. A head splits 40 over two LSPs and the first link of one fails: 20 of 40 were delivered,
+  now 40 of 40. With `local_repair: false` and `switchover: true` the change goes the other way, from 40 to 20.
 
 ## [0.3.3] - 2026-12-22
 

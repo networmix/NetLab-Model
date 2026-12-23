@@ -2188,6 +2188,33 @@
                 "use": "TimeAmount",
                 "required": true
               },
+              "controller": {
+                "con": "Record",
+                "fields": {
+                  "period": {
+                    "use": "PositiveTimeAmount",
+                    "required": true
+                  },
+                  "delay": {
+                    "use": "TimeAmount",
+                    "required": true
+                  },
+                  "phase": {
+                    "use": "PositiveTimeAmount",
+                    "required": true
+                  },
+                  "mode": {
+                    "con": "Scalar",
+                    "type": "enum",
+                    "allowed": [
+                      "worst",
+                      "mean",
+                      "given"
+                    ],
+                    "required": true
+                  }
+                }
+              },
               "requested_tables": {
                 "con": "Seq",
                 "order": "kept",
@@ -2369,6 +2396,18 @@
                 },
                 "batch": {
                   "use": "TimeIndex"
+                },
+                "cycle": {
+                  "use": "TimeIndex"
+                },
+                "read": {
+                  "use": "TimeAmount"
+                },
+                "removed": {
+                  "con": "Opaque"
+                },
+                "added": {
+                  "con": "Opaque"
                 }
               }
             }
@@ -3328,6 +3367,14 @@
         "decision_delay": {
           "use": "Timer",
           "absent": "refused when bgp computes routes"
+        },
+        "controller_period": {
+          "use": "PositiveTime",
+          "absent": "30 s"
+        },
+        "controller_delay": {
+          "use": "Timer",
+          "absent": "refused when a time question uses a mesh"
         }
       }
     },
@@ -3825,6 +3872,7 @@
               "maintenance",
               "horizon",
               "quiet_time",
+              "controller_phase",
               "outages",
               "random_failures"
             ]
@@ -4162,6 +4210,29 @@
         "quiet_time": {
           "use": "Timer",
           "absent": "0: any covered stretch after the last event settles the run"
+        },
+        "controller_phase": {
+          "con": "OneOf",
+          "absent": "worst: the first read comes a whole period after zero",
+          "alternatives": [
+            {
+              "shape": "number",
+              "type": {
+                "use": "PositiveTime"
+              }
+            },
+            {
+              "shape": "string",
+              "type": {
+                "con": "Scalar",
+                "type": "enum",
+                "allowed": [
+                  "worst",
+                  "mean"
+                ]
+              }
+            }
+          ]
         },
         "outages": {
           "con": "Seq",

@@ -56,6 +56,10 @@ from ._columns import State as State
 from ._columns import ValueColumn as ValueColumn
 from ._consequences import CaseRows as CaseRows
 from ._consequences import Cases as Cases
+from ._controller import TopologyEdge as TopologyEdge
+from ._controller import Tunnel as Tunnel
+from ._controller import TunnelController as TunnelController
+from ._controller import TunnelOffer as TunnelOffer
 from ._cost import Apart as Apart
 from ._cost import Cost as Cost
 from ._cost import CostRow as CostRow
@@ -319,8 +323,12 @@ __all__ = [
     "TimedPlan",
     "TimedRun",
     "TimedTask",
+    "TopologyEdge",
+    "Tunnel",
+    "TunnelController",
     "TunnelFlow",
     "TunnelHead",
+    "TunnelOffer",
     "TunnelPlan",
     "TunnelSource",
     "Units",

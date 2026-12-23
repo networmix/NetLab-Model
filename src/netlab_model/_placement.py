@@ -47,6 +47,7 @@ from ._columns import (
     row_positions,
 )
 from ._consequences import CaseRows, Cases, Consequences, healthy_cases, pack_cases
+from ._controller import TunnelController, tunnel_controller
 from ._delay_bounds import DelayBound, DelayRefusal, DelayWithin, delay_counts, late_share
 from ._flow_ends import read_flow_ends
 from ._forwarding import ForwardingModel, RoutingDomain, capacity_forwarding
@@ -347,6 +348,7 @@ class Request:
     scale_resolution: Exact | None = None
     scale_up_to: Exact | None = None
     bgp: BgpPlan | None = None
+    controller: TunnelController | None = None
 
     @cached_property
     def demand_trees(self) -> tuple[DemandTree, ...]:
@@ -1811,7 +1813,13 @@ def _question_request(
         _check_exclusion_forwarding(model, demands, models, question_type, computes)
     policies = models if computes else ()
     mesh = next((policy for policy in policies if policy.mesh is not None), None)
-    protocol = next((policy for policy in policies if policy.routing in {"bgp", "open_r"}), None)
+    records = model._failure_records  # pyright: ignore[reportPrivateUsage]
+    planned = plans(model.failures, records, "questions", row)
+    timing = time_request(model, row, planned) if question_type == "loss_over_time" else None
+    controller = None if timing is None else tunnel_controller(model, row, timing, policies)
+    # Tunnels of a time question run over the domain's own routing, even if no demand uses it directly.
+    routed = policies if controller is None else (*policies, controller.forwarding)
+    protocol = next((policy for policy in routed if policy.routing in {"bgp", "open_r"}), None)
     bgp = None
     if protocol is not None:
         timed_protocol = question_type == "loss_over_time"
@@ -1822,9 +1830,6 @@ def _question_request(
         elif mesh is None:
             refuse_computed(model, protocol)
 
-    records = model._failure_records  # pyright: ignore[reportPrivateUsage]
-    planned = plans(model.failures, records, "questions", row)
-    timing = time_request(model, row, planned) if question_type == "loss_over_time" else None
     if timing is not None:
         if iterations is None:
             check_ceiling(planned, lambda study: _study_places(model, study))
@@ -1864,14 +1869,6 @@ def _question_request(
             model, maintenance, question, place, statement=written_entry(table, row, "maintenance")
         )
     else:
-        for policy in models:
-            if policy.mesh is not None:
-                raise refuse(
-                    "release-1",
-                    f"Time questions cannot use mesh {policy.mesh!r}",
-                    policy.place(),
-                    elements=(policy.mesh,),
-                )
         bases = (
             tuple(cast(PlanState, task.drain) for plan in timing.maintenance for task in plan.tasks)
             if timing.task_alone
@@ -1883,7 +1880,7 @@ def _question_request(
         for state in bases:
             if state.as_path_prepend or state.link_as_path_prepend:
                 refuse_mesh_prepend(model, mesh, state)
-        if protocol is not None:
+        if protocol is not None and timing is None:
             if protocol.routing == "open_r":
                 raise refuse(
                     "release-1",
@@ -1937,6 +1934,7 @@ def _question_request(
         scale_resolution=scale_resolution,
         scale_up_to=scale_up_to,
         bgp=bgp,
+        controller=controller,
     )
     if question_type in {"placement", "loss_over_time"}:
         check_pair_ranges(request)
@@ -2867,6 +2865,7 @@ def bind_time_runs(
         "time_unit": request.time.unit,
         "rate_unit": request.network.units.rate,
         "precision": request.network.units.precision,
+        "controller": None if request.controller is None else request.controller.record(),
     }
     demand_names = tuple(request.model.demands.address(request.demands.rows))
     leaves = {(demand_names[leaf.demand], leaf.expansion) for leaf in request.leaves}
