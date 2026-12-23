@@ -1078,8 +1078,9 @@ of a link, `{link: <name>, from: <node>}`. Add `to` if the link record and sendi
 **Weight vectors.** With `allocation: weighted` and `edge_weights`, a router splits over its next hops by the
 entries it has in the vector. A router with no entry splits equally. A router with entries needs one for every next
 hop, and `value: 0` sends nothing over the link. A missing entry refuses the question (`rule-refused`) and names the
-router, the link and the case. A router whose next hops all have weight 0 passes no traffic on. NetGraph then moves
-the traffic to another route with weight, if a router before it has one, and otherwise the traffic is lost.
+router, the link and the case. The weights affect only the split at the router where they are written.
+With `admission: none`, traffic sent to a router whose next hops all have weight 0 is lost there.
+With `admission: controlled`, the solver admits only an amount whose split delivers every unit.
 
 With `entries: [{router: S, link: sa, value: 3}, {router: S, link: sb, value: 1}]`, S sends three parts over `sa` and
 one over `sb`, and every other router splits equally. Without the second entry, a question in which S uses `sb` is
@@ -2184,6 +2185,10 @@ Only when no case it judges is limited, and `up_to` is not written, is the quest
 it. The factor is the largest multiple that fits, not the largest below which every multiple fits: where routing or
 admission change with the amounts, a smaller factor can fail where a larger one fits. How the solver finds the
 factor is its own: the model states the grid, leaving the search algorithm to the solver.
+
+When all eligible next-hop weights at a router are zero, the largest scale can depend on the bandwidth quantum.
+A coarse quantum can leave the branch leading to that router with a zero share at a factor that fails with finer
+units. Use `units.resolution: auto` to check the scale at the quantum chosen from the model's rates and capacities.
 
 **Maximum flow between groups.** An end groups its leaves by one readable field, as in part 9: a leaf of a grouped
 end without the field is refused (write a `match` to leave it out). An ungrouped end is one group without a label.
