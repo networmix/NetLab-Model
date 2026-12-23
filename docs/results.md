@@ -768,8 +768,8 @@ coordinates name one planned run, and the module writes its case from the reques
 | `tables_at` | `instant` | Optional `table` naming a recorded forwarding snapshot under `results`, or its unavailability `reason` |
 
 `tunnel_down` is recorded when a link that a tunnel uses goes down. Its element is `{tunnel: {mesh, head, tail, links,
-weight}}` and its cause the first such link from the head. `tunnels_installed` is recorded when a controller cycle has
-changed a group on every router it reaches. Its element is the domain, with the number `cycle` (1 for the first read
+weight}}` and its cause the first such link from the head. `tunnels_installed` is recorded when
+every router that a controller cycle changes has its groups, or those of a later cycle. Its element is the domain, with the number `cycle` (1 for the first read
 after zero), the time `read`, and the tunnels `removed` and `added`. A cycle that changes nothing records no event.
 
 Intervals are pairs `[start, end]` that mean **start inclusive, end exclusive**. Events at a covered instant
