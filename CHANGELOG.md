@@ -22,6 +22,9 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- Physical places and lines with numeric attributes, such as coordinates, are read in runs like those with text.
+  Lines that end at a place with attributes are too. A geography of 85,222 places with coordinates and 86,879
+  lines is read in 4.3 s, before in 14.4 s. The model and its digests stay the same.
 - For `loss_over_time`, `ask` reports an unsupported domain or mesh routing mode before
   asking for controller or detection times. This includes the domain beneath a mesh-only demand.
 - **Repair at a tunnel head** — `local_repair` now covers a failed first link of an LSP, and `switchover` only a
