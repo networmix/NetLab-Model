@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
+from heapq import nsmallest
 from itertools import product
 from types import MappingProxyType
 from typing import cast
@@ -83,6 +85,7 @@ from ._selection import filter_rows
 from ._size import admit, row_limit
 from ._statements import addresses, bound_condition_rows, check_bound_operands, substitute
 from ._tables import LinkTable, Table, WireBindings
+from ._warnings import UnpairedEnd, UnpairedLinkEnds
 
 
 def _member_end_rows(rows: Ints, writer: Population) -> Ints:
@@ -162,17 +165,20 @@ def _pairing_items(entry: Entry) -> Iterator[Entry]:
         yield entry
 
 
+_EndGroups = dict[tuple[tuple[int, int | str], ...], list[int]]
+
+
 def _captures_by_row(
     items: Iterable[tuple[Entry, list[int]]],
     layout: Layout,
     holder: Population | None,
     local: int,
     shared: set[str],
-) -> dict[tuple[tuple[int, int | str], ...], list[int]]:
+) -> _EndGroups:
     origin = population_address(holder, local)
     depth = len(origin.split("/")) if origin else 0
     names = sorted(shared)
-    found: dict[tuple[tuple[int, int | str], ...], list[int]] = {}
+    found: _EndGroups = {}
     for selector, rows in items:
         patterns = tuple(addresses(selector, "nodes"))
         for row in rows:
@@ -184,6 +190,39 @@ def _captures_by_row(
                         key = tuple(coordinate_key(bindings[name]) for name in names)
                         found.setdefault(key, []).append(row)
     return found
+
+
+@dataclass(slots=True)
+class _EndCoverage:
+    unmatched: int = 0
+    total: int = 0
+    examples: list[str] = dataclass_field(default_factory=list[str])
+
+
+@dataclass(slots=True)
+class _LinkCoverage:
+    record: str
+    place: Place
+    variables: set[str] = dataclass_field(default_factory=set[str])
+    instances: int = 0
+    ends: tuple[_EndCoverage, _EndCoverage] = dataclass_field(
+        default_factory=lambda: (_EndCoverage(), _EndCoverage())
+    )
+
+
+def _unpaired(side: _EndGroups, opposite: _EndGroups) -> tuple[set[int], int]:
+    selected: set[int] = set()
+    paired: set[int] = set()
+    for key, rows in side.items():
+        selected.update(rows)
+        other = opposite.get(key)
+        if other:
+            first = other[0]
+            if any(row != first for row in other):
+                paired.update(rows)
+            else:
+                paired.update(row for row in rows if row != first)
+    return selected - paired, len(selected)
 
 
 @dataclass(slots=True)
@@ -369,6 +408,7 @@ class Network:
         self._held_links: list[tuple[Population, dict[str, Entry], tuple[str, Place] | None]] = []
         self._refusals = refusals
         self._wires: list[_Wires] = []
+        self._link_coverage: dict[Place, _LinkCoverage] = {}
         self._rule_end_variables = rule_end_variables or set()
         self._direction_captures: dict[tuple[int, int, int], list[dict[str, int | str]]] = {}
         self._holding_groups: set[int] = set()
@@ -376,6 +416,45 @@ class Network:
         self._end_layout: Layout | None = None
         self._declared_owners = declared_owners or {}
         self._pending_link_holders = pending_link_holders
+
+    def warnings(self) -> tuple[UnpairedLinkEnds, ...]:
+        return tuple(
+            UnpairedLinkEnds(
+                coverage.place,
+                coverage.record,
+                tuple(sorted(coverage.variables)),
+                coverage.instances,
+                tuple(
+                    UnpairedEnd(index, end.unmatched, end.total, tuple(end.examples))
+                    for index, end in enumerate(coverage.ends, 1)
+                    if end.unmatched
+                ),
+            )
+            for coverage in self._link_coverage.values()
+        )
+
+    def _record_unpaired(
+        self, entry: Entry, group: Population, shared: set[str], keys: list[_EndGroups], layout: Layout
+    ) -> None:
+        left, right = keys
+        place = entry.place
+        coverage = self._link_coverage.get(place)
+        ends = (_unpaired(left, right), _unpaired(right, left))
+        if not any(unpaired for unpaired, _ in ends):
+            return
+        if coverage is None:
+            record = str(place.key_path[-2]) if len(place.key_path) >= 2 else group.name
+            first, _ = cast(tuple[Entry, Entry], entry.value)
+            coverage = self._link_coverage[place] = _LinkCoverage(record, first.place)
+        coverage.variables.update(shared)
+        coverage.instances += 1
+        for end, (unpaired, total) in zip(coverage.ends, ends, strict=True):
+            if unpaired:
+                end.unmatched += len(unpaired)
+                end.total += total
+                end.examples.extend(
+                    layout.addresses[row] for row in nsmallest(4 - len(end.examples), unpaired)
+                )
 
     @property
     def has_link_holders(self) -> bool:
@@ -885,9 +964,11 @@ class Network:
                 unique: dict[tuple[int, int], bool] = {}
                 common = sorted(keys[0].keys() & keys[1].keys())
                 add_pairs(sum(len(keys[0][key]) * len(keys[1][key]) for key in common))
+                overlap = False
                 for key in common:
                     for u, v in product(sorted(set(keys[0][key])), sorted(set(keys[1][key]))):
                         if u == v:
+                            overlap = True
                             continue
                         a, b = min(u, v), max(u, v)
                         unique[a, b] = u > v
@@ -895,6 +976,10 @@ class Network:
                             identity = (group.start + local, a, b)
                             vals = dict(zip(capture_names, (value for _, value in key), strict=True))
                             self._direction_captures.setdefault(identity, []).append(vals)
+                if group is end_writer and (
+                    overlap or len(common) != len(keys[0]) or len(common) != len(keys[1])
+                ):
+                    self._record_unpaired(entry, group, shared, keys, layout)
             else:
                 left, right = (member_rows(rows, local) for rows in resolved)
                 unique = {(min(a, b), max(a, b)): a > b for a in left for b in right if a != b}
