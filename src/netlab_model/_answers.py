@@ -513,6 +513,11 @@ class _Projector:
             }
             if sources.chances is not None:
                 info["chance"] = sources.chances[case]
+            if sources.cause_weights:
+                info["cause_weights"] = [
+                    {"causes": list(indices), "weight": _ratio_text(weight)}
+                    for indices, weight in sources.cause_weights[case]
+                ]
             if sources.occurrences is not None:
                 info["occurrences"] = sources.occurrences[case]
                 if sources.trace_rows and (trace := sources.trace_rows[case]) is not None:
@@ -1750,6 +1755,10 @@ def gate_refusal_reason(question: str, error: Refused) -> GateRefusal:
     return cast(GateRefusal, reason)
 
 
+def _ratio_text(value: Fraction | int) -> str:
+    return f"{decimal_text(value.numerator)}/{decimal_text(value.denominator)}"
+
+
 def _encode(value: object) -> object:
     if isinstance(value, Fraction):
         return _rational(value)
@@ -1780,6 +1789,16 @@ def project_study(study: Study) -> Object:
         raise ValueError("answers: project_study takes a static study; a time study's cases are in its runs")
     request = _unbased(study._request)  # pyright: ignore[reportPrivateUsage]
     return cast(Object, _encode(_Projector(request.model).study_facts(study)))
+
+
+def project_placement_case(answer: Answer[Study], study: int, case: int) -> Object:
+    """Project one attached placement for comparison, including in a subset of a study."""
+    request = _need(answer.request, "attached request")
+    if request.type != "placement" or answer.table is not None:
+        raise ValueError("answers: comparison requires a computed placement")
+    selected = answer.studies[study]
+    readings = _Projector(request.model).static_study(selected, request, answer, "placement")
+    return cast(Object, _encode(readings["cases"][case]))
 
 
 def project_answers(

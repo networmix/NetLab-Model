@@ -36,6 +36,7 @@ from ._answers import gate_reason as gate_reason
 from ._answers import gate_refusal_reason as gate_refusal_reason
 from ._answers import gate_violations as gate_violations
 from ._answers import project_answers as project_answers
+from ._answers import project_placement_case as project_placement_case
 from ._answers import project_study as project_study
 from ._answers_schema import build_answers as build_answers
 from ._answers_schema import read_answers as read_answers
@@ -62,6 +63,7 @@ from ._controller import TunnelController as TunnelController
 from ._controller import TunnelOffer as TunnelOffer
 from ._cost import Apart as Apart
 from ._cost import Cost as Cost
+from ._cost import CostPart as CostPart
 from ._cost import CostRow as CostRow
 from ._cost import Installed as Installed
 from ._cost import PhysicalPrice as PhysicalPrice
@@ -210,6 +212,7 @@ __all__ = [
     "CoordinateKind",
     "Coordinates",
     "Cost",
+    "CostPart",
     "CostRow",
     "DeadCap",
     "DelayBound",
@@ -365,6 +368,7 @@ __all__ = [
     "model_cost",
     "model_document",
     "project_answers",
+    "project_placement_case",
     "project_study",
     "question_dependencies",
     "question_order",

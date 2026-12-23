@@ -76,6 +76,15 @@ class CostRow:
 
 
 @dataclass(frozen=True, slots=True)
+class CostPart:
+    kind: Literal["platforms", "optics", "physical"]
+    address: str | None
+    capex: Exact
+    power: Exact
+    power_max: Exact
+
+
+@dataclass(frozen=True, slots=True)
 class Cost:
     rows: tuple[CostRow, ...]
     installed: tuple[Installed, ...]
@@ -84,6 +93,7 @@ class Cost:
     capex: Exact
     power: Exact
     power_max: Exact
+    parts: tuple[CostPart, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -478,11 +488,25 @@ def model_cost(model: Model) -> Cost:
     groups: dict[str, list[Exact]] = {node: [0] * 6 for node in addresses}
     groups[""] = [0] * 6
     combined: list[Exact] = [0, 0, 0]
+    parts: dict[tuple[Literal["platforms", "optics", "physical"], str | None], list[Exact]] = {}
+
+    def add_part(
+        kind: Literal["platforms", "optics", "physical"],
+        address: str | None,
+        values: tuple[Exact, Exact, Exact],
+    ) -> None:
+        part = parts.setdefault((kind, address), [0, 0, 0])
+        for i, value in enumerate(values):
+            part[i] += value
+            combined[i] += value
+
     for use in installed:
         values = amounts(use.component, use.count)
         node = addresses[use.node]
-        for i, value in enumerate(values):
-            combined[i] += value
+        if use.link is None:
+            add_part("platforms", None, values)
+        else:
+            add_part("optics", model.links.addresses[use.link], values)
         while True:
             for i, value in enumerate(values, 3 if use.link is not None else 0):
                 groups[node][i] += value
@@ -503,8 +527,7 @@ def model_cost(model: Model) -> Cost:
             missing.add(("physical", row, "length"))
         values = amounts(component, 1, measured, by_length=by_length)
         physical.append(PhysicalPrice(row, component, measured, values[0]))
-        for i, value in enumerate(values):
-            combined[i] += value
+        add_part("physical", elements.addresses[row], values)
     if missing:
         issues: list[Refusal] = []
         for kind, row, fact in sorted(missing):
@@ -527,4 +550,11 @@ def model_cost(model: Model) -> Cost:
             groups.items(), key=lambda item: (item[0].count("/") + bool(item[0]), address_order(item[0]))
         )
     )
-    return Cost(rows, tuple(installed), tuple(apart), tuple(physical), *combined)
+    return Cost(
+        rows,
+        tuple(installed),
+        tuple(apart),
+        tuple(physical),
+        *combined,
+        tuple(CostPart(kind, address, *values) for (kind, address), values in parts.items()),
+    )

@@ -266,12 +266,20 @@ def test_a_merged_case_lists_every_pick_with_its_effect_in_one_order(words: Any)
         cause("cutbd", "down", link="B-D"),
     ]
     assert merged["chance"] == 1 and merged["down"] == targets(links=[{"link": "B-D"}])
+    assert merged["cause_weights"] == [
+        {"causes": [0], "weight": "1/2"},
+        {"causes": [1, 2], "weight": "1/2"},
+    ]
     assert [run["causes"] for run in timed["mix"][1:]] == [
         [cause("bd", "down", link="B-D")],
         [cause("bd", "drop", link="B-D"), cause("cutbd", "down", link="B-D")],
     ]
     (either,) = static["either"][1:]
     assert either["causes"] == [cause("first", "down", link="B-D"), cause("second", "down", link="B-D")]
+    assert either["cause_weights"] == [
+        {"causes": [0], "weight": "1/4"},
+        {"causes": [1], "weight": "3/4"},
+    ]
     assert [(run["causes"], run["chance"]) for run in timed["either"][1:]] == [
         ([cause("first", "down", link="B-D")], "1/4"),
         ([cause("second", "down", link="B-D")], "3/4"),

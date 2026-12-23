@@ -17,7 +17,10 @@ import netlab_model as n
 from netlab_model._studies import _DrawRule  # pyright: ignore[reportPrivateUsage]
 
 EMPTY: dict[str, list[Any]] = {"nodes": [], "links": [], "edges": []}
-FACTS = {"index", "down", "drop", "circuits", "causes", "chance", "occurrences", "trace"}
+FACTS = {
+    "index", "down", "drop", "circuits", "causes", "cause_weights",
+    "chance", "occurrences", "trace",
+}
 QUANTITIES = ("offered", "delivered", "lost_capacity", "lost_path", "excused")
 
 # `main` runs over two red circuits and one blue; the record `fan` makes the wires B-C and B-X.
@@ -168,12 +171,16 @@ def case(
     drop: dict[str, list[Any]] = EMPTY,
     circuits: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any]:
+    weight = Fraction(chance)
     return {
         "index": index,
         "down": down,
         "drop": drop,
         "circuits": list(circuits),
         "causes": causes,
+        "cause_weights": [
+            {"causes": list(range(len(causes))), "weight": f"{weight.numerator}/{weight.denominator}"}
+        ] if weight else [],
         "chance": chance,
     }
 
@@ -313,6 +320,7 @@ def test_a_drawn_study_states_its_draws(model: n.Model) -> None:
         "drop": EMPTY,
         "circuits": [],
         "causes": [],
+        "cause_weights": [],
         "occurrences": 0,
     }
     assert n.project_study(study) == {
@@ -327,6 +335,7 @@ def test_a_drawn_study_states_its_draws(model: n.Model) -> None:
                 "index": 1,
                 "down": targets(edges=[TO_C]),
                 "causes": [to_c],
+                "cause_weights": [{"causes": [0], "weight": "2/1"}],
                 "occurrences": 2,
                 "trace": {"draw": 0, "mode": 0, "causes": [to_c]},
             },
@@ -335,6 +344,7 @@ def test_a_drawn_study_states_its_draws(model: n.Model) -> None:
                 "index": 2,
                 "down": targets(edges=[TO_X]),
                 "causes": [to_x],
+                "cause_weights": [{"causes": [0], "weight": "1/1"}],
                 "occurrences": 1,
                 "trace": {"draw": 2, "mode": 0, "causes": [to_x]},
             },

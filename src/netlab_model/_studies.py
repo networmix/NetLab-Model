@@ -17,6 +17,7 @@ from ._consequences import (
     Cases,
     CaseTraceRows,
     Cause,
+    CauseWeights,
     Consequences,
     Picked,
     pack_cases,
@@ -222,22 +223,55 @@ def exact_picks(study: StudyPlan) -> Iterator[tuple[tuple[Picked, ...], Fraction
 
 def exact_cases(study: StudyPlan, consequences: Consequences) -> Cases:
     chances = {HEALTHY: Fraction(0)}
-    picks: dict[CaseRows, set[Picked]] = {HEALTHY: set()}
+    weights = _CauseWeights()
     for chosen, chance in exact_picks(study):
         case = consequences.resolve(chosen, study.expand_groups)
         chances[case] = chances.get(case, Fraction(0)) + chance
-        picks.setdefault(case, set()).update(chosen)
+        weights.add(case, chosen, chance)
     order = sorted(chances)
+    causes, cause_weights = weights.indexed(order)
     return pack_cases(
         order,
-        [_display(consequences, picks[case]) for case in order],
+        [_display(consequences, picks) for picks in causes],
         chances=tuple(chances[case] for case in order),
-        cause_rows=tuple(tuple(sorted(picks[case], key=pick_order)) for case in order),
+        cause_rows=causes,
+        cause_weights=cause_weights,
     )
 
 
 def _display(consequences: Consequences, picks: Iterable[Picked]) -> tuple[Cause, ...]:
     return consequences.causes({cause for _, cause in picks})
+
+
+class _CauseWeights:
+    def __init__(self) -> None:
+        self.weights: dict[CaseRows, dict[frozenset[Picked], Fraction | int]] = {}
+
+    def add(self, case: CaseRows, chosen: tuple[Picked, ...], weight: Fraction | int) -> None:
+        if weight:
+            groups = self.weights.setdefault(case, {})
+            key = frozenset(chosen)
+            groups[key] = groups.get(key, 0) + weight
+
+    def indexed(
+        self, order: Sequence[CaseRows]
+    ) -> tuple[tuple[tuple[Picked, ...], ...], tuple[CauseWeights, ...]]:
+        causes: list[tuple[Picked, ...]] = []
+        weights: list[CauseWeights] = []
+        for case in order:
+            groups = self.weights.get(case, {})
+            picks = tuple(sorted({pick for group in groups for pick in group}, key=pick_order))
+            indices = {pick: index for index, pick in enumerate(picks)}
+            causes.append(picks)
+            weights.append(
+                tuple(
+                    sorted(
+                        (tuple(sorted(indices[pick] for pick in group)), weight)
+                        for group, weight in groups.items()
+                    )
+                )
+            )
+        return tuple(causes), tuple(weights)
 
 
 def _log_weight(weight: Number) -> float:
@@ -313,19 +347,20 @@ def draw_picks(
 def draw_cases(study: StudyPlan, consequences: Consequences, *, iterations: int, seed: int) -> Cases:
     """Sample a study and combine draws with the same resolved consequences."""
     counts = {HEALTHY: 0}
-    picks: dict[CaseRows, set[Picked]] = {HEALTHY: set()}
+    weights = _CauseWeights()
     traces: dict[CaseRows, CaseTraceRows] = {}
     for draw_index, (mode_index, chosen) in enumerate(draw_picks(study, iterations=iterations, seed=seed)):
         case = consequences.resolve(chosen, study.expand_groups)
         counts[case] = counts.get(case, 0) + 1
-        picks.setdefault(case, set()).update(chosen)
+        weights.add(case, chosen, 1)
         if case not in traces:
             traces[case] = draw_index, mode_index, chosen
     order = tuple(counts)
+    causes, cause_weights = weights.indexed(order)
     trace_rows = tuple(traces.get(case) for case in order)
     return pack_cases(
         order,
-        [_display(consequences, picks[case]) for case in order],
+        [_display(consequences, picks) for picks in causes],
         occurrences=tuple(counts.values()),
         traces=tuple(
             None
@@ -333,6 +368,7 @@ def draw_cases(study: StudyPlan, consequences: Consequences, *, iterations: int,
             else (trace[0], trace[1], tuple(consequences.cause(cause) for _, cause in trace[2]))
             for trace in trace_rows
         ),
-        cause_rows=tuple(tuple(sorted(picks[case], key=pick_order)) for case in order),
+        cause_rows=causes,
         trace_rows=trace_rows,
+        cause_weights=cause_weights,
     )
