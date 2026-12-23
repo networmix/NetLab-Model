@@ -2172,6 +2172,10 @@ it. The factor is the largest multiple that fits, not the largest below which ev
 admission change with the amounts, a smaller factor can fail where a larger one fits. How the solver finds the
 factor is its own: the model states the grid, leaving the search algorithm to the solver.
 
+When all eligible next-hop weights at a router are zero, the largest scale can depend on the bandwidth quantum.
+A coarse quantum can leave the branch leading to that router with a zero share at a factor that fails with finer
+units. Use `units.resolution: auto` to check the scale at the quantum chosen from the model's rates and capacities.
+
 **Maximum flow between groups.** An end groups its leaves by one readable field, as in part 9: a leaf of a grouped
 end without the field is refused (write a `match` to leave it out). An ungrouped end is one group without a label.
 With `group_by` on one end only, each of its groups is one branch to the other end's leaves. With `group_by` on both
