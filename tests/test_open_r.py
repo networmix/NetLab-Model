@@ -84,3 +84,38 @@ def test_time_agents_receive_the_original_costs_and_static_base_takes_the_maximu
     assert base.drains.metric == ((0, 0, 6),)
     assert base.drains.prefix_metric == ()
     assert n.ask(model, "q", base=base).states[0].metric == ((0, 0, 9), (0, 1, 9))
+
+
+@pytest.mark.parametrize(
+    ("routing", "effect", "edges", "drops"),
+    [
+        ("open_r", "down", ((0, 0), (0, 1)), ()),
+        ("open_r", "drop", (), ((0, 1),)),
+        ("shortest_paths", "down", ((0, 1),), ()),
+    ],
+)
+def test_adjacency_requires_both_directions(
+    routing: str, effect: str, edges: tuple[tuple[int, int], ...], drops: tuple[tuple[int, int], ...]
+) -> None:
+    doc = network()
+    doc["domains"]["d"]["forwarding"]["routing"] = routing
+    doc["failures"] = {"cut": {"links": "ab", "from": "B", "effect": effect}}
+    doc["questions"]["q"] = {"type": "placement", "demands": "d", "failures": ["cut"]}
+    (study,) = n.ask(n.build_model(doc), "q").studies
+    assert study.cases.edges == ((), edges)
+    assert study.cases.drop_edges == ((), drops)
+    assert study.cases.causes[1] == (("cut", "ab (A, B) from B"),)
+
+
+def test_table_installed_before_outage_keeps_the_working_direction() -> None:
+    doc = network()
+    doc["questions"]["healthy"] = {"type": "placement", "demands": "d"}
+    doc["questions"]["q"] = {
+        "type": "placement",
+        "demands": "d",
+        "failures": ["cut"],
+        "forwarding": {"from": "/healthy"},
+    }
+    doc["failures"] = {"cut": {"links": "ab", "from": "B", "effect": "down"}}
+    (study,) = n.ask(n.build_model(doc), "q").studies
+    assert study.cases.edges == ((), ((0, 1),))

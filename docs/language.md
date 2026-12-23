@@ -1066,6 +1066,11 @@ the link to 11. There is no separate increment on the destination's address. Sta
 uses one domain covering every router and needs no protocol timers. Ask about mesh demands
 in a separate question.
 
+An Open/R adjacency needs both directions. A `down` failure in either direction removes
+the link from routes computed for the failed state. A directional `drop` loses data in
+that direction and leaves routes unchanged. When using a table installed before the
+failure, only the failed direction loses traffic.
+
 For a `loss_over_time` question, write
 `forwarding: {routing: open_r, admission: none}` without AS numbers, or
 `forwarding: {routing: bgp, igp: open_r, admission: none}` with BGP. Use one routing domain

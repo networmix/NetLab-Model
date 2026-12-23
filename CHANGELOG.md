@@ -7,7 +7,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 ### Added
 
 - Static `routing: open_r` gives the solver symmetric link costs, including soft drains at
-  the two ends. The final link accounts for a drained receiver once.
+  the two ends. The final link accounts for a drained receiver once. A one-way `down`
+  removes the link from recomputed routes in both directions. A `drop` keeps the routes.
 - Time questions accept `routing: open_r` and `igp: open_r` under BGP, with domain timers
   for discovery, liveness, flaps, publication, calculation and removal. They require a solver with Open/R support.
 

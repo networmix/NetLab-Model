@@ -1544,6 +1544,23 @@ def ask(
         raise reported from error
 
 
+def _open_r_adjacencies(network: RequestNetwork, study: RequestStudy) -> RequestStudy:
+    """A directed down fault breaks the adjacency. Keep the original causes and data drops."""
+    cases = study.cases
+    if not any(cases.edges):
+        return study
+
+    def both(edges: tuple[tuple[int, int], ...]) -> tuple[tuple[int, int], ...]:
+        expanded = set(edges)
+        for wire, _ in edges:
+            i = bisect_left(network.link_rows, wire)
+            if i < len(network.link_rows) and network.link_rows[i] == wire:
+                expanded.update(((wire, int(network.a[i])), (wire, int(network.b[i]))))
+        return tuple(sorted(expanded))
+
+    return replace(study, cases=replace(cases, edges=tuple(map(both, cases.edges))))
+
+
 def _settled_open_r(
     network: RequestNetwork, states: tuple[PlanState, ...]
 ) -> tuple[RequestNetwork, tuple[PlanState, ...]]:
@@ -1877,10 +1894,13 @@ def _question_request(
             place,
             elements=(question,),
         )
-    if maintenance is not None:
-        studies = tuple(replace(study, state=index) for index in range(len(bases)) for study in studies)
     if timing is None and protocol is not None and protocol.routing == "open_r":
         network, bases = _settled_open_r(network, bases)
+        # A table installed before the fault still uses the original physical directions.
+        if forwarding is None:
+            studies = tuple(_open_r_adjacencies(network, study) for study in studies)
+    if maintenance is not None:
+        studies = tuple(replace(study, state=index) for index in range(len(bases)) for study in studies)
     request = Request(
         object(),
         model,
