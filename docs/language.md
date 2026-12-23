@@ -1069,7 +1069,8 @@ a soft drain's increments on the affected end before taking the maximum. If the 
 1 and 9, increasing the first by 5 leaves the link at 9. Increasing it by another 5 raises
 the link to 11. There is no separate increment on the destination's address. Static routing
 uses one domain covering every router and needs no protocol timers. Ask about mesh demands
-in a separate question.
+in a separate static question. The mesh controller uses the same Open/R costs and two-way
+adjacencies even when every selected demand uses a mesh.
 
 An Open/R adjacency needs both directions. With zero capacity in either direction,
 the link is absent from static routes even in the initial state.
@@ -2891,7 +2892,8 @@ A time question can use the `centralized_te` meshes of one domain. A controller 
 places them again as the network changes. Write the domain's own `forwarding` too: the demands no mesh takes use it,
 and the meshes rely on it. Use `shortest_paths`, `open_r` or `bgp` on the domain. With Open/R, including
 `igp: open_r` under BGP, both loopbacks follow the same IGP. The controller reads the published adjacencies
-and the higher cost of each pair of directions, including soft drains. A change still spreading can miss a read.
+and the higher cost of each pair of directions, including soft drains. It combines the newest whole publication
+per router from all enabled routers, even across a partition. A change still awaiting publication can miss a read.
 `ask` checks the routing modes of the selected scopes before requiring controller and detection times.
 
 ```yaml
@@ -2971,8 +2973,8 @@ or `given` for a number, even one equal to the period. In the example a cut furt
 with the wait. To get that average, ask with phases spread evenly over the period and average the answers. Write
 `controller_phase: $phase` and bind each value with `with_vars`. A question cannot list several phases itself.
 
-NetLab-Sim runs meshes with `admission: none` whose heads write `switchover: false`, in a question without
-maintenance. It refuses the rest.
+NetLab-Sim runs meshes with `admission: none` whose heads write `switchover: false`. Maintenance with meshes
+uses Open/R and numeric soft drains. Under BGP the IGP must be `open_r`.
 
 ### Faults and random draws
 

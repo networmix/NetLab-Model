@@ -10,6 +10,7 @@ This project follows Keep a Changelog and Semantic Versioning.
   the two ends. The final link accounts for a drained receiver once. A one-way `down`
   removes the link from recomputed routes in both directions. Zero capacity in either
   direction excludes the link from the initial routes too. A `drop` keeps the routes.
+  Mesh-only placement over Open/R follows the same adjacency and cost rules.
 - Time questions accept `routing: open_r` and `igp: open_r` under BGP, with domain timers
   for discovery, liveness, flaps, publication, calculation and removal. They require a solver with Open/R support.
 - **Tunnels in time questions** — A `loss_over_time` question can use the `centralized_te` meshes of a domain.

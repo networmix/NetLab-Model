@@ -1777,8 +1777,9 @@ def _question_request(
     demands, has_exclusions = _demands(model, demand_rows)
     delay_bounds = tuple(DelayBound(*group) for group in _demand_bounds(model, demands.rows, delay))
     models: tuple[ForwardingModel, ...] = ()
-    if len(demands.rows):
-        models, indices = DemandForwardings(model).resolve(demands.rows, demands.source)
+    scopes = DemandForwardings(model) if len(demands.rows) else None
+    if scopes is not None:
+        models, indices = scopes.resolve(demands.rows, demands.source)
         demands = replace(demands, forwarding=indices)
     forwarding: ForwardingModel | BoundTable | InstalledBefore | Mapping[str, RecordValue] | None = None
     if operand is not None:
@@ -1899,6 +1900,14 @@ def _question_request(
                     mesh.place(),
                 )
             refuse_computed(model, protocol)
+        if timing is None and scopes is not None:
+            # Even a mesh-only question uses its domain's settled adjacency
+            # graph. Keep the mesh policy itself for the placement engine.
+            for parent in scopes.defaults.values():
+                if parent is not None and parent.routing == "open_r":
+                    check_protocol_domain(model, network, parent, timed=False)
+                    protocol = parent
+                    break
     if (
         maintenance is not None
         and iterations is None

@@ -31,11 +31,21 @@ def network() -> dict[str, Any]:
     }
 
 
-def test_maximum_after_summing_increments_per_sender() -> None:
-    model = n.build_model(network())
+def selected(mesh: bool) -> dict[str, Any]:
+    doc = network()
+    if mesh:
+        doc["domains"]["d"]["meshes"] = {
+            "gold": {"demands": "d", "routing": "centralized_te", "admission": "none", "count": 1}
+        }
+    return doc
+
+
+@pytest.mark.parametrize("mesh", [False, True])
+def test_maximum_after_summing_increments_per_sender(mesh: bool) -> None:
+    model = n.build_model(selected(mesh))
     request = n.ask(model, "q")
     assert request.network.metric.from_a.value_at(0) == request.network.metric.from_b.value_at(0) == 9
-    assert request.forwarding_models[0].routing == "open_r"
+    assert request.forwarding_models[0].routing == ("centralized_te" if mesh else "open_r")
     assert len(request.states) == 8
     for state in request.states:
         names = {task[0] for task in state.tasks}
@@ -94,10 +104,15 @@ def test_time_agents_receive_the_original_costs_and_static_base_takes_the_maximu
         ("shortest_paths", "down", ((0, 1),), ()),
     ],
 )
+@pytest.mark.parametrize("mesh", [False, True])
 def test_adjacency_requires_both_directions(
-    routing: str, effect: str, edges: tuple[tuple[int, int], ...], drops: tuple[tuple[int, int], ...]
+    mesh: bool,
+    routing: str,
+    effect: str,
+    edges: tuple[tuple[int, int], ...],
+    drops: tuple[tuple[int, int], ...],
 ) -> None:
-    doc = network()
+    doc = selected(mesh)
     doc["domains"]["d"]["forwarding"]["routing"] = routing
     doc["failures"] = {"cut": {"links": "ab", "from": "B", "effect": effect}}
     doc["questions"]["q"] = {"type": "placement", "demands": "d", "failures": ["cut"]}
@@ -123,8 +138,11 @@ def test_table_installed_before_outage_keeps_the_working_direction() -> None:
 
 @pytest.mark.parametrize("routing", ["open_r", "shortest_paths"])
 @pytest.mark.parametrize("capacity", [{"A": 0, "B": 100}, {"A": 100, "B": 0}, {"A": 10, "B": 100}])
-def test_static_adjacency_needs_capacity_in_both_directions(routing: str, capacity: dict[str, int]) -> None:
-    doc = network()
+@pytest.mark.parametrize("mesh", [False, True])
+def test_static_adjacency_needs_capacity_in_both_directions(
+    mesh: bool, routing: str, capacity: dict[str, int]
+) -> None:
+    doc = selected(mesh)
     doc["network"]["links"]["ab"]["capacity"] = capacity
     doc["domains"]["d"]["forwarding"]["routing"] = routing
     request = n.ask(n.build_model(doc), "q")
