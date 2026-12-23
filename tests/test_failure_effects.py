@@ -146,6 +146,7 @@ def test_matching_uses_the_study_policy_rule_and_effect() -> None:
     assert effects.expands("policy") and not any(map(effects.expands, ("pick", None, "absent")))
     assert len(list(effects.choices("q", "pick", like=cause))) == 1
     assert len(list(effects.choices("q", "policy"))) == 5
+    assert len(list(effects.choices("q", "policy", include_zero=True))) == 5
     matches = list(effects.choices("q", "policy", like=cause))
     assert {c.cause["element"]["link"] for c in matches} == {"ab", "other"}
     assert len(matches) == 2 and matches[0].action == matches[1].action == _action(effects, domain="pair")
@@ -166,6 +167,9 @@ def test_only_selectable_causes_and_no_substitutes_for_inert_elements() -> None:
     effects = FailureEffects(build_model(doc))
     choices = list(effects.choices("q", "pick"))
     assert {c.cause["element"]["physical"] for c in choices} == {"left", "right"}
+    declared = list(effects.choices("q", "pick", include_zero=True))
+    assert {c.cause["element"]["physical"] for c in declared} == {"left", "right", "zero"}
+    assert list(effects.choices("q", "pick")) == choices
     for hit in choices:
         assert hit.action.resolved and not hit.action.links and not hit.action.nodes
         assert list(effects.choices("q", "pick", like=hit.cause)) == [hit]
@@ -231,3 +235,28 @@ def test_physical_membership_changes_only_the_expanded_action() -> None:
     effects = FailureEffects(build_model(doc))
     assert all(not c.action.links for c in effects.choices("q", "pick"))
     assert [c.cause for c in effects.choices("q", "policy") if c.action.links] == [_cause(physical="x")]
+
+
+def test_declared_pool_includes_a_zero_probability_rule_and_zero_weight_siblings() -> None:
+    doc = _document()
+    doc["network"]["links"]["ab"]["attrs.risk"] = 1
+    doc["network"]["links"]["other"] = {"ends": ["a", "b"], "capacity": 10, "attrs.risk": 0}
+    doc["domains"]["pair"] = {"links": ["ab", "other"], "failure": {}}
+    doc["failures"] = {
+        "pick": {"links": "*", "weight_by": "attrs.risk", "any": 1},
+        "never": {"links": "ab", "probability": 0},
+        "policy": {"expand_groups": True, "modes": [{"weight": 1, "failures": ["pick", "never"]}]},
+    }
+    doc["questions"]["q"]["failures"] = ["policy"]
+    model = build_model(doc)
+    effects = FailureEffects(model)
+    cause = _cause(link="ab")
+    never = cause | {"failure": "never"}
+    all_members = list(effects.choices("q", "policy", include_zero=True))
+    assert len(all_members) == 3
+    assert [c.cause for c in effects.choices("q", "policy")] == [cause]
+    assert [c.cause for c in effects.choices("q", "policy", like=never, include_zero=True)] == [never]
+    matches = effects.choices("q", "policy", like=cause, include_zero=True)
+    assert {c.cause["element"]["link"] for c in matches} == {"ab", "other"}
+    assert not list(effects.choices("q", "policy", like=never))
+    assert ask(model, "q").studies[0].cases.causes == ((), (("pick", "ab"),))

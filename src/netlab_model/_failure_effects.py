@@ -95,7 +95,7 @@ def _rules(plan: StudyPlan) -> Iterator[tuple[StudySet, FailureEffect]]:
             continue
         for item in mode.sets:
             effect = item.pick.effect or mode.effect
-            if (item.name, effect) not in seen and item.pick.amount != 0:
+            if (item.name, effect) not in seen:
                 seen.add((item.name, effect))
                 yield item, effect
 
@@ -184,9 +184,17 @@ class FailureEffects:
         return FailureChoice(self._view.cause(picked), section, row, action)
 
     def choices(
-        self, question: str, study: str | None, *, like: Mapping[str, object] | None = None
+        self,
+        question: str,
+        study: str | None,
+        *,
+        like: Mapping[str, object] | None = None,
+        include_zero: bool = False,
     ) -> Iterator[FailureChoice]:
-        """Yield possible causes once, optionally matching a cause of the same rule and effect."""
+        """Yield possible causes once, optionally matching a cause of the same rule and effect.
+
+        With include_zero, enumerate the full declared pools of positive-weight modes.
+        """
         try:
             rows = self._model.questions.rows(question)
         except Refused:
@@ -201,12 +209,16 @@ class FailureEffects:
         if like is not None and match is None:
             return
         for item, effect in _rules(plan):
+            if not include_zero and item.pick.amount == 0:
+                continue
+            weights = None if include_zero else item.pick.weights
             if match and (match.cause["failure"] != item.name or match.action.effect != effect):
                 continue
             for action, positions in self._population(item, effect, plan.expand_groups):
                 if match and match.action != action:
                     continue
-                for picked in _chosen(item, positions, effect):
+                eligible = positions if weights is None else (i for i in positions if weights[i] > 0)
+                for picked in _chosen(item, eligible, effect):
                     choice = self._choice(picked, action)
                     if match and not action.nodes and not action.links and choice.cause != match.cause:
                         continue
@@ -223,8 +235,7 @@ class FailureEffects:
             )
             positions: dict[int | tuple[int, ...], list[int]] = defaultdict(list)
             for i, row in enumerate(pick.pool):
-                if pick.weights is None or pick.weights[i] > 0:
-                    positions[index.root_key(int(row)) if index else i].append(i)
+                positions[index.root_key(int(row)) if index else i].append(i)
             result: list[tuple[FailureAction, list[int]]] = []
             for members in positions.values():
                 representative = next(_chosen(item, (members[0],), effect))

@@ -476,6 +476,10 @@ the selected element, and `cut.action.links` holds one entry
   `like=cause` restricts the result to the same failure rule, effect and action.
   For an empty action only the same cause qualifies. An unknown question or
   study gives no choices.
+- Use `include_zero=True` to enumerate the declared pools of active modes,
+  including elements with zero selection weight and rules with zero
+  probability or count. Modes with zero weight stay excluded. This option
+  also works with `like` and leaves the study and its probabilities unchanged.
 
 A `FailureAction` compares and hashes by `effect` (down or drop), `nodes`
 (sorted addresses) and `links` (sorted tuples of link address, two node
