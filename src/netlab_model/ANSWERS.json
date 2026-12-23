@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://netgraph.dev/schemas/netlab-answers/5",
+  "$id": "https://netgraph.dev/schemas/netlab-answers/6",
   "title": "NetLab answers versions 2 through 5",
   "description": "Version 2 has no load series, version 3 has load series without loss, version 4 records loss with the series, and version 5 records the tunnel controller of a time run. build_answers and read_answers also check that the version matches the fields.",
   "type": "object",
   "properties": {
-    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4", "netlab-answers/5"]},
+    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4", "netlab-answers/5", "netlab-answers/6"]},
     "provenance": {"$ref": "#/$defs/Provenance"},
     "answers": {"type": "array", "items": {"$ref": "#/$defs/Answer"}}
   },
@@ -848,6 +848,25 @@
       "required": ["kind", "sources", "destinations", "pool", "result"],
       "additionalProperties": false
     },
+    "SelectedLoads": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"scope": {"$ref": "#/$defs/Scope"}, "loads": {"$ref": "#/$defs/Loads"}},
+            "required": ["scope", "loads"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "type": "object",
+          "properties": {"unavailable": {"type": "string", "minLength": 1}},
+          "required": ["unavailable"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "CaseBase": {
       "type": "object",
       "properties": {
@@ -855,7 +874,20 @@
         "down": {"$ref": "#/$defs/Targets"},
         "drop": {"$ref": "#/$defs/Targets"},
         "circuits": {"type": "array", "items": {"$ref": "#/$defs/CircuitLoss"}},
-        "causes": {"type": "array", "items": {"$ref": "#/$defs/Cause"}}
+        "causes": {"type": "array", "items": {"$ref": "#/$defs/Cause"}},
+        "selected_loads": {"$ref": "#/$defs/SelectedLoads"},
+        "cause_weights": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "causes": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+              "weight": {"type": "string", "pattern": "^[1-9][0-9]*/[1-9][0-9]*$"}
+            },
+            "required": ["causes", "weight"],
+            "additionalProperties": false
+          }
+        }
       },
       "required": ["index", "down", "drop", "circuits", "causes"]
     },

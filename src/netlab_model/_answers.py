@@ -513,6 +513,11 @@ class _Projector:
             }
             if sources.chances is not None:
                 info["chance"] = sources.chances[case]
+            if sources.cause_weights:
+                info["cause_weights"] = [
+                    {"causes": list(indices), "weight": _ratio_text(weight)}
+                    for indices, weight in sources.cause_weights[case]
+                ]
             if sources.occurrences is not None:
                 info["occurrences"] = sources.occurrences[case]
                 if sources.trace_rows and (trace := sources.trace_rows[case]) is not None:
@@ -1748,6 +1753,10 @@ def gate_refusal_reason(question: str, error: Refused) -> GateRefusal:
     )
     check_gate_entry(reason)
     return cast(GateRefusal, reason)
+
+
+def _ratio_text(value: Fraction | int) -> str:
+    return f"{decimal_text(value.numerator)}/{decimal_text(value.denominator)}"
 
 
 def _encode(value: object) -> object:

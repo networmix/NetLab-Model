@@ -34,7 +34,7 @@ language reference](language.md) says how to write the model each example reads.
 | `view_digest(model)` | a model | the digest of its network and domains, `sha256:` and 64 hex digits |
 | `forwarding_records(answer, names, *, producer=None)` | a replay answer and a name per (study index, case index) | a `results` document for `read_results` or `build_results` |
 | `read_results(path, *, max_rows=10_000_000)`, `build_results(document, *, max_rows=10_000_000)` | a document holding `results`, `time_runs` or both | `Results`, with recorded forwarding for `ask(..., results=...)` and readable time tables |
-| `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers/2`, `netlab-answers/3` or `netlab-answers/4` document |
+| `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers` document |
 | `project_study(study)` | an attached static study asked without `base` | its plan state and cases as that document writes them, without readings, JSON-ready |
 | `read_answers(path)`, `build_answers(document)` | a JSON file or a mapping in the same format | a checked, detached document, with exact amounts in their written form |
 
@@ -1007,7 +1007,14 @@ interval}`; both parts are required. For example, a failure `cut: {links: B-D}` 
 }
 ```
 
-A static study combines picks with equal consequences into one case and lists all their causes. A time study
+A static study combines picks with equal consequences into one case and lists all their causes. In
+`netlab-answers/6`, its `cause_weights` array records the exact weight of each combination. Each entry
+has sorted zero-based `causes` indices into that case's list and a reduced `weight` fraction. The
+weights add up to the case's chance or occurrence count. A combination can have no causes. A case
+with zero weight has an empty array. A placement or scale search can also include `selected_loads`
+with scoped load readings or an `unavailable` reason.
+
+A time study
 keeps one run for each set of picks, because different picks can resolve differently over time. A run
 publishes the joint consequences of its study picks and the fixed outages active at zero. Static and time cases
 match when the same picks are subject to the same group-expansion rules. Its `causes` list those picks; an

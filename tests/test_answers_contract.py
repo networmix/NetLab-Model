@@ -124,7 +124,9 @@ def test_detached_verdict_needs_an_eligible_measured_case() -> None:
     # A non-base case with no weight need not be measured.
     allowed = deepcopy(valid)
     case(allowed, 1)["chance"] = 0
+    case(allowed, 1)["cause_weights"] = []
     case(allowed, 2)["chance"] = "1/2"
+    case(allowed, 2)["cause_weights"][0]["weight"] = "1/2"
     fail_case(case(allowed, 1))
     assert n.build_answers(allowed) == allowed
 
@@ -536,6 +538,7 @@ def test_detached_local_rosters_weights_occurrences_and_digests_are_checked() ->
     bad = deepcopy(valid)
     for row in answer(bad)["result"]["studies"][0]["cases"]:
         row["chance"] = 0
+        row["cause_weights"] = []
     with pytest.raises(ValueError, match="case weights must total one|case weights must total 1"):
         n.build_answers(bad)
 

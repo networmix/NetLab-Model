@@ -863,6 +863,10 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 raise _Invalid((*at, "index"), f"expected case index {j}")
             coordinates[(*identity, j)] = (i, case)
             mass = amount(case.get("chance", case.get("occurrences", 0)))
+            if "cause_weights" in case:
+                _cause_weights(case, mass, (*at, "cause_weights"))
+            if "selected_loads" in case:
+                _selected_loads(case, result["kind"], (*at, "selected_loads"))
             if "chance" in case and not 0 <= mass <= 1:
                 raise _Invalid((*at, "chance"), "chance is outside [0, 1]")
             weight += mass
@@ -1161,22 +1165,62 @@ def _search(case: Object, q: Fraction, at: PathKey) -> None:
         seen.add(i)
 
 
+def _selected_loads(case: Object, kind: str, path: PathKey) -> None:
+    if kind not in {"placement", "max_scale"}:
+        raise _Invalid(path, "selected loads need a measured placement")
+    readings = case["selected_loads"]
+    if isinstance(readings, dict):
+        return
+    if "failed" in case or "rows" not in case:
+        raise _Invalid(path, "selected loads need a measured placement")
+    names = [(row["scope"]["kind"], row["scope"]["address"]) for row in readings]
+    if len(set(names)) != len(names):
+        raise _Invalid(path, "selected load scopes must be distinct")
+    if kind == "placement":
+        scopes = [(row["scope"]["kind"], row["scope"]["address"]) for row in case["scopes"]]
+        if names != scopes or any("loads" in row for row in case["scopes"]):
+            raise _Invalid(path, "selected loads must correspond to the placement's scopes")
+
+
+def _cause_weights(case: Object, mass: Fraction, path: PathKey) -> None:
+    total = Fraction()
+    previous: tuple[int, ...] | None = None
+    for i, group in enumerate(case["cause_weights"]):
+        indices = tuple(group["causes"])
+        if indices != tuple(sorted(set(indices))) or (previous is not None and indices <= previous):
+            raise _Invalid((*path, i, "causes"), "cause sets and their indices must be sorted and distinct")
+        if indices and indices[-1] >= len(case["causes"]):
+            raise _Invalid((*path, i, "causes"), "cause index is outside the case's causes")
+        previous = indices
+        numerator, denominator = map(decimal_integer, group["weight"].split("/"))
+        if gcd(numerator, denominator) != 1 or ("occurrences" in case and denominator != 1):
+            raise _Invalid((*path, i, "weight"), "expected a reduced fraction or a whole occurrence count")
+        total += Fraction(numerator, denominator)
+    if total != mass:
+        raise _Invalid(path, "cause weights must sum to the case's weight")
+
+
 def answers_version(answers: Sequence[Object], *, declared: str | None = None) -> str:
     version = 2
     for i, answer in enumerate(answers):
         if answer["solver"] != "netlab-sim":
+            if any(
+                "cause_weights" in case or "selected_loads" in case
+                for study in answer["result"]["studies"] for case in study["cases"]
+            ):
+                version = 6
             continue
         for j, study in enumerate(answer["result"]["studies"]):
             for k, run in enumerate(study["runs"]):
                 if "controller" in run["run"]:
-                    version = 5
+                    version = max(version, 5)
                 if not (loads := run.get("loads")):
                     continue
                 has_loss = "loss" in loads[0]
-                if declared in ("netlab-answers/4", "netlab-answers/5") and not has_loss:
+                if declared in ("netlab-answers/4", "netlab-answers/5", "netlab-answers/6") and not has_loss:
                     raise _Invalid(
                         ("answers", i, "result", "studies", j, "runs", k, "loads", 0, "loss"),
-                        "versions 4 and 5 require loss on every load series",
+                        "versions 4 through 6 require loss on every load series",
                     )
                 version = max(version, 4 if has_loss else 3)
     return f"netlab-answers/{version}"
@@ -1211,7 +1255,7 @@ def build_answers(document: Mapping[str, object]) -> Object:
             _static(answer, result, digest, here)
     version = answers_version(data["answers"], declared=data["schema"])
     if data["schema"] != version:
-        raise _Invalid(("schema",), f"expected {version!r} for the document's time runs")
+        raise _Invalid(("schema",), f"expected {version!r} for the document's readings")
     if needed != data["provenance"]["versions"].keys():
         raise _Invalid(("provenance", "versions"), f"expected exactly {', '.join(sorted(needed))}")
     return data

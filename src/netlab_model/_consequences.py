@@ -32,6 +32,7 @@ _MEMBER_KINDS = (*_NETWORK_KINDS, "domains")
 Cause = tuple[str, str]
 CauseRow = tuple[str, str, int | DirectedFailure]
 Picked = tuple[FailureEffect, CauseRow]
+CauseWeights = tuple[tuple[tuple[int, ...], Fraction | int], ...]
 DirectedRow = tuple[int, int]
 CaseTrace = tuple[int, int, tuple[Cause, ...]]
 CaseTraceRows = tuple[int, int, tuple[Picked, ...]]
@@ -74,6 +75,7 @@ class Cases:
     drop_edges: tuple[tuple[DirectedRow, ...], ...] = ()
     cause_rows: tuple[tuple[Picked, ...], ...] = ()
     trace_rows: tuple[CaseTraceRows | None, ...] = ()
+    cause_weights: tuple[CauseWeights, ...] = ()
 
 
 def pick_order(pick: Picked) -> tuple[object, ...]:
@@ -98,6 +100,7 @@ def pack_cases(
     traces: tuple[CaseTrace | None, ...] | None = None,
     cause_rows: tuple[tuple[Picked, ...], ...] = (),
     trace_rows: tuple[CaseTraceRows | None, ...] = (),
+    cause_weights: tuple[CauseWeights, ...] = (),
 ) -> Cases:
     places: list[tuple[int, ...]] = [()] * len(rows)
     return Cases(
@@ -114,11 +117,12 @@ def pack_cases(
         tuple(case.drop_edges for case in rows),
         cause_rows,
         trace_rows,
+        cause_weights,
     )
 
 
 def healthy_cases() -> Cases:
-    return pack_cases((HEALTHY,), ((),), chances=(Fraction(1),))
+    return pack_cases((HEALTHY,), ((),), chances=(Fraction(1),), cause_weights=((((), 1),),))
 
 
 def _references(table: Table, name: str) -> Ints:
