@@ -4,11 +4,21 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `build_session()` reuses compact JSON for unchanged sections and checks recipe builds against a fresh assembly. Set `NETLAB_CHECK_EVERY_BUILD=1` for every build.
+- **Weight of each failure combination** — a static case lists the exact weight of every combination of causes behind it in `cause_weights`. Such answers are written as `netlab-answers/6`, which NetLab-Model 0.4 cannot open. Versions 2 to 5 remain readable. See [results](docs/results.md).
+- `Request.for_case(study, case)` keeps one static case and its healthy control, so a placement can be measured again exactly. `project_placement_case` projects one case for comparison.
+- `Cost.parts` divides cost and power into platforms, the optics of each link and each physical element.
+
+### Fixed
+
+- Invalid blueprint references in unused definitions report their location and preserve other diagnostics.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
 
-- `build_session()` reuses compact JSON for unchanged sections and checks recipe builds against a fresh assembly. Set `NETLAB_CHECK_EVERY_BUILD=1` for every build.
 - `Model.warnings` reports selected link ends left without a pair by shared variables.
 - Static `routing: open_r` gives the solver symmetric link costs, including soft drains at
   the two ends. The final link accounts for a drained receiver once. A one-way `down`
@@ -49,8 +59,6 @@ This project follows Keep a Changelog and Semantic Versioning.
   reads the same file. The model, its places and its refusals are the same.
 
 ### Fixed
-
-- Invalid blueprint references in unused definitions report their location and preserve other diagnostics.
 
 - **Weight vectors** — Document router-local splits. A downstream row of zero weights causes loss at that router with `admission: none` and limits the offer admitted with `admission: controlled`.
 
