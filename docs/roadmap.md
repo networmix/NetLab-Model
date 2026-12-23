@@ -142,6 +142,41 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
 - **A producer's exact numbers.** `build_model` refuses a `Fraction`, which the module itself returns for amounts
   that are no binary64 (a capacity from circuits). A producer writes the decimal instead. Worth doing when producers
   hand back the module's own values.
+- **Weights from capacity further along the path.** A user wants a router to split traffic by the long-haul capacity
+  behind each next hop. `allocation: weighted` reads only the router's own links or a written vector, so the user
+  computes and lists an entry for every router and link ([weight vectors](language.md#8-domains-and-routing)). The
+  language needs a named recipe and NetGraph and NetLab-Sim need the same reading of it.
+- **BGP in static questions.** A user wants placement, capacity or failure cases on a network that routes by BGP.
+  `ask` refuses it (`a static question does not compute bgp`, `_bgp.py`), and the user imitates AS path length with
+  link metrics. Needs a solver of the settled BGP state that agrees with NetLab-Sim after convergence.
+- **BGP policy in the language.** A user wants to announce an aggregate, use AS paths of different length together, or
+  withdraw a route when too few of its next hops are alive. No field states any of these: every route is accepted and
+  announced ([BGP defaults](language.md#8-domains-and-routing)). Start with one rule that a study needs and that
+  NetLab-Sim can carry out.
+- **Route reflectors.** A user wants iBGP as built in a large AS. Model derives a full mesh of sessions in each AS and
+  has no field for a reflector or its clients (`_admit_sessions` in `_bgp.py` limits the mesh). Worth doing together
+  with route reflection in NetLab-Sim.
+- **Backup paths for LSPs.** A user wants to compare a backup LSP or fast reroute with waiting for the controller. A
+  mesh has no backup field, so only the controller repairs a cut further along an LSP. In the example of
+  [tunnels in time](language.md#tunnels-in-time) that takes 31,050 ms by default. The language must first say how a
+  backup differs from its primary and who switches to it.
+- **Several controllers in one time question.** A user wants each plane or region to have a controller with its own
+  cycle. `ask` refuses the meshes of two domains (`Time questions use the meshes of one domain`, `_controller.py`).
+  NetLab-Sim must also accept several routing domains.
+- **One parameter for several fields.** A user wants to give a pod one number of planes that sets every `count` that
+  depends on it. A parameter fills one dotted path, and `vars` holds one value for the whole model, so instances that
+  differ repeat the number. A mismatch leaves nodes without links and reports only the warning `unpaired-link-ends`
+  ([blueprints](language.md#2-records-families-and-blueprints)).
+- **AS numbers by formula.** A user wants `asn` to follow a member's index, as in 65100 plus the index. A variable
+  supplies a whole value and never part of one, so every number is listed in rules or `expand` columns
+  ([variables](language.md#2-records-families-and-blueprints)). Decide whether the language gets arithmetic or a
+  narrower numbering form.
+- **Common ends for a demand set.** A user wants to write `source` and `destination` once for several traffic classes
+  between the same places. A set refuses both fields, so every class repeats them
+  ([demands](language.md#9-demands)). First say whether a member may replace an inherited end.
+- **A literal dollar sign.** A user wants a tag or note such as `US$5`. A text value with `$` anywhere is read as a
+  variable and refused, and there is no escape, not even through `vars`
+  ([variables](language.md#2-records-families-and-blueprints)). The writer must emit the same escape.
 - **Models over several files.** A model is one model file and its libraries of definitions; one model's records are
   not split over several files. Parked until a real use needs it.
 - **Detection time per sending side.** A router can use different failure detection on different adjacencies.
