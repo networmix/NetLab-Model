@@ -407,6 +407,15 @@ def test_every_static_type_writes_the_same_study(kind: str) -> None:
         assert n.project_study(study) == without_readings(entry)
 
 
+def test_a_recorded_table_without_failures_gives_its_case_the_whole_weight() -> None:
+    request, result, _ = recorded_replay()
+    (study,) = n.attach(request.model, request, result).studies
+    (only,) = cast(list[dict[str, Any]], n.project_study(study)["cases"])
+    # The capture starts with a circuit down, and the question picks no failure of its own.
+    assert only["circuits"] and only["causes"] == [] and only["chance"] == 1
+    assert only["cause_weights"] == [{"causes": [], "weight": "1/1"}]
+
+
 def test_gate_evidence_and_time_studies_have_no_study_facts(model: n.Model) -> None:
     based = attached(model, "cases", base=n.TimeCaseResolver(model).resolve(()))
     with pytest.raises(ValueError, match="'cases' was asked on a base; it is gate evidence, not a document"):

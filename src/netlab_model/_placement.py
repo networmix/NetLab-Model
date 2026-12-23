@@ -46,7 +46,7 @@ from ._columns import (
     numbers,
     row_positions,
 )
-from ._consequences import CaseRows, Cases, Consequences, healthy_cases, pack_cases
+from ._consequences import HEALTHY, CaseRows, Cases, Consequences, certain_case, pack_cases
 from ._controller import TunnelController, tunnel_controller
 from ._delay_bounds import DelayBound, DelayRefusal, DelayWithin, delay_counts, late_share
 from ._flow_ends import read_flow_ends
@@ -1769,7 +1769,7 @@ def _question_request(
         _scale_grid(model, row, question_place) if question_type == "max_scale" else (None, None)
     )
     bound = None
-    table_case = None
+    table_case = HEALTHY
     domain = None
     operand = None
     bindings = None
@@ -1894,12 +1894,7 @@ def _question_request(
     elif planned:
         studies = _failure_studies(model, planned, iterations, seed)
     else:
-        cases = (
-            healthy_cases()
-            if table_case is None
-            else pack_cases((table_case,), ((),), chances=(Fraction(1),))
-        )
-        studies = (RequestStudy(None, "exact", None, None, cases),)
+        studies = (RequestStudy(None, "exact", None, None, certain_case(table_case)),)
     maintenance = written("maintenance")
     column = table.get_column("maintenance")
     place = question_place if maintenance is None or column is None else model.place(int(column.place[row]))

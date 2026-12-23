@@ -4,6 +4,10 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Weight of a recorded table's case** — a question that replays one recorded table without `failures` now has `cause_weights` too: the whole weight without a cause. Its answers are written as `netlab-answers/6`.
+
 ## [0.4.1] - 2026-12-23
 
 ### Added

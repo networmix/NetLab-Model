@@ -121,8 +121,9 @@ def pack_cases(
     )
 
 
-def healthy_cases() -> Cases:
-    return pack_cases((HEALTHY,), ((),), chances=(Fraction(1),), cause_weights=((((), 1),),))
+def certain_case(rows: CaseRows = HEALTHY) -> Cases:
+    """The one case of a question without failures: chance one and no causes."""
+    return pack_cases((rows,), ((),), chances=(Fraction(1),), cause_weights=((((), 1),),))
 
 
 def _references(table: Table, name: str) -> Ints:
