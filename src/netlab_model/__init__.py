@@ -168,6 +168,7 @@ from ._result_outputs import TunnelHead as TunnelHead
 from ._result_outputs import TunnelPlan as TunnelPlan
 from ._result_outputs import TunnelSource as TunnelSource
 from ._routing import routing_mask as routing_mask
+from ._session import build_session as build_session
 from ._stored import load_model as load_model
 from ._stored import save_model as save_model
 from ._tables import LinkTable as LinkTable
@@ -348,6 +349,7 @@ __all__ = [
     "build_answers",
     "bind_sections",
     "build_model",
+    "build_session",
     "build_results",
     "case_capacities",
     "failure_policy",
