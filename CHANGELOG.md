@@ -13,6 +13,10 @@ This project follows Keep a Changelog and Semantic Versioning.
 - **Large JSON models** — `read_document` reads a large compact JSON document as fast as `read_model`
   reads the same file. The model, its places and its refusals are the same.
 
+### Fixed
+
+- **Compact Unicode strings** — the writer escapes characters that YAML would fold or refuse, preserving keys and values through both readers.
+
 ## [0.3.3] - 2026-12-22
 
 ### Added

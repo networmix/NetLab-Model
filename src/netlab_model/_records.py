@@ -57,13 +57,21 @@ DocumentValue: TypeAlias = Scalar | Mapping[str | int | float, "DocumentValue"] 
 
 _TYPED_MODEL = "netlab-model/compact-1"
 TYPED_MODEL_PREFIX = b'{"netlab-model/compact-1":'
+JSON_YAML_UNSAFE = re.compile(r"[\x7f-\x9f\u2028\u2029\ufffe\uffff]")
 _JSON_EXPONENT = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![.0-9])(-?\d+)(e[+-]\d+)')
+
+
+def _escape_yaml_unsafe_json(text: str) -> str:
+    if text.isascii() and "\x7f" not in text:
+        return text
+    return JSON_YAML_UNSAFE.sub(lambda match: f"\\u{ord(match[0]):04x}", text)
 
 
 def _needs_typed_json(value: DocumentValue) -> bool:
     if isinstance(value, Mapping):
         return any(
-            not isinstance(key, str) or (len(key) > 170 and len(json.dumps(key, ensure_ascii=False)) > 1024)
+            not isinstance(key, str)
+            or (len(key) > 170 and len(_escape_yaml_unsafe_json(json.dumps(key, ensure_ascii=False))) > 1024)
             for key in value
         ) or any(_needs_typed_json(item) for item in value.values())
     if isinstance(value, list):
@@ -82,17 +90,15 @@ def _typed_json(value: DocumentValue) -> object:
 
 
 def write_compact_model(value: DocumentValue) -> str:
-    if _needs_typed_json(value):
-        return json.dumps(
-            {_TYPED_MODEL: _typed_json(value)}, ensure_ascii=False, allow_nan=False, separators=(",", ":")
-        )
-    text = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-    if "e-" in text or "e+" in text:
+    typed = _needs_typed_json(value)
+    encoded = {_TYPED_MODEL: _typed_json(value)} if typed else value
+    text = json.dumps(encoded, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    if not typed and ("e-" in text or "e+" in text):
         # A plain exponent needs a decimal point to denote a number in YAML too.
         text = _JSON_EXPONENT.sub(
             lambda match: match[0] if match[1] is None else f"{match[1]}.0{match[2]}", text
         )
-    return text
+    return _escape_yaml_unsafe_json(text)
 
 
 def _json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
