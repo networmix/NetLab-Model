@@ -4,6 +4,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 
 - `Model.warnings` reports selected link ends left without a pair by shared variables.
@@ -27,6 +29,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- **Saved models** — **BREAKING** `load_model` refuses an archive that `save_model` of an earlier release wrote.
+  Build the model from its source again. Answers documents of versions 2 to 4 remain readable.
 - Physical places and lines with numeric attributes, such as coordinates, are read in runs like those with text.
   Lines that end at a place with attributes are too. A geography of 85,222 places with coordinates and 86,879
   lines is read in 4.3 s, before in 14.4 s. The model and its digests stay the same.
