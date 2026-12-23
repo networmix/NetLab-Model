@@ -1053,8 +1053,9 @@ A static study combines picks with equal consequences into one case and lists al
 `netlab-answers/6`, its `cause_weights` array records the exact weight of each combination. Each entry
 has sorted zero-based `causes` indices into that case's list and a reduced `weight` fraction. The
 weights add up to the case's chance or occurrence count. A combination can have no causes. A case
-with zero weight has an empty array. A placement or scale search can also include `selected_loads`
-with scoped load readings or an `unavailable` reason.
+with zero weight has an empty array. The field is missing in one static case: a question that replays one
+recorded table without `failures` has a single case with chance 1 and no causes. A placement or scale search
+can also include `selected_loads` with scoped load readings or an `unavailable` reason.
 
 A time study
 keeps one run for each set of picks, because different picks can resolve differently over time. A run
