@@ -1128,7 +1128,7 @@ def _build(
         source = f"<records#{index + 1}>"
         library = libraries and index > 0
         if isinstance(document, Document):
-            entry, data, part = document_source(document)
+            entry, data, part = document_source(document, packed=len(documents) == 1)
             entries.append(entry)
             sources.append(_Source(entry.place.source, data, library=library, part=part))
             del entry

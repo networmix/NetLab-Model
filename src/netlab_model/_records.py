@@ -921,9 +921,13 @@ class Document:
         return Document(entry, entry.place.key_path, self._data)
 
 
-def document_source(document: Document) -> tuple[Entry, bytes, KeyPath]:
-    """Return a document's declarations rooted at it, its file's bytes and its key path in that file."""
-    entry, path, data = document._entry, document._path, document._data  # pyright: ignore[reportPrivateUsage]
+def document_source(document: Document, *, packed: bool = False) -> tuple[Entry, bytes, KeyPath]:
+    """Return a document's declarations rooted at it, its file's bytes and its key path in that file.
+
+    Rows held together serve a model built from this document alone, so the caller asks for them.
+    """
+    entry = document._entry if packed else document._read()  # pyright: ignore[reportPrivateUsage]
+    path, data = document._path, document._data  # pyright: ignore[reportPrivateUsage]
     return repath(entry, ()) if path else entry, data, path
 
 

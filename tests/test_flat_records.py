@@ -92,6 +92,19 @@ def test_captured_bytes_read_like_the_file(tmp_path: Path) -> None:
     assert n.build_model(document).places == reference.places
 
 
+def test_captured_bytes_build_with_a_library() -> None:
+    data = _network(600)
+    data["physical"]["line-7"]["ends"] = "$pair"
+    text = json.dumps(data)
+    library = {"vars": {"pair": ["x7", "x8"]}}
+    document = n.read_document(text, name="input.json")
+    model = n.build_model(document, libraries=[library])
+    table = model.physical
+    assert table.column("end_b").decode(table.rows(["line-7"])) == ["x8"]
+    assert n.view_digest(model) == n.view_digest(n.build_model(data, libraries=[library]))
+    assert n.build_model(document, libraries=[library]).places == model.places
+
+
 def test_column_values_own_their_inputs_and_first_projection() -> None:
     data = _network(40)
     expected = deepcopy(data)
