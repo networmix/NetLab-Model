@@ -72,6 +72,9 @@ from ._cost import model_cost as model_cost
 from ._delay_bounds import DelayBound as DelayBound
 from ._delay_bounds import DelayRefusal as DelayRefusal
 from ._delay_bounds import DelayWithin as DelayWithin
+from ._failure_effects import FailureAction as FailureAction
+from ._failure_effects import FailureChoice as FailureChoice
+from ._failure_effects import FailureEffects as FailureEffects
 from ._forwarding import ForwardingModel as ForwardingModel
 from ._forwarding import RoutingDomain as RoutingDomain
 from ._forwarding_walk import RecordedOffers as RecordedOffers
@@ -236,6 +239,9 @@ __all__ = [
     "EdgeDrops",
     "Effective",
     "EffectiveTimeCase",
+    "FailureAction",
+    "FailureChoice",
+    "FailureEffects",
     "FailureProcess",
     "Family",
     "FlagColumn",

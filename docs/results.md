@@ -455,6 +455,42 @@ for case, edges in enumerate(study.cases.edges):
 1 [('ab (a, b)', 'a')]
 ```
 
+### The action of one failure cause
+
+Use one `FailureEffects` instance per model. For the directional cut above,
+`effects = FailureEffects(model)` and
+`cut, = effects.choices("trip", "a-out")` give one `FailureChoice`.
+Its `cause` is the record used in an answer, its `section` and `row` locate
+the selected element, and `cut.action.links` holds one entry
+`("ab", "a", "b", 1, 0)`. All capacity from a is lost. Capacity from b stays available.
+
+- `effects.resolve(cause, expand_groups=effects.expands(study))` computes the
+  action of a cause from an answer in isolation. Use the default
+  `expand_groups=False` for a fixed outage. An unknown target returns `None`.
+  A known target that Model refuses on its own has an empty action with
+  `resolved=False`. For example, a partial circuit drop may require a simultaneous
+  outage of the entire wire. A cause with no network consequences has
+  `resolved=True` and empty rows.
+- `effects.choices(question, study)` yields each possible cause once, including
+  those absent from the sample. Both arguments are addresses. Adding
+  `like=cause` restricts the result to the same failure rule, effect and action.
+  For an empty action only the same cause qualifies. An unknown question or
+  study gives no choices.
+
+A `FailureAction` compares and hashes by `effect` (down or drop), `nodes`
+(sorted addresses) and `links` (sorted tuples of link address, two node
+addresses in lexical order and the lost fractions from those nodes).
+Each fraction is a `Fraction` between zero and one. Complete sets of siblings
+with identical losses collapse to their holder, recursively. Two models can
+therefore agree on a whole loss even if their holders contain different
+numbers of devices or wires.
+
+For the original rows, read `node_rows` and `wire_rows` on the action. Each
+wire tuple gives the forwarding link row and the lost fractions in
+`end_a`, `end_b` order. `effects.ends(row)` returns those node rows and
+`effects.capacities(row)` returns the effective capacities in that same order.
+Use the case itself for simultaneous failures, whose consequences can overlap.
+
 ## The tables of an answer
 
 Readings share one case context. It identifies the model by both digests, then names the question, maintenance

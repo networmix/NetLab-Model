@@ -170,7 +170,7 @@ def _outcomes(pick: FailureSet) -> Iterator[tuple[tuple[int, ...], Fraction]]:
         yield from _weighted(pick.weights, count)
 
 
-def _chosen(item: StudySet, indices: tuple[int, ...], default: FailureEffect) -> Iterator[Picked]:
+def _chosen(item: StudySet, indices: Iterable[int], default: FailureEffect) -> Iterator[Picked]:
     for index in indices:
         row = int(item.pick.pool[index])
         target = row if item.pick.directed is None else item.pick.directed[row]

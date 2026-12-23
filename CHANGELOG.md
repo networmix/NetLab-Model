@@ -6,6 +6,7 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Added
 
+- `FailureEffects` resolves individual answer causes and lists possible causes of a study with the same action, including directional and partial capacity losses. See [results](docs/results.md#the-action-of-one-failure-cause).
 - `build_session()` reuses compact JSON for unchanged sections and checks recipe builds against a fresh assembly. Set `NETLAB_CHECK_EVERY_BUILD=1` for every build.
 - **Weight of each failure combination** — a static case lists the exact weight of every combination of causes behind it in `cause_weights`. Such answers are written as `netlab-answers/6`, which NetLab-Model 0.4 cannot open. Versions 2 to 5 remain readable. See [results](docs/results.md).
 - `Request.for_case(study, case)` keeps one static case and its healthy control, so a placement can be measured again exactly. `project_placement_case` projects one case for comparison.

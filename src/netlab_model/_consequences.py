@@ -207,6 +207,19 @@ class _PhysicalConsequences:
         self.runs = model.links.relation("runs_over")
         self.wires = _owners(self.runs)
 
+    def root_key(self, row: int) -> int | tuple[int, ...]:
+        """Leaves that can only fail their courses have identical consequences per course list."""
+        if (
+            row in self.children
+            or row in self.end_a
+            or row in self.end_b
+            or row in self.devices
+            or row in self.wires
+            or int(self.parents[row]) in self.course_children
+        ):
+            return row
+        return tuple(self.courses.get(row, ()))
+
     def physical_closure(self, down: set[int]) -> None:
         pending = list(down)
         down_courses: dict[int, int] = {}
@@ -284,6 +297,11 @@ class Consequences:
         self.physical: _PhysicalConsequences | None = None
         self.membership: _DirectMembership | None = None
 
+    def physical_index(self) -> _PhysicalConsequences:
+        if self.physical is None:
+            self.physical = _PhysicalConsequences(self.model)
+        return self.physical
+
     def forwarding_links(self, rows: Iterable[int]) -> set[int]:
         """Expand named holding links to the wires that forward."""
         links = set(rows)
@@ -353,12 +371,11 @@ class Consequences:
 
         physical, nodes, links = (selected[kind] for kind in ("physical", "nodes", "links"))
         if physical:
-            if self.physical is None:
-                self.physical = _PhysicalConsequences(self.model)
-            self.physical.physical_closure(physical)
+            index = self.physical_index()
+            index.physical_closure(physical)
             if down is not None:
                 physical.difference_update(down.physical)
-            self.physical.placed_nodes(physical, nodes)
+            index.placed_nodes(physical, nodes)
         _descend(nodes, self.children)
         if down is None:
             for row in nodes:
