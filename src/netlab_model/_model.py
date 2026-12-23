@@ -25,6 +25,7 @@ from ._columns import (
     NumericColumn,
     PlaceIndex,
     PlaceTable,
+    Relation,
     State,
     ValueColumn,
     immutable,
@@ -351,6 +352,11 @@ class Model:
     def places(self) -> tuple[Place, ...]:
         """Return every place the declarations were read from, in place-ID order."""
         return tuple(self._places[code] for code in range(len(self._places.source)))
+
+    @property
+    def question_studies(self) -> Relation | None:
+        """Resolved failure rows per question, or None when no question selects failures."""
+        return self._failure_records.studies.get("questions")
 
     @property
     def vars(self) -> Mapping[str, DocumentValue]:
@@ -878,6 +884,48 @@ def _named_values(
     )
 
 
+def _supply(entry: Entry, named: NamedValues) -> Entry:
+    if not named.definitions or not isinstance(entry.value, dict):
+        return entry
+    return replace(
+        entry,
+        value={key: value if key == "vars" else named.supply(value) for key, value in entry.value.items()},
+    )
+
+
+def bind_sections(document: Mapping[str, object]) -> dict[str, DocumentValue]:
+    """Bind the vars of a model fragment without requiring its referenced objects to exist yet.
+
+    Whole values become concrete. Address patterns keep their named definitions. Local bindings are
+    checked before dropping any definition. Build the combined model to check references and limits.
+    """
+    issues: list[Refusal] = []
+    entry = producer_entry(document, Place("<records#1>"), issues)
+    named = _named_values((entry,), (), issues)
+    if issues:
+        raise Refused(issues)
+    binding = NAMED_VALUES.set(named if named.definitions else None)
+    originals = authored_values.set(None)
+    try:
+        supplied = _supply(entry, named)
+        normalize_document(supplied, issues)
+        if issues:
+            raise Refused(issues)
+    finally:
+        authored_values.reset(originals)
+        NAMED_VALUES.reset(binding)
+    result = cast(dict[str, DocumentValue], plain_value(supplied))
+    result.pop("vars", None)
+    patterns = {name for names in named.patterns.values() for name in names}
+    if patterns:
+        result["vars"] = {
+            name: cast(DocumentValue, plain_value(value))
+            for name, value in named.definitions.items()
+            if name in patterns
+        }
+    return result
+
+
 def _load(
     entries: list[Entry],
     sources: tuple[_Source, ...],
@@ -897,14 +945,7 @@ def _load(
         # Keep the written token for writing, but validate the supplied value.
         for index, entry in enumerate(entries):
             try:
-                if named.definitions and isinstance(entry.value, dict):
-                    entry = replace(
-                        entry,
-                        value={
-                            key: value if key == "vars" else named.supply(value)
-                            for key, value in entry.value.items()
-                        },
-                    )
+                entry = _supply(entry, named)
                 entries[index] = normalize_document(entry, refusals, library=sources[index].library)
             except Refused as error:
                 refusals.extend(error.refusals)

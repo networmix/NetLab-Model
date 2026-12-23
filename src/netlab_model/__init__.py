@@ -80,6 +80,7 @@ from ._forwarding_walk import TableWalks as TableWalks
 from ._given_table import BoundTable as BoundTable
 from ._given_table import TableKey as TableKey
 from ._grammar import address_order as address_order
+from ._grammar import valid_name as valid_name
 from ._link_directions import DirectedLink as DirectedLink
 from ._loads import LoadDirection as LoadDirection
 from ._loads import LoadInterval as LoadInterval
@@ -98,6 +99,7 @@ from ._model import Results as Results
 from ._model import Source as Source
 from ._model import Stated as Stated
 from ._model import Units as Units
+from ._model import bind_sections as bind_sections
 from ._model import build_model as build_model
 from ._model import build_results as build_results
 from ._model import failure_policy as failure_policy
@@ -344,6 +346,7 @@ __all__ = [
     "ask",
     "attach",
     "build_answers",
+    "bind_sections",
     "build_model",
     "build_results",
     "case_capacities",
@@ -370,6 +373,7 @@ __all__ = [
     "save_model",
     "select",
     "task_order",
+    "valid_name",
     "view_digest",
     "write_model",
 ]

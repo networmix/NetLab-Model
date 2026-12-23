@@ -20,6 +20,9 @@ This project follows Keep a Changelog and Semantic Versioning.
   period, and a number that time. `ask` gives the solver `Request.controller`, and each run records the values it
   used and, as `mode`, how the phase was chosen.
   Answers with tunnels are `netlab-answers/5`, with the events `tunnel_down` and `tunnels_installed`.
+- `Model.question_studies` gives the failure rows each question selects before cases are generated.
+- `bind_sections` binds variables in model fragments before all referenced objects exist. Tools can check variable names with `valid_name`.
+
 - **Compact model documents** — `write_model(model, compact=True)` writes JSON for machine use and preserves numeric map keys and wide integers.
 
 ### Changed

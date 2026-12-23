@@ -22,6 +22,9 @@ language reference](language.md) says how to write the model each example reads.
 | `attach(model, request, result)` | the model, its request, a result | an `Answer` |
 | `installed_equipment(model)` | a model | platforms and wire-end optics by model row, including default optics, without needing prices or power |
 | `model_cost(model)` | a model | one set of exact cost and power totals, and the inventory by hierarchy level |
+| `model.question_studies` | — | a `Relation` from questions to the failure rows selected by their `failures` field, after expanding groups. `None` if no question selects failures. |
+| `bind_sections(document)` | a mapping of model sections and their available vars | model declarations for insertion into another document. Whole values are supplied, address patterns keep the definitions they use, local bindings stay local. Checks the grammar, including binding conflicts. Use `build_model` after insertion to check references and row limits. |
+| `valid_name(name)` | text | whether the text is a legal model name, for example after the dollar sign in a variable reference |
 | `model.vars` | — | the top-level [named values](language.md#2-records-families-and-blueprints) as `model_document` writes them, libraries' included, after `with_vars`; read-only |
 | `model.sources`, `results.sources` | — | a `Source(name, data, library, part, overrides)` for each input read, the model document first: its name, the bytes parsed (`None` for a producer's mapping), whether it is a library, the part read, and each value `with_vars` or `with_seed` supplied, by key path |
 | `model.places` | — | every `Place` the declarations were read from, in the order the model numbers them |
@@ -132,13 +135,13 @@ The reader checks only the reading rules. Which keys the file has and what they 
 refuse them with `Refused((Refusal(rule, message, (document.place(*key_path),)),))`.
 
 ```yaml
-# recipe.yaml
+# bundle.yaml
 model:
   network:
     nodes: {a: {}, b: {}}
     links:
       ab: {ends: [a, c], capacity: 10}
-recipe:
+attachments:
   - geography: {file: metro.yaml}
 ```
 
@@ -155,9 +158,9 @@ from pathlib import Path
 
 from netlab_model import Index, Refused, build_model, read_document
 
-document = read_document(Path("recipe.yaml").read_bytes(), name="recipe.yaml")
-print(document.data()["recipe"])
-print(document.place("recipe", Index(0), "geography", "file"))
+document = read_document(Path("bundle.yaml").read_bytes(), name="bundle.yaml")
+print(document.data()["attachments"])
+print(document.place("attachments", Index(0), "geography", "file"))
 twice = Path("twice.yaml").read_text(encoding="utf-8")
 for call in (lambda: build_model(document.part("model")), lambda: read_document(twice, name="twice.yaml")):
     try:
@@ -168,8 +171,8 @@ for call in (lambda: build_model(document.part("model")), lambda: read_document(
 
 ```text
 [{'geography': {'file': 'metro.yaml'}}]
-recipe.yaml:8:23
-link 'ab' end: 'c' names no record (recipe.yaml:6:22)
+bundle.yaml:8:23
+link 'ab' end: 'c' names no record (bundle.yaml:6:22)
 duplicate YAML key 'capacity' (twice.yaml:5:36, twice.yaml:5:50)
 ```
 
