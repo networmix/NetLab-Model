@@ -326,6 +326,9 @@ class InstalledBefore:
     domain: Mapping[str, RecordValue] | None = None
 
 
+_CaseValue = TypeVar("_CaseValue")
+
+
 @dataclass(frozen=True, eq=False)
 class Request:
     """An engine-independent request built by asking a question."""
@@ -373,6 +376,33 @@ class Request:
     def leaves(self) -> tuple[Leaf, ...]:
         """The delivery keys expected from the solver, in request-tree order."""
         return demand_leaves(self.demand_trees) if self.type in {"placement", "loss_over_time"} else ()
+
+    def for_case(self, study_index: int, case_index: int) -> Request:
+        """Keep a static case and its healthy control for an exact remeasurement."""
+        if not 0 <= study_index < len(self.studies):
+            raise ValueError("Choose a study from the request")
+        study = self.studies[study_index]
+        if self.type not in {"placement", "max_scale"} or not 0 <= case_index < len(study.cases.causes):
+            raise ValueError("Choose a case of a placement or scale study")
+        # Forwarding and placement use the healthy state at index zero.
+        indices = (0,) if case_index == 0 else (0, case_index)
+        cases = study.cases
+
+        def chosen(values: tuple[_CaseValue, ...]) -> tuple[_CaseValue, ...]:
+            return tuple(values[index] for index in indices) if values else values
+
+        selected = pack_cases(
+            [case_rows(cases, index) for index in indices],
+            chosen(cases.causes),
+            chances=chosen(cases.chances) if cases.chances is not None else None,
+            occurrences=chosen(cases.occurrences) if cases.occurrences is not None else None,
+            traces=chosen(cases.traces) if cases.traces is not None else None,
+            cause_rows=chosen(cases.cause_rows),
+            trace_rows=chosen(cases.trace_rows),
+            cause_weights=chosen(cases.cause_weights),
+        )
+        replays = (chosen(self.replays[study_index]),) if self.replays else ()
+        return replace(self, studies=(replace(study, cases=selected),), replays=replays)
 
     @contextmanager
     def answering(self) -> Generator[None]:

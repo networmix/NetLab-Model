@@ -1791,6 +1791,16 @@ def project_study(study: Study) -> Object:
     return cast(Object, _encode(_Projector(request.model).study_facts(study)))
 
 
+def project_placement_case(answer: Answer[Study], study: int, case: int) -> Object:
+    """Project one attached placement for comparison, including in a subset of a study."""
+    request = _need(answer.request, "attached request")
+    if request.type != "placement" or answer.table is not None:
+        raise ValueError("answers: comparison requires a computed placement")
+    selected = answer.studies[study]
+    readings = _Projector(request.model).static_study(selected, request, answer, "placement")
+    return cast(Object, _encode(readings["cases"][case]))
+
+
 def project_answers(
     model: Model,
     answers: Iterable[Answer[Study | TimeStudy]],
