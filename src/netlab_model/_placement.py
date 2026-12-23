@@ -50,7 +50,7 @@ from ._consequences import CaseRows, Cases, Consequences, healthy_cases, pack_ca
 from ._controller import TunnelController, tunnel_controller
 from ._delay_bounds import DelayBound, DelayRefusal, DelayWithin, delay_counts, late_share
 from ._flow_ends import read_flow_ends
-from ._forwarding import ForwardingModel, RoutingDomain, capacity_forwarding
+from ._forwarding import ForwardingModel, RoutingDomain, capacity_forwarding, check_support_weights
 from ._forwarding_walk import (
     RecordedOffers,
     ReplayAmounts,
@@ -1955,6 +1955,9 @@ def _question_request(
         bgp=bgp,
         controller=controller,
     )
+    if any(policy.routing == "pinned" and "edge_weights" in policy.options for policy in policies):
+        for leaf in demand_leaves(request.demand_trees):
+            check_support_weights(model, models[demands.forwarding[leaf.demand]], frozenset(leaf.destination))
     if question_type in {"placement", "loss_over_time"}:
         check_pair_ranges(request)
         if scale_question is not None and any(policy.admission == "none" for policy in models):

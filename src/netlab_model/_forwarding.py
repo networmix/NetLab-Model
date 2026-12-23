@@ -522,6 +522,59 @@ class ForwardingReader:
         )
 
 
+def check_support_weights(model: Model, forwarding: ForwardingModel, targets: frozenset[int]) -> None:
+    """Refuse a support that sends to a destination over a link its router gives no weight.
+
+    Only a written route shows its next hops before a solver runs. The solver
+    checks the next hops that shortest paths choose.
+    """
+    name = forwarding.options.get("edge_weights")
+    if forwarding.routing != "pinned" or not isinstance(name, str):
+        return
+    listed = dict(forwarding.weights[name].entries)
+    routers = {edge.from_ for edge in listed}
+    directions = LinkDirections(model.links, model.nodes)
+    for route in forwarding.routes.values():
+        if route.support is None or route.head is None:
+            continue
+        hops: dict[int, list[tuple[DirectedLink, int]]] = {}
+        incoming: dict[int, list[int]] = {}
+        for edge in forwarding.supports[route.support].edges:
+            a, b = directions.rows(edge.link)
+            end = b if edge.from_ == a else a
+            hops.setdefault(edge.from_, []).append((edge, end))
+            incoming.setdefault(end, []).append(edge.from_)
+        reaching = set(targets)
+        pending = list(targets)
+        while pending:
+            for router in incoming.get(pending.pop(), ()):
+                if router not in reaching:
+                    reaching.add(router)
+                    pending.append(router)
+        frontier = [route.head]
+        seen = {route.head}
+        for router in frontier:
+            if router in targets:
+                continue
+            for edge, end in sorted(hops.get(router, ()), key=lambda hop: hop[0].link):
+                if end not in reaching:
+                    continue
+                weight = listed.get(edge) if router in routers else 1
+                if weight is None:
+                    sender = model.nodes.addresses[router]
+                    identity, link = model.links.identity(edge.link), model.links.addresses[edge.link]
+                    shown = link if len(model.links.rows((link,))) == 1 else identity
+                    raise refuse(
+                        "rule-refused",
+                        f"router {sender!r} has weights but none for its next hop {shown!r}. Write one, or 0",
+                        forwarding.place(("weights", name)),
+                        elements=(sender, identity),
+                    )
+                if weight and end not in seen:
+                    seen.add(end)
+                    frontier.append(end)
+
+
 def capacity_forwarding(place: Place) -> ForwardingModel:
     """The unlimited controlled bound, independent of domain forwarding."""
     empty: Mapping[str, Never] = MappingProxyType({})

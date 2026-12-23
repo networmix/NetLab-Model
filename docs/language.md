@@ -1053,7 +1053,7 @@ is closed to it. It takes `ab`, which admits 4 of its 10; 6 are `lost_capacity`.
 | --- | --- | --- | --- |
 | `routing` | `shortest_paths`, `open_r`, `bgp`, `centralized_te`, `pinned` or `wcmp_controller` | refused | shortest paths by metric; BGP between autonomous systems (below); a controller that places the traffic on any paths; routes the model writes; a controller that sets the weights of shortest-path groups |
 | `admission` | `controlled` or `none` | `controlled` | `controlled` admits the largest amount whose split fits on every link (admission control, RFC 2753); `none` sends the whole offer and drops what a link cannot take |
-| `allocation` | `equal`, `weighted` or `optimized` | `equal` | `shortest_paths`, `pinned`: how a router splits over its next hops; `weighted` follows the vector `edge_weights` names, or the capacities where it names none; `optimized` under `shortest_paths` only |
+| `allocation` | `equal`, `weighted` or `optimized` | `equal` | `shortest_paths`, `pinned`: how a router splits over its next hops; `weighted` follows the vector `edge_weights` names (**Weight vectors** below), or the capacities where it names none; `optimized` under `shortest_paths` only |
 | `source_allocation` | `equal` or `optimized` | `shortest_paths`: `optimized` with `allocation: optimized`, otherwise `equal`; `centralized_te`: `optimized` | `shortest_paths`, `centralized_te`: how the sources of one flow share its rate; `optimized` lets the controller choose, one synthetic head only for a counted optimized mesh. Uncounted TE optimizes over the physical sources. With equal or weighted next-hop splits the sources must split equally. Optimized next-hop routing also permits an explicit equal source split. `weighted` is refused (`release-1`) because the model has no field for source weights. |
 | `edge_weights` | the name of a vector under `weights` | none | with `allocation: weighted` |
 | `tie_break` | `fewer_hops`, `higher_capacity`, `higher_available_capacity` or `higher_headroom` | `fewer_hops` | `shortest_paths`: among paths of equal metric |
@@ -1069,11 +1069,32 @@ forwarding names is refused the same way, naming the entry.
 A route gives one of `nodes`, `links` or the name of a `support`, and writes no direction: it starts at its first
 node, or is walked from the end its first two links do not share; `head` is written only where the walk leaves it
 open. A support lists the directed edges of an acyclic graph and can branch. A weight vector lists
-`{router, link, value}` entries. A forwarding group gives its `router` and its groups, each with a share and either
+`{router, link, value}` entries, as **Weight vectors** below describes. A forwarding group gives its `router` and its groups, each with a share and either
 a link or children. The router is the sending node: a group's leaf and a weight entry name one of its links as part 4
 names a link, and a `from` that names another node is refused (`not-its-end`). An edge of a support is one direction
 of a link, `{link: <name>, from: <node>}`. Add `to` if the link record and sending node still match several wires
 (part 4). The module resolves addresses and NetGraph checks the forwarding on that topology.
+
+**Weight vectors.** With `allocation: weighted` and `edge_weights`, a router splits over its next hops by the
+entries it has in the vector. A router with no entry splits equally. A router with entries needs one for every next
+hop, and `value: 0` sends nothing over the link. A missing entry refuses the question (`rule-refused`) and names the
+router, the link and the case. A router whose next hops all have weight 0 passes no traffic on. NetGraph then moves
+the traffic to another route with weight, if a router before it has one, and otherwise the traffic is lost.
+
+With `entries: [{router: S, link: sa, value: 3}, {router: S, link: sb, value: 1}]`, S sends three parts over `sa` and
+one over `sb`, and every other router splits equally. Without the second entry, a question in which S uses `sb` is
+refused.
+
+A next hop is a link over which a router sends traffic of the question to its destination. A link that is never one
+needs no entry, such as the link back to the source, and neither does a router that no traffic reaches. Failures,
+maintenance and drains change the next hops, so every case of the question is checked before any is solved, and the
+first case with a missing entry is named. Parallel links are separate next hops. If `multipath: false` or
+`parallel_edges: false` picks one link with a `tie_break` other than `fewer_hops`, every link of equal metric that it
+picks from needs an entry.
+
+For `pinned`, the next hops are the links of the `support` on a way from the route's `head` to the destination,
+whatever fails, so `ask` refuses a missing entry itself. A route written with `nodes` or `links` has one next hop at
+each router, which needs no entry. For `shortest_paths` the solver checks the entries, because it finds the routes.
 
 **Open/R.** For converged routing, write `forwarding: {routing: open_r, admission: none}`.
 Use a solver with Open/R support. A static question uses all equal shortest paths, including
