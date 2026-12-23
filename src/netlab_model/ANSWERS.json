@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://netgraph.dev/schemas/netlab-answers/6",
-  "title": "NetLab answers versions 2 through 5",
-  "description": "Version 2 has no load series, version 3 has load series without loss, version 4 records loss with the series, and version 5 records the tunnel controller of a time run. build_answers and read_answers also check that the version matches the fields.",
+  "title": "NetLab answers versions 2 through 6",
+  "description": "The version names the newest kind of reading in the document: 6 for cause_weights or selected_loads of a static case, 5 for the tunnel controller of a time run, 4 for a load series with loss, 3 for a load series without it, and 2 for none of these. A load series without loss did not record it, whatever the version. build_answers and read_answers also check that the version matches the fields.",
   "type": "object",
   "properties": {
     "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4", "netlab-answers/5", "netlab-answers/6"]},

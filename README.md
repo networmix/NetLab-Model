@@ -160,9 +160,9 @@ The duct cut now leaves the PoP2 path in service and delivery returns to 80 Gb/s
 
 ## Where to go next
 
-- **Read time loss by interface.** In `netlab-answers/4` each load series
-  records loss by direction or router, cause and priority. An empty loss
-  series records zero over its coverage. Version 3 has no loss readings.
+- **Read time loss by interface.** A load series can record
+  loss by direction or router, cause and priority. An empty loss series
+  records zero over its coverage. A missing one means loss was not recorded.
   [Answers documents](https://github.com/networmix/NetLab-Model/blob/v0.4.1/docs/results.md#answers-documents)
 
 - Build models with reusable blueprints or add equipment costs. [Language reference](https://github.com/networmix/NetLab-Model/blob/v0.4.1/docs/language.md)

@@ -191,7 +191,9 @@ EVENTS: tuple[dict[str, Any], ...] = (
 )
 
 
-def answer(bound: n.Model, run: dict[str, Any], events: tuple[dict[str, Any], ...]) -> n.Answer[n.TimeStudy]:
+def answer(
+    bound: n.Model, run: dict[str, Any], events: tuple[dict[str, Any], ...], *, loads: bool = False
+) -> n.Answer[n.TimeStudy]:
     request = n.ask(bound, "loss")
     assert request.time is not None
     names = ("gold", "rest")
@@ -226,6 +228,11 @@ def answer(bound: n.Model, run: dict[str, Any], events: tuple[dict[str, Any], ..
     )
     cut = replace(healthy, context={**context, "case": 1}, events=events)
     study = n.TimeStudy((healthy, cut))
+    if loads:
+        idle = ((n.LoadInterval(*period, 0, 100),),) * 2
+        series = (n.LoadSeries(("domain", "wan"), idle),)
+        rows = tuple(replace(row, loads=series) for row in study.runs)
+        study = n.TimeStudy(rows, scopes=request.network.bind_loads(("R-E1",)))
     return n.attach(bound, request, n.Result(request.token, Fraction(1), (study,)))
 
 
@@ -245,6 +252,15 @@ def test_a_run_with_tunnels_is_written_as_version_5(tmp_path: Path) -> None:
     assert installed["added"][0]["links"] == [{"link": "R-E2"}, {"link": "E1-E2"}]
     with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/5'"):
         n.build_answers({**document, "schema": "netlab-answers/2"})
+
+
+def test_a_run_with_tunnels_can_leave_the_loss_of_its_load_series_unrecorded() -> None:
+    bound = model()
+    recorded = answer(bound, CONTROLLER, EVENTS, loads=True)
+    document = n.project_answers(bound, [recorded], versions={"netlab-sim": "0"})
+    assert document["schema"] == "netlab-answers/5" and n.build_answers(document) == document
+    for run in document["answers"][0]["result"]["studies"][0]["runs"]:
+        assert "loss" not in run["loads"][0]
 
 
 @pytest.mark.parametrize(

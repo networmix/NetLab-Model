@@ -1128,7 +1128,7 @@ the direction from A to C carries 5 and then 10 of a capacity of 11. The directi
                       "loop_intervals": []}]}]}
 ```
 
-In `netlab-answers/4`, each load series also has `loss` rows by cause and demand priority. For a direction A→B
+A load series can also have `loss` rows by cause and demand priority. For a direction A→B
 that carries 100 Gb/s out of 130 over 10 seconds, with all 30 Gb/s of loss in priority 1, the series includes
 `{"out": 0, "cause": "capacity", "priority": 1, "intervals": [[0, 10, 30]]}` if A→B is direction 0.
 That is 37.5 GB lost. Each `LoadLoss` locates the loss with one of `out` (sending side), `in_` (receiving
@@ -1140,15 +1140,25 @@ A recorded `loop` loss falls within a `loop_intervals` mark. A direction carries
 each interval of `out` loss caused by `down` or `drop`.
 
 An empty `loss` array records zero for the selected directions and all routers over the run's coverage.
-In `netlab-answers/3`, load series omit `loss` (Python `None`), so the loss readings were not recorded.
-Documents without load series remain at `netlab-answers/2`.
+A series without `loss` (Python `None`) did not record it. One document can hold series of both kinds.
 
-A document with a time run that used tunnels is `netlab-answers/5`. Its runs write `run.controller` and the two tunnel
-events. Its load series, if any, have `loss` as in version 4.
+A time run that used tunnels writes `run.controller` and the two tunnel events.
+
+The version names the newest kind of reading in the document. The first row that applies gives it:
+
+| `schema` | The document has |
+| --- | --- |
+| `netlab-answers/6` | a static case with `cause_weights` or `selected_loads` |
+| `netlab-answers/5` | a time run with `run.controller` |
+| `netlab-answers/4` | a load series with `loss` |
+| `netlab-answers/3` | a load series without `loss` |
+| `netlab-answers/2` | none of these |
+
+NetLab-Model 0.4.1 and earlier refuse a document of version 4 or later if one of its series has no `loss`.
 
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references.
-Neither needs a model or engine. They read versions 2 through 5 and refuse a version that disagrees with the
+Neither needs a model or engine. They read versions 2 through 6 and refuse a version that disagrees with the
 fields present, missing or unexpected fields, and floating-point values. `read_answers` refuses a JSON object that repeats a member name at that
 member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 

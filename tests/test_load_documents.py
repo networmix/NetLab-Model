@@ -10,7 +10,9 @@ from typing import Any
 
 import numpy as np
 import pytest
+from _netgraph import netgraph_replay
 from test_time_attach import e1_model, e1_rows
+from test_time_fix2 import two_demand_capture
 
 import netlab_model as n
 
@@ -526,6 +528,38 @@ def test_the_document_version_must_match_the_loss_fields() -> None:
     doc, _ = loss_document()
     with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/4'"):
         n.build_answers({**doc, "schema": "netlab-answers/3"})
-    del doc["answers"][0]["result"]["studies"][0]["runs"][0]["loads"][0]["loss"]
-    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 6 require"):
+    runs = doc["answers"][0]["result"]["studies"][0]["runs"]
+    del runs[0]["loads"][0]["loss"]
+    assert n.build_answers(doc) == doc
+    del runs[1]["loads"][0]["loss"]
+    with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/3'"):
         n.build_answers(doc)
+
+
+@pytest.mark.parametrize("loss", [None, ()], ids=["not recorded", "zero"])
+def test_unrecorded_loss_stays_unrecorded_beside_a_static_answer(
+    loss: tuple[()] | None, tmp_path: Path
+) -> None:
+    timed, row, capture = two_demand_capture(8)
+    row["run"]["requested_tables"] = [0]
+    row["tables_at"] = [{"instant": 0, "table": "cap"}]
+    part = n.LoadSeries(SCOPE, ((n.LoadInterval(0, 1, 8, 8),), (n.LoadInterval(0, 1, 0, 8),)), loss=loss)
+    study = n.TimeStudy(
+        (n.TimeRunResult(**row, loads=(part,)),),
+        scopes=timed.network.bind_loads(("ab",)),
+        records={"cap": capture},
+    )
+    loaded = attached(timed.model, timed, study)
+    request = n.ask(timed.model, "replay", results=n.build_results({"results": {"cap": capture}}))
+    replayed = n.attach(timed.model, request, netgraph_replay(request))
+    versions = {**VERSIONS, "ngraph": "ngraph", "netgraph-core": "core"}
+    for order in ([loaded, replayed], [replayed, loaded]):
+        document = n.project_answers(timed.model, order, versions=versions)
+        path = tmp_path / "answers.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        assert n.read_answers(path) == document and document["schema"] == "netlab-answers/6"
+        results = {answer["question"]: answer["result"]["studies"][0] for answer in document["answers"]}
+        assert results["replay"]["cases"][0]["cause_weights"] == [{"causes": [], "weight": "1/1"}]
+        (saved,) = results["q"]["runs"][0]["loads"]
+        assert saved.get("loss") == (None if loss is None else [])
+        assert ("loss" in saved) is (loss is not None)

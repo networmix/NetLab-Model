@@ -1200,9 +1200,10 @@ def _cause_weights(case: Object, mass: Fraction, path: PathKey) -> None:
         raise _Invalid(path, "cause weights must sum to the case's weight")
 
 
-def answers_version(answers: Sequence[Object], *, declared: str | None = None) -> str:
+def answers_version(answers: Sequence[Object]) -> str:
+    """Name the newest kind of reading that the answers hold."""
     version = 2
-    for i, answer in enumerate(answers):
+    for answer in answers:
         if answer["solver"] != "netlab-sim":
             if any(
                 "cause_weights" in case or "selected_loads" in case
@@ -1211,19 +1212,12 @@ def answers_version(answers: Sequence[Object], *, declared: str | None = None) -
             ):
                 version = 6
             continue
-        for j, study in enumerate(answer["result"]["studies"]):
-            for k, run in enumerate(study["runs"]):
+        for study in answer["result"]["studies"]:
+            for run in study["runs"]:
                 if "controller" in run["run"]:
                     version = max(version, 5)
-                if not (loads := run.get("loads")):
-                    continue
-                has_loss = "loss" in loads[0]
-                if declared in ("netlab-answers/4", "netlab-answers/5", "netlab-answers/6") and not has_loss:
-                    raise _Invalid(
-                        ("answers", i, "result", "studies", j, "runs", k, "loads", 0, "loss"),
-                        "versions 4 through 6 require loss on every load series",
-                    )
-                version = max(version, 4 if has_loss else 3)
+                for series in run.get("loads", ()):
+                    version = max(version, 4 if "loss" in series else 3)
     return f"netlab-answers/{version}"
 
 
@@ -1254,7 +1248,7 @@ def build_answers(document: Mapping[str, object]) -> Object:
             if "q" in report and amount(report["q"]) != amount(answer["q"]):
                 raise _Invalid((*here, "units_report", "q"), "units report quantum differs from answer")
             _static(answer, result, digest, here)
-    version = answers_version(data["answers"], declared=data["schema"])
+    version = answers_version(data["answers"])
     if data["schema"] != version:
         raise _Invalid(("schema",), f"expected {version!r} for the document's readings")
     if needed != data["provenance"]["versions"].keys():
