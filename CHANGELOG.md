@@ -4,6 +4,11 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Time questions accept `routing: open_r` and `igp: open_r` under BGP, with domain timers
+  for discovery, liveness, flaps, publication, calculation and removal. They require a solver with Open/R support.
+
 ## [0.3.3] - 2026-12-22
 
 ### Added

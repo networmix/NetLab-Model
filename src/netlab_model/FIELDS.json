@@ -1360,6 +1360,7 @@
           "type": "enum",
           "allowed": [
             "shortest_paths",
+            "open_r",
             "bgp",
             "centralized_te",
             "pinned",
@@ -1373,7 +1374,8 @@
           "con": "Scalar",
           "type": "enum",
           "allowed": [
-            "shortest_paths"
+            "shortest_paths",
+            "open_r"
           ],
           "absent": "no IGP under bgp"
         },
@@ -3282,6 +3284,46 @@
         "spf_delay": {
           "use": "Timer",
           "absent": "refused when routing changes"
+        },
+        "hold_time": {
+          "use": "PositiveTime",
+          "absent": "30 seconds under open_r"
+        },
+        "route_delete_delay": {
+          "use": "Timer",
+          "absent": "1 second under open_r"
+        },
+        "linkflap_initial_backoff": {
+          "use": "Timer",
+          "absent": "60 seconds under open_r"
+        },
+        "linkflap_max_backoff": {
+          "use": "Timer",
+          "absent": "300 seconds under open_r"
+        },
+        "link_down_delay": {
+          "use": "Timer",
+          "absent": "1 ms under open_r"
+        },
+        "link_up_delay": {
+          "use": "Timer",
+          "absent": "100 ms under open_r"
+        },
+        "adjacency_delay": {
+          "use": "Timer",
+          "absent": "1 second under open_r"
+        },
+        "hello_time": {
+          "use": "PositiveTime",
+          "absent": "20 seconds under open_r"
+        },
+        "fastinit_hello_time": {
+          "use": "PositiveTime",
+          "absent": "500 ms under open_r"
+        },
+        "debounce_max": {
+          "use": "Timer",
+          "absent": "250 ms under open_r"
         },
         "decision_delay": {
           "use": "Timer",

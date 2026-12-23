@@ -122,6 +122,7 @@ _COMMON_PATHS = frozenset({"tie_break", "parallel_edges"})
 _WEIGHTED = frozenset({"allocation", "edge_weights", "weights"})
 _FORWARDING_FIELDS = {
     "shortest_paths": _WEIGHTED | _COMMON_PATHS | {"source_allocation", "multipath"},
+    "open_r": frozenset[str](),
     "bgp": frozenset({"igp", "multipath"}),
     "centralized_te": frozenset({"source_allocation"}),
     "pinned": _WEIGHTED | {"routes", "supports"},

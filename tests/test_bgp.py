@@ -744,3 +744,30 @@ def test_a_mesh_over_the_row_limit_is_refused_before_it_is_made(monkeypatch: pyt
     assert (issue.rule, issue.elements) == ("too-large", ("wan",))
     assert "435" in issue.message and "434" in issue.message
     assert issue.places[0].key_path == ("domains", "wan", "forwarding", "routing")
+
+
+def test_open_r_with_and_without_bgp() -> None:
+    doc = _document(BACKBONE, ("igp: shortest_paths", "igp: open_r"))
+    domain = doc["domains"]["wan"]
+    domain.update(hold_time=125, route_delete_delay=0)
+    model = n.build_model(doc)
+    request = n.ask(model, "time")
+    assert request.bgp is not None and len(request.bgp.igp_links) == 6
+    assert request.forwarding_models[0].options["igp"] == "open_r"
+    assert request.time is not None
+    assert request.time.open_r_timers(model, 0) == {"hold_time": 125, "route_delete_delay": 0}
+    domain["forwarding"] = {"routing": "open_r", "admission": "none"}
+    del domain["drain"]
+    doc["questions"]["static"] = {"type": "placement", "demands": "out"}
+    model = n.build_model(doc)
+    request = n.ask(model, "time")
+    assert request.bgp is None and request.forwarding_models[0].routing == "open_r"
+    with pytest.raises(n.Refused, match="does not compute open_r"):
+        n.ask(model, "static")
+    del domain["spf_delay"]
+    with pytest.raises(n.Refused, match="spf_delay"):
+        n.ask(n.build_model(doc), "time")
+    domain["spf_delay"] = 0
+    doc["rules"][-1]["set"]["delay"] = 0
+    with pytest.raises(n.Refused, match="positive delay"):
+        n.ask(n.build_model(doc), "time")

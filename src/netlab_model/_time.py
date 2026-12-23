@@ -115,6 +115,27 @@ class TimeRequest:
         check_producer(self.model, model, "fib_update_time: the time request")
         return model_number(cast(Number, required_fact(model, model.nodes, node, "fib_update_time")))
 
+    def open_r_timers(self, model: Model, domain: int) -> dict[str, Number]:
+        """Written Open/R overrides in the domain's time unit."""
+        check_producer(self.model, model, "Open/R timers: the time request")
+        timers: dict[str, Number] = {}
+        for field in (
+            "hold_time",
+            "route_delete_delay",
+            "linkflap_initial_backoff",
+            "linkflap_max_backoff",
+            "link_down_delay",
+            "link_up_delay",
+            "adjacency_delay",
+            "hello_time",
+            "fastinit_hello_time",
+            "debounce_max",
+        ):
+            column = model.domains.get_column(field)
+            if column is not None and column.state[domain] == State.STATED:
+                timers[field] = model_number(cast(Number, column.value_at(domain)))
+        return timers
+
     def spf_delay(self, model: Model, domain: int) -> Number:
         """Read the domain's timer when routing changes."""
         check_producer(self.model, model, "spf_delay: the time request")

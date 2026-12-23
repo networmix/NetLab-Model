@@ -951,6 +951,11 @@ domains (a duct, a power feed), as routing domains, and as plain groups. Domains
 | `meshes` | a map of names to meshes (below) | none | LSP meshes, each for the demands it selects |
 | `drain` | `{soft: {metric: <whole number>, as_path_prepend: <whole number>} or last_resort, hard: exclude}` | none | how a drain of the domain's elements is carried out (below) |
 | `transit` | flag | `false` | whether the routing domain carries traffic between other domains (below) |
+| `linkflap_initial_backoff`, `linkflap_max_backoff` | time | 60 s, 300 s | Open/R penalty from port loss before readmission, doubled on each flap up to the maximum |
+| `link_down_delay`, `link_up_delay`, `adjacency_delay` | time | 1 ms, 100 ms, 1 s | Open/R interface notification on loss and return, then waiting to publish new neighbours |
+| `hello_time`, `fastinit_hello_time` | positive time | 20 s, 500 ms | Open/R discovery intervals in normal and fast mode |
+| `debounce_max` | time | 250 ms | upper limit for doubling the Open/R decision delay, at least `spf_delay` |
+| `hold_time`, `route_delete_delay` | positive time, nonnegative time | 30 s, 1 s | Open/R neighbour expiry and delayed removal of a route without a replacement |
 | `spf_delay`, `decision_delay` | time | refused where an answer depends on it | how long the routing takes to compute ([time facts](#time-facts)) |
 
 Derived relations: `contains_nodes`, `contains_links`, `contains_physical`, `contains_domains` (computed, never
@@ -1028,14 +1033,14 @@ is closed to it. It takes `ab`, which admits 4 of its 10; 6 are `lost_capacity`.
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `routing` | `shortest_paths`, `bgp`, `centralized_te`, `pinned` or `wcmp_controller` | refused | shortest paths by metric; BGP between autonomous systems (below); a controller that places the traffic on any paths; routes the model writes; a controller that sets the weights of shortest-path groups |
+| `routing` | `shortest_paths`, `open_r`, `bgp`, `centralized_te`, `pinned` or `wcmp_controller` | refused | shortest paths by metric; BGP between autonomous systems (below); a controller that places the traffic on any paths; routes the model writes; a controller that sets the weights of shortest-path groups |
 | `admission` | `controlled` or `none` | `controlled` | `controlled` admits the largest amount whose split fits on every link (admission control, RFC 2753); `none` sends the whole offer and drops what a link cannot take |
 | `allocation` | `equal`, `weighted` or `optimized` | `equal` | `shortest_paths`, `pinned`: how a router splits over its next hops; `weighted` follows the vector `edge_weights` names, or the capacities where it names none; `optimized` under `shortest_paths` only |
 | `source_allocation` | `equal` or `optimized` | `shortest_paths`: `optimized` with `allocation: optimized`, otherwise `equal`; `centralized_te`: `optimized` | `shortest_paths`, `centralized_te`: how the sources of one flow share its rate; `optimized` lets the controller choose, one synthetic head only for a counted optimized mesh. Uncounted TE optimizes over the physical sources. With equal or weighted next-hop splits the sources must split equally. Optimized next-hop routing also permits an explicit equal source split. `weighted` is refused (`release-1`) because the model has no field for source weights. |
 | `edge_weights` | the name of a vector under `weights` | none | with `allocation: weighted` |
 | `tie_break` | `fewer_hops`, `higher_capacity`, `higher_available_capacity` or `higher_headroom` | `fewer_hops` | `shortest_paths`: among paths of equal metric |
 | `multipath`, `parallel_edges` | flag | `true` | `shortest_paths`: every equal path, or one; parallel links as several next hops, or one. `bgp` reads `multipath` alone: every equal BGP path, or one; equal IGP paths to its next hop all stay in use |
-| `igp` | `shortest_paths` | none: no IGP | `bgp`: the routing inside each AS |
+| `igp` | `shortest_paths` or `open_r` | none: no IGP | `bgp`: the routing inside each AS |
 | `scope`, `igp_domain`, `bgp_edge` | `next_hop`, `group` or `all_routers`; `{nodes: <selection>}` each | `next_hop`; refused | `wcmp_controller`: two disjoint, nonempty sets of devices |
 | `routes`, `supports`, `weights`, `forwarding_groups` | maps of named definitions | none; `routes` refused for `pinned` | below; `pinned` sends over every route of `routes` |
 
@@ -1052,13 +1057,21 @@ names a link, and a `from` that names another node is refused (`not-its-end`). A
 of a link, `{link: <name>, from: <node>}`. Add `to` if the link record and sending node still match several wires
 (part 4). The module resolves addresses and NetGraph checks the forwarding on that topology.
 
+**Open/R.** For a `loss_over_time` question, write
+`forwarding: {routing: open_r, admission: none}` without AS numbers, or
+`forwarding: {routing: bgp, igp: open_r, admission: none}` with BGP. Use one routing domain
+covering every router. Set `spf_delay` on it and a positive `delay` in both directions on every link.
+The solver exchanges link state, takes the larger of the two advertised metrics and uses all equal
+first hops. A soft drain raises the advertised metric on the selected side. Use a numeric
+`drain.soft.metric` and also `as_path_prepend` under BGP. A static question cannot compute Open/R.
+
 **BGP.** Use `routing: bgp` for routing between autonomous systems (RFC 4271). Model derives the sessions.
 Route selection, announcements, drains and FIB installation require a BGP-capable NetLab-Sim.
 Write `asn` on every node, by record, rule or `expand` column, and `decision_delay` on the domain. The sessions
 follow from the numbers and the links:
 
 - A link between two AS numbers carries one eBGP session, between its two ports.
-- A link inside an AS belongs to the IGP. Write `forwarding.igp: shortest_paths` and set `spf_delay` on the domain.
+- A link inside an AS belongs to the IGP. Write `forwarding.igp: shortest_paths` or `forwarding.igp: open_r` and set `spf_delay` on the domain.
   Without `forwarding.igp`, a link between two nodes of one AS is refused.
 - Nodes of one AS that such links connect form a full mesh of iBGP sessions, one between each two loopbacks. Parts of
   an AS that no IGP link connects are separate meshes, with no session between them.
@@ -2833,7 +2846,7 @@ be positive. The timer and process fields below can be written on their elements
 | Field | Where | When it starts or what absence means |
 | --- | --- | --- |
 | `detection_time` | node | From the loss of an adjacent link or neighbour until the router reports it |
-| `spf_delay` | routing domain | From learning a change until the new routing table is ready. Under `bgp`, the table of its `igp` |
+| `spf_delay` | routing domain | From learning a change until the new routing table is ready. Under `bgp`, the table of its `igp`. For Open/R this is the minimum delay, doubled on another publication up to the greater of `debounce_max` and the minimum |
 | `decision_delay` | routing domain | Under `bgp`: from learning a change until the new BGP table is ready and its updates are sent |
 | `fib_update_time` | node | From a new routing table until the whole forwarding table is installed |
 | `mitigation_time` | node, link or physical element | From a `drop` until mitigation drains the failed element hard. Without it, or with `never`, nobody reacts |

@@ -28,7 +28,7 @@ from ._answer_evidence import (
     UnitsReport,
 )
 from ._answers_schema import PathKey, answer_field, read_time_study
-from ._bgp import BgpPlan, bgp_plan, refuse_computed, refuse_mesh_prepend
+from ._bgp import BgpPlan, bgp_plan, check_protocol_domain, refuse_computed, refuse_mesh_prepend
 from ._carriers import link_delays
 from ._columns import (
     Absent,
@@ -1755,13 +1755,15 @@ def _question_request(
         _check_exclusion_forwarding(model, demands, models, question_type, computes)
     policies = models if computes else ()
     mesh = next((policy for policy in policies if policy.mesh is not None), None)
-    bgp_policy = next((policy for policy in policies if policy.routing == "bgp"), None)
+    protocol = next((policy for policy in policies if policy.routing in {"bgp", "open_r"}), None)
     bgp = None
-    if bgp_policy is not None:
+    if protocol is not None:
         if question_type == "loss_over_time":
-            bgp = bgp_plan(model, network, bgp_policy)
+            check_protocol_domain(model, network, protocol)
+            if protocol.routing == "bgp":
+                bgp = bgp_plan(model, network, protocol)
         elif mesh is None:
-            refuse_computed(model, bgp_policy)
+            refuse_computed(model, protocol)
 
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     planned = plans(model.failures, records, "questions", row)
@@ -1824,8 +1826,8 @@ def _question_request(
         for state in bases:
             if state.as_path_prepend or state.link_as_path_prepend:
                 refuse_mesh_prepend(model, mesh, state)
-        if bgp_policy is not None:
-            refuse_computed(model, bgp_policy)
+        if protocol is not None:
+            refuse_computed(model, protocol)
     if (
         maintenance is not None
         and iterations is None

@@ -60,13 +60,13 @@ def refuse_computed(model: Model, policy: ForwardingModel) -> NoReturn:
     name = model.domains.addresses[policy.domain]
     raise refuse(
         "release-1",
-        f"{name}: a static question does not compute bgp. Ask a loss_over_time question",
+        f"{name}: a static question does not compute {policy.routing}. Ask a loss_over_time question",
         policy.place(("routing",)),
         elements=(name,),
     )
 
 
-def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel) -> BgpPlan:
+def check_protocol_domain(model: Model, network: RequestNetwork, policy: ForwardingModel) -> None:
     assert policy.domain is not None
     nodes, links, domain = model.nodes, model.links, policy.domain
     name = model.domains.addresses[domain]
@@ -74,17 +74,43 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel) -> 
     if len(network.routing_domains) != 1:
         names = tuple(model.domains.address(routing_mask(model.domains).nonzero()[0]))
         raise refuse(
-            "release-1", f"bgp needs one routing domain. Found {', '.join(names)}", routing, elements=names
+            "release-1",
+            f"{policy.routing} needs one routing domain. Found {', '.join(names)}",
+            routing,
+            elements=names,
         )
     routers = sorted(map(int, network.leaves))
     if outside := set(routers).difference(map(int, model.domains.relation("routers").targets_at(domain))):
         names = tuple(nodes.address(sorted(outside)))
         raise refuse(
             "release-1",
-            f"{name}: bgp needs one routing domain that holds every node. Outside it: {', '.join(names)}",
+            f"{name}: {policy.routing} needs one routing domain that holds every node. "
+            f"Outside it: {', '.join(names)}",
             routing,
             elements=(name, *names),
         )
+    message = "a BGP" if policy.routing == "bgp" else "an Open/R"
+    delays = network.require_delay()
+    for i, link in enumerate(network.link_rows.tolist()):
+        if not (delays.from_a.value_at(i) and delays.from_b.value_at(i)):
+            wire = links.identity(link)
+            raise refuse(
+                "range",
+                f"{wire}: {message} message needs a positive delay to cross the link",
+                fact_place(model, links, link, "delay"),
+                elements=(wire,),
+            )
+
+    if policy.routing == "open_r":
+        required_fact(model, model.domains, domain, "spf_delay")
+
+
+def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel) -> BgpPlan:
+    assert policy.domain is not None
+    nodes, links, domain = model.nodes, model.links, policy.domain
+    name = model.domains.addresses[domain]
+    routing = policy.place(("routing",))
+    routers = sorted(map(int, network.leaves))
     igp = "igp" in policy.options
     asn = {row: cast(int, required_fact(model, nodes, row, "asn")) for row in routers}
     group = {row: row for row in routers}
@@ -118,16 +144,6 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel) -> 
     for row in routers:
         meshes.setdefault(root(row), []).append(row)
     _admit_sessions(model, len(external), meshes, name, routing)
-    delays = network.require_delay()
-    for i, link in enumerate(network.link_rows.tolist()):
-        if not (delays.from_a.value_at(i) and delays.from_b.value_at(i)):
-            wire = links.identity(link)
-            raise refuse(
-                "range",
-                f"{wire}: a BGP message needs a positive delay to cross the link",
-                fact_place(model, links, link, "delay"),
-                elements=(wire,),
-            )
 
     def timer(field: str) -> Number:
         return model_number(cast(Number, required_fact(model, model.domains, domain, field)))
@@ -211,7 +227,9 @@ def drain_refusals(model: Model) -> list[Refusal]:
         soft = drain.get("soft")
         fields: Mapping[str, RecordValue] = soft if isinstance(soft, Mapping) else {}
         path, problem = (("soft",) if soft is not None else ()), None
-        if policy.get("routing") != "bgp":
+        if policy.get("routing") == "open_r" and ("hard" in drain or "metric" not in fields):
+            path, problem = (("hard",) if "hard" in drain else path), "open_r supports only drain.soft.metric"
+        elif policy.get("routing") != "bgp":
             if "as_path_prepend" in fields:
                 path = ("soft", "as_path_prepend")
                 reader = policy.get("routing")
