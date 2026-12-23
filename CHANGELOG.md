@@ -22,6 +22,10 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- **Weight vectors** — **BREAKING** With `edge_weights`, a router with no entry in the vector now splits equally over
+  its next hops. A router with entries needs one for every next hop, `value: 0` included, and a missing entry refuses
+  the question with the router, the link and the case. Before, a missing entry meant weight 0 and the traffic was lost
+  without a message. `ask` checks the supports of `pinned` routes, and the solver the shortest paths.
 - For `loss_over_time`, `ask` reports an unsupported domain or mesh routing mode before
   asking for controller or detection times. This includes the domain beneath a mesh-only demand.
 - **Repair at a tunnel head** — `local_repair` now covers a failed first link of an LSP, and `switchover` only a
