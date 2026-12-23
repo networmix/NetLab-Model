@@ -1206,7 +1206,8 @@ def answers_version(answers: Sequence[Object], *, declared: str | None = None) -
         if answer["solver"] != "netlab-sim":
             if any(
                 "cause_weights" in case or "selected_loads" in case
-                for study in answer["result"]["studies"] for case in study["cases"]
+                for study in answer["result"]["studies"]
+                for case in study["cases"]
             ):
                 version = 6
             continue

@@ -550,11 +550,14 @@ def model_cost(model: Model) -> Cost:
             groups.items(), key=lambda item: (item[0].count("/") + bool(item[0]), address_order(item[0]))
         )
     )
+    capex, power, power_max = combined
     return Cost(
         rows,
         tuple(installed),
         tuple(apart),
         tuple(physical),
-        *combined,
+        capex,
+        power,
+        power_max,
         tuple(CostPart(kind, address, *values) for (kind, address), values in parts.items()),
     )

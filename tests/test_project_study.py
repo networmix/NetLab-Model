@@ -18,8 +18,15 @@ from netlab_model._studies import _DrawRule  # pyright: ignore[reportPrivateUsag
 
 EMPTY: dict[str, list[Any]] = {"nodes": [], "links": [], "edges": []}
 FACTS = {
-    "index", "down", "drop", "circuits", "causes", "cause_weights",
-    "chance", "occurrences", "trace",
+    "index",
+    "down",
+    "drop",
+    "circuits",
+    "causes",
+    "cause_weights",
+    "chance",
+    "occurrences",
+    "trace",
 }
 QUANTITIES = ("offered", "delivered", "lost_capacity", "lost_path", "excused")
 
@@ -180,7 +187,9 @@ def case(
         "causes": causes,
         "cause_weights": [
             {"causes": list(range(len(causes))), "weight": f"{weight.numerator}/{weight.denominator}"}
-        ] if weight else [],
+        ]
+        if weight
+        else [],
         "chance": chance,
     }
 
