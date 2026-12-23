@@ -848,3 +848,43 @@ def test_a_replacement_can_cause_a_binding_conflict() -> None:
     (issue,) = caught.value.refusals
     assert issue.rule == "binding-conflict" and issue.places == ()
     assert issue.message.startswith("with_vars value for $axes:")
+
+
+def test_bind_sections_uses_model_grammar_before_resolving_references() -> None:
+    from netlab_model import bind_sections, valid_name
+
+    link = {"ends": ["A[$i]", "B"], "capacity": "$cap"}
+    bound = bind_sections({"vars": {"i": 1, "cap": 7, "unused": True}, "network": {"links": {"l": link}}})
+    assert bound == {
+        "vars": {"i": 1},
+        "network": {"links": {"l": {"ends": ["A[$i]", "B"], "capacity": 7}}},
+    }
+    assert link["capacity"] == "$cap"
+    assert valid_name("cut-set") and not valid_name("a.b") and not valid_name("network")
+    local = {"physical": {"p": {"expand": {"vars": [{"k": [1, 2]}]}, "length": "$k"}}}
+    assert bind_sections(local) == local
+    with pytest.raises(Refused) as caught:
+        bind_sections({**local, "vars": {"k": 3}})
+    assert caught.value.refusals[0].rule == "binding-conflict"
+    assert bind_sections({"vars": {"a": [1, 2]}, "physical": {"p": {"attrs.ids": "$a"}}}) == {
+        "physical": {"p": {"attrs.ids": [1, 2]}}
+    }
+
+
+def test_selected_studies_are_resolved_without_generating_cases() -> None:
+    assert build_model({}).question_studies is None
+    model = build_model(
+        {
+            "network": {"nodes": {"A": {}, "B": {}}},
+            "demands": {"d": {"source": "A", "destination": "B", "rate": 1}},
+            "failures": {"x": {"nodes": "A"}, "y": {"nodes": "B"}},
+            "questions": {
+                "q": {"type": "placement", "demands": "d", "failures": ["y", "x"]},
+                "r": {"type": "placement", "demands": "d"},
+            },
+        }
+    )
+    studies = model.question_studies
+    assert studies is not None
+    assert [model.failures.addresses[int(i)] for i in studies.targets_at(0)] == ["y", "x"]
+    assert not len(studies.targets_at(1))

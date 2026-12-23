@@ -6,6 +6,9 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Added
 
+- `Model.question_studies` gives the failure rows each question selects before cases are generated.
+- `bind_sections` binds variables in model fragments before all referenced objects exist. Tools can check variable names with `valid_name`.
+
 - **Compact model documents** — `write_model(model, compact=True)` writes JSON for machine use and preserves numeric map keys and wide integers.
 
 ### Changed
