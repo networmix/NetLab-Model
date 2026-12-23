@@ -1065,8 +1065,9 @@ of a link, `{link: <name>, from: <node>}`. Add `to` if the link record and sendi
 **Weight vectors.** With `allocation: weighted` and `edge_weights`, a router splits over its next hops by the
 entries it has in the vector. A router with no entry splits equally. A router with entries needs one for every next
 hop, and `value: 0` sends nothing over the link. A missing entry refuses the question (`rule-refused`) and names the
-router, the link and the case. A router whose next hops all have weight 0 passes no traffic on. NetGraph then moves
-the traffic to another route with weight, if a router before it has one, and otherwise the traffic is lost.
+router, the link and the case. The weights affect only the split at the router where they are written.
+With `admission: none`, traffic sent to a router whose next hops all have weight 0 is lost there.
+With `admission: controlled`, the solver admits only an amount whose split delivers every unit.
 
 With `entries: [{router: S, link: sa, value: 3}, {router: S, link: sb, value: 1}]`, S sends three parts over `sa` and
 one over `sb`, and every other router splits equally. Without the second entry, a question in which S uses `sb` is

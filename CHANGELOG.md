@@ -37,6 +37,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Fixed
 
+- **Weight vectors** — Document router-local splits. A downstream row of zero weights causes loss at that router with `admission: none` and limits the offer admitted with `admission: controlled`.
+
 - **Compact Unicode strings** — the writer escapes characters that YAML would fold or refuse, preserving keys and values through both readers.
 
 ## [0.3.3] - 2026-12-22
