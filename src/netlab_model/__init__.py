@@ -183,6 +183,8 @@ from ._time_cases import TimedRun as TimedRun
 from ._time_results import TimeRunResult as TimeRunResult
 from ._time_results import TimeStudy as TimeStudy
 from ._view import view_digest as view_digest
+from ._warnings import UnpairedEnd as UnpairedEnd
+from ._warnings import UnpairedLinkEnds as UnpairedLinkEnds
 
 __all__ = [
     "Absent",
@@ -331,6 +333,8 @@ __all__ = [
     "TunnelOffer",
     "TunnelPlan",
     "TunnelSource",
+    "UnpairedEnd",
+    "UnpairedLinkEnds",
     "Units",
     "UnitsReport",
     "ValueColumn",

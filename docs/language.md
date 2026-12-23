@@ -471,6 +471,19 @@ operand of both ends writes it.
 To pair two sets one to one, write a shared index or a shared fact at their ends. For example,
 `ends: ['l[position $i in cycles of 2]', 's[$i]']` matches each pair of indices.
 
+**Nodes without a pair.** When shared variables leave selected nodes without a different node at the
+other end, Model reports `unpaired-link-ends` in `model.warnings`. Each `UnpairedLinkEnds` names the
+record and the variables and contains an `UnpairedEnd` for each affected end. For example, `['a[$i]', 'b[$i]']`
+over six `a` nodes and four `b` nodes leaves `a[5]` and `a[6]` without a pair. An explicit range in
+a selector limits which nodes are counted. The comparison uses the full tuple of shared variables,
+including values captured by counting forms such as `position`. Values already bound by `expand`
+and node field conditions restrict the selection before pairing.
+
+Each written `ends` has one warning, even when both ends have missing pairs or a blueprint repeats
+the record. The warning counts affected instances. Each end's counts include the instances affected at
+that end. Other link records do not affect these counts. A record that makes no link is still refused.
+Warnings describe the build and are separate from its network and answers.
+
 **Values by direction.** A scalar `capacity` or `metric` holds for both directions. A map gives each
 sending end its own value. Write an address for each end. A key that is not an end and a map that leaves
 an end out are refused. A record that makes several wires can use concrete end addresses or the
