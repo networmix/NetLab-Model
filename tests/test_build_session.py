@@ -1,7 +1,7 @@
 """One step, two model assemblies on the sampled builds."""
 
 from itertools import count
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -81,6 +81,41 @@ def test_comparison_preserves_types_bytes_and_order() -> None:
     assert not same(np.array([1], dtype="i4"), np.array([1], dtype="u4"))
     assert not same(np.array([0.0]), np.array([-0.0]))
     assert not same(np.array([1]), np.array([[1]]))
+
+
+def test_compact_sections_keep_types_order_and_document_encoding() -> None:
+    from netlab_model._records import CompactSections, DocumentValue, write_compact_model
+
+    sections = CompactSections()
+    doc: dict[str, Any] = {"physical": {"α": {"attrs": {"t": "e-2\u2029"}}}, "vars": {"k": -0.0}}
+    assert sections.write(doc) == '{"physical":{"α":{"attrs":{"t":"e-2\\u2029"}}},"vars":{"k":-0.0}}'
+    first = sections.previous["physical"]
+    for value in (0.0, False, 0, 1, 1.0, 1e-12):
+        doc["vars"]["k"] = value
+        assert sections.write(doc) == write_compact_model(cast(DocumentValue, doc))
+        assert sections.previous["physical"] is first
+    for extra in ({1: "int"}, {1.0: "float"}, {"x": 1 << 1900}, {"x" * 1025: True}, {}):
+        doc["vars"] = extra
+        assert sections.write(doc) == write_compact_model(cast(DocumentValue, doc))
+    doc["physical"] = {"b": {}, "a": {}}
+    sections.write(doc)
+    doc["physical"] = {"a": {}, "b": {}}
+    assert sections.write(doc) == '{"physical":{"a":{},"b":{}},"vars":{}}'
+    assert sections.write(dict(reversed(doc.items()))) == '{"vars":{},"physical":{"a":{},"b":{}}}'
+    assert sections.write({}) == "{}"
+
+
+def test_compact_corruption_is_detected(monkeypatch: pytest.MonkeyPatch) -> None:
+    from netlab_model._records import CompactSections
+
+    monkeypatch.setenv("CI", "true")
+
+    def corrupted(*_: Any) -> str:
+        return "{}"
+
+    monkeypatch.setattr(CompactSections, "write", corrupted)
+    with pytest.raises(_session.BuildMismatch, match="compact JSON"), n.build_session():
+        n.build_model({"physical": {"a": {}}})
 
 
 def test_relation_refusal_does_not_depend_on_temporary_object_ids(monkeypatch: pytest.MonkeyPatch) -> None:

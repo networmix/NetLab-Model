@@ -24,7 +24,9 @@ Examples that import `ngraph` or run its command line require [NetGraph](../READ
 Rules can set facts on the element types listed in [part 7](#7-rules). A field marked **held** is said of what a record holds: a held record takes it from its nearest
 holder unless it states its own.
 
-Recipe runners can group builds with `with build_session():`. Model checks every build when the
+Recipe runners can group builds with `with build_session():`. Within a session,
+`write_model(model, compact=True)` reuses section text when the ordered values, their
+types and the document encoding agree. Model checks every build when the
 `CI` environment variable is nonempty and every 32nd build across sessions in a worker otherwise.
 It repeats model assembly from the same inputs without rerunning the step. A discrepancy in tables,
 places, written output, fingerprints or refusals stops the run and identifies the failing stage.

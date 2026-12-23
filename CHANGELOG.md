@@ -6,7 +6,7 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Added
 
-- `build_session()` checks recipe builds against a fresh assembly.
+- `build_session()` reuses compact JSON for unchanged sections and checks recipe builds against a fresh assembly.
 - `Model.warnings` reports selected link ends left without a pair by shared variables.
 - Static `routing: open_r` gives the solver symmetric link costs, including soft drains at
   the two ends. The final link accounts for a drained receiver once. A one-way `down`

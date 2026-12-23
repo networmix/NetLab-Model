@@ -90,7 +90,6 @@ from ._records import (
     read_entry,
     refuse,
     require_document_reader,
-    write_compact_model,
     write_value,
 )
 from ._resolution import held
@@ -100,7 +99,7 @@ from ._schema import field as field_spec
 from ._schema import names as schema_names
 from ._sections import excluded_field_refusals, member_selection, projected_fields
 from ._selection import select_typed
-from ._session import checked_build, checking
+from ._session import checked_build, checking, compact_document
 from ._size import DEFAULT_MAX_ROWS, TooLarge, checked_max_rows, row_limit
 from ._tables import LinkTable, Rows, Table
 from ._time_results import TimeRunResult, TimeStudy, capture_records, read_time_rows, time_studies
@@ -1217,7 +1216,7 @@ def model_document(model: Model) -> dict[str, DocumentValue]:
 def write_model(model: Model, *, compact: bool = False) -> str:
     """Write the composed declarations as YAML, or compact JSON when requested."""
     if compact:
-        return write_compact_model(cast(DocumentValue, model_document(model)))
+        return compact_document(model_document(model))
     with model._digest_lock:  # pyright: ignore[reportPrivateUsage]
         text = write_value(cast(RecordValue, model_document(model)))
         if model._document_digest is None:  # pyright: ignore[reportPrivateUsage]

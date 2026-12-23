@@ -92,6 +92,10 @@ def _typed_json(value: DocumentValue) -> object:
 def write_compact_model(value: DocumentValue) -> str:
     typed = _needs_typed_json(value)
     encoded = {_TYPED_MODEL: _typed_json(value)} if typed else value
+    return _json_text(encoded, typed)
+
+
+def _json_text(encoded: object, typed: bool) -> str:
     text = json.dumps(encoded, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     if not typed and ("e-" in text or "e+" in text):
         # A plain exponent needs a decimal point to denote a number in YAML too.
@@ -99,6 +103,52 @@ def write_compact_model(value: DocumentValue) -> str:
             lambda match: match[0] if match[1] is None else f"{match[1]}.0{match[2]}", text
         )
     return _escape_yaml_unsafe_json(text)
+
+
+@dataclass(frozen=True, slots=True)
+class _Section:
+    key: bytes
+    needs_types: bool
+    typed: bool = False
+    text: str = ""
+
+
+class CompactSections:
+    """Retain one snapshot of each section for the duration of a recipe."""
+
+    def __init__(self) -> None:
+        self.previous: dict[str, _Section] = {}
+
+    def write(self, document: dict[str, DocumentValue]) -> str:
+        from ._canonical import pack_value
+
+        # The model supplies plain, owned values. This key compares them by
+        # type, float bits and iteration order, without retaining caller data.
+        previous = self.previous
+        current: dict[str, _Section] = {}
+        for name, value in document.items():
+            key = pack_value(value)
+            old = previous.get(name)
+            if old is not None and old.key == key:
+                current[name] = old
+            else:
+                current[name] = _Section(key, _needs_typed_json({name: value}))
+
+        # A non-text key anywhere changes the representation of every map.
+        typed = any(part.needs_types for part in current.values())
+        for name, part in current.items():
+            if not part.text or typed != part.typed:
+                value = document[name]
+                if typed:
+                    text = _json_text([name, _typed_json(value)], True)
+                else:
+                    text = _json_text({name: value}, False)[1:-1]
+                current[name] = replace(part, typed=typed, text=text)
+        self.previous = current
+        body = ",".join(part.text for part in current.values())
+        if typed:
+            return TYPED_MODEL_PREFIX.decode() + '{"map":[' + body + "]}}"
+        return "{" + body + "}"
 
 
 def _json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:

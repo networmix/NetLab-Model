@@ -16,14 +16,14 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._arrays import stored_field
-from ._records import RefusalOwner, Refused
+from ._records import CompactSections, DocumentValue, RefusalOwner, Refused, write_compact_model
 
 if TYPE_CHECKING:
     from ._model import Model
 
 # A worker may process many recipes shorter than the sampling interval.
 _builds = count(1)
-_active = ContextVar("recipe", default=False)
+_sections = ContextVar[CompactSections | None]("recipe", default=None)
 
 
 class BuildMismatch(BaseException):
@@ -33,15 +33,22 @@ class BuildMismatch(BaseException):
 @contextmanager
 def build_session() -> Generator[None]:
     """Group a recipe's builds, checking every build in CI and every 32nd otherwise."""
-    token = _active.set(True)
+    token = _sections.set(CompactSections())
     try:
         yield
     finally:
-        _active.reset(token)
+        _sections.reset(token)
+
+
+def compact_document(document: dict[str, DocumentValue]) -> str:
+    sections = _sections.get()
+    if sections is None:
+        return write_compact_model(cast(DocumentValue, document))
+    return sections.write(document)
 
 
 def checking() -> bool:
-    return _active.get() and (next(_builds) % 32 == 0 or bool(os.environ.get("CI")))
+    return _sections.get() is not None and (next(_builds) % 32 == 0 or bool(os.environ.get("CI")))
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -124,11 +131,11 @@ def _verify(candidate: Model, cold: Model) -> None:
         ("statement comparison", _statements),
     ):
         actual = _outcome(lambda: read(candidate))
-        token = _active.set(False)
+        token = _sections.set(None)
         try:
             expected = _outcome(lambda: read(cold))
         finally:
-            _active.reset(token)
+            _sections.reset(token)
         if not _same(actual, expected):
             raise BuildMismatch(f"model build mismatch in {stage}")
 
@@ -141,7 +148,7 @@ def checked_build(build: Callable[[], Model]) -> Model:
     except Refused as error:
         candidate = None
         issues = error.refusals, error.context
-    token = _active.set(False)
+    token = _sections.set(None)
     try:
         try:
             cold = build()
@@ -152,7 +159,7 @@ def checked_build(build: Callable[[], Model]) -> Model:
         if candidate is None:
             raise BuildMismatch("model build mismatch in acceptance")
     finally:
-        _active.reset(token)
+        _sections.reset(token)
     # Reading a digest can materialize lazy declarations on the model.
     _verify(copy(candidate), cold)
     return candidate
