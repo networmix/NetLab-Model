@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://netgraph.dev/schemas/netlab-answers/4",
-  "title": "NetLab answers versions 2 through 4",
-  "description": "Version 2 has no load series, version 3 has load series without loss, and version 4 records loss with the series. build_answers and read_answers also check that the version matches the fields.",
+  "$id": "https://netgraph.dev/schemas/netlab-answers/5",
+  "title": "NetLab answers versions 2 through 5",
+  "description": "Version 2 has no load series, version 3 has load series without loss, version 4 records loss with the series, and version 5 records the tunnel controller of a time run. build_answers and read_answers also check that the version matches the fields.",
   "type": "object",
   "properties": {
-    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4"]},
+    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4", "netlab-answers/5"]},
     "provenance": {"$ref": "#/$defs/Provenance"},
     "answers": {"type": "array", "items": {"$ref": "#/$defs/Answer"}}
   },
@@ -1565,10 +1565,33 @@
         "rate_unit": {"enum": ["kb/s", "Mb/s", "Gb/s", "Tb/s"]},
         "precision": {"$ref": "#/$defs/PositiveAmount"},
         "quiet_time": {"$ref": "#/$defs/Rational"},
+        "controller": {"$ref": "#/$defs/RunController"},
         "reason": {"$ref": "#/$defs/TimeReason"},
         "requested_tables": {"type": "array", "items": {"$ref": "#/$defs/Rational"}}
       },
       "required": ["status", "horizon", "covered", "time_unit", "rate_unit", "precision", "quiet_time"],
+      "additionalProperties": false
+    },
+    "RunController": {
+      "type": "object",
+      "properties": {
+        "period": {"$ref": "#/$defs/PositiveAmount"},
+        "delay": {"$ref": "#/$defs/NonnegativeAmount"},
+        "phase": {"$ref": "#/$defs/PositiveAmount"}
+      },
+      "required": ["period", "delay", "phase"],
+      "additionalProperties": false
+    },
+    "TimeTunnel": {
+      "type": "object",
+      "properties": {
+        "mesh": {"$ref": "#/$defs/Address"},
+        "head": {"$ref": "#/$defs/Address"},
+        "tail": {"$ref": "#/$defs/Address"},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/Link"}, "minItems": 1},
+        "weight": {"type": "integer", "minimum": 1}
+      },
+      "required": ["mesh", "head", "tail", "links", "weight"],
       "additionalProperties": false
     },
     "TimeLoss": {
@@ -1669,6 +1692,43 @@
             "reason": {"$ref": "#/$defs/TimeReason"}
           },
           "required": ["instant", "position", "element", "kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"tunnel": {"$ref": "#/$defs/TimeTunnel"}},
+              "required": ["tunnel"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["tunnel_down"]},
+            "cause": {"$ref": "#/$defs/Link"}
+          },
+          "required": ["instant", "position", "element", "kind", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"domain": {"$ref": "#/$defs/Address"}},
+              "required": ["domain"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["tunnels_installed"]},
+            "cycle": {"type": "integer", "minimum": 0},
+            "read": {"$ref": "#/$defs/Rational"},
+            "removed": {"type": "array", "items": {"$ref": "#/$defs/TimeTunnel"}},
+            "added": {"type": "array", "items": {"$ref": "#/$defs/TimeTunnel"}}
+          },
+          "required": ["instant", "position", "element", "kind", "cycle", "read", "removed", "added"],
           "additionalProperties": false
         }
       ]

@@ -401,13 +401,15 @@ forwarding link, of a demand and of a `max_flow` question are leaves; naming a h
 | --- | --- | --- | --- |
 | `location` | address of a physical place | none: stands in no place | **held**: a held node stands where its holder does unless it states a finer place inside it (part 6) |
 | `hardware` | `{component: C, count: n, default_optic: O}` | none | on a leaf only; the node's platform and the optic its links' ends take where a link names none (part 13) |
-| `local_repair` | flag | refused where an answer depends on it | before recomputation, the router drops a failed member of its ECMP or WCMP group and splits traffic over the remaining members |
+| `local_repair` | flag | refused where an answer depends on it | before recomputation, the router drops a member that leaves over a failed link of its own from its group, and splits traffic over the remaining members. The group holds ECMP or WCMP next hops, or the LSPs of a tunnel head |
 | `asn` | whole number from 1 to 4294967295 | refused where the node routes by `bgp` | the node's AS number (part 8) |
-| `switchover` | flag | refused where an answer depends on it | the tunnel head moves traffic from a failed LSP to the live LSPs of its mesh (RFC 4427) |
+| `switchover` | flag | refused where an answer depends on it | the tunnel head moves traffic from an LSP that failed beyond its first link to the live LSPs of its mesh (RFC 4427) |
 
 Write either flag as `true` or `false` on a node under `network.nodes`. They matter only when traffic uses
-forwarding installed before a visible failure (part 11): `local_repair` where a router's group holds a failed
-member beside a live one, `switchover` where a head has a failed LSP that carries traffic, even its last.
+forwarding installed before a visible failure (part 11). A failed first link of an LSP is the head's own link and
+belongs to `local_repair`. A failure further along belongs to `switchover`. No failure is covered by both. An answer
+needs `local_repair` where a router's group holds a member over a failed link of its own beside another member, and
+`switchover` where a head sends traffic into an LSP that failed further along, even its last.
 Routing that computes on the case already goes around the failed element, and neither fact reacts to a
 `drop` failure (part 10). If a question needs an unwritten fact, the solver refuses it with `missing-fact`,
 naming the node and the fact. One rule can set both flags on all nodes.
@@ -432,8 +434,10 @@ print(network.node_local_repair, network.node_switchover)
 ```
 
 Local repair removes members from the installed group. It does not choose a backup hop outside that group
-(a loop-free alternate). A head with `switchover: true` and no live LSP left drops at the head. With
-`switchover: false`, the head keeps sending and traffic is lost at the break.
+(a loop-free alternate). If every first link of a head has failed, its traffic is lost on them. A head with
+`switchover: true` and no live LSP left drops at the head. With `switchover: false`, the head keeps sending and
+traffic is lost at the break. For example, a head splits 40 over two LSPs and writes `local_repair: true` and
+`switchover: false`. If the first link of one LSP fails, all 40 take the other. If its second link fails, 20 are lost.
 
 Derived columns: `is_leaf`, `forwards`. Writing `forwards` is refused.
 
@@ -952,6 +956,7 @@ domains (a duct, a power feed), as routing domains, and as plain groups. Domains
 | `drain` | `{soft: {metric: <whole number>, as_path_prepend: <whole number>} or last_resort, hard: exclude}` | none | how a drain of the domain's elements is carried out (below) |
 | `transit` | flag | `false` | whether the routing domain carries traffic between other domains (below) |
 | `spf_delay`, `decision_delay` | time | refused where an answer depends on it | how long the routing takes to compute ([time facts](#time-facts)) |
+| `controller_period`, `controller_delay` | time | 30 s; refused where an answer depends on it | how often the controller of the meshes reads the network, and how long it takes to program the tunnels ([tunnels in time](#tunnels-in-time)) |
 
 Derived relations: `contains_nodes`, `contains_links`, `contains_physical`, `contains_domains` (computed, never
 declared), `routers`. A cycle of domains that hold or name one another is refused.
@@ -2075,6 +2080,7 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `iterations`, `seed` | positive whole count and nonnegative whole seed | an exact study | all | write both for a drawn study with `failures` or `random_failures` |
 | `horizon` | finite positive time | refused | `loss_over_time` | exclusive end of the run |
 | `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
+| `controller_phase` | finite positive time, at most the controller's period | the period, which is the longest wait for the controller | `loss_over_time` | from time zero to the controller's first read ([tunnels in time](#tunnels-in-time)) |
 | `outages` | list of `{failures, start, end}` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19) |
 | `random_failures` | element selection | no failure processes | `loss_over_time` | requires `iterations` and `seed` |
 | `maintenance` | a list of maintenance names, or a map from a name to `{any: 1}` | none | all | plan states for a static question, timed tasks for a time question (part 19) |
@@ -2835,7 +2841,9 @@ be positive. The timer and process fields below can be written on their elements
 | `detection_time` | node | From the loss of an adjacent link or neighbour until the router reports it |
 | `spf_delay` | routing domain | From learning a change until the new routing table is ready. Under `bgp`, the table of its `igp` |
 | `decision_delay` | routing domain | Under `bgp`: from learning a change until the new BGP table is ready and its updates are sent |
-| `fib_update_time` | node | From a new routing table until the whole forwarding table is installed |
+| `controller_period` | routing domain | Between two reads of the network by the controller of the meshes. 30 s if not written |
+| `controller_delay` | routing domain | From such a read until the routers have the new tunnels: collecting, computing and delivering |
+| `fib_update_time` | node | From a new routing table or new tunnels until the whole forwarding table is installed |
 | `mitigation_time` | node, link or physical element | From a `drop` until mitigation drains the failed element hard. Without it, or with `never`, nobody reacts |
 | `time_to_failure`, `time_to_repair` | node, link or physical element | Durations from the end of the process's last fault (or the start of the run), and from its next failure, respectively. Neither is needed on elements that do not run a process |
 
@@ -2845,6 +2853,80 @@ restarting its timer. The first new table from any routing source starts the ins
 not. A table from another source joins it. Local repair removes an installed member at the router's own detection. A drop itself
 is invisible to routing. If it ends before its mitigation timer expires, it is not drained. Mitigation
 releases only its own drain. A hard maintenance drain withdraws its sending directions at once.
+
+### Tunnels in time
+
+A time question can use the `centralized_te` meshes of one domain. A controller places their LSPs as strict paths and
+places them again as the network changes. Write the domain's own `forwarding` too: the demands no mesh takes use it,
+and the meshes rely on it.
+
+```yaml
+# tunnels-in-time.yaml
+units: {time: ms, resolution: 1}
+network:
+  nodes: {R: {asn: 65000}, E1: {asn: 65000}, E2: {asn: 65000}, X: {asn: 65100}}
+  links:
+    R-E1: {ends: [R, E1], capacity: 100, metric: 10}
+    R-E2: {ends: [R, E2], capacity: 100, metric: 20}
+    E1-E2: {ends: [E1, E2], capacity: 100, metric: 5}
+    E1-X: {ends: [E1, X], capacity: 100}
+    E2-X: {ends: [E2, X], capacity: 100}
+rules:
+  - {nodes: '**', set: {detection_time: 20, fib_update_time: 50, local_repair: true, switchover: false}}
+  - {links: '**', set: {delay: 1}}
+domains:
+  wan:
+    nodes: '**'
+    spf_delay: 10
+    decision_delay: 10
+    controller_delay: 1000
+    forwarding: {routing: bgp, igp: shortest_paths, admission: none}
+    meshes:
+      gold: {demands: {match: {attrs.class: gold}}, count: 2, routing: centralized_te, admission: none}
+demands:
+  gold: {source: R, destination: X, rate: 40, attrs: {class: gold}}
+  rest: {source: R, destination: X, rate: 10}
+failures: {cut: {links: R-E1, effect: down}}
+questions:
+  worst: {type: loss_over_time, demands: '**', failures: cut, horizon: 60000}
+  middle: {type: loss_over_time, demands: '**', failures: cut, horizon: 60000, controller_phase: 15000}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("tunnels-in-time.yaml")
+for question in ("worst", "middle"):
+    controller = ask(model, question).controller
+    print(question, controller.period, controller.delay, controller.phase)
+```
+
+```text
+worst 30000 1000 30000
+middle 30000 1000 15000
+```
+
+**Which tunnels a flow takes.** A router first finds the route, then the demand's mesh picks the LSPs to the end that
+the route names. Under `bgp` that end is the router where the traffic leaves the AS, so a mesh has LSPs between every
+two routers of an AS that have an eBGP session or are an end of one of its demands. The routes of meshed demands name
+a second loopback of that router, and BGP follows both loopbacks through the IGP, not through the LSPs. Under
+`shortest_paths` the ends are those of the demand. A flow never moves to another mesh or to the domain's own
+forwarding because its LSPs failed.
+
+**When tunnels change.** The controller reads the links and metrics that the IGP knows, and the traffic each head
+sends into each mesh toward each tail. After `controller_delay` the routers have the new LSPs, and each replaces its
+groups at once when its `fib_update_time` ends. The next read is a period after the previous one. Between reads a
+failure further along an LSP loses the share of that LSP. A head repairs a failed link of its own as `local_repair`
+says.
+
+**Where the failure falls in the cycle.** `controller_phase` is the time from zero to the first read. If it is not
+written, the first read comes a whole period after zero: a failure at zero has just missed a read, **the worst case**
+of the wait. The run's `controller` record states the phase used. In the example a cut further along a gold LSP would
+last 30 000 + 1000 + 50 ms by default and 15 000 ms less with the phase of `middle`, which is the average wait. To see
+the spread, ask with several phases, for example through `with_vars`.
+
+NetLab-Sim runs meshes with `admission: none` whose heads write `switchover: false`, in a question without
+maintenance. It refuses the rest.
 
 ### Faults and random draws
 

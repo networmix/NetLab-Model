@@ -1315,8 +1315,19 @@ def _bound_gate_reason(
     return record
 
 
+def _tunnel(projector: _Projector, raw: object) -> Object:
+    record = _object(raw)
+    for field in ("head", "tail"):
+        record[field] = _element(projector, {"node": record[field]})["node"]
+    record["links"] = [_element(projector, link) for link in _sequence(record["links"])]
+    return record
+
+
 def _event_element(projector: _Projector, request: Request, raw: object, here: PathKey) -> Object:
     record = _object(raw)
+    if "tunnel" in record:
+        _members(record, {"tunnel"}, "element")
+        return {"tunnel": _tunnel(projector, record["tunnel"])}
     if "task" not in record:
         return _element(projector, record)
     _members(record, {"task"}, "element")
@@ -1346,6 +1357,15 @@ def _time_event(
             event["element"] = _event_element(projector, request, event["element"], (*here, "element"))
     task = event.get("element", {}).get("task")
     kind = event.get("kind")
+    for field in ("removed", "added"):
+        if field in event:
+            at = (*here, field)
+            with answer_field(at):
+                event[field] = [_tunnel(projector, item) for item in _sequence(event[field])]
+    if kind == "tunnel_down" and "cause" in event:
+        with answer_field((*here, "cause")):
+            event["cause"] = _element(projector, event["cause"])
+        return event
     if (
         kind in {"task_start", "task_end", "task_wait", "task_never_started", "task_still_running"}
         and task is None

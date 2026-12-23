@@ -368,7 +368,7 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
     changes: set[tuple[Exact, int]] = set()
     references: list[tuple[int, tuple[Exact, int]]] = []
     terminal = {"task_never_started", "task_still_running", "stop"}
-    observation = {"task_wait"} | terminal
+    observation = {"task_wait", "tunnel_down", "tunnels_installed"} | terminal
     for i, event in enumerate(result.events):
         key = cast(Exact, event["instant"]), cast(int, event["position"])
         kind = cast(str, event["kind"])

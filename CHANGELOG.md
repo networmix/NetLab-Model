@@ -4,6 +4,21 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Tunnels in time questions** — A `loss_over_time` question can use the `centralized_te` meshes of a domain.
+  Write `controller_delay` on the domain, `controller_period` if it is not 30 s, and `controller_phase` on the
+  question for the time to the controller's first read. The default phase is the whole period, the longest wait
+  after a failure at zero. `ask` gives the solver `Request.controller`, and each run records the values it used.
+  Answers with tunnels are `netlab-answers/5`, with the events `tunnel_down` and `tunnels_installed`.
+
+### Changed
+
+- **Repair at a tunnel head** — `local_repair` now covers a failed first link of an LSP, and `switchover` only a
+  failure further along. This changes the static answer for a head with `local_repair: true` and
+  `switchover: false`. A head splits 40 over two LSPs and the first link of one fails: 20 of 40 were delivered,
+  now 40 of 40. With `local_repair: false` and `switchover: true` the change goes the other way, from 40 to 20.
+
 ## [0.3.3] - 2026-12-22
 
 ### Added

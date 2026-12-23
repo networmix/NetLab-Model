@@ -683,6 +683,8 @@ of both kinds of identifiers when translating to and from the solver.
 | `Request` | `token`, `model`, `question`, `type`, `solver`, `network`, `demands`, `forwarding_models`, `studies`, `states` and `flows` identify the work. `forwarding` is computed by each case when unspecified, an optimizing controller for capacity, an `InstalledBefore` producer recipe, or a recorded table operand. `states` gives the plan's task identities and engine actions. `exclude` and `last_resort` each name node, link and direction rows. `last_resort.nodes` marks the nodes' addresses. `metric` gives (link row, sending node row, metric in force). `prefix_metric` gives (node row, added metric) in node row order. Under `bgp`, `as_path_prepend` gives (node row, N) for a drained node and `link_as_path_prepend` gives (link row, node row, N) for each end that repeats its AS number N more times on that link; a link inside an AS appears in `metric` instead. `scale_from` names prior scale answers and `scale` is the exact multiplier. A `max_scale` request's `scale_resolution` is its exact step and `scale_up_to` its exact bound or `None`; both are `None` for another question. `bgp` is the `BgpPlan` of a time question that computes `bgp`, otherwise `None`. `max_loss` is a rate-unit amount or map of demand addresses to amounts. `max_utilization` is a capacity ratio. `pairs` gives the replay's roster and `replays` the recorded-table plan, one tuple per study aligned with its cases and empty for any other question. A request has no output flags or cost input. |
 | `RequestNetwork` | `link_rows` gives forwarding link rows. `a` and `b` are their node rows. `capacity` (rate unit), `metric` (declared integer routing metric) and `delay` (exact one-way propagation time) each hold `from_a` and `from_b` aligned with those senders. `leaves` gives leaf node rows. `units` gives the rate scale and the one time unit. `routing_domains` gives router rows and effective transit per domain. `node_local_repair` and `node_switchover` give the stated flags by model node row, or `None` where unwritten. A solver refuses with `missing-fact`, naming the node and fact, if the answer depends on an unwritten flag. |
 | `BgpPlan` | What the network runs under `routing: bgp` with nothing failed, checked by `ask`. `domain` is the domain row. `asn` gives each node row its AS number. `sessions` is a `BgpSessions`. `igp_links` are the link rows inside an AS, the only ones the IGP uses. `drain_asn` is a private AS number that no node has, for the paths a drained router sends inside its AS. `decision_delay` and `spf_delay` are in model time units; `spf_delay` is `None` without an `igp`. |
+| `TunnelController` | `Request.controller` of a time question that uses a mesh, otherwise `None`. `domain` is the domain row and `forwarding` its own `ForwardingModel`, which `bgp` also follows. `period`, `delay` and `phase` are in model time units: between two reads, from a read until the routers have the tunnels, and from zero to the first read. If the question writes no phase it equals the period, the longest wait. A run writes `record()` as `run.controller`. |
+| `TopologyEdge`, `TunnelOffer`, `Tunnel` | What a simulator and a tunnel placer exchange at each read. A `TopologyEdge` is one direction the controller knows: link row `link`, sending node row `from_`, `metric` and `capacity`. A `TunnelOffer` is the `rate` that node row `head` sends into `mesh` toward node row `tail`; zero still asks for tunnels. A `Tunnel` is a strict path of that triple, its `links` in order from the head, with an integer `weight`. `mesh` is the name in its domain. |
 | `BgpSessions` | Three read-only arrays of one length, one position per session. `link` is the link row of an eBGP session between the ports of its ends, `a` and `b`, as `RequestNetwork` orders them. It is -1 for an iBGP session between the loopbacks of node rows `a` < `b`. The eBGP sessions come first, in the order of `RequestNetwork.link_rows`. |
 | `RequestUnits` | `rate` names the rate unit, `resolution` is q in that unit or `"auto"`, and `precision` is the relative precision target for choosing q. `time` is `s` or `ms` and applies to all delays. |
 | `RequestDemands` | Model rows `rows` are ordered by priority then by address. `source` and `destination` relate each demand position to node rows. `forwarding` indexes `Request.forwarding_models`. `scale` is the exact product of stated scales on the demand and its sets. Each label tuple follows its end’s rows. The required `exclude` tuple gives one resolved `ActionTargets` per demand position. |
@@ -756,14 +758,19 @@ coordinates name one planned run, and the module writes its case from the reques
 
 | Table in one context | Additional key | Values |
 | --- | --- | --- |
-| `run` | — | `status`, asked `horizon`, actually `covered` interval, `time_unit`, `rate_unit`, `precision`, the question's `quiet_time`, and the stop reason when relevant |
+| `run` | — | `status`, asked `horizon`, actually `covered` interval, `time_unit`, `rate_unit`, `precision`, the question's `quiet_time`, the stop reason when relevant, and for a question that uses a mesh `controller: {period, delay, phase}`. A phase equal to the period means that the first read came as late as it can, the worst case for a failure at zero |
 | `loss` | `period`, `leaf: {demand, expansion}` | Lost `volume` in rate unit × time unit |
 | `downtime` | `period`, `demand` | `duration` for which that demand was short across its leaves |
 | `delivery` | `interval`, `leaf` | Optional constant `offered`, `delivered`, `excused` and `loss` by cause, in rate units |
 | `peak` | — | Exact `utilization`, first attaining offset `start` and all tied `directions` there, in typed address order. A direction is `{link, from}`, with `to` when needed to identify one wire |
 | `convergence` | — | `start` of the final stable interval, if certified, separate from `last_fib_update`. An unestablished reading may carry its `reason` |
-| `events` | `instant`, `position`, `element` or task identity | The event `kind`, its cause and the change to the effective case. Waits record what held the task and any violating cases |
+| `events` | `instant`, `position`, `element` or task identity | The event `kind`, its cause and the change to the effective case. Waits record what held the task and any violating cases. Tunnels have two kinds, below |
 | `tables_at` | `instant` | Optional `table` naming a recorded forwarding snapshot under `results`, or its unavailability `reason` |
+
+`tunnel_down` is recorded when a link that a tunnel uses goes down. Its element is `{tunnel: {mesh, head, tail, links,
+weight}}` and its cause the first such link from the head. `tunnels_installed` is recorded when a controller cycle has
+changed a group on every router it reaches. Its element is the domain, with the number `cycle` (1 for the first read
+after zero), the time `read`, and the tunnels `removed` and `added`. A cycle that changes nothing records no event.
 
 Intervals are pairs `[start, end]` that mean **start inclusive, end exclusive**. Events at a covered instant
 are ordered as they happened. Simultaneous unordered changes form one batch with one effective transition.
@@ -1080,9 +1087,12 @@ An empty `loss` array records zero for the selected directions and all routers o
 In `netlab-answers/3`, load series omit `loss` (Python `None`), so the loss readings were not recorded.
 Documents without load series remain at `netlab-answers/2`.
 
+A document with a time run that used tunnels is `netlab-answers/5`. Its runs write `run.controller` and the two tunnel
+events. Its load series, if any, have `loss` as in version 4.
+
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references.
-Neither needs a model or engine. They read versions 2 through 4 and refuse a version that disagrees with the
+Neither needs a model or engine. They read versions 2 through 5 and refuse a version that disagrees with the
 fields present, missing or unexpected fields, and floating-point values. `read_answers` refuses a JSON object that repeats a member name at that
 member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 
