@@ -168,6 +168,7 @@ from ._result_outputs import TunnelHead as TunnelHead
 from ._result_outputs import TunnelPlan as TunnelPlan
 from ._result_outputs import TunnelSource as TunnelSource
 from ._routing import routing_mask as routing_mask
+from ._session import BuildMismatch as BuildMismatch
 from ._session import build_session as build_session
 from ._stored import load_model as load_model
 from ._stored import save_model as save_model
@@ -198,6 +199,7 @@ __all__ = [
     "BgpSessions",
     "BoundRefused",
     "BoundTable",
+    "BuildMismatch",
     "CaseContext",
     "CaseEvidence",
     "CaseOutputs",

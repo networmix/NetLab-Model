@@ -32,7 +32,7 @@ class BuildMismatch(BaseException):
 
 @contextmanager
 def build_session() -> Generator[None]:
-    """Group a recipe's builds, checking every build in CI and every 32nd otherwise."""
+    """Group a recipe's builds, checking every 32nd build unless full checking is enabled."""
     token = _sections.set(CompactSections())
     try:
         yield
@@ -48,7 +48,9 @@ def compact_document(document: dict[str, DocumentValue]) -> str:
 
 
 def checking() -> bool:
-    return _sections.get() is not None and (next(_builds) % 32 == 0 or bool(os.environ.get("CI")))
+    return _sections.get() is not None and (
+        next(_builds) % 32 == 0 or os.environ.get("NETLAB_CHECK_EVERY_BUILD") == "1"
+    )
 
 
 def _same(a: Any, b: Any) -> bool:

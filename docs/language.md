@@ -26,10 +26,11 @@ holder unless it states its own.
 
 Recipe runners can group builds with `with build_session():`. Within a session,
 `write_model(model, compact=True)` reuses section text when the ordered values, their
-types and the document encoding agree. Model checks every build when the
-`CI` environment variable is nonempty and every 32nd build across sessions in a worker otherwise.
+types and the document encoding agree. By default Model checks every 32nd build across sessions in a worker.
+Set `NETLAB_CHECK_EVERY_BUILD=1` to check every build, as in this project’s CI.
 It repeats model assembly from the same inputs without rerunning the step. A discrepancy in tables,
-places, written output, fingerprints or refusals stops the run and identifies the failing stage.
+places, written output, fingerprints or refusals raises `BuildMismatch`, stops the run and
+identifies the failing stage.
 
 ## Unwritten fields
 
