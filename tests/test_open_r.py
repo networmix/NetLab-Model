@@ -1,0 +1,86 @@
+"""Settled Open/R uses link costs from both ends of each adjacency."""
+
+from typing import Any
+
+import pytest
+
+import netlab_model as n
+
+
+def network() -> dict[str, Any]:
+    return {
+        "units": {"resolution": 1},
+        "network": {
+            "nodes": {"A": {}, "B": {}},
+            "links": {"ab": {"ends": ["B", "A"], "metric": {"A": 1, "B": 9}, "capacity": 100}},
+        },
+        "domains": {
+            "d": {
+                "nodes": "**",
+                "forwarding": {"routing": "open_r"},
+                "drain": {"soft": {"metric": 5}},
+            }
+        },
+        "demands": {"d": {"source": "A", "destination": "B", "rate": 12}},
+        "maintenance": {
+            "router": {"select": {"nodes": "A"}, "drain": "soft"},
+            "port": {"select": {"links": "ab", "from": "A"}, "drain": "soft"},
+            "other": {"select": {"links": "ab", "from": "B"}, "drain": "soft"},
+        },
+        "questions": {"q": {"type": "placement", "demands": "d", "maintenance": ["router", "port", "other"]}},
+    }
+
+
+def test_maximum_after_summing_increments_per_sender() -> None:
+    model = n.build_model(network())
+    request = n.ask(model, "q")
+    assert request.network.metric.from_a.value_at(0) == request.network.metric.from_b.value_at(0) == 9
+    assert request.forwarding_models[0].routing == "open_r"
+    assert len(request.states) == 8
+    for state in request.states:
+        names = {task[0] for task in state.tasks}
+        cost = max(1 + 5 * len(names & {"router", "port"}), 9 + 5 * ("other" in names))
+        assert not state.prefix_metric
+        assert state.metric == (((0, 0, cost), (0, 1, cost)) if names else ())
+    raw = n.resolved_network(model).metric
+    assert [raw.from_a.value_at(0), raw.from_b.value_at(0)] == [1, 9]
+
+
+@pytest.mark.parametrize("policy", [{"soft": "last_resort"}, {"hard": "exclude"}])
+def test_unsupported_drains(policy: dict[str, str]) -> None:
+    doc = network()
+    doc["domains"]["d"]["drain"] = policy
+    with pytest.raises(n.Refused, match="only drain.soft.metric"):
+        n.build_model(doc)
+
+
+def test_open_r_as_bgp_igp_does_not_make_bgp_static() -> None:
+    doc = network()
+    domain = doc["domains"]["d"]
+    domain["forwarding"] = {"routing": "bgp", "igp": "open_r"}
+    domain["drain"]["soft"]["as_path_prepend"] = 1
+    with pytest.raises(n.Refused, match="does not compute bgp"):
+        n.ask(n.build_model(doc), "q")
+
+
+def test_time_agents_receive_the_original_costs_and_static_base_takes_the_maximum() -> None:
+    doc = network()
+    doc["domains"]["d"]["spf_delay"] = 1
+    doc["network"]["links"]["ab"]["delay"] = 1
+    doc["maintenance"]["router"].update(duration=100, order=[])
+    doc["questions"]["time"] = {
+        "type": "loss_over_time",
+        "demands": "d",
+        "horizon": 200,
+        "maintenance": ["router"],
+    }
+    del doc["questions"]["q"]["maintenance"]
+    model = n.build_model(doc)
+    request = n.ask(model, "time")
+    assert request.time is not None
+    assert request.network.metric.from_a.value_at(0) == 1
+    assert request.network.metric.from_b.value_at(0) == 9
+    base = n.TimeCaseResolver(model).resolve((), tasks=request.time.maintenance[0].tasks)
+    assert base.drains.metric == ((0, 0, 6),)
+    assert base.drains.prefix_metric == ()
+    assert n.ask(model, "q", base=base).states[0].metric == ((0, 0, 9), (0, 1, 9))

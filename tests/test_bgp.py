@@ -762,8 +762,7 @@ def test_open_r_with_and_without_bgp() -> None:
     model = n.build_model(doc)
     request = n.ask(model, "time")
     assert request.bgp is None and request.forwarding_models[0].routing == "open_r"
-    with pytest.raises(n.Refused, match="does not compute open_r"):
-        n.ask(model, "static")
+    assert n.ask(model, "static").solver == "netgraph"
     del domain["spf_delay"]
     with pytest.raises(n.Refused, match="spf_delay"):
         n.ask(n.build_model(doc), "time")

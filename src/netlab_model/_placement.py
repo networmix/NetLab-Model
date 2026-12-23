@@ -1544,6 +1544,34 @@ def ask(
         raise reported from error
 
 
+def _settled_open_r(
+    network: RequestNetwork, states: tuple[PlanState, ...]
+) -> tuple[RequestNetwork, tuple[PlanState, ...]]:
+    """Use one cost at both ends, including each end's own drain increments."""
+    a, b = network.metric.from_a, network.metric.from_b
+    costs = (
+        a if a is b else numbers([max(x, y) for x, y in zip(a.values(), b.values(), strict=True)], a.place)
+    )
+
+    def settled(state: PlanState) -> PlanState:
+        if not state.metric:
+            return state
+        # A drain only increases a cost. Its final directional values and
+        # the healthy maximum therefore suffice even for a one-sided edit.
+        changed: dict[int, int] = {}
+        for wire, _, cost in state.metric:
+            changed[wire] = max(cost, changed.get(wire, 0))
+        metrics: list[tuple[int, int, int]] = []
+        for wire, cost in sorted(changed.items()):
+            index = bisect_left(network.link_rows, wire)
+            maximum = max(cost, int(costs.value_at(index)))
+            for sender in sorted((int(network.a[index]), int(network.b[index]))):
+                metrics.append((wire, sender, maximum))
+        return replace(state, metric=tuple(metrics))
+
+    return replace(network, metric=DirectionalColumns(costs, costs)), tuple(map(settled, states))
+
+
 def _check_base(model: Model, row: int, base: object) -> None:
     if base is None:
         return
@@ -1758,8 +1786,9 @@ def _question_request(
     protocol = next((policy for policy in policies if policy.routing in {"bgp", "open_r"}), None)
     bgp = None
     if protocol is not None:
-        if question_type == "loss_over_time":
-            check_protocol_domain(model, network, protocol)
+        timed_protocol = question_type == "loss_over_time"
+        if timed_protocol or protocol.routing == "open_r":
+            check_protocol_domain(model, network, protocol, timed=timed_protocol)
             if protocol.routing == "bgp":
                 bgp = bgp_plan(model, network, protocol)
         elif mesh is None:
@@ -1827,6 +1856,13 @@ def _question_request(
             if state.as_path_prepend or state.link_as_path_prepend:
                 refuse_mesh_prepend(model, mesh, state)
         if protocol is not None:
+            if protocol.routing == "open_r":
+                raise refuse(
+                    "release-1",
+                    "Ask for open_r and mesh forwarding in separate questions",
+                    protocol.place(("routing",)),
+                    mesh.place(),
+                )
             refuse_computed(model, protocol)
     if (
         maintenance is not None
@@ -1843,6 +1879,8 @@ def _question_request(
         )
     if maintenance is not None:
         studies = tuple(replace(study, state=index) for index in range(len(bases)) for study in studies)
+    if timing is None and protocol is not None and protocol.routing == "open_r":
+        network, bases = _settled_open_r(network, bases)
     request = Request(
         object(),
         model,

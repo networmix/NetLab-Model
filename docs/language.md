@@ -952,7 +952,7 @@ domains (a duct, a power feed), as routing domains, and as plain groups. Domains
 | `drain` | `{soft: {metric: <whole number>, as_path_prepend: <whole number>} or last_resort, hard: exclude}` | none | how a drain of the domain's elements is carried out (below) |
 | `transit` | flag | `false` | whether the routing domain carries traffic between other domains (below) |
 | `linkflap_initial_backoff`, `linkflap_max_backoff` | time | 60 s, 300 s | Open/R penalty from port loss before readmission, doubled on each flap up to the maximum |
-| `link_down_delay`, `link_up_delay`, `adjacency_delay` | time | 1 ms, 100 ms, 1 s | Open/R interface notification on loss and return, then waiting to publish new neighbours |
+| `link_down_delay`, `link_up_delay`, `adjacency_delay` | time | 1 ms, 100 ms, 1 s | Open/R interface notification on loss and return, then waiting to publish new neighbours or metric changes |
 | `hello_time`, `fastinit_hello_time` | positive time | 20 s, 500 ms | Open/R discovery intervals in normal and fast mode |
 | `debounce_max` | time | 250 ms | upper limit for doubling the Open/R decision delay, at least `spf_delay` |
 | `hold_time`, `route_delete_delay` | positive time, nonnegative time | 30 s, 1 s | Open/R neighbour expiry and delayed removal of a route without a replacement |
@@ -1057,13 +1057,22 @@ names a link, and a `from` that names another node is refused (`not-its-end`). A
 of a link, `{link: <name>, from: <node>}`. Add `to` if the link record and sending node still match several wires
 (part 4). The module resolves addresses and NetGraph checks the forwarding on that topology.
 
-**Open/R.** For a `loss_over_time` question, write
+**Open/R.** For converged routing, write `forwarding: {routing: open_r, admission: none}`.
+Use a solver with Open/R support. A static question uses all equal shortest paths, including
+parallel links. Each link costs the larger of the two ends' metrics in both directions. Add
+a soft drain's increments on the affected end before taking the maximum. If the ends cost
+1 and 9, increasing the first by 5 leaves the link at 9. Increasing it by another 5 raises
+the link to 11. There is no separate increment on the destination's address. Static routing
+uses one domain covering every router and needs no protocol timers. Ask about mesh demands
+in a separate question.
+
+For a `loss_over_time` question, write
 `forwarding: {routing: open_r, admission: none}` without AS numbers, or
 `forwarding: {routing: bgp, igp: open_r, admission: none}` with BGP. Use one routing domain
 covering every router. Set `spf_delay` on it and a positive `delay` in both directions on every link.
 The solver exchanges link state, takes the larger of the two advertised metrics and uses all equal
 first hops. A soft drain raises the advertised metric on the selected side. Use a numeric
-`drain.soft.metric` and also `as_path_prepend` under BGP. A static question cannot compute Open/R.
+`drain.soft.metric` and also `as_path_prepend` under BGP. Static questions cannot compute BGP, including BGP over Open/R.
 
 **BGP.** Use `routing: bgp` for routing between autonomous systems (RFC 4271). Model derives the sessions.
 Route selection, announcements, drains and FIB installation require a BGP-capable NetLab-Sim.
@@ -1229,7 +1238,8 @@ and where several routing domains hold the sending node, the node's rule (below)
 - `soft: {metric: M}`: add M to each drained direction. A router can drain by raising the metric on all its logical
   interfaces, including its loopback. Other routers reach that loopback as a BGP next hop. Raising its cost breaks
   the equal IGP cost to the next hops that lets iBGP split traffic across them. The model raises the node's outgoing
-  directions and assigns its own address a prefix metric of M. It changes nothing on the neighbours' directions.
+  directions and, under `shortest_paths`, assigns its own address a prefix metric of M.
+  Open/R uses the maximum rule above for both directions and accepts only numeric soft drains.
   A route through the node pays M on departure. With shortest paths, the node's first hops all rise equally, so its
   outgoing choices do not change. M is written, as practice differs. Under `shortest_paths`, a network that drains by
   AS-path prepend or MED can be approximated by this rise in metric. Under `bgp`, write `as_path_prepend`.
@@ -1261,7 +1271,8 @@ does not change them; a hard drain still removes the element.
 | Routing | Prefix metric | Last-resort address |
 | --- | --- | --- |
 | Hop-by-hop (`shortest_paths`, `wcmp_controller`) | Add M to the cost of reaching the address | Use a marked address only when no clear member of the pool is reachable |
-| `bgp` with an `igp` | Add M to the cost of reaching the address inside the AS | Refused |
+| `open_r` alone or as an IGP | No extra cost at an address. The last link already includes the receiving end's metric | Refused |
+| `bgp` with `igp: shortest_paths` | Add M to the cost of reaching the address inside the AS | Refused |
 | TE (`centralized_te`, including meshes, and `distributed_te` meshes) | Not used. TE computes paths over the link metrics and adds no cost at an address | Use a marked tail only when no clear tail fits |
 | `pinned` | Not used. The routes are written | Not used. The routes are written |
 

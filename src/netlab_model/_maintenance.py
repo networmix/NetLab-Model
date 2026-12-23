@@ -5,17 +5,18 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
+from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
 import numpy as np
 
-from ._columns import NumericColumn, ReferenceColumn
+from ._columns import NumericColumn, ReferenceColumn, State
 from ._grammar import address_order, physical_drain_refusal
 from ._layout import Layout, Population, RowsFill
 from ._link_directions import DirectedFailure, LinkDirections, SelectedDirections, pair
 from ._records import Entry, Place, RecordValue, Refusal, Refused, model_value_key, refuse
-from ._routing import drain_policy
+from ._routing import drain_policy, routing_mask
 from ._sections import member_selection
 from ._tables import LinkTable, Table
 from ._traffic import group_label_reader
@@ -384,6 +385,20 @@ class DrainActions:
             expanded = self.targets(roots, links)
         return (name, kind, target_name), plan.drain, frozenset(expanded)
 
+    @cached_property
+    def _open_r(self) -> bool:
+        # Open/R charges the destination on its last link, once. Both
+        # protocol profiles require a single domain covering every router.
+        domains = routing_mask(self.model.domains).nonzero()[0]
+        if len(domains) != 1:
+            return False
+        forwarding = self.model.domains.column("forwarding")
+        domain = int(domains[0])
+        if forwarding.state[domain] != State.STATED:
+            return False
+        policy = cast(Mapping[str, RecordValue], forwarding.value_at(domain))
+        return policy.get("routing") == "open_r" or policy.get("igp") == "open_r"
+
     def _between_ases(self, link: int) -> bool:
         from ._time import required_fact
 
@@ -464,7 +479,7 @@ class DrainActions:
                         if "metric" not in policy:
                             continue
                     amount = cast(int, policy["metric"])
-                    if kind == "nodes":
+                    if kind == "nodes" and not self._open_r:
                         if amount >= 2**62:
                             node = self.model.nodes.addresses[row]
                             raise refuse(

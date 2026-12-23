@@ -66,7 +66,9 @@ def refuse_computed(model: Model, policy: ForwardingModel) -> NoReturn:
     )
 
 
-def check_protocol_domain(model: Model, network: RequestNetwork, policy: ForwardingModel) -> None:
+def check_protocol_domain(
+    model: Model, network: RequestNetwork, policy: ForwardingModel, *, timed: bool
+) -> None:
     assert policy.domain is not None
     nodes, links, domain = model.nodes, model.links, policy.domain
     name = model.domains.addresses[domain]
@@ -89,6 +91,8 @@ def check_protocol_domain(model: Model, network: RequestNetwork, policy: Forward
             routing,
             elements=(name, *names),
         )
+    if not timed:
+        return
     message = "a BGP" if policy.routing == "bgp" else "an Open/R"
     delays = network.require_delay()
     for i, link in enumerate(network.link_rows.tolist()):
