@@ -74,6 +74,36 @@ def test_the_default_period_follows_the_time_unit_and_the_phase_follows_the_peri
     assert short.controller.phase == short.controller.period
 
 
+@pytest.mark.parametrize("period", [30000, 2501, 0.3])
+def test_a_word_for_the_phase_follows_the_period(period: float) -> None:
+    exact = Fraction(str(period))
+    for written, phase, mode in (
+        ("worst", exact, "worst"),
+        ("mean", exact / 2, "mean"),
+        (period, exact, "given"),
+    ):
+        bound = model(
+            ("controller_delay: 1000", f"controller_delay: 1000\n    controller_period: {period}"),
+            ("controller_phase: 15000", f"controller_phase: {written}"),
+        )
+        controller = n.ask(bound, "tunnels").controller
+        assert controller is not None and (controller.phase, controller.mode) == (phase, mode)
+        assert controller.record() == {"period": exact, "delay": 1000, "phase": phase, "mode": mode}
+
+
+def test_an_unwritten_phase_is_the_worst_and_another_word_is_refused_at_its_place() -> None:
+    controller = n.ask(model(), "loss").controller
+    assert controller is not None and controller.mode == "worst"
+    with pytest.raises(n.Refused) as caught:
+        model(("controller_phase: 15000", "controller_phase: best"))
+    (issue,) = caught.value.refusals
+    assert issue.message == (
+        "question 'tunnels' controller_phase: invalid value 'best'. Write one of: worst, mean"
+    )
+    line = next(i for i, text in enumerate(BACKBONE.splitlines(), 1) if "controller_phase" in text)
+    assert (issue.places[0].source, issue.places[0].line) == ("backbone.yaml", line)
+
+
 def test_a_question_whose_demands_are_all_in_meshes_still_gets_the_bgp_plan() -> None:
     request = n.ask(model(), "tunnels")
     assert [policy.mesh for policy in request.forwarding_models] == ["gold"]
@@ -199,7 +229,7 @@ def answer(bound: n.Model, run: dict[str, Any], events: tuple[dict[str, Any], ..
     return n.attach(bound, request, n.Result(request.token, Fraction(1), (study,)))
 
 
-CONTROLLER = {"controller": {"period": 30000, "delay": 1000, "phase": 30000}}
+CONTROLLER = {"controller": {"period": 30000, "delay": 1000, "phase": 30000, "mode": "worst"}}
 
 
 def test_a_run_with_tunnels_is_written_as_version_5(tmp_path: Path) -> None:
@@ -218,7 +248,13 @@ def test_a_run_with_tunnels_is_written_as_version_5(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "run", [{}, {"controller": {"period": 30000, "delay": 1000, "phase": 15000}}], ids=["missing", "other"]
+    "run",
+    [
+        {},
+        {"controller": {**CONTROLLER["controller"], "phase": 15000}},
+        {"controller": {**CONTROLLER["controller"], "mode": "given"}},
+    ],
+    ids=["missing", "other phase", "other mode"],
 )
 def test_a_run_records_the_controller_of_its_request(run: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="time run controller does not match the request"):

@@ -1577,9 +1577,10 @@
       "properties": {
         "period": {"$ref": "#/$defs/PositiveAmount"},
         "delay": {"$ref": "#/$defs/NonnegativeAmount"},
-        "phase": {"$ref": "#/$defs/PositiveAmount"}
+        "phase": {"$ref": "#/$defs/PositiveAmount"},
+        "mode": {"enum": ["worst", "mean", "given"]}
       },
-      "required": ["period", "delay", "phase"],
+      "required": ["period", "delay", "phase", "mode"],
       "additionalProperties": false
     },
     "TimeTunnel": {

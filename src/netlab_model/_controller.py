@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from types import MappingProxyType
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from ._forwarding import ForwardingReader
 from ._integer_text import model_number
@@ -37,10 +37,14 @@ class TunnelController:
     """From a read until the routers have the new tunnels to install."""
     phase: Number
     """From time zero to the first read."""
+    mode: Literal["worst", "mean", "given"]
+    """How the question chose the phase: a whole period, half a period or a number."""
 
     def record(self) -> Mapping[str, RecordValue]:
         """The fields a run writes as ``run.controller``."""
-        return MappingProxyType({"period": self.period, "delay": self.delay, "phase": self.phase})
+        return MappingProxyType(
+            {"period": self.period, "delay": self.delay, "phase": self.phase, "mode": self.mode}
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,8 +117,13 @@ def tunnel_controller(
     written = written_field(domains, domain, "controller_period")
     second = 1000 if time.unit == "ms" else 1
     period = _PERIOD_S * second if written is None else model_number(cast(Number, written))
-    # The failure comes right after a read, the longest wait for the next one.
-    first = period if phase is None else model_number(cast(Number, phase))
+    mode: Literal["worst", "mean", "given"] = "given"
+    if phase is None or phase == "worst":
+        mode, first = "worst", period
+    elif phase == "mean":
+        mode, first = "mean", model_number(Fraction(period, 2))
+    else:
+        first = model_number(cast(Number, phase))
     if first > period:
         question_name = model.questions.addresses[question]
         raise refuse(
@@ -124,4 +133,4 @@ def tunnel_controller(
             fact_place(model, model.questions, question, "controller_phase"),
             elements=(question_name, name),
         )
-    return TunnelController(domain, forwarding, period, delay, first)
+    return TunnelController(domain, forwarding, period, delay, first, mode)

@@ -8,8 +8,9 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 - **Tunnels in time questions** — A `loss_over_time` question can use the `centralized_te` meshes of a domain.
   Write `controller_delay` on the domain, `controller_period` if it is not 30 s, and `controller_phase` on the
-  question for the time to the controller's first read. The default phase is the whole period, the longest wait
-  after a failure at zero. `ask` gives the solver `Request.controller`, and each run records the values it used.
+  question for the time to the controller's first read: `worst`, the default, is a whole period, `mean` half a
+  period, and a number that time. `ask` gives the solver `Request.controller`, and each run records the values it
+  used and, as `mode`, how the phase was chosen.
   Answers with tunnels are `netlab-answers/5`, with the events `tunnel_down` and `tunnels_installed`.
 
 ### Changed

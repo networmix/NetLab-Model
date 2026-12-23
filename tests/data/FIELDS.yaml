@@ -142,6 +142,7 @@ types:
                 period: {use: PositiveTimeAmount, required: true}
                 delay: {use: TimeAmount, required: true}
                 phase: {use: PositiveTimeAmount, required: true}
+                mode: {con: Scalar, type: enum, allowed: [worst, mean, given], required: true}
             requested_tables: {con: Seq, order: kept, item: {use: TimeAmount}}
         loss:
           con: Seq
@@ -1046,7 +1047,12 @@ kinds:
         unwritten: refused
       horizon: {use: PositiveTime, unwritten: refused}
       quiet_time: {use: Timer, absent: "0: any covered stretch after the last event settles the run"}
-      controller_phase: {use: PositiveTime, absent: "the controller's period: the longest wait for its next read"}
+      controller_phase:
+        con: OneOf
+        absent: "worst: the first read comes a whole period after zero"
+        alternatives:
+          - {shape: number, type: {use: PositiveTime}}
+          - {shape: string, type: {con: Scalar, type: enum, allowed: [worst, mean]}}
       outages:
         con: Seq
         order: kept

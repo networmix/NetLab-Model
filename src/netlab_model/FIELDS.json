@@ -2200,6 +2200,16 @@
                   "phase": {
                     "use": "PositiveTimeAmount",
                     "required": true
+                  },
+                  "mode": {
+                    "con": "Scalar",
+                    "type": "enum",
+                    "allowed": [
+                      "worst",
+                      "mean",
+                      "given"
+                    ],
+                    "required": true
                   }
                 }
               },
@@ -4160,8 +4170,27 @@
           "absent": "0: any covered stretch after the last event settles the run"
         },
         "controller_phase": {
-          "use": "PositiveTime",
-          "absent": "the controller's period: the longest wait for its next read"
+          "con": "OneOf",
+          "absent": "worst: the first read comes a whole period after zero",
+          "alternatives": [
+            {
+              "shape": "number",
+              "type": {
+                "use": "PositiveTime"
+              }
+            },
+            {
+              "shape": "string",
+              "type": {
+                "con": "Scalar",
+                "type": "enum",
+                "allowed": [
+                  "worst",
+                  "mean"
+                ]
+              }
+            }
+          ]
         },
         "outages": {
           "con": "Seq",

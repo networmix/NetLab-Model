@@ -2080,7 +2080,7 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `iterations`, `seed` | positive whole count and nonnegative whole seed | an exact study | all | write both for a drawn study with `failures` or `random_failures` |
 | `horizon` | finite positive time | refused | `loss_over_time` | exclusive end of the run |
 | `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
-| `controller_phase` | finite positive time, at most the controller's period | the period, which is the longest wait for the controller | `loss_over_time` | from time zero to the controller's first read ([tunnels in time](#tunnels-in-time)) |
+| `controller_phase` | `worst`, `mean`, or a finite positive time of at most the controller's period | `worst` | `loss_over_time` | from time zero to the controller's first read: a whole period, half a period or the time written ([tunnels in time](#tunnels-in-time)) |
 | `outages` | list of `{failures, start, end}` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19) |
 | `random_failures` | element selection | no failure processes | `loss_over_time` | requires `iterations` and `seed` |
 | `maintenance` | a list of maintenance names, or a map from a name to `{any: 1}` | none | all | plan states for a static question, timed tasks for a time question (part 19) |
@@ -2889,7 +2889,7 @@ demands:
 failures: {cut: {links: R-E1, effect: down}}
 questions:
   worst: {type: loss_over_time, demands: '**', failures: cut, horizon: 60000}
-  middle: {type: loss_over_time, demands: '**', failures: cut, horizon: 60000, controller_phase: 15000}
+  middle: {type: loss_over_time, demands: '**', failures: cut, horizon: 60000, controller_phase: mean}
 ```
 
 ```python
@@ -2898,12 +2898,12 @@ from netlab_model import ask, read_model
 model = read_model("tunnels-in-time.yaml")
 for question in ("worst", "middle"):
     controller = ask(model, question).controller
-    print(question, controller.period, controller.delay, controller.phase)
+    print(question, controller.period, controller.delay, controller.phase, controller.mode)
 ```
 
 ```text
-worst 30000 1000 30000
-middle 30000 1000 15000
+worst 30000 1000 30000 worst
+middle 30000 1000 15000 mean
 ```
 
 **Which tunnels a flow takes.** A router first finds the route, then the demand's mesh picks the LSPs to the end that
@@ -2919,11 +2919,23 @@ groups at once when its `fib_update_time` ends. The next read is a period after 
 failure further along an LSP loses the share of that LSP. A head repairs a failed link of its own as `local_repair`
 says.
 
-**Where the failure falls in the cycle.** `controller_phase` is the time from zero to the first read. If it is not
-written, the first read comes a whole period after zero: a failure at zero has just missed a read, **the worst case**
-of the wait. The run's `controller` record states the phase used. In the example a cut further along a gold LSP would
-last 30 000 + 1000 + 50 ms by default and 15 000 ms less with the phase of `middle`, which is the average wait. To see
-the spread, ask with several phases, for example through `with_vars`.
+**Where the failure falls in the cycle.** `controller_phase` sets the time from zero to the first read:
+
+| Written | First read | A failure at zero waits for a read |
+| --- | --- | --- |
+| `worst`, or nothing | a whole period after zero | the longest: it has just missed a read |
+| `mean` | half a period after zero | the average, if it is equally likely at any moment of the cycle |
+| a time | then | that time |
+
+A word keeps its meaning when `controller_period` changes. The words describe the wait of a failure at zero, not that
+of a later one. A read that comes before the IGP knows of the failure does not help, so a phase shorter than that time
+can lose slightly more than `worst`. The run's `controller` record states the phase used and, as `mode`, how it was chosen: `worst`, `mean`
+or `given` for a number, even one equal to the period. In the example a cut further along a gold LSP would last
+30 000 + 1000 + 50 ms by default and 15 000 ms less in `middle`.
+
+`mean` gives the loss at the average wait. The average loss over all phases is the same only if the loss grows linearly
+with the wait. To get that average, ask with phases spread evenly over the period and average the answers. Write
+`controller_phase: $phase` and bind each value with `with_vars`. A question cannot list several phases itself.
 
 NetLab-Sim runs meshes with `admission: none` whose heads write `switchover: false`, in a question without
 maintenance. It refuses the rest.
