@@ -6,6 +6,7 @@ from copy import deepcopy
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -44,7 +45,8 @@ def _located(path: Path, data: dict[str, Any]) -> n.Model:
     written = json.dumps(data).encode() + b"\n"
     assert len(written) > 65536
     path.write_bytes(written)
-    return n.build_model(n.read_document(written, name=str(path)))
+    with patch("netlab_model._flat.json_entry", return_value=None):
+        return n.build_model(n.read_document(written, name=str(path)))
 
 
 def test_packed_file_keeps_every_place_and_stored_field(tmp_path: Path) -> None:
@@ -68,6 +70,26 @@ def test_packed_file_keeps_every_place_and_stored_field(tmp_path: Path) -> None:
     expected = StoredValues().fields(reference)
     assert StoredValues().fields(model) == expected
     assert StoredValues().fields(restored) == expected
+
+
+def test_captured_bytes_read_like_the_file(tmp_path: Path) -> None:
+    data = _network(600)
+    path = tmp_path / "input.json"
+    reference = _located(path, data)
+    document = n.read_document(path.read_bytes(), name=str(path))
+    model = n.build_model(document)
+    assert isinstance(model._places.paths, PackedPaths)  # pyright: ignore[reportPrivateUsage]
+    assert (model.places, model.sources) == (reference.places, reference.sources)
+    assert n.write_model(model) == n.write_model(reference)
+
+    # Reading inside the document gives each value its own place.
+    text = path.read_text()
+    place = document.place("physical", "line-7", "length")
+    assert text[place.column - 1 :].startswith("1.32")
+    assert (place.line, place.key_path) == (1, ("physical", "line-7", "length"))
+    assert document.part("physical", "line-7").data() == data["physical"]["line-7"]
+    assert document.data() == data
+    assert n.build_model(document).places == reference.places
 
 
 def test_column_values_own_their_inputs_and_first_projection() -> None:

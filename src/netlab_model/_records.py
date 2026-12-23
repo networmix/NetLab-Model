@@ -893,22 +893,31 @@ class Document:
     _entry: Entry
     _path: KeyPath
     _data: bytes
+    _packed: bool = False
+    """The entry holds rows of a table together, which a model reads and a key path cannot enter."""
 
     def __repr__(self) -> str:
         return f"Document({self._entry.place.source!r}, {self._path!r})"
 
+    def _read(self) -> Entry:
+        if self._packed:
+            entry = parse_document(self._data, self._entry.place.source, [])
+            object.__setattr__(self, "_entry", entry)
+            object.__setattr__(self, "_packed", False)
+        return self._entry
+
     def data(self) -> DocumentValue:
         """Return the value as new plain maps, lists and scalars; a map key is text or a number."""
-        return cast(DocumentValue, plain_value(self._entry))
+        return cast(DocumentValue, plain_value(self._read()))
 
     def place(self, *key_path: str | int | float | Index) -> Place:
         """Return where the value at a key path is written; `KeyError` if the path names nothing."""
-        place = entry_at(self._entry, key_path).place
+        place = entry_at(self._read(), key_path).place
         return replace(place, key_path=place.key_path[len(self._path) :])
 
     def part(self, *key_path: str | int | float | Index) -> Document:
         """Return the value at a key path as a document of its own; `KeyError` if the path names nothing."""
-        entry = entry_at(self._entry, key_path)
+        entry = entry_at(self._read(), key_path)
         return Document(entry, entry.place.key_path, self._data)
 
 
@@ -937,7 +946,14 @@ def read_document(source: bytes | str, *, name: str) -> Document:
         data = source
     else:
         raise refuse("type", "read_document: give the source as bytes or text", Place(name))
+    from ._flat import json_entry
+
     refusals: list[Refusal] = []
+    require_document_reader(name)
+    # The general reader owns every diagnostic.
+    if (packed := json_entry(data, name, refusals)) is not None and not refusals:
+        return Document(packed, (), data, True)
+    refusals.clear()
     try:
         entry = parse_document(data, name, refusals)
         fields(entry, "document")
