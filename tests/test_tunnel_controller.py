@@ -260,7 +260,10 @@ def test_a_run_with_tunnels_can_leave_the_loss_of_its_load_series_unrecorded() -
     document = n.project_answers(bound, [recorded], versions={"netlab-sim": "0"})
     assert document["schema"] == "netlab-answers/5" and n.build_answers(document) == document
     for run in document["answers"][0]["result"]["studies"][0]["runs"]:
-        assert "loss" not in run["loads"][0]
+        assert run["loads"][0]["loss"] is None
+        del run["loads"][0]["loss"]
+    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 6 require"):
+        n.build_answers(document)
 
 
 @pytest.mark.parametrize(

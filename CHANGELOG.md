@@ -7,7 +7,7 @@ This project follows Keep a Changelog and Semantic Versioning.
 ### Fixed
 
 - **Weight of a recorded table's case** — a question that replays one recorded table without `failures` now has `cause_weights` too: the whole weight without a cause. Its answers are written as `netlab-answers/6`.
-- **Load series without loss** — `project_answers` writes a load series with `loss=None` beside static answers, tunnel runs and series with loss. NetLab-Model 0.4.1 refused such documents with `versions 4 through 6 require loss on every load series`, and so refuses to read them. A series without `loss` did not record it. See [the versions](docs/results.md#answers-documents).
+- **Load series without loss** — `project_answers` writes a load series with `loss=None` in documents of version 4 and later too, as `"loss": null`: beside static answers, tunnel runs and series with loss. A missing field is still refused there. NetLab-Model 0.4.1 rejected a load series without loss in documents requiring version 4 or later. A recorded table without `failures` could still accompany that series in version 3. NetLab-Model 0.4.1 cannot read the null. See [the versions](docs/results.md#answers-documents).
 
 ## [0.4.1] - 2026-12-23
 

@@ -528,12 +528,24 @@ def test_the_document_version_must_match_the_loss_fields() -> None:
     doc, _ = loss_document()
     with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/4'"):
         n.build_answers({**doc, "schema": "netlab-answers/3"})
-    runs = doc["answers"][0]["result"]["studies"][0]["runs"]
-    del runs[0]["loads"][0]["loss"]
-    assert n.build_answers(doc) == doc
-    del runs[1]["loads"][0]["loss"]
+    del doc["answers"][0]["result"]["studies"][0]["runs"][0]["loads"][0]["loss"]
+    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 6 require"):
+        n.build_answers(doc)
+
+
+def test_runs_with_and_without_recorded_loss_keep_the_difference() -> None:
+    model, request, study = supplied(loads=((replace(CONTROL[0], loss=()),), CUT))
+    doc = n.project_answers(model, [attached(model, request, study)], versions=VERSIONS)
+    assert doc["schema"] == "netlab-answers/4"
+    first, second = (run["loads"][0] for run in doc["answers"][0]["result"]["studies"][0]["runs"])
+    assert first["loss"] == [] and second["loss"] is None
+    first["loss"] = None
     with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/3'"):
         n.build_answers(doc)
+    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: version 3 omits"):
+        n.build_answers({**doc, "schema": "netlab-answers/3"})
+    del first["loss"], second["loss"]
+    assert n.build_answers({**doc, "schema": "netlab-answers/3"})["answers"] == doc["answers"]
 
 
 @pytest.mark.parametrize("loss", [None, ()], ids=["not recorded", "zero"])
@@ -561,5 +573,7 @@ def test_unrecorded_loss_stays_unrecorded_beside_a_static_answer(
         results = {answer["question"]: answer["result"]["studies"][0] for answer in document["answers"]}
         assert results["replay"]["cases"][0]["cause_weights"] == [{"causes": [], "weight": "1/1"}]
         (saved,) = results["q"]["runs"][0]["loads"]
-        assert saved.get("loss") == (None if loss is None else [])
-        assert ("loss" in saved) is (loss is not None)
+        assert saved["loss"] == (None if loss is None else [])
+        del saved["loss"]
+        with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 6 require"):
+            n.build_answers(document)

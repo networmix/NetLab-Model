@@ -34,6 +34,7 @@ from ._answers_schema import (
     check_gate_entry,
     check_time_answer,
     check_time_reason,
+    time_series,
 )
 from ._columns import Absent
 from ._consequences import CaseRows, Consequences, Picked
@@ -1819,12 +1820,16 @@ def project_answers(
         if request.model is not model or answer.view_digest != digest or request.question != answer.question:
             raise ValueError("answers: answer belongs to a different model or question")
         parts.append(projector.answer(_unbased(request), answer, ("answers", i)))
+    schema = answers_version(parts)
+    if schema not in ("netlab-answers/2", "netlab-answers/3"):
+        for _, series in time_series(parts):
+            series.setdefault("loss", None)
     return build_answers(
         cast(
             Object,
             _encode(
                 {
-                    "schema": answers_version(parts),
+                    "schema": schema,
                     "provenance": {
                         "view_digest": digest,
                         "versions": {"netlab-model": __version__, **versions},

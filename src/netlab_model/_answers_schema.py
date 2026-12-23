@@ -6,7 +6,7 @@ import json
 import re
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -476,7 +476,7 @@ def _load_series(
         reached = end
         loops.append((start, end))
 
-    if "loss" in series:
+    if series.get("loss") is not None:
         _load_losses(series["loss"], directions, loops, first, last, q, (*here, "loss"))
 
 
@@ -1200,6 +1200,29 @@ def _cause_weights(case: Object, mass: Fraction, path: PathKey) -> None:
         raise _Invalid(path, "cause weights must sum to the case's weight")
 
 
+def time_series(answers: Sequence[Object]) -> Iterator[tuple[PathKey, Object]]:
+    """Give every load series of the time answers with its place."""
+    for i, answer in enumerate(answers):
+        if answer["solver"] == "netlab-sim":
+            for j, study in enumerate(answer["result"]["studies"]):
+                for k, run in enumerate(study["runs"]):
+                    for s, series in enumerate(run.get("loads", ())):
+                        yield ("answers", i, "result", "studies", j, "runs", k, "loads", s), series
+
+
+def _check_loss_fields(answers: Sequence[Object], schema: str) -> None:
+    """Tell a loss that was not recorded, written as null, from a field that was removed."""
+    omitted = schema in ("netlab-answers/2", "netlab-answers/3")
+    for here, series in time_series(answers):
+        if omitted and series.get("loss", ()) is None:
+            raise _Invalid((*here, "loss"), "version 3 omits a loss that was not recorded")
+        if not omitted and "loss" not in series:
+            raise _Invalid(
+                (*here, "loss"),
+                "versions 4 through 6 require loss on every load series, null if it was not recorded",
+            )
+
+
 def answers_version(answers: Sequence[Object]) -> str:
     """Name the newest kind of reading that the answers hold."""
     version = 2
@@ -1217,7 +1240,7 @@ def answers_version(answers: Sequence[Object]) -> str:
                 if "controller" in run["run"]:
                     version = max(version, 5)
                 for series in run.get("loads", ()):
-                    version = max(version, 4 if "loss" in series else 3)
+                    version = max(version, 3 if series.get("loss") is None else 4)
     return f"netlab-answers/{version}"
 
 
@@ -1248,6 +1271,7 @@ def build_answers(document: Mapping[str, object]) -> Object:
             if "q" in report and amount(report["q"]) != amount(answer["q"]):
                 raise _Invalid((*here, "units_report", "q"), "units report quantum differs from answer")
             _static(answer, result, digest, here)
+    _check_loss_fields(data["answers"], data["schema"])
     version = answers_version(data["answers"])
     if data["schema"] != version:
         raise _Invalid(("schema",), f"expected {version!r} for the document's readings")

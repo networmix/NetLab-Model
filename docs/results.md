@@ -1140,7 +1140,9 @@ A recorded `loop` loss falls within a `loop_intervals` mark. A direction carries
 each interval of `out` loss caused by `down` or `drop`.
 
 An empty `loss` array records zero for the selected directions and all routers over the run's coverage.
-A series without `loss` (Python `None`) did not record it. One document can hold series of both kinds.
+Python `None` says that the loss was not recorded. Versions 4 through 6 write it as `"loss": null` and refuse a
+series without the field, so a removed reading does not pass for one that was never taken. In `netlab-answers/3`
+no loss was recorded, and the series omit the field.
 
 A time run that used tunnels writes `run.controller` and the two tunnel events.
 
@@ -1150,11 +1152,11 @@ The version names the newest kind of reading in the document. The first row that
 | --- | --- |
 | `netlab-answers/6` | a static case with `cause_weights` or `selected_loads` |
 | `netlab-answers/5` | a time run with `run.controller` |
-| `netlab-answers/4` | a load series with `loss` |
-| `netlab-answers/3` | a load series without `loss` |
+| `netlab-answers/4` | a load series with recorded `loss`, an empty array included |
+| `netlab-answers/3` | a load series |
 | `netlab-answers/2` | none of these |
 
-NetLab-Model 0.4.1 and earlier refuse a document of version 4 or later if one of its series has no `loss`.
+NetLab-Model 0.4.1 and earlier refuse a document with `"loss": null`.
 
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references.
