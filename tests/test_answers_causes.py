@@ -387,6 +387,18 @@ def test_a_wire_of_a_record_of_several_names_its_ends_or_its_direction() -> None
         assert static["one-up-back"][i]["drop"]["edges"] == [direction]
 
 
+def test_failure_choices_return_the_exact_public_cause_for_each_wire() -> None:
+    model = wires()
+    effects = n.FailureEffects(model)
+    for name, cases in static_studies(model).items():
+        for case in cases[1:]:
+            (recorded,) = case["causes"]
+            hit = effects.resolve(recorded)
+            assert hit is not None and hit.cause == recorded
+            (matching,) = effects.choices("flow", name, like=recorded)
+            assert matching.cause == recorded
+
+
 def physical() -> n.Model:
     return n.build_model(
         {

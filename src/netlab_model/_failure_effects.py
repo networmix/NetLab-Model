@@ -10,7 +10,7 @@ from fractions import Fraction
 from functools import cached_property
 from typing import cast
 
-from ._answers import _ELEMENT, _element, _Projector  # pyright: ignore[reportPrivateUsage]
+from ._answers import _ELEMENT, _element, _encode, _Projector  # pyright: ignore[reportPrivateUsage]
 from ._answers_schema import Object
 from ._columns import Ints, NumericColumn, ReferenceColumn
 from ._consequences import Picked
@@ -181,7 +181,11 @@ class FailureEffects:
     def _choice(self, picked: Picked, action: FailureAction) -> FailureChoice:
         _, (_, section, target) = picked
         row = target if isinstance(target, int) else target.selected.link
-        return FailureChoice(self._view.cause(picked), section, row, action)
+        cause = self._view.cause(picked)
+        if "ends" in cause["element"]:
+            # Multi-wire links carry a tuple internally and a list in projected answers.
+            cause = cast(Object, _encode(cause))
+        return FailureChoice(cause, section, row, action)
 
     def choices(
         self,
