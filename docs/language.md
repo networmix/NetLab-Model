@@ -2894,6 +2894,7 @@ and the meshes rely on it. Use `shortest_paths`, `open_r` or `bgp` on the domain
 `igp: open_r` under BGP, both loopbacks follow the same IGP. The controller reads the published adjacencies
 and the higher cost of each pair of directions, including soft drains. It combines the newest whole publication
 per router from all enabled routers, even across a partition. A change still awaiting publication can miss a read.
+Sim has no Open/R TTL timer, so a stopped router’s last publication can survive in a peer’s database until replaced or lost.
 `ask` checks the routing modes of the selected scopes before requiring controller and detection times.
 
 ```yaml
