@@ -6,6 +6,7 @@ from copy import deepcopy
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -44,7 +45,8 @@ def _located(path: Path, data: dict[str, Any]) -> n.Model:
     written = json.dumps(data).encode() + b"\n"
     assert len(written) > 65536
     path.write_bytes(written)
-    return n.build_model(n.read_document(written, name=str(path)))
+    with patch("netlab_model._flat.json_entry", return_value=None):
+        return n.build_model(n.read_document(written, name=str(path)))
 
 
 def test_packed_file_keeps_every_place_and_stored_field(tmp_path: Path) -> None:
@@ -68,6 +70,39 @@ def test_packed_file_keeps_every_place_and_stored_field(tmp_path: Path) -> None:
     expected = StoredValues().fields(reference)
     assert StoredValues().fields(model) == expected
     assert StoredValues().fields(restored) == expected
+
+
+def test_captured_bytes_read_like_the_file(tmp_path: Path) -> None:
+    data = _network(600)
+    path = tmp_path / "input.json"
+    reference = _located(path, data)
+    document = n.read_document(path.read_bytes(), name=str(path))
+    model = n.build_model(document)
+    assert isinstance(model._places.paths, PackedPaths)  # pyright: ignore[reportPrivateUsage]
+    assert (model.places, model.sources) == (reference.places, reference.sources)
+    assert n.write_model(model) == n.write_model(reference)
+
+    # Reading inside the document gives each value its own place.
+    text = path.read_text()
+    place = document.place("physical", "line-7", "length")
+    assert text[place.column - 1 :].startswith("1.32")
+    assert (place.line, place.key_path) == (1, ("physical", "line-7", "length"))
+    assert document.part("physical", "line-7").data() == data["physical"]["line-7"]
+    assert document.data() == data
+    assert n.build_model(document).places == reference.places
+
+
+def test_captured_bytes_build_with_a_library() -> None:
+    data = _network(600)
+    data["physical"]["line-7"]["ends"] = "$pair"
+    text = json.dumps(data)
+    library = {"vars": {"pair": ["x7", "x8"]}}
+    document = n.read_document(text, name="input.json")
+    model = n.build_model(document, libraries=[library])
+    table = model.physical
+    assert table.column("end_b").decode(table.rows(["line-7"])) == ["x8"]
+    assert n.view_digest(model) == n.view_digest(n.build_model(data, libraries=[library]))
+    assert n.build_model(document, libraries=[library]).places == model.places
 
 
 def test_column_values_own_their_inputs_and_first_projection() -> None:
@@ -216,3 +251,54 @@ def test_a_failed_first_read_does_not_publish_a_partial_snapshot(monkeypatch: py
             n.model_document(model)
     assert n.model_document(model) == data
     assert model == n.build_model(data)
+
+
+def test_compact_writer_round_trips_on_the_document_fast_path() -> None:
+    model = n.build_model(_network(1000))
+    written = n.write_model(model, compact=True)
+    parsed = n.read_document(written.encode(), name="model.json")
+    assert parsed._packed  # pyright: ignore[reportPrivateUsage]
+    assert n.build_model(parsed) == model
+    assert n.build_model(n.read_document(n.write_model(model), name="model.yaml")) == model
+    assert n.write_model(n.build_model(parsed), compact=True) == written
+
+
+def test_compact_writer_preserves_numeric_keys_and_wide_values(tmp_path: Path) -> None:
+    model = n.build_model({"vars": {"a": {1: 10**4500, "1": "text", 2.5: 1e-10}}})
+    text = n.write_model(model, compact=True)
+    path = tmp_path / "model.json"
+    path.write_text(text)
+    assert n.build_model(n.read_document(text, name=str(path))) == model
+    assert n.read_model(path) == model
+    assert n.model_document(n.read_model(path)) == n.model_document(model)
+
+
+def test_compact_writer_keeps_exponential_floats_in_the_plain_document() -> None:
+    model = n.build_model({"vars": {"small": 1e-10, "literal": "1e-10"}})
+    text = n.write_model(model, compact=True)
+    assert n.read_document(text, name="compact model").data() == n.model_document(model)
+    assert text == '{"vars":{"small":1.0e-10,"literal":"1e-10"}}'
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_compact_writer_preserves_unicode_in_keys_and_values(packed: bool) -> None:
+    supplementary = [0x10000, 0x10348, 0x1F642, 0x20000, 0xE0100]
+    supplementary.extend((plane << 16) | low for plane in range(1, 17) for low in (0xFFFE, 0xFFFF))
+    points = [point for point in range(0x10000) if not 0xD800 <= point <= 0xDFFF] + supplementary
+    for offset in range(0, len(points), 1024):
+        labels = {f"k{point:x}-{chr(point)}-z": f"a{chr(point)}b" for point in points[offset : offset + 1024]}
+        model = n.build_model({"vars": {"labels": labels, "padding": "x" * (65536 if packed else 0)}})
+        written = n.write_model(model, compact=True).encode()
+        assert (len(written) >= 65536) == packed
+        document = n.read_document(written, name="compact model")
+        assert document._packed == packed  # pyright: ignore[reportPrivateUsage]
+        assert document.data() == n.model_document(model)
+        assert n.build_model(document) == model
+
+
+@pytest.mark.parametrize("as_key", [False, True])
+def test_surrogates_are_outside_the_model_text_domain(as_key: bool) -> None:
+    surrogates = "".join(chr(point) for point in range(0xD800, 0xE000))
+    vars = {surrogates: "text"} if as_key else {"text": surrogates}
+    with pytest.raises(n.Refused, match="surrogate code points"):
+        n.build_model({"vars": vars})

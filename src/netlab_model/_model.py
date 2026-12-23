@@ -89,6 +89,7 @@ from ._records import (
     read_entry,
     refuse,
     require_document_reader,
+    write_compact_model,
     write_value,
 )
 from ._resolution import held
@@ -1127,7 +1128,7 @@ def _build(
         source = f"<records#{index + 1}>"
         library = libraries and index > 0
         if isinstance(document, Document):
-            entry, data, part = document_source(document)
+            entry, data, part = document_source(document, packed=len(documents) == 1)
             entries.append(entry)
             sources.append(_Source(entry.place.source, data, library=library, part=part))
             del entry
@@ -1159,8 +1160,10 @@ def model_document(model: Model) -> dict[str, DocumentValue]:
     return cast(dict[str, DocumentValue], authored_records(snapshot.authored))
 
 
-def write_model(model: Model) -> str:
-    """Write the composed declarations as one YAML document."""
+def write_model(model: Model, *, compact: bool = False) -> str:
+    """Write the composed declarations as YAML, or compact JSON when requested."""
+    if compact:
+        return write_compact_model(cast(DocumentValue, model_document(model)))
     with model._digest_lock:  # pyright: ignore[reportPrivateUsage]
         text = write_value(cast(RecordValue, model_document(model)))
         if model._document_digest is None:  # pyright: ignore[reportPrivateUsage]

@@ -18,6 +18,7 @@ This project follows Keep a Changelog and Semantic Versioning.
   period, and a number that time. `ask` gives the solver `Request.controller`, and each run records the values it
   used and, as `mode`, how the phase was chosen.
   Answers with tunnels are `netlab-answers/5`, with the events `tunnel_down` and `tunnels_installed`.
+- **Compact model documents** — `write_model(model, compact=True)` writes JSON for machine use and preserves numeric map keys and wide integers.
 
 ### Changed
 
@@ -27,6 +28,12 @@ This project follows Keep a Changelog and Semantic Versioning.
   failure further along. This changes the static answer for a head with `local_repair: true` and
   `switchover: false`. A head splits 40 over two LSPs and the first link of one fails: 20 of 40 were delivered,
   now 40 of 40. With `local_repair: false` and `switchover: true` the change goes the other way, from 40 to 20.
+- **Large JSON models** — `read_document` reads a large compact JSON document as fast as `read_model`
+  reads the same file. The model, its places and its refusals are the same.
+
+### Fixed
+
+- **Compact Unicode strings** — the writer escapes characters that YAML would fold or refuse, preserving keys and values through both readers.
 
 ## [0.3.3] - 2026-12-22
 

@@ -12,6 +12,8 @@ from typing import Any, cast
 
 from ._grammar import address_parts, address_text, valid_name
 from ._records import (
+    JSON_YAML_UNSAFE,
+    TYPED_MODEL_PREFIX,
     AddressParts,
     Entry,
     FrozenMap,
@@ -449,9 +451,11 @@ def records(entry: Entry, producer: object) -> RecordValue:
     return result
 
 
-# Track value starts in unescaped, single-line JSON. A string immediately
+# Track value starts in single-line JSON. A string immediately
 # followed by a colon is a key and does not receive its own place.
 _TOKENS = re.compile(r'"[^"]*"(:)?|[\[{]|[-.0-9+eE]+|true|false|null')
+_ESCAPED_TOKENS = re.compile(r'"(?:[^"\\]++|\\.)*"(:)?|[\[{]|[-.0-9+eE]+|true|false|null')
+_SURROGATE = re.compile(r"\\u[dD][89a-fA-F][0-9a-fA-F]{2}")
 
 
 def _object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -471,16 +475,25 @@ def _decimal(token: str) -> float:
 
 
 def json_entry(data: bytes, source: str, issues: list[Refusal]) -> Entry | None:
-    if len(data) < 65536 or not data.startswith(b'{"') or not data.isascii():
-        return None
-    text = data.removesuffix(b"\n").decode("ascii")
-    if any(token in text for token in ("\n", "\r", "\t", "\\", "\x7f", "NaN", "Infinity")) or re.search(
-        r'" +:', text
-    ):
+    if len(data) < 65536 or not data.startswith(b'{"') or data.startswith(TYPED_MODEL_PREFIX):
         return None
     try:
+        text = data.removesuffix(b"\n").decode("utf-8")
+        if any(token in text for token in ("\n", "\r", "\t", "NaN", "Infinity")) or re.search(r'" +:', text):
+            return None
+        escaped = "\\" in text
+        if (not text.isascii() or "\x7f" in text) and JSON_YAML_UNSAFE.search(text):
+            return None
+        if escaped and _SURROGATE.search(text):
+            return None
         values = json.loads(text, object_pairs_hook=_object, parse_float=_decimal)
     except (ValueError, RecursionError):
         return None
-    positions = (m.start() + 1 for m in _TOKENS.finditer(text) if m[1] is None)
+    if escaped:
+        tokens = list(_ESCAPED_TOKENS.finditer(text))
+        if any(token[1] and token.end() - token.start() > 1025 for token in tokens):
+            return None
+    else:
+        tokens = _TOKENS.finditer(text)
+    positions = (m.start() + 1 for m in tokens if m[1] is None)
     return model_entry(values, Place(source), issues, positions)
