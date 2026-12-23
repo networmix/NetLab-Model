@@ -428,9 +428,10 @@ class FixedRelations:
         """Coalesce equal dependency shapes, never their operands or their places.
 
         A root with a single resolved end pair, no holders or other references
-        and two empty target records has the same possible suppliers as every
-        other such root when no rule can write physical fields. Keep the first
-        declaration for the schema walk. It determines the whole group's level.
+        and two target records that state at most attributes has the same possible
+        suppliers as every other such root when no rule can write physical
+        fields. Keep the first declaration for the schema walk. It determines
+        the whole group's level.
         """
         physical = fields(document, "document").get("physical")
         if physical is None:
@@ -452,14 +453,16 @@ class FixedRelations:
             self.simple_courses = False
             return records
 
-        empty = {
-            name
-            for name, record in records.items()
-            if type(record) is Entry and not record.value and "[" not in name
-        }
+        def is_place(record: Entry) -> bool:
+            return type(record) is Entry and (
+                not record.value
+                or (isinstance(record.value, dict) and not record.others and record.value.keys() <= {"attrs"})
+            )
+
+        places = {name for name, record in records.items() if "[" not in name and is_place(record)}
         for record in records.values():
-            if isinstance(record, FlatRows) and not record.keys:
-                empty.update(record.names)
+            if isinstance(record, FlatRows) and set(record.keys) <= {"attrs"}:
+                places.update(record.names)
         shapes: dict[tuple[str, ...], str | None] = {}
 
         def pair_field(keys: tuple[str, ...]) -> str | None:
@@ -483,7 +486,7 @@ class FixedRelations:
 
         remaining: dict[str, Entry] = {}
         for name, record in records.items():
-            if name in empty:
+            if name in places:
                 continue
             body = fields(record, "physical")
             if type(record) in (Entry, FlatRows) and "[" not in name:
@@ -497,7 +500,7 @@ class FixedRelations:
                         not ends.others
                         and isinstance(ends.value, tuple)
                         and all(
-                            isinstance(part.value, str) and part.value.removeprefix("/") in empty
+                            isinstance(part.value, str) and part.value.removeprefix("/") in places
                             for part in ends.value
                         )
                     ):

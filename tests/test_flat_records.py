@@ -13,6 +13,7 @@ import yaml
 from _stored_values import StoredValues
 
 import netlab_model as n
+from netlab_model import _flat  # pyright: ignore[reportPrivateUsage]
 from netlab_model._columns import PackedPaths, ReferenceColumn
 from netlab_model._records import _Writer  # pyright: ignore[reportPrivateUsage]
 
@@ -302,3 +303,72 @@ def test_surrogates_are_outside_the_model_text_domain(as_key: bool) -> None:
     vars = {surrogates: "text"} if as_key else {"text": surrogates}
     with pytest.raises(n.Refused, match="surrogate code points"):
         n.build_model({"vars": vars})
+
+
+def _mapped(count: int, located: int) -> dict[str, Any]:
+    """A road whose first junctions have coordinates, in the order that forms runs."""
+    data = _network(count)
+    physical = data["physical"]
+    numbers = [47.12345, 1, 1.0, 0.0, -0.0, 7, 2**70, -122.5]
+    for i in range(located):
+        physical[f"x{i}"] = {"attrs": {"lat": numbers[i % 8], "lon": numbers[i // 8 % 8], "name": "1"}}
+    for i in range(count):
+        physical[f"line-{i}"]["attrs"]["tier"] = numbers[i % 8]
+    return data
+
+
+def test_places_with_numbers_and_their_lines_stay_in_runs() -> None:
+    data = _mapped(200, 80)
+    entry = _flat.model_entry(data, n.Place("input"), [])
+    assert isinstance(entry.value, dict)
+    records = entry.value["physical"].value
+    assert isinstance(records, dict)
+    # Places with coordinates, empty places, and lines with and without tags.
+    runs = {name: len(row.names) for name, row in records.items() if isinstance(row, _flat.FlatRows)}
+    assert runs == {"x0": 80, "x80": 121, "line-0": 200}
+
+
+def test_numbers_in_runs_read_like_single_records(tmp_path: Path) -> None:
+    data = _mapped(600, 128)
+    path = tmp_path / "input.json"
+    located = _located(path, data)
+    model = n.read_model(path)
+    with patch.object(_flat, "_MIN_ROWS", 10**9):
+        single = n.build_model(data)
+    built = n.build_model(data)
+    assert model.places == located.places
+    assert built.places == single.places
+    for candidate, reference in ((model, located), (built, single)):
+        assert StoredValues().fields(candidate) == StoredValues().fields(reference)
+        # Equality ignores 1 against 1.0, so compare the spelling as well.
+        assert json.dumps(n.model_document(candidate)) == json.dumps(data)
+        assert n.view_digest(candidate) == n.view_digest(reference)
+        assert n.write_model(candidate) == n.write_model(reference)
+    names = [f"line-{i}" for i in range(8)]
+    tiers = [m.physical.column("attrs.tier").decode(m.physical.rows(names)) for m in (built, single)]
+    assert repr(tiers[0]) == repr(tiers[1])
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), None, True, {"deep": 1}, "$east"])
+def test_other_attribute_values_keep_the_single_record_reading(value: object) -> None:
+    data = _mapped(60, 40)
+    data["physical"]["x7"]["attrs"]["lat"] = value
+
+    def outcome() -> object:
+        try:
+            return n.model_document(n.build_model(data))
+        except n.Refused as error:
+            return error.refusals
+
+    found = outcome()
+    with patch.object(_flat, "_MIN_ROWS", 10**9):
+        assert outcome() == found
+
+
+def test_a_rule_reads_the_numbers_of_a_run() -> None:
+    data = _mapped(60, 60)
+    data["rules"] = [
+        {"nodes": {"nodes": "**", "match": {"location.attrs.lat": 47.12345}}, "set": {"attrs.north": True}}
+    ]
+    model = n.build_model(data)
+    assert model.nodes.address(n.select(model, {"nodes": "**", "match": {"attrs.north": True}}).rows) == ["a"]

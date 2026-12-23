@@ -32,7 +32,7 @@ _MIN_ROWS = 32
 _PRIMARY = frozenset({"ends", "length", "attrs"})
 _ROW = ""
 Shape = tuple[str, ...]
-Attribute = str | tuple[str, ...]
+Attribute = str | int | float | tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +111,10 @@ def _text(item: object) -> bool:
     return type(item) is str and item.isascii() and "$" not in item
 
 
+def _number(item: object) -> bool:
+    return type(item) is int or (type(item) is float and isfinite(item))
+
+
 def _plain(record: dict[str, Any], singletons: Set[str]) -> bool:
     if not record:
         return True
@@ -118,7 +122,7 @@ def _plain(record: dict[str, Any], singletons: Set[str]) -> bool:
         return False
     if "length" in record:
         number = record["length"]
-        if not (type(number) is int or (type(number) is float and isfinite(number))) or number < 0:
+        if not _number(number) or number < 0:
             return False
     if "ends" in record:
         ends = record["ends"]
@@ -137,9 +141,16 @@ def _plain(record: dict[str, Any], singletons: Set[str]) -> bool:
             if type(value) is list:
                 if not all(map(_text, cast(list[object], value))):
                     return False
-            elif not _text(value):
+            elif not (_text(value) or _number(value)):
                 return False
     return True
+
+
+def _attribute(value: Any) -> tuple[Attribute, str]:
+    """Return the stored value and what tells it from an equal value of another spelling."""
+    if type(value) is list:
+        return tuple(cast(list[str], value)), ""
+    return value, repr(value) if type(value) is float else type(value).__name__
 
 
 def _rows(
@@ -147,13 +158,14 @@ def _rows(
 ) -> FlatRows:
     items = [records[name] for name in names]
     attrs: list[dict[str, Attribute]] = []
-    pool: dict[tuple[tuple[str, Attribute], ...], dict[str, Attribute]] = {}
+    # 1 equals 1.0 and 0.0 equals -0.0, so the key of a number holds more than its value.
+    pool: dict[tuple[tuple[str, Attribute, str], ...], dict[str, Attribute]] = {}
     if "attrs" in keys:
         for record in items:
-            values = tuple((k, v if isinstance(v, str) else tuple(v)) for k, v in record["attrs"].items())
+            values = tuple((k, *_attribute(v)) for k, v in record["attrs"].items())
             shared = pool.get(values)
             if shared is None:
-                shared = pool[values] = dict(values)
+                shared = pool[values] = {k: v for k, v, _ in values}
             attrs.append(shared)
     columns = None
     if positions is not None:
@@ -168,8 +180,8 @@ def _rows(
                 elif key == "attrs":
                     for v in record[key].values():
                         marks.setdefault("children", []).append(next(positions))
-                        if not isinstance(v, str):
-                            for _ in v:
+                        if isinstance(v, list):
+                            for _ in cast(list[object], v):
                                 next(positions)
         columns = {key: tuple(value) for key, value in marks.items()}
         site = replace(site, line=1, column=columns[_ROW][0])
@@ -272,8 +284,9 @@ def _physical(
         for name, row in records.items()
         if type(row) is dict and "count" not in row and "params" not in row
     }
-    empty = {name for name in singletons if not records[name]}
     eligible = {name for name, row in records.items() if name in singletons and _plain(row, singletons)}
+    # A place with no ends of its own supplies the same address with or without attributes.
+    places = {name for name in eligible if records[name].keys() <= {"attrs"}}
     result: dict[str, Entry] = {}
     run: list[str] = []
     shape: Shape = ()
@@ -289,7 +302,7 @@ def _physical(
         run.clear()
 
     for name, row in records.items():
-        if name in eligible and all(target in empty for target in row.get("ends", ())):
+        if name in eligible and all(target in places for target in row.get("ends", ())):
             keys = tuple(row)
             if keys != shape:
                 flush()
