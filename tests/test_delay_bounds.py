@@ -328,9 +328,8 @@ def test_refused_or_missing_case_has_no_verdict_only_when_judged(tmp_path: Path)
     # The usual exact planner prunes zero-probability outcomes. Keep this cut
     # on the request axis with zero weight to exercise the attachment rule itself.
     (planned,) = request.studies
-    request = replace(
-        request, studies=(replace(planned, cases=replace(planned.cases, chances=(F(1), F(0)))),)
-    )
+    cases = replace(planned.cases, chances=(F(1), F(0)), cause_weights=((((), F(1)),), ()))
+    request = replace(request, studies=(replace(planned, cases=cases),))
     for entry in ((refused,), None, (0,)):
         answer = n.attach(model, request, snapshot(request, amounts, amounts, ((100,), entry)))
         assert answer.verdict == "held" and answer.violating == ()

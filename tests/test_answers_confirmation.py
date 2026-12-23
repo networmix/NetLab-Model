@@ -61,8 +61,8 @@ def test_static_breaks_match_eligible_loss() -> None:
     _, request, supplied = static()
     valid = project(request, supplied)
     bad = deepcopy(valid)
-    case(bad, 1)["chance"] = 0
-    case(bad, 2)["chance"] = "1/2"
+    case(bad, 1).update(chance=0, cause_weights=[])
+    case(bad, 2).update(chance="1/2", cause_weights=[{"causes": [0], "weight": "1/2"}])
     with pytest.raises(ValueError, match="eligible case"):
         n.build_answers(bad)
     bad = deepcopy(valid)

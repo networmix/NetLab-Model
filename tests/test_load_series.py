@@ -236,7 +236,7 @@ def test_a_static_result_carries_no_size_limit() -> None:
 def test_a_static_answer_with_a_size_limit_is_not_projected() -> None:
     model, request, result = static()
     answer = n.attach(model, request, result)
-    assert n.project_answers(model, [answer], versions=VERSIONS)["schema"] == "netlab-answers/2"
+    assert n.project_answers(model, [answer], versions=VERSIONS)["schema"] == "netlab-answers/6"
     limit = n.LoadSizeLimit("rows", 6, "row", {"question": request.question})
     with pytest.raises(ValueError, match="only a time answer carries a load size limit"):
         n.project_answers(model, [replace(answer, load_size_limit=limit)], versions=VERSIONS)
