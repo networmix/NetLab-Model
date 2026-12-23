@@ -24,6 +24,14 @@ Examples that import `ngraph` or run its command line require [NetGraph](../READ
 Rules can set facts on the element types listed in [part 7](#7-rules). A field marked **held** is said of what a record holds: a held record takes it from its nearest
 holder unless it states its own.
 
+Recipe runners can group builds with `with build_session():`. Within a session,
+`write_model(model, compact=True)` reuses section text when the ordered values, their
+types and the document encoding agree. By default Model checks every 32nd build across sessions in a worker.
+Set `NETLAB_CHECK_EVERY_BUILD=1` to check every build, as in this project’s CI.
+It repeats model assembly from the same inputs without rerunning the step. A discrepancy in tables,
+places, written output, fingerprints or refusals raises `BuildMismatch`, stops the run and
+identifies the failing stage.
+
 ## Unwritten fields
 
 The *Unwritten* column of a field table says what an omitted field means. The reader refuses a missing required

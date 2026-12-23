@@ -954,6 +954,52 @@ def test_indexed_step_across_all_input_routes(
             assert error.value.refusals[0].places[0].source == str(path)
 
 
+@pytest.mark.parametrize("value", [{}, [], [{}]])
+def test_blueprint_reference_requires_a_name(value: object) -> None:
+    with pytest.raises(Refused, match="must name a blueprint") as error:
+        build_model({"blueprints": {"a": {"blueprint": value}}})
+    assert error.value.refusals[0].rule == "type"
+    assert _places(error.value) == (Place("<records#1>", key_path=("blueprints", "a", "blueprint")),)
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "blueprints: {a: {nodes: {child: {blueprint: VALUE}}}}",
+        "blueprints: {a: {links: {child: {blueprint: VALUE}}}}",
+        "network: {nodes: {child: {blueprint: VALUE}}}",
+    ],
+)
+@pytest.mark.parametrize("value", ["{x: y}", "[]", "[{}]"])
+def test_nested_blueprint_reference_reports_the_value(tmp_path: Path, template: str, value: str) -> None:
+    text = template.replace("VALUE", value)
+    with pytest.raises(Refused, match="must name a blueprint") as error:
+        load_text(tmp_path, text)
+    assert error.value.refusals[0].rule == "type"
+    assert _places(error.value) == (Place(str(tmp_path / "model.yaml"), 1, text.index(value) + 1),)
+
+
+@pytest.mark.parametrize("value", [5, [], {}, [{}]])
+def test_invalid_blueprint_does_not_hide_unresolved_references(value: object) -> None:
+    definitions = {
+        "a": {"nodes": {"c": {"blueprint": value}, "d": {"blueprint": "missing"}}},
+        "b": {"blueprint": "other"},
+    }
+    with pytest.raises(Refused) as error:
+        build_model({"blueprints": definitions})
+    assert [(r.rule, r.places[0].key_path) for r in error.value.refusals] == [
+        ("name-does-not-resolve", ("blueprints", "a", "nodes", "d", "blueprint")),
+        ("name-does-not-resolve", ("blueprints", "b", "blueprint")),
+        ("type", ("blueprints", "a", "nodes", "c", "blueprint")),
+    ]
+
+
+def test_invalid_blueprint_spelling_keeps_both_diagnostics() -> None:
+    with pytest.raises(Refused) as error:
+        build_model({"blueprints": {"a": {"blueprint": "bad name"}}})
+    assert [r.rule for r in error.value.refusals] == ["name-does-not-resolve", "type"]
+
+
 def test_unused_blueprint_requires_resolved_definition_name(tmp_path: Path) -> None:
     text = "blueprints:\n  lib: {nodes: {x: {blueprint: nosuch}}}\n"
     with pytest.raises(Refused, match="unknown blueprint 'nosuch'") as error:
