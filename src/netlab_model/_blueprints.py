@@ -16,6 +16,7 @@ from ._grammar import (
     KINDS,
     address_text,
     blueprint_field_path,
+    checked_blueprint_name,
     is_reference,
     member_key,
     normalize_blueprint,
@@ -238,7 +239,7 @@ def blueprint_index(documents: Sequence[Entry]) -> BlueprintIndex:
 
 def _blueprint_references(body: Mapping[str, Entry]) -> Iterator[tuple[str, Place]]:
     if reference := blueprint_reference(body):
-        yield cast(str, reference.value), reference.place
+        yield checked_blueprint_name(reference, "blueprint reference"), reference.place
     for kind in HOLDS["blueprints"]:
         element = body.get(kind)
         if element is not None and not is_reference(element, kind):

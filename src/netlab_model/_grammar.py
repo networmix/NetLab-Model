@@ -1590,6 +1590,12 @@ def common_position(positions: list[tuple[str, Cells]], value: Entry) -> tuple[s
     return None if common.get("con") == "Authored" else ("", common)
 
 
+def checked_blueprint_name(value: Entry, label: str) -> str:
+    if not isinstance(value.value, str) or not valid_name(value.value):
+        raise refuse("type", f"{label} must name a blueprint", value.place)
+    return value.value
+
+
 def _typed_value(
     kind: str,
     key: str,
@@ -1639,8 +1645,7 @@ def _typed_value(
         raise refuse("type", f"{label} {key}: invalid value shape {_shape(spec, value)}", value.place)
     if constructor in {"Ref", "Sel"}:
         if spec.get("target") == "blueprints":
-            if not isinstance(value.value, str) or not valid_name(value.value):
-                raise refuse("type", f"{label} must name a blueprint", value.place)
+            checked_blueprint_name(value, label)
             return value
         target = spec.get("target")
         targets = names(cast(object, target)) if isinstance(target, list) else (cast(str, target),)
