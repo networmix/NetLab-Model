@@ -119,3 +119,16 @@ def test_table_installed_before_outage_keeps_the_working_direction() -> None:
     doc["failures"] = {"cut": {"links": "ab", "from": "B", "effect": "down"}}
     (study,) = n.ask(n.build_model(doc), "q").studies
     assert study.cases.edges == ((), ((0, 1),))
+
+
+@pytest.mark.parametrize("routing", ["open_r", "shortest_paths"])
+@pytest.mark.parametrize("capacity", [{"A": 0, "B": 100}, {"A": 100, "B": 0}, {"A": 10, "B": 100}])
+def test_static_adjacency_needs_capacity_in_both_directions(routing: str, capacity: dict[str, int]) -> None:
+    doc = network()
+    doc["network"]["links"]["ab"]["capacity"] = capacity
+    doc["domains"]["d"]["forwarding"]["routing"] = routing
+    request = n.ask(n.build_model(doc), "q")
+    excluded = (0,) if routing == "open_r" and not all(capacity.values()) else ()
+    assert all(state.exclude.links == excluded for state in request.states)
+    assert request.network.capacity.from_a.value_at(0) == capacity["A"]
+    assert request.network.capacity.from_b.value_at(0) == capacity["B"]

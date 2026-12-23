@@ -1570,7 +1570,18 @@ def _settled_open_r(
         a if a is b else numbers([max(x, y) for x, y in zip(a.values(), b.values(), strict=True)], a.place)
     )
 
+    # A missing direction prevents adjacency even before any fault.
+    # Keep both capacity columns intact for physical load reporting.
+    unavailable = {
+        int(wire)
+        for i, wire in enumerate(network.link_rows)
+        if network.capacity.from_a.value_at(i) == 0 or network.capacity.from_b.value_at(i) == 0
+    }
+
     def settled(state: PlanState) -> PlanState:
+        if unavailable:
+            links = tuple(sorted(unavailable.union(state.exclude.links)))
+            state = replace(state, exclude=replace(state.exclude, links=links))
         if not state.metric:
             return state
         # A drain only increases a cost. Its final directional values and
