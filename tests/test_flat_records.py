@@ -278,3 +278,27 @@ def test_compact_writer_keeps_exponential_floats_in_the_plain_document() -> None
     text = n.write_model(model, compact=True)
     assert n.read_document(text, name="compact model").data() == n.model_document(model)
     assert text == '{"vars":{"small":1.0e-10,"literal":"1e-10"}}'
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_compact_writer_preserves_unicode_in_keys_and_values(packed: bool) -> None:
+    supplementary = [0x10000, 0x10348, 0x1F642, 0x20000, 0xE0100]
+    supplementary.extend((plane << 16) | low for plane in range(1, 17) for low in (0xFFFE, 0xFFFF))
+    points = [point for point in range(0x10000) if not 0xD800 <= point <= 0xDFFF] + supplementary
+    for offset in range(0, len(points), 1024):
+        labels = {f"k{point:x}-{chr(point)}-z": f"a{chr(point)}b" for point in points[offset : offset + 1024]}
+        model = n.build_model({"vars": {"labels": labels, "padding": "x" * (65536 if packed else 0)}})
+        written = n.write_model(model, compact=True).encode()
+        assert (len(written) >= 65536) == packed
+        document = n.read_document(written, name="compact model")
+        assert document._packed == packed  # pyright: ignore[reportPrivateUsage]
+        assert document.data() == n.model_document(model)
+        assert n.build_model(document) == model
+
+
+@pytest.mark.parametrize("as_key", [False, True])
+def test_surrogates_are_outside_the_model_text_domain(as_key: bool) -> None:
+    surrogates = "".join(chr(point) for point in range(0xD800, 0xE000))
+    vars = {surrogates: "text"} if as_key else {"text": surrogates}
+    with pytest.raises(n.Refused, match="surrogate code points"):
+        n.build_model({"vars": vars})
