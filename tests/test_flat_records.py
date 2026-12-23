@@ -238,3 +238,13 @@ def test_a_failed_first_read_does_not_publish_a_partial_snapshot(monkeypatch: py
             n.model_document(model)
     assert n.model_document(model) == data
     assert model == n.build_model(data)
+
+
+def test_compact_writer_round_trips_on_the_document_fast_path() -> None:
+    model = n.build_model(_network(1000))
+    written = n.write_model(model, compact=True)
+    parsed = n.read_document(written.encode(), name="model.json")
+    assert parsed._packed  # pyright: ignore[reportPrivateUsage]
+    assert n.build_model(parsed) == model
+    assert n.build_model(n.read_document(n.write_model(model), name="model.yaml")) == model
+    assert n.write_model(n.build_model(parsed), compact=True) == written

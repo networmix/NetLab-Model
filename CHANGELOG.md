@@ -4,6 +4,10 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Compact model documents** — `write_model(model, compact=True)` writes JSON for machine use.
+
 ### Changed
 
 - **Large JSON models** — `read_document` reads a large compact JSON document as fast as `read_model`

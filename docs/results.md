@@ -14,7 +14,7 @@ language reference](language.md) says how to write the model each example reads.
 | `model_document(model)` | a model | the composed declarations as new plain maps, lists and scalars, in the order and with the values `write_model` writes |
 | `model.with_vars(changes)` | a map from existing [named values](language.md#2-records-families-and-blueprints) to their replacements | a `Model` with the replacements checked at their uses; the original is unchanged |
 | `model.with_seed(question, seed)` | a drawn question's address and a whole number of 0 or more | a `Model` whose question draws with that seed, written where the question's seed is written; the original is unchanged |
-| `write_model(model)` | a model | one YAML text, its libraries' definitions included, which read alone is `==` to the model |
+| `write_model(model, compact=False)` | a model | one YAML document, or compact JSON with `compact=True`. Both include library definitions and read back as the same model |
 | `save_model(model, path)`, `load_model(path)` | a model and a path; a path | nothing; the `Model`, with no source file read. A stored form of another version or a damaged one is refused (`stored-form`): rebuild the model from its source and save it again |
 | `select(model, selection)` | a selection with its section key | `Rows`: `kind`, `rows` (in the order of addresses) |
 | `failure_pool(model, selection)` | a [failure-set selection](language.md#10-failures-and-maintenance), without pick fields | `Rows` for the pool in address order, without changing the model |
