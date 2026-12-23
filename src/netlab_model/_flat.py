@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from ._grammar import address_parts, address_text, valid_name
 from ._records import (
+    TYPED_MODEL_PREFIX,
     AddressParts,
     Entry,
     FrozenMap,
@@ -471,7 +472,12 @@ def _decimal(token: str) -> float:
 
 
 def json_entry(data: bytes, source: str, issues: list[Refusal]) -> Entry | None:
-    if len(data) < 65536 or not data.startswith(b'{"') or not data.isascii():
+    if (
+        len(data) < 65536
+        or not data.startswith(b'{"')
+        or data.startswith(TYPED_MODEL_PREFIX)
+        or not data.isascii()
+    ):
         return None
     text = data.removesuffix(b"\n").decode("ascii")
     if any(token in text for token in ("\n", "\r", "\t", "\\", "\x7f", "NaN", "Infinity")) or re.search(

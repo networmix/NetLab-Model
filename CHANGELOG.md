@@ -6,7 +6,7 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Added
 
-- **Compact model documents** — `write_model(model, compact=True)` writes JSON for machine use.
+- **Compact model documents** — `write_model(model, compact=True)` writes JSON for machine use and preserves numeric map keys and wide integers.
 
 ### Changed
 

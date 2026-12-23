@@ -123,6 +123,8 @@ its refusals point at the file's lines.
   paths start at the part.
 - `build_model(document)` builds the model the document holds: built from a file's bytes under its path, it is what
   `read_model(path)` builds. The model keeps the bytes the document parsed as its source. Libraries stay mappings; a `Document` among them is a `TypeError`.
+- Compact models use ordinary JSON objects when their declarations fit. A tagged JSON document preserves numeric map
+  keys, wide integers and long keys when required. Read either form through `read_document` or `read_model`.
 - A `Document` keeps its data and places when pickled. A pickled part and a model archive built from it include the
   entire original input, including comments and sibling sections.
 

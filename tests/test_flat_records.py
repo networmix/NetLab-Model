@@ -261,3 +261,20 @@ def test_compact_writer_round_trips_on_the_document_fast_path() -> None:
     assert n.build_model(parsed) == model
     assert n.build_model(n.read_document(n.write_model(model), name="model.yaml")) == model
     assert n.write_model(n.build_model(parsed), compact=True) == written
+
+
+def test_compact_writer_preserves_numeric_keys_and_wide_values(tmp_path: Path) -> None:
+    model = n.build_model({"vars": {"a": {1: 10**4500, "1": "text", 2.5: 1e-10}}})
+    text = n.write_model(model, compact=True)
+    path = tmp_path / "model.json"
+    path.write_text(text)
+    assert n.build_model(n.read_document(text, name=str(path))) == model
+    assert n.read_model(path) == model
+    assert n.model_document(n.read_model(path)) == n.model_document(model)
+
+
+def test_compact_writer_keeps_exponential_floats_in_the_plain_document() -> None:
+    model = n.build_model({"vars": {"small": 1e-10, "literal": "1e-10"}})
+    text = n.write_model(model, compact=True)
+    assert n.read_document(text, name="compact model").data() == n.model_document(model)
+    assert text == '{"vars":{"small":1.0e-10,"literal":"1e-10"}}'

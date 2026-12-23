@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import marshal
 import operator
 from collections.abc import Iterable, Mapping, Sequence
@@ -90,6 +89,7 @@ from ._records import (
     read_entry,
     refuse,
     require_document_reader,
+    write_compact_model,
     write_value,
 )
 from ._resolution import held
@@ -1163,7 +1163,7 @@ def model_document(model: Model) -> dict[str, DocumentValue]:
 def write_model(model: Model, *, compact: bool = False) -> str:
     """Write the composed declarations as YAML, or compact JSON when requested."""
     if compact:
-        return json.dumps(model_document(model), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return write_compact_model(cast(DocumentValue, model_document(model)))
     with model._digest_lock:  # pyright: ignore[reportPrivateUsage]
         text = write_value(cast(RecordValue, model_document(model)))
         if model._document_digest is None:  # pyright: ignore[reportPrivateUsage]

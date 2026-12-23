@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
@@ -53,6 +54,87 @@ Scalar: TypeAlias = str | int | float | bool
 RecordValue: TypeAlias = Scalar | Fraction | Mapping[str, "RecordValue"] | Sequence["RecordValue"]
 # A value read from YAML: a map key is text or a number, as it was written.
 DocumentValue: TypeAlias = Scalar | Mapping[str | int | float, "DocumentValue"] | Sequence["DocumentValue"]
+
+_TYPED_MODEL = "netlab-model/compact-1"
+TYPED_MODEL_PREFIX = b'{"netlab-model/compact-1":'
+_JSON_EXPONENT = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![.0-9])(-?\d+)(e[+-]\d+)')
+
+
+def _needs_typed_json(value: DocumentValue) -> bool:
+    if isinstance(value, Mapping):
+        return any(
+            not isinstance(key, str) or (len(key) > 170 and len(json.dumps(key, ensure_ascii=False)) > 1024)
+            for key in value
+        ) or any(_needs_typed_json(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_needs_typed_json(item) for item in value)
+    return type(value) is int and value.bit_length() >= 1900
+
+
+def _typed_json(value: DocumentValue) -> object:
+    if isinstance(value, Mapping):
+        return {"map": [[_typed_json(key), _typed_json(item)] for key, item in value.items()]}
+    if isinstance(value, list):
+        return [_typed_json(item) for item in value]
+    if type(value) is int and value.bit_length() >= 1900:
+        return {"int": decimal_text(value)}
+    return value
+
+
+def write_compact_model(value: DocumentValue) -> str:
+    if _needs_typed_json(value):
+        return json.dumps(
+            {_TYPED_MODEL: _typed_json(value)}, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        )
+    text = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    if "e-" in text or "e+" in text:
+        # A plain exponent needs a decimal point to denote a number in YAML too.
+        text = _JSON_EXPONENT.sub(
+            lambda match: match[0] if match[1] is None else f"{match[1]}.0{match[2]}", text
+        )
+    return text
+
+
+def _json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate key in compact model JSON")
+    return result
+
+
+def _typed_value(value: object, depth: int) -> DocumentValue:
+    if depth > _NESTING_LIMIT:
+        raise ValueError("compact model is nested too deeply")
+    if isinstance(value, dict):
+        node = cast(dict[str, object], value)
+        if (
+            node.keys() == {"int"}
+            and isinstance(text := node["int"], str)
+            and re.fullmatch(r"-?\d+", text, re.ASCII)
+        ):
+            return decimal_integer(text)
+        if node.keys() != {"map"} or not isinstance(entries := node["map"], list):
+            raise ValueError("invalid map in compact model JSON")
+        result: dict[str | int | float, DocumentValue] = {}
+        for pair in cast(list[object], entries):
+            if not isinstance(pair, list) or len(cast(list[object], pair)) != 2:
+                raise ValueError("invalid map entry in compact model JSON")
+            key, child = cast(list[object], pair)
+            key = _typed_value(key, depth + 1)
+            if not isinstance(key, (str, int, float)) or isinstance(key, bool) or key in result:
+                raise ValueError("invalid or duplicate map key in compact model JSON")
+            result[key] = _typed_value(child, depth + 1)
+        return result
+    if isinstance(value, list):
+        return [_typed_value(item, depth + 1) for item in cast(list[object], value)]
+    if (
+        type(value) is str
+        or type(value) is bool
+        or type(value) is int
+        or (type(value) is float and isfinite(value))
+    ):
+        return value
+    raise ValueError("invalid scalar in compact model JSON")
 
 
 @dataclass(frozen=True, slots=True)
@@ -829,6 +911,19 @@ def parse_document(
     nullable: Callable[[Place], bool] | None = None,
 ) -> Entry:
     require_document_reader(source)
+    if nullable is None and raw.startswith(TYPED_MODEL_PREFIX):
+        place = Place(source, 1, 1)
+        try:
+            envelope: object = json.loads(raw, object_pairs_hook=_json_object, parse_int=decimal_integer)
+            members = cast(dict[str, object], envelope)
+            if members.keys() != {_TYPED_MODEL}:
+                raise ValueError("invalid compact model JSON envelope")
+            value = _typed_value(members[_TYPED_MODEL], 0)
+            if not isinstance(value, Mapping):
+                raise ValueError("compact model JSON must hold a map")
+        except (ValueError, RecursionError) as error:
+            raise refuse("invalid-json", str(error), place) from None
+        return producer_entry(value, place, refusals)
     try:
         data = raw.decode("utf-8")
     except UnicodeDecodeError as error:
