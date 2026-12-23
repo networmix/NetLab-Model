@@ -28,15 +28,16 @@ class UnpairedLinkEnds:
 
     def __str__(self) -> str:
         variables = ", ".join(f"${name}" for name in self.variables)
-        instances = "instance" if self.instances == 1 else "instances"
         ends: list[str] = []
         for end in self.ends:
             examples = ", ".join(end.examples)
             remaining = end.unmatched - len(end.examples)
             if remaining:
-                examples += f", and {remaining} more"
-            ends.append(f"end {end.end} has {end.unmatched} of {end.total} nodes without a pair ({examples})")
-        return (
-            f"{self.place}: link {self.record!r}, shared variables {variables}, "
-            f"{self.instances} affected {instances}: " + ". ".join(ends)
-        )
+                examples += f" and {remaining} more"
+            verb = "has" if end.unmatched == 1 else "have"
+            ends.append(
+                f"{end.unmatched} of {end.total} nodes at end {end.end} of link {self.record!r} "
+                f"{verb} no match for {variables}: {examples}"
+            )
+        instances = f" ({self.instances} affected instances)" if self.instances > 1 else ""
+        return f"{self.place}: " + "; ".join(ends) + instances

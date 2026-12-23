@@ -42,7 +42,10 @@ def test_partial_number_match_reports_the_written_end(tmp_path: Path) -> None:
     assert warning.place.line == 6
     assert warning.place.key_path == ("network", "links", "trunk", "ends", Index(0))
     assert warning.ends == (UnpairedEnd(1, 12, 16, tuple(f"fabric[{i}]" for i in range(5, 9))),)
-    assert "and 8 more" in str(warning)
+    assert str(warning) == (
+        f"{warning.place}: 12 of 16 nodes at end 1 of link 'trunk' have no match for $p: "
+        "fabric[5], fabric[6], fabric[7], fabric[8] and 8 more"
+    )
     assert len(model.links) == 8 + 12 * 8
 
     archive = tmp_path / "model.nlm"
@@ -133,6 +136,7 @@ network:
     uplink = warnings["uplink"]
     assert uplink.place.key_path == ("blueprints", "Site", "links", "uplink", "ends", Index(0))
     assert uplink.instances == 30
+    assert str(uplink).endswith(" (30 affected instances)")
     assert uplink.ends == (UnpairedEnd(1, 30, 90, tuple(f"site[{i}]/a[3]" for i in range(1, 5))),)
     within = warnings["within"]
     assert within.variables == ("i",)
@@ -184,3 +188,7 @@ def test_overlapping_ends_need_a_different_node_as_a_partner() -> None:
     )
     (warning,) = model.warnings
     assert warning.ends == (UnpairedEnd(1, 1, 2, ("a[2]",)), UnpairedEnd(2, 2, 3, ("a[1]", "a[2]")))
+    assert str(warning) == (
+        f"{warning.place}: 1 of 2 nodes at end 1 of link 'w' has no match for $i: a[2]; "
+        "2 of 3 nodes at end 2 of link 'w' have no match for $i: a[1], a[2]"
+    )
