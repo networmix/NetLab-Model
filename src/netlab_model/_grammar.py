@@ -1473,11 +1473,14 @@ def _shape(spec: Cells, value: Entry) -> str:
     if isinstance(raw, (int, float, Fraction)):
         return "number"
     for alternative in cast(list[Cells], spec["alternatives"]):
-        choice = expand(mapping(alternative["type"]))
         shape = alternative["shape"]
-        if shape == "map_spec" and _record_shape(choice, raw):
-            return "map_spec"
+        if shape == "map_values" and raw.keys() & {"values", "every", "period", "start"}:
+            return "map_values"
+        if shape == "map_spec":
+            if _record_shape(expand(mapping(alternative["type"])), raw):
+                return "map_spec"
         if shape == "map_by_end":
+            choice = expand(mapping(alternative["type"]))
             item = expand(mapping(choice["value"]))
             if all(
                 value.agreement == "required"
@@ -1501,7 +1504,10 @@ def by_end_position(kind: str, key: str, value: Entry) -> bool:
 def value_position(spec: Cells, value: Entry) -> Cells:
     if spec.get("con") != "OneOf":
         return spec
-    shape = _shape(spec, value)
+    return _alternative_position(spec, _shape(spec, value))
+
+
+def _alternative_position(spec: Cells, shape: str) -> Cells:
     for alternative in cast(list[Cells], spec["alternatives"]):
         if alternative["shape"] == shape:
             return expand(mapping(alternative["type"]))
@@ -1624,12 +1630,13 @@ def _typed_value(
     if spec.get("use") == "Condition":
         return _condition(value)
     if constructor == "OneOf":
-        if position := value_position(spec, value):
+        shape = _shape(spec, value)
+        if position := _alternative_position(spec, shape):
             typed = _typed_value(kind, key, value, label, position, in_blueprint=in_blueprint)
-            return replace(typed, alternative=_shape(spec, value))
+            return replace(typed, alternative=shape)
         if isinstance(value.value, str) and _variable_name(value.value):
             return value
-        raise refuse("type", f"{label} {key}: invalid value shape {_shape(spec, value)}", value.place)
+        raise refuse("type", f"{label} {key}: invalid value shape {shape}", value.place)
     if constructor in {"Ref", "Sel"}:
         if spec.get("target") == "blueprints":
             if not isinstance(value.value, str) or not valid_name(value.value):
@@ -1843,6 +1850,20 @@ def _typed_value(
                     if required_position.get("con") == "Seq":
                         message += f". Write {child}: [] for an empty list"
                     raise refuse("presence", message, value.place)
+        if spec.get("use") in {"ScaleSeries", "SigmaSeries"}:
+            series, every, period = (children.get(part) for part in ("values", "every", "period"))
+            if series is not None and series.value == ():
+                raise refuse("range", f"{label} {key} requires at least one value", series.place)
+            if (
+                series is not None
+                and isinstance(series.value, tuple)
+                and every is not None
+                and isinstance(every.value, (int, float, Fraction))
+                and period is not None
+                and isinstance(period.value, (int, float, Fraction))
+                and len(series.value) * model_number(every.value) != model_number(period.value)
+            ):
+                raise refuse("range", f"{label} {key}: period must equal len(values) × every", period.place)
         if (role := spec.get("role")) is not None and isinstance(record_kind := spec.get("kind"), str):
             role_spec = record_role(record_kind, children, False, name=cast(str, role))
             if record_role(record_kind, children, False)["role"] != role:
@@ -1931,6 +1952,8 @@ def _check_scalar(spec: Cells, kind: str, key: str, value: Entry, label: str) ->
                 if scalar == "integer"
                 else f"a number above {low} and at most {high}"
                 if exclusive and "max" in bounds
+                else f"a number from {low} to {high}"
+                if "min" in bounds and "max" in bounds
                 else "a finite positive number"
                 if exclusive and low == 0
                 else "a nonnegative number"

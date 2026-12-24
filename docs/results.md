@@ -810,6 +810,27 @@ with a `ValueError` that names the question, the study and the first case that d
 | `MinCut`, `DirectedEdge`, `PoolIngress` | A cut lists its edges in order. A physical edge carries the model link row `link` and sender row `from_`; a pool ingress carries the pool's model-node rows and the model-node row it reaches. |
 | `TunnelPlan`, `TunnelFlow`, `TunnelSource` | `plan` gives the mesh plan; `by_tunnel` and `by_source` give tuples of tunnels and source accounts for each row. Traffic amounts are in q units. A `TunnelHead` identifies either a model node row or the node rows of a pool. `drops_by_edge` gives (edge, dropped units) pairs. |
 
+### Demand timelines
+
+A time solver reads `request.run_amounts(study, run)` for the opening offers, and creates a
+`DemandTimeline` with `request.demand_timeline(study, run)` to read later changes.
+`timeline.next_change(after)` finds the next boundary strictly after a moment within the run. It returns
+`None` if there is no later boundary before the horizon. At that boundary, `timeline.changed_at(at)`
+lists the addresses whose scale inputs step and
+`timeline.amounts(at)` gives the full exact offer in request demand order. The matrices are before
+exclusions and rounding. Each reader keeps its own trajectory state and can read times out of order.
+Pass `mean=True` to read the mean series and their boundaries. With changing demand, recorded
+`demand_factors` describe the opening draw, and `request.offer_range()` gives the range across opening offers.
+For each scheduled boundary within coverage after zero, record one `demand_change` event per address
+returned by `changed_at`, with `element: {demand: address}`.
+
+For gate projections, `request.next_gate_change(questions, after)` reads the boundaries of the named
+checks, including their own draws if they state `iterations`. It returns `None` at or beyond the horizon.
+Use `ask(model, question, base=case, at=moment)` to evaluate a check there. At a closing boundary, pass
+`before=True` to read the offers in effect immediately before it. This lets a projection check its final
+state at the horizon with a finite series covering the run.
+
+
 ## Time answers
 
 `read_results` and `build_results` read a simulator's `time_runs` list. They do not reconstruct the simulation.

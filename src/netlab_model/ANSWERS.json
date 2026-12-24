@@ -2086,6 +2086,22 @@
           "properties": {
             "instant": {"$ref": "#/$defs/Rational"},
             "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"demand": {"$ref": "#/$defs/Address"}},
+              "required": ["demand"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["demand_change"]}
+          },
+          "required": ["instant", "position", "element", "kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
             "element": {"$ref": "#/$defs/EventElement"},
             "kind": {"enum": ["outage_start", "outage_end"]},
             "cause": {"$ref": "#/$defs/OutageCause"},
