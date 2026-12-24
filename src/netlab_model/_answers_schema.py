@@ -1251,16 +1251,21 @@ def _placed_case(case: Object, resolved: Mapping[str, Fraction] | None, q: Fract
 
 
 def _placed_loads(case: Object, q: Fraction, path: PathKey) -> None:
-    """Compare the traffic on each direction, as rows, scopes and the whole case give it."""
+    """Compare the traffic on each direction, as rows, scopes and the whole case give it.
+
+    The best placement of a scale search has rows, and the loads of its scopes if the run kept them.
+    """
     whole = _loaded(case["edge_flows"]) if "edge_flows" in case else None
     flows = [row.get("edge_flows", {"unavailable": ""}) for row in case["rows"]]
-    if whole is not None and not any(isinstance(flow.get("unavailable"), str) for flow in flows):
-        if whole != _add_loads(_loaded(flow["links"]) for flow in flows):
+    if not any(isinstance(flow.get("unavailable"), str) for flow in flows):
+        rows = _add_loads(_loaded(flow["links"]) for flow in flows)
+        if whole is not None and whole != rows:
             raise _Invalid((*path, "edge_flows"), "the flows of the rows must add up to those of the case")
-    if all("loads" in scope for scope in case["scopes"]):
+        whole = rows
+    if "scopes" in case and all("loads" in scope for scope in case["scopes"]):
         loads = _add_loads(_loaded(scope["loads"], q) for scope in case["scopes"])
         if whole is not None and whole != loads:
-            raise _Invalid((*path, "scopes"), "the loads of the scopes must add up to the flows of the case")
+            raise _Invalid((*path, "scopes"), "the loads of the scopes must add up to the flows of the rows")
         whole = loads
     # Without a reading of the loads nothing here can contradict the fullest direction.
     if whole is None or "fullest" not in case:
@@ -1926,6 +1931,9 @@ def _search(case: Object, q: Fraction, at: PathKey) -> None:
     if "rows" in case:
         _placed_rows(case["rows"], down, (*at, "rows"))
         _placed_totals(case["rows"], case["totals"], (*at, "totals"))
+        _placed_loads(case, q, at)
+    elif "scopes" in case:
+        raise _Invalid((*at, "scopes"), "a case without a scale has no placement and no loads")
     seen: set[int] = set()
     for j, row in enumerate(case.get("probe_rows", ())):
         i: int = row["index"]
@@ -1952,7 +1960,7 @@ def _selected_loads(case: Object, kind: str, path: PathKey) -> None:
     names = [(row["scope"]["kind"], row["scope"]["address"]) for row in readings]
     if len(set(names)) != len(names):
         raise _Invalid(path, "selected load scopes must be distinct")
-    if kind == "placement":
+    if "scopes" in case:
         scopes = [(row["scope"]["kind"], row["scope"]["address"]) for row in case["scopes"]]
         if names != scopes or any("loads" in row for row in case["scopes"]):
             raise _Invalid(path, "selected loads must correspond to the placement's scopes")

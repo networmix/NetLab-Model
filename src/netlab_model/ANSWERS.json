@@ -914,16 +914,17 @@
       "required": ["kind", "sources", "destinations", "pool", "result"],
       "additionalProperties": false
     },
+    "ScopeLoads": {
+      "type": "object",
+      "properties": {"scope": {"$ref": "#/$defs/Scope"}, "loads": {"$ref": "#/$defs/Loads"}},
+      "required": ["scope", "loads"],
+      "additionalProperties": false
+    },
     "SelectedLoads": {
       "anyOf": [
         {
           "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {"scope": {"$ref": "#/$defs/Scope"}, "loads": {"$ref": "#/$defs/Loads"}},
-            "required": ["scope", "loads"],
-            "additionalProperties": false
-          }
+          "items": {"$ref": "#/$defs/ScopeLoads"}
         },
         {
           "type": "object",
@@ -1119,6 +1120,7 @@
         "history": {"type": "array", "items": {"$ref": "#/$defs/ScaleProbe"}},
         "rows": {"type": "array", "items": {"$ref": "#/$defs/PlacementRow"}},
         "totals": {"$ref": "#/$defs/PlacementTotals"},
+        "scopes": {"type": "array", "items": {"$ref": "#/$defs/ScopeLoads"}},
         "probe_rows": {"type": "array", "items": {"$ref": "#/$defs/ProbeRows"}}
       },
       "required": ["scale", "stop_reason", "bound", "best_probe", "history"]

@@ -437,7 +437,7 @@ studies follow plan-state order. Use non-Boolean integer case indices. Python an
 | `search(case)` | how a scale search reached the scale of a case, a `ScaleSearch` with `stop_reason`, `bound` and `history`; `None` for a case that has no answer |
 | `scopes` | forwarding scopes, keyed by `("domain", name)` or `("mesh", "domain/mesh")`, in typed address order |
 | `scope_of` | each demand position’s index in `scopes` |
-| `loads(case, rows, *, pair=None, scope=None, basis="traffic")` | one map per forwarding link row, keyed by the sending node row. Pick a capacity pair by index or read a placement's loads for one scope or the whole placement |
+| `loads(case, rows, *, pair=None, scope=None, basis="traffic")` | one map per forwarding link row, keyed by the sending node row. Pick a capacity pair by index or read a placement's loads for one scope or the whole placement. For a `max_scale` they are those at the scale of the case, and a case without a scale is refused |
 | `load_rows(case, rows, *, scope=None, basis="traffic")` | a placement's directed load rows, including their context, scope, link record address and both concrete ends |
 | `loaded(case)` | a replay's nonzero loads by sending direction, largest first |
 | `leaves`, `leaf_value(name, case)` | a computed or replayed placement's resolved leaf identities and exact quantities, in request-tree order. This includes leaves with zero offer and excludes discarded branches |
@@ -569,10 +569,11 @@ there. The reverse direction is a different reading, not part of that sum.
 the packet and overhead facts needed to count headers on the line are not stated. Utilization divides load
 by capacity in the same basis and direction.
 
-**What a run keeps.** NetGraph keeps delivery by leaf and the verdict witness, including the fullest direction
-of a broken utilization bound. Ask the run for `loads` to retain each scope's directed loads. Ask for
-`edge_flows` to retain individual flow contributions. Retaining more does not change delivery or the verdict.
-Zero carried on a kept direction is a measured value, not an omitted reading or a failed case.
+**What a run keeps.** NetGraph keeps delivery by leaf and the verdict witness, including the fullest direction of a
+broken utilization bound. Ask the run for `loads` to retain each scope's directed loads, for a scale search those at
+each scale it found. Ask for `edge_flows` to retain individual flow contributions. Retaining more does not change
+delivery or the verdict. Zero carried on a kept direction is a measured value, not an omitted reading or a failed
+case.
 
 **Comparing variants.** Match elements by their names, including the concrete ends of a multiwire record. An
 element present in only one variant is only in the old or the new model. A recorded forwarding table is bound
@@ -799,7 +800,7 @@ of both kinds of identifiers when translating to and from the solver.
 | `TableVisit` | `action` and `context` (domain row, destination node row) of one row a walk reaches. Each of its `arcs` is (next visit, direction, weight). The next visit indexes the walk, or is -1 where the hop is down or drops. The direction is `2 * i + side` for `RequestNetwork.link_rows[i]`, `side` 1 when sent from end `b`, or -1 for `hand_to`. |
 | `RecordedOffers` | A capture's `q`, the `place` of that quantum, and `units`, its injections in units of `q` following `Request.pairs`. |
 | `Result` | The request `token`, exact `q`, `studies` and optional engine analysis `native`. When `evidence.units_report` is a `UnitsReport`, it states the same exact `q`. |
-| `ResultStudy` | Required `state` is an index into `Request.states`. `name`, `kind` and `status` describe the study and each case; its cases are the request study's. A case that is not `ok` has exactly one `ForwardingFailure` in `case_outputs.failures`, of kind `reaction` or `loss_iteration` (or `search`, a `max_scale` search that could not finish) with a nonempty `message` and an `in_source` of `True` or `False`, and a status of `failed` or that kind; an `ok` case has none. `offered`, `delivered`, `lost_capacity`, `lost_path` and `excused` have case × demand axes in q units. `scale` gives a factor or no factor per `max_scale` case. Supply a list or tuple in case order. The study keeps a tuple; a case that is not `ok` gives no factor. `fullest` gives a `Fullest(edge, load, capacity)` in q units per case when utilization is bounded, whether or not loads are retained. The capacity of a reported direction is positive. If no direction can be ranked, its entry is `None`. `attach` works out the capacities of each case again, and the shares if the study keeps loads, and refuses another direction, load or capacity. `flow` has case × pair axes. `from_a` and `from_b` have case and link axes, with a pair axis before links for capacity. `scope_from_a` and `scope_from_b` place the scope axis after cases and identify it with `load_scopes`. The scope slices sum to the aggregate. `declared`, `resolved` and `discarded` use the rate unit. `discard_reason` goes by demand position. `pairs` names endpoints by address. |
+| `ResultStudy` | Required `state` is an index into `Request.states`. `name`, `kind` and `status` describe the study and each case; its cases are the request study's. A case that is not `ok` has exactly one `ForwardingFailure` in `case_outputs.failures`, of kind `reaction` or `loss_iteration` (or `search`, a `max_scale` search that could not finish) with a nonempty `message` and an `in_source` of `True` or `False`, and a status of `failed` or that kind; an `ok` case has none. `offered`, `delivered`, `lost_capacity`, `lost_path` and `excused` have case × demand axes in q units. `scale` gives a factor or no factor per `max_scale` case. Supply a list or tuple in case order. The study keeps a tuple; a case that is not `ok` gives no factor. `fullest` gives a `Fullest(edge, load, capacity)` in q units per case when utilization is bounded, whether or not loads are retained. The capacity of a reported direction is positive. If no direction can be ranked, its entry is `None`. `attach` works out the capacities of each case again, and the shares if the study keeps loads, and refuses another direction, load or capacity. `flow` has case × pair axes. `from_a` and `from_b` have case and link axes, with a pair axis before links for capacity. `scope_from_a` and `scope_from_b` place the scope axis after cases and identify it with `load_scopes`. The scope slices sum to the aggregate. A `max_scale` study can give them for the scale that each case found, with zeros for a case without a scale. `declared`, `resolved` and `discarded` use the rate unit. `discard_reason` goes by demand position. `pairs` names endpoints by address. |
 | `Leaf` | `demand` indexes `Request.demands.rows`, and `expansion` is the leaf's position within that demand's tree. `source` and `destination` are tuples of model node rows. A pool occupies one leaf, with every member of its group in the tuple. |
 | `ResultStudy.leaves`, `leaf_amounts` | For placement, supply the ordered keys in `Request.leaves` and case × leaf counts of `offered`, `delivered`, `excused`, `lost_capacity` and `lost_path`, even when the leaf axis is empty. A capacity or scale search uses empty keys and an empty mapping. |
 | `ReplayAmounts` | Demand quantities in q units with their capture `admission`. `ResultStudy.replay` and `tables` are indexed by case. |
@@ -1340,7 +1341,8 @@ needs no solver evidence: a run that kept no placement rows has the same cases a
 For example, one surviving route of capacity 10 delivers 10 of an offer of 12. A `max_loss: [{demands: gold, limit: 0}]`
 bound on that case reads `value: 2, limit: 0`, even when the solver counts eight lost units at
 `q: "1/4"`. Fields ending in `_units` count quanta. Scope and capacity-pair `loads` give exact
-amounts in the model's rate unit, with `load_basis: traffic`. The amount 2 is a JSON integer and one third is the string
+amounts in the model's rate unit, with `load_basis: traffic`. A case of a scale search that kept its loads has `scopes`
+with the `scope` and the `loads` at the scale it found. The amount 2 is a JSON integer and one third is the string
 `"1/3"`. A directed wire is `{link, from}`, with `to` where needed to distinguish wires that share
 an address. An empty cut is `[]`. An unrequested cut is absent, an inapplicable cut carries its
 reason, and a failed case has a diagnostic instead of measured zeros. This distinction also applies

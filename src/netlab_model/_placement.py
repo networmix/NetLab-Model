@@ -1064,12 +1064,14 @@ class Study:
         ]
         if missing:
             raise ValueError(f"rows do not name forwarding links: {missing}")
-        if self._request.type == "placement":
+        if self._request.type != "max_flow":
             if pair is not None:
                 raise ValueError("Read placement wire loads by forwarding scope, not by pair")
             left, right = self._result.scope_from_a, self._result.scope_from_b
             if left is None or right is None:
                 raise ValueError(f"question {self._request.question!r} kept no public loads")
+            if self._result.scale is not None and self._result.scale[case] is None:
+                raise ValueError(f"case {case} has no scale, so it has no placement to read loads of")
             if scope is None:
                 a = self._amounts(left[case][:, selected].sum(axis=0, dtype=object))
                 b = self._amounts(right[case][:, selected].sum(axis=0, dtype=object))
@@ -1138,7 +1140,7 @@ class Study:
         basis: LoadBasis = "traffic",
     ) -> tuple[Load, ...]:
         """Read placement loads with canonical link, sending and receiving addresses."""
-        if self._request.type != "placement":
+        if self._request.type == "max_flow":
             raise ValueError("scope load rows require a placement")
         selected = tuple(row_positions(rows, len(self._request.model.links), "load_rows"))
         if len(set(selected)) != len(selected):
@@ -4441,11 +4443,11 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         attached.append(study)
         a, b = study.scope_from_a, study.scope_from_b
         if a is None and b is None and not study.load_scopes:
-            if request.type == "placement" and (study.from_a is not None or study.from_b is not None):
+            if request.type != "max_flow" and (study.from_a is not None or study.from_b is not None):
                 raise ValueError("placement loads require every forwarding scope")
             continue
         if (
-            request.type != "placement"
+            request.type == "max_flow"
             or a is None
             or b is None
             or len(study.load_scopes) != len(scope_keys)
@@ -4455,6 +4457,10 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         expected = (len(study.status), len(scope_keys), len(request.network.link_rows))
         if a.shape != expected or b.shape != expected:
             raise ValueError("scope load axes do not match the request")
+        if study.scale is not None:
+            unsolved = [case for case, factor in enumerate(study.scale) if factor is None]
+            if a[unsolved].any() or b[unsolved].any():
+                raise ValueError(f"{label} gives loads to a case that has no scale")
         for supplied, scoped in ((study.from_a, a), (study.from_b, b)):
             if supplied is not None and (
                 supplied.shape != expected[:1] + expected[2:]

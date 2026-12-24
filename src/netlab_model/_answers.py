@@ -657,6 +657,14 @@ class _Projector:
                 study, request, case, _need(evidence.rows, "best placement rows"), outputs
             )
             doc["totals"] = self.evidence(_need(evidence.totals, "best placement totals"))
+            if study._result.scope_from_a is not None:  # pyright: ignore[reportPrivateUsage]
+                doc["scopes"] = [
+                    {
+                        "scope": {"kind": scope[0], "address": scope[1]},
+                        "loads": self.loads(study, request, case, scope=scope),
+                    }
+                    for scope in study.scopes
+                ]
         if search.probe_rows is not None:
             doc["probe_rows"] = [
                 {

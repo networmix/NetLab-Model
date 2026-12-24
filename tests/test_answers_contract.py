@@ -436,6 +436,57 @@ def test_a_case_in_which_every_multiple_fits_takes_no_part_in_the_minimum() -> N
         )
 
 
+def test_a_scale_search_keeps_the_loads_of_the_scale_it_found() -> None:
+    # The 4 units of scale 1 cross the first link. With A failed, case 1 has no scale and no placement.
+    request, result = scale_result({"nodes": "A"})
+    (study,) = result.studies
+    assert study.evidence is not None
+    links = request.network.link_rows
+    from_a = np.zeros((2, 1, len(links)), dtype=np.int64)
+    from_a[0, 0, 0] = 4
+    kept = replace(
+        study,
+        scale=(1, None),
+        evidence=(study.evidence[0], UNLIMITED),
+        scope_from_a=from_a,
+        scope_from_b=np.zeros_like(from_a),
+        load_scopes=request.scope_keys,
+    )
+    supplied = replace(result, studies=(kept,))
+    (attached,) = n.attach(request.model, request, supplied).studies
+    a, b = int(request.network.a[0]), int(request.network.b[0])
+    for scope in (None, *request.scope_keys):
+        assert attached.loads(0, links[:1], scope=scope) == [{a: 4, b: 0}]
+        with pytest.raises(ValueError, match="case 1 has no scale"):
+            attached.loads(1, links[:1], scope=scope)
+    (first, _) = attached.load_rows(0, links[:1])
+    assert (first.link, first.value) == (request.model.links.addresses[int(links[0])], 4)
+    found, none = attached.search(0), attached.search(1)
+    assert found is not None and none is not None
+    assert (found.stop_reason, found.best_probe, none.stop_reason) == ("resolution", 0, "unbounded")
+
+    document = project(request, supplied)
+    (scope,) = case(document)["scopes"]
+    assert scope["scope"] == {"kind": "domain", "address": request.scope_keys[0][1]}
+    assert sum(sum(ends.values()) for ends in scope["loads"].values()) == 4
+    assert "scopes" not in case(document, 1)
+    assert n.build_answers(document)["answers"] == document["answers"]
+    case(document, 1)["scopes"] = [scope]
+    with pytest.raises(ValueError, match="a case without a scale"):
+        n.build_answers(document)
+
+    stray = from_a.copy()
+    stray[1, 0, 0] = 1
+    with pytest.raises(ValueError, match="loads to a case that has no scale"):
+        n.attach(request.model, request, replace(result, studies=(replace(kept, scope_from_a=stray),)))
+
+
+def test_only_a_scale_search_has_a_search() -> None:
+    request, result = capacity()
+    with pytest.raises(ValueError, match="did not search"):
+        n.attach(request.model, request, result).studies[0].search(0)
+
+
 def test_an_unfinished_search_fails_with_kind_search_and_names_the_ways_out() -> None:
     request, result = scale_result()
     (study,) = result.studies
