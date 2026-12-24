@@ -10,7 +10,6 @@ from math import ceil, floor
 from typing import TYPE_CHECKING, Literal, cast
 
 from ._columns import FlagColumn, NumericColumn, ReferenceColumn, State
-from ._consequences import Consequences, Effect, Picked
 from ._grammar import share
 from ._question_reading import written_field
 from ._records import RecordValue, Refusal, Refused, refuse
@@ -18,7 +17,7 @@ from ._selection import leaf_rows
 from ._time_facts import fact_place
 
 if TYPE_CHECKING:
-    pass
+    from ._consequences import Consequences, Effect, Picked
 
 Source = Literal["failures", "maintenance", "health"]
 LimitKind = Literal["nodes", "links", "domains"]

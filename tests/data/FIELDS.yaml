@@ -43,7 +43,7 @@ registry:
     roster: {computes: {kind: demand, value: roster}, reads: [{kind: demand, field: relation, over: itself}, {kind: node, field: group_by, over: selected}]}
     branches: {computes: {kind: demand, value: pair}, reads: [{kind: demand, field: roster, over: itself}, {kind: demand, field: mode, over: itself}, {kind: demand, field: group_mode, over: itself}, {kind: demand, field: rate, over: itself}, {kind: demand, field: scale, form: effective, over: itself}, {kind: demand, field: priority, form: effective, over: itself}]}
     containment: {computes: {kind: domain, value: containment}, reads: [{kind: domain, field: nodes, over: itself}, {kind: domain, field: links, over: itself}, {kind: domain, field: physical, over: itself}, {kind: domain, field: domains, over: itself}, {kind: domain, field: relation, over: itself}, {kind: selected, field: inside, over: selected}, {kind: link, field: held_by, over: selected_held}, {kind: domain, field: containment, over: held}, {kind: domain, field: containment, over: target}]}
-    consequences: {computes: {kind: failure, value: case}, reads: [{kind: failure, field: relation, over: itself}, {kind: failure, field: modes, over: itself}, {kind: failure, field: expand_groups, over: itself}, {kind: node, field: inside, over: selected}, {kind: node, field: location, form: effective, over: selected}, {kind: link, field: ends, over: selected}, {kind: link, field: held_by, over: selected_held}, {kind: link, field: runs_over, over: selected}, {kind: physical, field: ends, form: effective, over: selected}, {kind: physical, field: segments, over: selected}, {kind: physical, field: inside, over: selected}, {kind: domain, field: containment, over: selected}, {kind: domain, field: relation, over: selected}, {kind: domain, field: failure, over: selected}]}
+    consequences: {computes: {kind: failure, value: case}, reads: [{kind: failure, field: relation, over: itself}, {kind: failure, field: modes, over: itself}, {kind: failure, field: expand_groups, over: itself}, {kind: node, field: inside, over: selected}, {kind: node, field: location, form: effective, over: selected}, {kind: node, field: requires, over: selected}, {kind: link, field: ends, over: selected}, {kind: link, field: held_by, over: selected_held}, {kind: link, field: runs_over, over: selected}, {kind: physical, field: ends, form: effective, over: selected}, {kind: physical, field: segments, over: selected}, {kind: physical, field: inside, over: selected}, {kind: domain, field: containment, over: selected}, {kind: domain, field: relation, over: selected}, {kind: domain, field: failure, over: selected}]}
     chances: {computes: {kind: failure, value: chance}, reads: [{kind: failure, field: modes, over: itself}, {kind: failure, field: relation, over: itself}, {kind: failure, field: any, over: itself}, {kind: failure, field: probability, over: itself}, {kind: failure, field: weight_by, over: itself}, {kind: selected, field: weight_by, over: selected, when: weight_by}, {kind: failure, field: case, over: itself}]}
     routers: {computes: {kind: domain, value: routers}, reads: [{kind: domain, field: forwarding, over: itself}, {kind: domain, field: meshes, over: itself}, {kind: domain, field: drain, over: itself}, {kind: domain, field: transit, over: itself}, {kind: domain, field: containment, over: itself}, {kind: node, field: forwards, over: selected}, {kind: link, field: forwards, over: selected}, {kind: link, field: ends, over: selected}]}
     pair: {computes: {kind: link, value: pair}, reads: [{kind: link, field: forwards, over: itself}, {kind: link, field: ends, over: itself}, {kind: domain, field: forwarding, over: containing}, {kind: domain, field: meshes, over: containing}, {kind: domain, field: drain, over: containing}, {kind: domain, field: transit, over: containing}, {kind: domain, field: containment, over: containing}]}
@@ -749,6 +749,21 @@ kinds:
       local_repair: {use: Flag, absent: "not stated; required where it changes local delivery"}
       switchover: {use: Flag, absent: "not stated; required where it changes mesh delivery"}
       location: {use: Reference, target: physical, population: place, takes: one, scope: root, effect: itself, empty: refused, unit: member, held: true, absent: "stands in no place", read_as: resolved, column: {form: effective, name: location}}
+      requires:
+        con: Record
+        absent: stays up whatever fails elsewhere
+        fields:
+          min_up:
+            con: Seq
+            order: kept
+            required: true
+            unwritten: refused
+            item:
+              con: Record
+              fields:
+                physical: {use: Selection, target: physical, population: any, draws: every_level, takes: many, scope: root, effect: itself, empty: refused, unit: member, defining: true, record_options: true, read_as: kept, required: true}
+                match: {use: Condition, defining: true, absent: no condition}
+                limit: {use: MemberCount, required: true}
       hardware:
         absent: "no equipment"
         leaf_only: true

@@ -25,6 +25,7 @@ from ._grammar import address_order
 from ._link_directions import DirectedFailure
 from ._model import Model
 from ._records import refuse
+from ._requires import Requirements
 from ._tables import Table
 
 _NETWORK_KINDS = ("nodes", "links", "physical")
@@ -222,6 +223,7 @@ class _PhysicalConsequences:
         self.devices = _inverse(location)
         self.runs = model.links.relation("runs_over")
         self.wires = _owners(self.runs)
+        self.requirements = Requirements(model)
 
     def root_key(self, row: int) -> int | tuple[int, ...]:
         """Leaves that can only fail their courses have identical consequences per course list."""
@@ -231,6 +233,7 @@ class _PhysicalConsequences:
             or row in self.end_b
             or row in self.devices
             or row in self.wires
+            or row in self.requirements
             or int(self.parents[row]) in self.course_children
         ):
             return row
@@ -392,6 +395,8 @@ class Consequences:
             if down is not None:
                 physical.difference_update(down.physical)
             index.placed_nodes(physical, nodes)
+            if down is None:
+                nodes.update(index.requirements.fallen(physical))
         _descend(nodes, self.children)
         if down is None:
             for row in nodes:

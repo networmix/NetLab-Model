@@ -719,6 +719,11 @@
             "over": "selected"
           },
           {
+            "kind": "node",
+            "field": "requires",
+            "over": "selected"
+          },
+          {
             "kind": "link",
             "field": "ends",
             "over": "selected"
@@ -3090,6 +3095,47 @@
           "column": {
             "form": "effective",
             "name": "location"
+          }
+        },
+        "requires": {
+          "absent": "stays up whatever fails elsewhere",
+          "con": "Record",
+          "fields": {
+            "min_up": {
+              "con": "Seq",
+              "order": "kept",
+              "required": true,
+              "item": {
+                "con": "Record",
+                "fields": {
+                  "physical": {
+                    "use": "Selection",
+                    "target": "physical",
+                    "population": "any",
+                    "draws": "every_level",
+                    "takes": "many",
+                    "scope": "root",
+                    "effect": "itself",
+                    "empty": "refused",
+                    "unit": "member",
+                    "defining": true,
+                    "record_options": true,
+                    "read_as": "kept",
+                    "required": true
+                  },
+                  "match": {
+                    "use": "Condition",
+                    "defining": true,
+                    "absent": "no condition"
+                  },
+                  "limit": {
+                    "use": "MemberCount",
+                    "required": true
+                  }
+                }
+              },
+              "unwritten": "refused"
+            }
           }
         },
         "hardware": {

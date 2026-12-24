@@ -411,6 +411,7 @@ forwarding link, of a demand and of a `max_flow` question are leaves; naming a h
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
 | `location` | address of a physical place | none: stands in no place | **held**: a held node stands where its holder does unless it states a finer place inside it (part 6) |
+| `requires` | `{min_up: [{physical: ..., limit: n}]}` | stays up whatever fails elsewhere | how many physical elements, such as power feeds, must be up for the node to be up ([part 6](#what-a-node-requires)) |
 | `hardware` | `{component: C, count: n, default_optic: O}` | none | on a leaf only; the node's platform and the optic its links' ends take where a link names none (part 13) |
 | `local_repair` | flag | refused where an answer depends on it | before recomputation, the router drops a member that leaves over a failed link of its own from its group, and splits traffic over the remaining members. The group holds ECMP or WCMP next hops, or the LSPs of a tunnel head |
 | `asn` | whole number from 1 to 4294967295 | refused where the node routes by `bgp` | the node's AS number (part 8) |
@@ -742,7 +743,8 @@ refused (`rule-refused`).
 
 **Shared fate.** A thing fails with what holds it. A carrier fails with a place at either end or with any of its
 segments. A carrier that holds carriers fails when they all fail. A link fails with its carrier, and a failure
-domain fails its members (part 8).
+domain fails its members (part 8). A node also fails when too few of the elements it
+[requires](#what-a-node-requires) are up.
 
 Two sites joined by two fibre paths, one of them holding two rails. Link `main` runs over one rail; link `spare` runs
 in three circuits, two over the other rail and one over the second path:
@@ -799,6 +801,79 @@ for case, circuits in enumerate(cases.circuits):
 
 Cutting `path-a` takes both rails: `main` is
 down, and `spare` keeps one circuit of three, 25. Case 0 is the healthy network; part 10 says how cases are made.
+
+### What a node requires
+
+A `location` is one place, and the node fails with it. A router with two power feeds stays up while either works. Write
+what it needs in `requires`: each item of `min_up` selects physical elements, and at least `limit` of them must be up.
+Otherwise the node is down, with all it holds and all its links.
+
+`limit` is a whole number or a share, which rounds up: 2 of three feeds, or `60%`, which is also 2. All items must
+hold. Addresses are read from the root of `physical`, unlike a bound of a [health policy](#health-policies), which
+selects inside its group. An empty selection, or a limit above its size, is refused.
+
+The feeds are checked after every physical consequence, so a feed that fails with its room counts. Only `down` counts: a
+`drop` failure takes no power. The node takes no feed with it.
+
+Router `x` needs one feed of two. Feed A fails on [1, 6) and an electrician works on feed B on [4, 8):
+
+```yaml
+# power.yaml
+units: {time: s, rate: Gb/s, resolution: 1}
+vars: {feeds: 1}
+physical: {A: {}, B: {}}
+network:
+  nodes:
+    a: {}
+    x: {requires: {min_up: [{physical: [A, B], limit: $feeds}]}}
+    b: {}
+  links:
+    ax: {ends: [a, x], capacity: 20}
+    xb: {ends: [x, b], capacity: 20}
+rules:
+  - {nodes: '**', set: {detection_time: 0, fib_update_time: 0}}
+domains: {net: {nodes: '**', spf_delay: 0, forwarding: {routing: shortest_paths, admission: none}}}
+health:
+  router: {nodes: x, require: {min_up: 100%}}
+  faults: {nodes: x, require: {min_up: 100%}, counts: [failures]}
+failures:
+  feed-a: {physical: A}
+maintenance:
+  feed-b: {select: {physical: B}, duration: 4, phases: [{effect: down}], windows: [{start: 4, end: 8}]}
+demands:
+  d: {source: a, destination: b, rate: 4, scale: {values: [2, 3], every: 5, period: 10}}
+questions:
+  q: {type: loss_over_time, demands: d, horizon: 10, maintenance: [feed-b],
+      outages: [{failures: feed-a, start: 1, end: 6}]}
+```
+
+```python
+from netlab_model import TimeCaseResolver, ask, read_model
+
+model = read_model("power.yaml")
+time = ask(model, "q").time
+assert time is not None
+resolver = TimeCaseResolver(model)
+work = (time.maintenance[0].tasks[0], 0)
+for start, failures, tasks in ((1, time.outages, ()), (4, time.outages, (work,)), (6, (), (work,))):
+    state = resolver.resolve(failures, tasks=tasks).failures
+    broken = [group.identity[0] for group, bounds in zip(time.groups, resolver.broken(failures, tasks)) if bounds]
+    print(start, model.nodes.address(state.nodes), model.links.address(state.links), broken)
+```
+
+```text
+1 [] [] []
+4 ['x'] ['ax', 'xb'] ['router']
+6 [] [] []
+```
+
+`x` is down on [4, 6), when both feeds are out, and the repair of A brings it back. The demand is 8 until 5 and 12 after,
+so 8 + 12 = 20 Gb are lost. A policy or a limit first keeps the causes its `counts` names and then counts the feeds:
+`faults` sees the failure of A alone, and for it the router is healthy.
+
+Work on several feeds acts together: while both are drained, so is the node. A failure does not widen a drain. If A has
+failed, a phase `drain: soft` on B moves no traffic off `x`, and `x` goes down when B does. A [gate](#maintenance-in-time)
+that names a health policy of `x` holds the work on B back.
 
 ### Propagation delay
 

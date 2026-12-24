@@ -1026,7 +1026,9 @@ class Network:
                 "forwards": leaves,
                 "subtree_end": integers(immutable(boundary, np.int64), places),
                 "hardware": self.nodes.value("hardware", sizes, order, keep_entries=True),
-                **extra_fields(self.nodes, sizes, order, ("location", "hardware")),
+                **extra_fields(
+                    self.nodes, sizes, order, ("location", "hardware"), keep_entries=("requires",)
+                ),
             },
         )
         return table
