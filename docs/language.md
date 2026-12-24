@@ -7,6 +7,7 @@ limits](limits.md) describes unsupported inputs and alternatives.
 
 Save each YAML block under the name on its first line. Run the Python examples in that folder.
 Examples that import `ngraph` or run its command line require [NetGraph](../README.md#calculate-delivery-with-netgraph).
+Those that import `netlab_sim` also require NetLab-Sim.
 
 **Contents.** [1. A model file](#1-a-model-file) ·
 [2. Records, families and blueprints](#2-records-families-and-blueprints) ·
@@ -3401,6 +3402,78 @@ or `given` for a number, even one equal to the period. In the example a cut furt
 `mean` gives the loss at the average wait. The average loss over all phases is the same only if the loss grows linearly
 with the wait. To get that average, ask with phases spread evenly over the period and average the answers. Write
 `controller_phase: $phase` and bind each value with `with_vars`. A question cannot list several phases itself.
+
+**Work on a router that carries LSPs.** A drain moves an LSP only at the controller's next read, so a phase
+`{after: N, effect: down}` can cut LSPs that have not left yet. Their traffic is lost until the controller replaces them.
+Over Open/R nothing is lost if
+
+`N >= adjacency_delay + controller_period + controller_delay + fib_update_time`,
+
+counting the largest `fib_update_time` of the heads, and once more if an LSP is longer than six links. The rule needs a
+way round with enough capacity that costs less than the drained one. It is about traffic through the router: what
+starts or ends there does not leave.
+
+Here `R` sends 40 through `P1`, which is drained at 0 and down after `wait` seconds. The way round is `P2`:
+
+```yaml
+# drain-tunnels.yaml
+units: {rate: Gb/s, time: s, resolution: 1}
+vars: {wait: 10, phase: worst}
+network:
+  nodes: {R: {}, P1: {}, P2: {}, E: {}}
+  links:
+    R-P1: {ends: [R, P1], capacity: 100, metric: 10}
+    P1-E: {ends: [P1, E], capacity: 100, metric: 10}
+    R-P2: {ends: [R, P2], capacity: 100, metric: 15}
+    P2-E: {ends: [P2, E], capacity: 100, metric: 15}
+rules:
+  - {nodes: '**', set: {detection_time: 0.02, fib_update_time: 0.05, local_repair: true, switchover: false}}
+  - {links: '**', set: {delay: 0.001}}
+domains:
+  wan:
+    nodes: '**'
+    spf_delay: 0.01
+    controller_period: 30
+    controller_delay: 1
+    forwarding: {routing: open_r, admission: none}
+    drain: {soft: {metric: 1000}}
+    meshes:
+      gold: {demands: gold, count: 1, routing: centralized_te, admission: none}
+demands:
+  gold: {source: R, destination: E, rate: 40}
+maintenance:
+  upgrade: {select: {nodes: P1}, duration: 300, phases: [{drain: soft}, {after: $wait, effect: down}]}
+questions:
+  loss: {type: loss_over_time, demands: gold, horizon: 600, maintenance: [upgrade], controller_phase: $phase}
+```
+
+```python
+from netlab_model import ask, attach, read_model
+from netlab_sim.frontend import run
+from ngraph.frontend import place_tunnels
+
+model = read_model("drain-tunnels.yaml")
+for wait, phase in ((10, "worst"), (10, 0.9), (32.05, 0.9)):
+    request = ask(model.with_vars({"wait": wait, "phase": phase}), "loss")
+    result = run(request, controller=lambda read: place_tunnels(request, read.topology, read.offers))
+    (study,) = attach(request.model, request, result).studies
+    print(wait, phase, study.value("lost", 0))
+```
+
+```text
+10 worst 842
+10 0.9 878
+32.05 0.9 0
+```
+
+The first read, at 30, puts the new LSPs in place at 30 + 1 + 0.05 = 31.05, and 40 × (31.05 − 10) = 842 Gb are lost.
+`worst` is not the worst here. `P1` publishes its drain only at 1, after `adjacency_delay`. A read at 0.9 misses it, the
+next one comes at 30.9 and 40 × (31.95 − 10) = 878 are lost. The rule covers every phase: 1 + 30 + 1 + 0.05 = 32.05.
+
+A [`gate`](#maintenance-in-time) does not replace the rule. It places the LSPs anew for each state of the work, as if
+the controller had already finished. With `max_loss: 0` it holds back work without a way round, but not work with a
+short `N`: it sees neither the LSPs still on the router nor a controller that is late or misses the drain. Ask it about
+the demands of the meshes and those that Open/R carries in separate questions.
 
 NetLab-Sim runs meshes with `admission: none` whose heads write `switchover: false`. Maintenance with meshes
 uses Open/R and numeric soft drains. Under BGP the IGP must be `open_r`.
