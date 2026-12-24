@@ -56,7 +56,7 @@ RecordValue: TypeAlias = Scalar | Fraction | Mapping[str, "RecordValue"] | Seque
 DocumentValue: TypeAlias = Scalar | Mapping[str | int | float, "DocumentValue"] | Sequence["DocumentValue"]
 
 _TYPED_MODEL = "netlab-model/compact-1"
-TYPED_MODEL_PREFIX = b'{"netlab-model/compact-1":'
+TYPED_MODEL_PREFIX = f'{{"{_TYPED_MODEL}":'.encode()
 JSON_YAML_UNSAFE = re.compile(r"[\x7f-\x9f\u2028\u2029\ufffe\uffff]")
 _JSON_EXPONENT = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![.0-9])(-?\d+)(e[+-]\d+)')
 

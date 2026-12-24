@@ -1093,7 +1093,6 @@ class Dependencies:
         selection: Entry,
         holder: Pattern,
         *,
-        weight: tuple[str, ...] = (),
         draws: str = "",
     ) -> Iterator[_Need]:
         patterns = tuple(self._patterns(selection, kind, holder))
@@ -1102,11 +1101,7 @@ class Dependencies:
         for row in _registry("selection", selection, at_row=False):
             if not _applies(row, kind):
                 continue
-            if row.get("when") == "weight_by":
-                for path in weight:
-                    for pattern in patterns:
-                        yield kind, path, pattern
-            elif row.get("when") == "failure_draws":
+            if row.get("when") == "failure_draws":
                 if draws == "failure_domains":
                     for pattern in patterns:
                         if any(name == "**" for name, _ in pattern):

@@ -84,8 +84,6 @@ def containment(
     membership: DomainMembership,
     places: PlaceIndex,
     refusals: list[Refusal],
-    *,
-    partial: bool = False,
 ) -> Table:
     domains = tables["domains"]
     size = len(domains)
@@ -124,9 +122,8 @@ def containment(
         selected[parent].append((domains.kind, (child,), mark, places.place(mark)))
 
     blocked: set[int] = set()
-    if not partial:
-        for unavailable_rows in membership.unavailable_rosters.values():
-            blocked.update(unavailable_rows)
+    for unavailable_rows in membership.unavailable_rosters.values():
+        blocked.update(unavailable_rows)
 
     order: list[int] = []
     for component in strong_components(edges, reverse):

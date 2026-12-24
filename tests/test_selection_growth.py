@@ -84,7 +84,7 @@ def test_keyed_member_and_lookup_work_scales_in_both_dimensions(mode: str) -> No
         work.append(
             (
                 _work(
-                    lambda: build_model(document), functions={"axis_match", "index_rows", "coordinate_key"}
+                    lambda: build_model(document), functions={"rows_in_axis", "index_rows", "coordinate_key"}
                 ),
                 _work(lambda: build_model(document), functions={"fill_axis"}),
                 _work(lambda: build_model(document), functions={"_coordinate_codes"}),

@@ -43,13 +43,13 @@ def _within(rows: object, count: int, label: str) -> Ints | None:
     return picked if not len(picked) or (0 <= int(picked.min()) and int(picked.max()) < count) else None
 
 
-def take_positions(rows: object, count: int, label: str = "take") -> NDArray[np.intp]:
+def take_positions(rows: object, count: int) -> NDArray[np.intp]:
     """Check the row numbers given to a gather, as `row_positions` does, and return them as indices.
 
     The indices are platform-wide integers, so arithmetic on them cannot wrap as a narrow type would.
     """
-    picked = _within(rows, count, label)
-    return np.asarray(row_positions(rows, count, label) if picked is None else picked, dtype=np.intp)
+    picked = _within(rows, count, "take")
+    return np.asarray(row_positions(rows, count, "take") if picked is None else picked, dtype=np.intp)
 
 
 def row_positions(rows: object, count: int, label: str) -> list[int]:
@@ -726,32 +726,6 @@ class ExactCoordinates(Mapping[tuple[int, int], int]):
         return int((self.kinds == CoordinateKind.EXACT).sum())
 
 
-def numeric_groups(column: NumericColumn, rows: Ints, *, decimal: bool = False) -> Ints:
-    paths = column.path[rows]
-    if (paths == NumberPath.INT64).all():
-        return column.ints[rows]
-    groups: dict[object, int] = {}
-    result = np.empty(len(rows), dtype=np.int64)
-    for path, stored in ((NumberPath.INT64, column.ints), (NumberPath.BINARY64, column.floats)):
-        at = paths == path
-        values, inverse = np.unique(stored[rows[at]], return_inverse=True)  # pyright: ignore[reportUnknownMemberType]
-        keys = (
-            (model_number(value) for value in cast(list[float], values.tolist()))
-            if decimal and path == NumberPath.BINARY64
-            else (value.item() for value in values)
-        )
-        ids = np.asarray([groups.setdefault(key, len(groups)) for key in keys], dtype=np.int64)
-        result[at] = ids[inverse]
-    if isinstance(column.exact, ExactValues):
-        at = paths == NumberPath.EXACT
-        values, inverse = np.unique(column.exact.codes[rows[at]], return_inverse=True)  # pyright: ignore[reportUnknownMemberType]
-        ids = np.asarray(
-            [groups.setdefault(column.exact.pool[int(code)], len(groups)) for code in values], dtype=np.int64
-        )
-        result[at] = ids[inverse]
-    return result
-
-
 def value_column(
     values: Iterable[RecordValue | None],
     place_ids: Sequence[int] | Ints,
@@ -787,19 +761,17 @@ def references(
     places: Ints,
     kind: str,
     addresses: Sequence[str],
-    *,
-    missing: State = State.ABSENT,
 ) -> ReferenceColumn:
     stated = values >= 0
     if stated.all():
         state = constant(State.STATED, len(values), np.uint8)
     elif stated.any():
-        codes = np.full(len(values), missing, dtype=np.uint8)
+        codes = np.full(len(values), State.ABSENT, dtype=np.uint8)
         codes[stated] = State.STATED
         state = immutable(codes, np.uint8)
         places = immutable((places + 1) * stated - 1, np.int64)
     else:
-        state = constant(missing, len(values), np.uint8)
+        state = constant(State.ABSENT, len(values), np.uint8)
         places = constant(-1, len(values), np.int64)
     return ReferenceColumn(
         state,

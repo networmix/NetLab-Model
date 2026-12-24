@@ -81,11 +81,11 @@ def extra_fields(
     return {name: fill.value(name, sizes, order, keep_entries=name in keep_entries) for name in sorted(names)}
 
 
-def inherit_sources(fill: RowsFill, layout: Layout, field: str, *, true_only: bool = False) -> Ints:
+def inherit_sources(fill: RowsFill, layout: Layout, field: str) -> Ints:
     source = np.full(fill.size, -1, dtype=np.int64)
     for group in fill.groups:
         entry = group.body.get(field)
-        if entry is not None and (not true_only or entry.value is True):
+        if entry is not None:
             source[group.rows] = np.arange(group.start, group.start + group.size)
         elif group.parent is not None:
             source[group.rows] = source[group.parent.rows].repeat(group.width)
@@ -148,8 +148,8 @@ def stated_sources(places: Ints) -> Ints:
     return immutable((np.arange(len(places)) + 1) * present - 1, np.int64)
 
 
-def gather(values: Ints, rows: Ints, default: int = -1) -> Ints:
-    out = np.full(len(rows), default, dtype=np.int64)
+def gather(values: Ints, rows: Ints) -> Ints:
+    out = np.full(len(rows), -1, dtype=np.int64)
     chosen = rows >= 0
     out[chosen] = values[rows[chosen]]
     return immutable(out, np.int64)

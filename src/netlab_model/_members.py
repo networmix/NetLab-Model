@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 from ._arrays import array_views, frozen_array
 from ._columns import immutable
 from ._grammar import address_text, expansion_coordinate, member_key, value_position
-from ._integer_text import decimal_integer, number_repr
+from ._integer_text import index_order, number_repr
 from ._records import (
     CountingForm,
     CrossedParameterOverlay,
@@ -123,8 +123,7 @@ def _compose_member(
 def coordinate_key(value: Coordinate) -> CoordinateKey:
     if isinstance(value, int):
         return (0, value) if value >= 0 else (1, number_repr(value))
-    text = value
-    return (0, decimal_integer(text)) if text.isascii() and text.isdecimal() else (1, text)
+    return index_order(value)
 
 
 @array_views("countable")
@@ -484,7 +483,7 @@ def counting_index(
     return axis, coordinates, form
 
 
-def axis_bounds(axis: Axis, term: IndexTerm, place: Entry, *, strict: bool = True) -> tuple[int, int]:
+def axis_bounds(axis: Axis, term: IndexTerm, place: Entry) -> tuple[int, int]:
     assert not isinstance(term, CountingForm)
     if isinstance(term, str) and term.startswith("$"):
         raise refuse("unbound-variable", f"unbound coordinate {term}", place.place)
@@ -513,20 +512,12 @@ def axis_bounds(axis: Axis, term: IndexTerm, place: Entry, *, strict: bool = Tru
                 return left, left + 1
             missing = term
             right = left
-    if strict and missing is not None:
+    if missing is not None:
         named = missing if isinstance(missing, str) else number_repr(missing)
         raise refuse(
             "name-does-not-resolve", f"coordinate {named} does not resolve", place.place, elements=(named,)
         )
     return left, right
-
-
-def axis_match(axis: Axis, term: IndexTerm, place: Entry, *, strict: bool = True) -> NDArray[np.bool_]:
-    if term == "*":
-        return np.ones(len(axis.codes), dtype=np.bool_)
-    left, right = axis_bounds(axis, term, place, strict=strict)
-    ranks = axis.rank_column()
-    return (left <= ranks) & (ranks < right)
 
 
 def scalar_ranks(space: MemberSpace, index: StepIndex, entry: Entry) -> tuple[int, ...] | None:
@@ -565,7 +556,14 @@ def index_rows(space: MemberSpace, index: StepIndex, entry: Entry, *, binding: b
             if len(coordinates) <= 1:
                 return np.asarray([member - 1 for member in coordinates], dtype=np.int64)
             return np.arange(coordinates.start - 1, coordinates.stop - 1, coordinates.step, dtype=np.int64)
-        return index_mask(space, index, entry).nonzero()[0]
+        members = axis.codes + 1
+        if len(coordinates) <= 1:
+            return (members == coordinates[0]).nonzero()[0] if coordinates else np.empty(0, dtype=np.int64)
+        return (
+            (coordinates.start <= members)
+            & (members < coordinates.stop)
+            & ((members - coordinates.start) % coordinates.step == 0)
+        ).nonzero()[0]
     ranks = scalar_ranks(space, index, entry)
     if ranks is None:
         if index is None:
@@ -588,32 +586,6 @@ def index_rows(space: MemberSpace, index: StepIndex, entry: Entry, *, binding: b
     if len(ranks) == 1 and isinstance(axis.values, range) and space.width == len(axis.values):
         return np.asarray(ranks, dtype=np.int64)
     return space.coordinate_lookup().rows(ranks)
-
-
-def index_mask(
-    space: MemberSpace, index: StepIndex, entry: Entry, *, binding: bool = False
-) -> NDArray[np.bool_]:
-    if (counting := counting_index(space, index, entry)) is not None:
-        axis, coordinates, _ = counting
-        members = axis.codes + 1
-        if len(coordinates) <= 1:
-            return members == coordinates[0] if coordinates else np.zeros(len(members), dtype=np.bool_)
-        return (
-            (coordinates.start <= members)
-            & (members < coordinates.stop)
-            & ((members - coordinates.start) % coordinates.step == 0)
-        )
-    terms = (index,) if isinstance(index, int) else index
-    result = np.ones(space.width, dtype=np.bool_)
-    if terms is None:
-        return result
-    if len(terms) != len(space.axes):
-        raise refuse("index-arity", f"expected {len(space.axes)} indices, got {len(terms)}", entry.place)
-    for axis, term in zip(space.axes, terms, strict=True):
-        if binding and isinstance(term, str) and term.startswith("$") and not space.names:
-            continue
-        result &= axis_match(axis, term, entry)
-    return result
 
 
 @dataclass(frozen=True, slots=True)

@@ -355,16 +355,15 @@ def _chain(
     lengths: list[Number | None],
     parents: Ints,
     outer: Pair | None,
-    surveyed: Mapping[int, tuple[Pair, frozenset[int]]] | None = None,
-    bounded: set[int] | None = None,
-    named_places: _NamedPlaces | None = None,
-    open_options: set[tuple[int, ...]] | None = None,
+    surveyed: Mapping[int, tuple[Pair, frozenset[int]]],
+    bounded: set[int],
+    named_places: _NamedPlaces,
+    open_options: set[tuple[int, ...]] | None,
 ) -> tuple[tuple[Pair, ...], Exact | None, frozenset[int]]:
     """Keep only the two free ends of each still possible orientation."""
     walks: tuple[Pair, ...] = ((-1, -1),)
     seen_parts: set[int] = set()
     seen_ends: dict[int, int] = {}
-    surveyed = {} if surveyed is None else surveyed
     single = surveyed.get(int(segments[0])) if len(segments) == 1 else None
     shared = None if single is None else single[1]
     first_bound = False
@@ -385,7 +384,7 @@ def _chain(
                 decimals[length] = decimals.get(length, 0) + 1
             else:
                 total += model_number(length)
-        bound = bounded is not None and part in bounded
+        bound = part in bounded
         if i == 0:
             first_bound = bound
         if (course := surveyed.get(part)) is not None:
@@ -452,11 +451,8 @@ def _chain(
                 if not fits(x, a, first_bound) or not fits(y, b, last_bound):
                     continue
                 roots = tuple(root for root, end in ((x, a), (y, b)) if end < 0)
-                if roots:
-                    if named_places is None:
-                        named_places = _NamedPlaces(parents)
-                    if not named_places.fits(roots, places):
-                        continue
+                if roots and not named_places.fits(roots, places):
+                    continue
                 kept[a, b] = None
                 if open_options is not None:
                     open_options.add(roots)

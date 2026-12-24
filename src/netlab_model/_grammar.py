@@ -17,7 +17,7 @@ from ._field_rules import (
     equipment_reference,
     receiver,
 )
-from ._integer_text import decimal_integer, model_number, number_repr
+from ._integer_text import decimal_integer, index_order, model_number, number_repr
 from ._records import (
     CONDITION_OPERATORS,
     AddressParts,
@@ -1264,23 +1264,18 @@ def substituted_field(
     key: str,
     value: Entry,
     label: str,
-    *,
-    in_blueprint: bool = False,
-    holders: tuple[str, ...] | None = (),
 ) -> Entry:
     """Type a supplying value in the receiving record's scope."""
-    token = _WRITING_HOLDERS.set(None if in_blueprint else holders)
+    token = _WRITING_HOLDERS.set(None)
     try:
         if "." in key:
             steps = field_steps(key)
             for depth in range(1, len(steps)):
                 parent = ".".join(steps[:depth])
                 _check_writable(field_spec(kind, parent), value, parent)
-            return _typed_value(kind, key, value, label, field_spec(kind, key), in_blueprint=in_blueprint)
+            return _typed_value(kind, key, value, label, field_spec(kind, key))
         problems: list[Refusal] = []
-        record = _record(
-            Entry({key: value}, value.place), kind, label, in_blueprint=in_blueprint, refusals=problems
-        )
+        record = _record(Entry({key: value}, value.place), kind, label, refusals=problems)
         if problems:
             raise Refused(problems)
         return fields(record, label)[key]
@@ -1495,11 +1490,6 @@ def _shape(spec: Cells, value: Entry) -> str:
         if shape == "map_selector" and raw.keys() & (_MODEL_FIELDS | _SELECTION_KEYS):
             return "map_selector"
     return "map"
-
-
-def by_end_position(kind: str, key: str, value: Entry) -> bool:
-    spec = field_spec(kind, key)
-    return spec.get("con") == "OneOf" and _shape(spec, value) == "map_by_end"
 
 
 def value_position(spec: Cells, value: Entry) -> Cells:
@@ -2191,10 +2181,6 @@ AddressOrder = tuple[tuple[str, tuple[tuple[int, int | str], ...]], ...]
 
 def address_order(address: str) -> AddressOrder:
     """Order resolved addresses step by step, with numeric indices before named ones."""
-
-    def index_order(index: str) -> tuple[int, int | str]:
-        return (0, decimal_integer(index)) if index.isascii() and index.isdecimal() else (1, index)
-
     result: list[tuple[str, tuple[tuple[int, int | str], ...]]] = []
     for step in address.split("/"):
         name, _, indices = step.partition("[")

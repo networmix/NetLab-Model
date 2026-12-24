@@ -8,14 +8,14 @@ model, is checked for the relations among its own fields.
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from math import ceil, floor
 from typing import Literal, cast
 
 from ._answer_evidence import PlacementTotals, ScaleProbe, ScaleSearch
-from ._replay import DemandFlow, DemandSplit, DemandTree, DemandUnplaced, offer_units
+from ._replay import DemandFlow, DemandTree, DemandUnplaced, offer_units, tree_flows
 from ._result_outputs import check_failure
 
 Exact = int | Fraction
@@ -52,17 +52,9 @@ class _Mixed:
 _Part = bool | _Mixed
 
 
-def _flows(tree: DemandTree) -> Iterator[DemandFlow]:
-    if isinstance(tree, DemandFlow):
-        yield tree
-    elif isinstance(tree, DemandSplit):
-        for child in tree.children:
-            yield from _flows(child)
-
-
 def tree_ends(tree: DemandTree) -> frozenset[int]:
     """The node rows a demand's flows start or end at."""
-    return frozenset(row for flow in _flows(tree) for row in (*flow.sources, *flow.targets))
+    return frozenset(row for flow in tree_flows(tree) for row in (*flow.sources, *flow.targets))
 
 
 def _part(tree: DemandTree, down: frozenset[int]) -> _Part:

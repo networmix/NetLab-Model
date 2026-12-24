@@ -101,14 +101,16 @@ def test_partial_keys_index_member_axes_once(size: int, monkeypatch: pytest.Monk
         "unit": {"expand": {"vars": [{"site": names}, {"role": roles}]}},
         **{f"unit[{site}][*]": {"attrs.serial": i} for i, site in enumerate(names)},
     }
-    masked = encoded = indexed = 0
-    axis_match, coordinate_key = _members.axis_match, _patterns.coordinate_key
+    visited = encoded = indexed = 0
+    coordinate_key = _patterns.coordinate_key
+    rows_in_axis = _members.MemberSpace.rows_in_axis
     rank_column = _members.Axis.rank_column
 
-    def mask(axis: _members.Axis, term: _members.IndexTerm, entry: Entry, *, strict: bool = True) -> object:
-        nonlocal masked
-        masked += len(axis.codes)
-        return axis_match(axis, term, entry, strict=strict)
+    def visit(space: _members.MemberSpace, at: int, left: int, right: int) -> Ints:
+        nonlocal visited
+        rows = rows_in_axis(space, at, left, right)
+        visited += len(rows)
+        return rows
 
     def encode(value: _members.Coordinate) -> _members.CoordinateKey:
         nonlocal encoded
@@ -120,13 +122,15 @@ def test_partial_keys_index_member_axes_once(size: int, monkeypatch: pytest.Monk
         indexed += len(axis.codes)
         return rank_column(axis)
 
-    monkeypatch.setattr(_members, "axis_match", mask)
+    monkeypatch.setattr(_members.MemberSpace, "rows_in_axis", visit)
     monkeypatch.setattr(_patterns, "coordinate_key", encode)
     monkeypatch.setattr(_members.Axis, "rank_column", ranks)
     model = build_model(
         {"network": {"nodes": nodes}, "rules": [{"nodes": "unit", "set": {"attrs.owner": "ops"}}]}
     )
-    assert masked + encoded + indexed <= 6 * size
+    # Each key visits its own members, one per role, and no key walks an axis again.
+    assert visited == 2 * size
+    assert encoded + indexed <= 6 * size
     assert list(model.nodes.addresses) == [f"unit[{site}][{role}]" for site in names for role in roles]
     assert model.nodes.column("attrs.serial").decode(range(2 * size)) == [
         i for i in range(size) for _ in roles

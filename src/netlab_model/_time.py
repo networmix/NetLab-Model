@@ -606,7 +606,7 @@ def _outages(
         if _follows(model, item, bound):
             continue
         name = item.name
-        start, end = _outage_period(model, row, item, horizon)
+        start, end = _outage_period(item, horizon)
         site = item.place("failures")
         try:
             pick = model._failure_records.sets[model.failures.addresses.index(name)]  # pyright: ignore[reportPrivateUsage]
@@ -660,7 +660,7 @@ def _written_outages(model: Model, row: int) -> Iterator[_Outage]:
         yield _Outage(cast(str, item["failures"]).removeprefix("/"), item, place)
 
 
-def _outage_period(model: Model, row: int, item: _Outage, horizon: Number) -> tuple[Number, Number]:
+def _outage_period(item: _Outage, horizon: Number) -> tuple[Number, Number]:
     if "start" not in item.body:
         raise refuse(
             "presence",
@@ -694,7 +694,7 @@ def _follows(model: Model, item: _Outage, bound: BoundCampaigns) -> bool:
     except Refused:
         # The outage at a fixed time says what is wrong with its name.
         return False
-    return any(follows(model, study, bound) for study in studies)
+    return any(follows(study, bound) for study in studies)
 
 
 def _outage_studies(model: Model, item: _Outage) -> tuple[StudyPlan, ...]:
@@ -760,7 +760,7 @@ def _outage_form(model: Model, row: int, item: _Outage, horizon: Number) -> Outa
                 elements=(item.name,),
             )
         return OutageForm(None, law("after") if "after" in body else 0, law("time_to_repair"))
-    start, end = _outage_period(model, row, item, horizon)
+    start, end = _outage_period(item, horizon)
     return OutageForm(start, 0, model_number(Fraction(end) - Fraction(start)))
 
 

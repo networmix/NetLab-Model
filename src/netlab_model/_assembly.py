@@ -51,7 +51,7 @@ from ._traffic import Traffic
 
 Apply = Callable[[dict[str, Table], frozenset[str]], None]
 Replay = Callable[["Assembly", str, int | None], None]
-RelationReads = Callable[[Population, str, Entry], frozenset[str]]
+RelationReads = Callable[[Population, Entry], frozenset[str]]
 
 
 @dataclass(slots=True)
@@ -283,7 +283,6 @@ class Assembly:
                 default,
                 "physical",
                 self.tables["physical"].addresses,
-                missing=State.ABSENT,
             )
             self.tables["nodes"] = nodes._with_fields(columns={"location": location})  # pyright: ignore[reportPrivateUsage]
 
@@ -300,10 +299,10 @@ class Assembly:
 
         prepared = False
 
-        def prepare(group: Population, field: str, entry: Entry) -> None:
+        def prepare(group: Population, entry: Entry) -> None:
             nonlocal prepared
             if link_reads is not None:
-                self.read_link_fields(link_reads(group, field, entry))
+                self.read_link_fields(link_reads(group, entry))
             elif not prepared:
                 self.read_link_fields(("via", "holder_sum"))
                 prepared = True
@@ -471,7 +470,7 @@ def assemble_tables(
             )
         return state
     state.publish_traffic(traffic)
-    links, members, member_layout = network.freeze_links(node_layout, tables["nodes"])
+    links, members, member_layout = network.freeze_links(node_layout)
     tables.update(links=links, link_members=members)
     state.read_metric([])
     if isinstance(links.column("capacity"), ValueColumn):

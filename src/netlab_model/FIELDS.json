@@ -392,12 +392,6 @@
             "when": "match_on_selection"
           },
           {
-            "kind": "selected",
-            "field": "weight_by",
-            "over": "selected",
-            "when": "weight_by"
-          },
-          {
             "kind": "domain",
             "field": "failure",
             "over": "selected",

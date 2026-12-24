@@ -1036,7 +1036,6 @@ class Network:
     def freeze_links(
         self,
         node_layout: Layout,
-        nodes: Table,
     ) -> tuple[LinkTable, Table, Layout]:
         layout = self.link_members.layout()
         sizes, order = self.link_members.sizes(), layout.order

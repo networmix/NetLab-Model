@@ -329,7 +329,7 @@ class Evaluation:
             return self.relation_levels.get(index)
         return None
 
-    def _relation_link_fields(self, group: Population, field: str, statement: Entry) -> frozenset[str]:
+    def _relation_link_fields(self, group: Population, statement: Entry) -> frozenset[str]:
         index = self.relation_owners.get((id(group), id(statement)))
         return self.relation_link_reads.get(index, frozenset()) if index is not None else frozenset()
 

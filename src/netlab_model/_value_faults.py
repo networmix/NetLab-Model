@@ -247,7 +247,7 @@ def read_law(values: Mapping[str, RecordValue], what: str, place: Callable[[str]
     return law
 
 
-def follows(model: Model, study: StudyPlan, bound: BoundCampaigns) -> bool:
+def follows(study: StudyPlan, bound: BoundCampaigns) -> bool:
     """Whether any set of a policy reads a value that the question's campaigns change."""
     return any(_reads(item, bound) for mode in study.modes for item in mode.sets)
 

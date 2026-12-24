@@ -777,9 +777,7 @@ def parameter_value(kind: str, name: str, parameter: Entry) -> Entry:
     def typed(item: Entry) -> Entry:
         if name in HOLDS.get(kind, ()) and not is_reference(item, name):
             raise refuse("type", f"parameter {name} cannot declare held records", item.place)
-        return substituted_field(
-            kind, name, replace(item, agreement=None, others=()), "parameter", holders=None
-        )
+        return substituted_field(kind, name, replace(item, agreement=None, others=()), "parameter")
 
     value, *rest = map(typed, (parameter, *parameter.others))
     for item in rest:

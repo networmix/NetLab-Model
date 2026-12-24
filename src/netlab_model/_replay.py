@@ -62,12 +62,13 @@ class Leaf:
     destination: tuple[int, ...]
 
 
-def _flows(tree: DemandTree) -> Iterator[DemandFlow]:
+def tree_flows(tree: DemandTree) -> Iterator[DemandFlow]:
+    """The flows of a demand in tree order, without its unplaced shares."""
     if isinstance(tree, DemandFlow):
         yield tree
     elif isinstance(tree, DemandSplit):
         for child in tree.children:
-            yield from _flows(child)
+            yield from tree_flows(child)
 
 
 def demand_leaves(trees: tuple[DemandTree, ...]) -> tuple[Leaf, ...]:
@@ -75,7 +76,7 @@ def demand_leaves(trees: tuple[DemandTree, ...]) -> tuple[Leaf, ...]:
     return tuple(
         Leaf(demand, expansion, flow.sources, flow.targets)
         for demand, tree in enumerate(trees)
-        for expansion, flow in enumerate(_flows(tree))
+        for expansion, flow in enumerate(tree_flows(tree))
     )
 
 
@@ -366,7 +367,7 @@ def prepare_pairs(request: Request) -> ReplayPairs:
         branches = tree.children if isinstance(tree, DemandSplit) else (tree,)
         pairs: list[tuple[int, int, int, int, _Key]] = []
         for branch, group in enumerate(branches):
-            for flow in _flows(group):
+            for flow in tree_flows(group):
                 (source,), (target,) = flow.sources, flow.targets
                 pairs.append((source, target, branch, len(pairs), flow.branch))
         if len(branches) > 1:

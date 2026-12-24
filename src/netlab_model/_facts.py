@@ -411,7 +411,7 @@ def assignment_receiver(kind: str, path: str) -> Receiver | None:
     return receive
 
 
-def _reference_column(column: Column, target: Table, kind: str, path: str) -> Column:
+def _reference_column(column: Column, target: Table) -> ReferenceColumn:
     if isinstance(column, ReferenceColumn):
         return column
     return references(
@@ -419,7 +419,6 @@ def _reference_column(column: Column, target: Table, kind: str, path: str) -> Co
         column.place,
         target.kind,
         target.addresses,
-        missing=State.ABSENT,
     )
 
 
@@ -463,10 +462,7 @@ def assign_many(
     receive = receiver(kind, path)
     column = table.get_column(path)
     if column is None:
-        try:
-            column = table.column(path)
-        except Refused:
-            column = _empty(table, path)
+        column = _stated_column(table, path)
     if (
         len(assignments) < 2
         or not isinstance(column, (ValueColumn, ReferenceColumn))
@@ -484,7 +480,7 @@ def assign_many(
     target_table = None
     if destination is not None:
         target_table = reads[destination.target]
-        column = _reference_column(column, target_table, kind, path)
+        column = _reference_column(column, target_table)
     elif isinstance(column, ReferenceColumn):
         target_table = reads[column.target_kind]
     assert isinstance(column, (ValueColumn, ReferenceColumn))
@@ -843,19 +839,12 @@ def assign(
             raw = target_table.addresses[target]
         else:
             target = chosen.ravel()
-        column = _reference_column(column, target_table, kind, path)
+        column = _reference_column(column, target_table)
     merge_map = (
         isinstance(column, ValueColumn)
         and _composes(position, equipment, statement)
         and not (kind == "links" and path in DIRECTIONAL_FIELDS)
     )
-    groups: tuple[tuple[Ints, RecordValue], ...] = ((rows, raw),)
-    if isinstance(target, np.ndarray) and not isinstance(column, ReferenceColumn):
-        assert target_table is not None
-        groups = tuple(
-            (rows[positions], target_table.addresses[code])
-            for code, positions in _by_code(np.arange(len(rows), dtype=np.int64), target)
-        )
     if isinstance(target, np.ndarray) and isinstance(column, ReferenceColumn):
         conflicts = (column.state[rows] == State.STATED) & (column.targets[rows] != target)
         if conflicts.any():
@@ -870,8 +859,7 @@ def assign(
                     places,
                 )
     elif not merge_map and (kind, path) != ("physical", "segments"):
-        for selected, value in groups:
-            _compare(table, column, path, selected, value, statement, places)
+        _compare(table, column, path, rows, raw, statement, places)
     merged = None
     if merge_map:
         assert isinstance(column, ValueColumn)
@@ -897,7 +885,7 @@ def assign(
         written = (
             merged.column(marks, states)
             if merged is not None
-            else _write_values(column, groups, marks, states, statement)
+            else _write_values(column, ((rows, raw),), marks, states, statement)
         )
     effect = _effective(table, written, path, sets.codes, sets.bundles)
     if isinstance(table, LinkTable) and path == "metric" and isinstance(written, ValueColumn):

@@ -80,3 +80,8 @@ def exact_decimal_text(value: int | Fraction) -> str:
     digits = decimal_text(scaled).zfill(places + 1)
     sign = "-" if value < 0 else ""
     return f"{sign}{digits[:-places]}.{digits[-places:]}"
+
+
+def index_order(index: str) -> tuple[int, int | str]:
+    """Order written indices: decimal ones by their number, before the others by their text."""
+    return (0, decimal_integer(index)) if index.isascii() and index.isdecimal() else (1, index)

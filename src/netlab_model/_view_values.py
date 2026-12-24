@@ -6,20 +6,16 @@ from ._grammar import address_parts, address_text
 from ._records import Entry
 
 
-def literal_address(entry: Entry, *, allow_variables: bool = False) -> str | None:
+def literal_address(entry: Entry) -> str | None:
     """Return the canonical spelling of a literal address or family token."""
     if not isinstance(entry.value, str):
         return None
     _, steps = entry.address or address_parts(entry, "reference")
     for name, index in steps:
-        if name in {"*", "**"} or (name.startswith("$") and not allow_variables):
+        if name in {"*", "**"} or name.startswith("$"):
             return None
         if isinstance(index, tuple) and any(
-            not isinstance(term, (int, str))
-            or term == "*"
-            or isinstance(term, str)
-            and term.startswith("$")
-            and not allow_variables
+            not isinstance(term, (int, str)) or term == "*" or isinstance(term, str) and term.startswith("$")
             for term in index
         ):
             return None

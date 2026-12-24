@@ -967,7 +967,6 @@ def locations(
         immutable(place[order], np.int64),
         "physical",
         physical.addresses,
-        missing=State.ABSENT,
     )
     sources = inherit_sources(fill, node_layout, "location")
     known_places = gather(declared.place, sources)
@@ -976,7 +975,6 @@ def locations(
         known_places,
         "physical",
         physical.addresses,
-        missing=State.ABSENT,
     )
     tables["nodes"] = tables["nodes"]._with_fields(  # pyright: ignore[reportPrivateUsage]
         columns={"location": declared},
@@ -1022,7 +1020,7 @@ def check_held_locations(tables: Mapping[str, Table], places: PlaceIndex, refusa
 
 
 RelationReplay = Callable[[str, int | None], None]
-RelationPrepare = Callable[[Population, str, Entry], None]
+RelationPrepare = Callable[[Population, Entry], None]
 
 
 def member_relations(
@@ -1089,7 +1087,7 @@ def member_relations(
 
         try:
             if prepare is not None:
-                prepare(group, name, entry)
+                prepare(group, entry)
             if entry.agreement == "union":
                 statements = resolve_contributions(entry, resolve_selection)
                 rows = union_blocks([value for _, value in statements], group.size, entry)
