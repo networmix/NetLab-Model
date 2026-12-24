@@ -326,6 +326,32 @@ NEEDED = 'asked-one<0.8,>=0.7.2; extra == "more"'
 OTHER = 'ruff==0.11.13; extra == "dev"'
 
 
+@pytest.mark.parametrize(
+    ("version", "low", "high", "fits"),
+    [
+        ("0.4", "0.4.0", "0.5.0", True),
+        ("0.4.0", "0.4", "0.5", True),
+        ("0.5", "0.4.0", "0.5.0", False),
+        ("0.5.0", "0.4.0", "0.5", False),
+        ("1", "0.4", "1.0", False),
+        ("1.0.0.1", "1.0.0.2", "2", False),
+        ("1.0.0.2", "1.0.0.2", "2", True),
+        ("0.4.9", "0.4.0", "0.5", True),
+        ("0.4.0.post1", "0.4", "0.5", True),
+        ("0.4.0rc1", "0.4", "0.5", True),
+    ],
+)
+def test_a_version_fits_whatever_zeros_it_ends_in(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: str, low: str, high: str, fits: bool
+) -> None:
+    _install(tmp_path, "asking_one", "1.0", f"asked-one>={low},<{high}")
+    _install(tmp_path, "asked_one", version)
+    monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
+    importlib.invalidate_caches()
+    found = n.version_mismatch("asking_one", "asked_one")
+    assert found == (None if fits else n.VersionMismatch("1.0", f">={low},<{high}", version))
+
+
 @pytest.mark.parametrize("version", ["0.6.9", "0.7.1", "0.8", "0.8.0", "0.10.0"])
 def test_an_installed_package_of_another_version_is_named(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: str

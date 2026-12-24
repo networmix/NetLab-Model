@@ -23,8 +23,16 @@ class VersionMismatch:
 
 
 def _release(version: str) -> tuple[int, ...]:
-    """The numbers of a version. A build made before a release counts as the release."""
-    return tuple(map(int, re.findall(r"\d+", version)[:3]))
+    """The numbers of a release without the zeros at its end, as 0.4 and 0.4.0 are one release.
+
+    A build made before a release counts as the release.
+    """
+    numbers = re.match(r"\d+(\.\d+)*", version)
+    assert numbers is not None
+    release = [int(number) for number in numbers[0].split(".")]
+    while release and not release[-1]:
+        release.pop()
+    return tuple(release)
 
 
 def _name(text: str) -> str:
@@ -59,7 +67,7 @@ def version_mismatch(package: str, neighbor: str) -> VersionMismatch | None:
         named = re.match(r"[\w.-]+", needed)
         if named is None or _name(named[0]) != _name(neighbor):
             continue
-        bounds = dict(re.findall(r"(>=|<)\s*([\d.]+)", needed.partition(";")[0]))
+        bounds = dict(re.findall(r"(>=|<)\s*(\d+(?:\.\d+)*)", needed.partition(";")[0]))
         low, high, found = bounds.get(">="), bounds.get("<"), _release(other.version)
         if low is not None and found < _release(low) or high is not None and found >= _release(high):
             text = ",".join(f"{sign}{bounds[sign]}" for sign in (">=", "<") if sign in bounds)
