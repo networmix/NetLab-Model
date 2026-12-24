@@ -1046,13 +1046,16 @@ def bind_values(
     """Number elements and values by section and field, each element with every value given for the field."""
     chosen: dict[tuple[str, str], tuple[tuple[int, ...], tuple[RecordValue, ...]]] = {}
     for (kind, path), (addresses, values) in reach.items():
-        if path != "capacity" and not path.startswith("attrs.") or kind not in _SECTIONS:
+        if kind not in _SECTIONS or not (path.startswith("attrs.") or (kind, path) == ("links", "capacity")):
             raise ValueError(f"No campaign sets {path!r} of {kind}")
-        table = model.tables()[kind]
-        rows = tuple(sorted({int(row) for address in addresses for row in table.rows((address,))}))
+        rows = tuple(sorted({int(row) for row in model.tables()[kind].rows(addresses)}))
+        given = tuple(cast(RecordValue, exact_value(value)) for value in values)
         if path == "capacity":
             _check_wires(model, rows)
-        chosen[kind, path] = rows, tuple(cast(RecordValue, exact_value(value)) for value in values)
+            for amount in given:
+                if isinstance(amount, bool) or not isinstance(amount, (int, Fraction)) or amount <= 0:
+                    raise ValueError(f"A capacity must be a number above zero, not {amount!r}")
+        chosen[kind, path] = rows, given
     elements = {(kind, row) for (kind, _), (rows, _) in chosen.items() for row in rows}
     ordered = sorted(elements.union(extra))
     numbers = {element: i for i, element in enumerate(ordered)}

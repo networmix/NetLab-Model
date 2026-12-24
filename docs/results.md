@@ -512,7 +512,8 @@ the selected element, and `cut.action.links` holds one entry
   also works with `like` and leaves the study and its probabilities unchanged.
 - `effects.shared(elements, expand_groups=False)` says what fails when several
   elements fail at the same time, before the nodes and links that stand on the
-  physical ones. Each element is a pair of a section and a row. The
+  physical ones. Each element is a pair of a section, one of `nodes`, `links`,
+  `physical` and `domains`, and a row that the section has. The
   `SharedFailure` has `members`, the rows of each section that fail through
   domains, and `physical`, every physical row that then fails. A holder of
   carriers fails with the last of them, so `partial` gives each holder that

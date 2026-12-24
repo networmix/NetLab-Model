@@ -95,6 +95,29 @@ def test_a_failed_domain_names_all_that_it_contains() -> None:
     assert [model.physical.addresses[row] for row in found.members["physical"]] == ["conduit/one"]
 
 
+@pytest.mark.parametrize(
+    "element",
+    [
+        ("links", 15),
+        ("links", 2),
+        ("nodes", -1),
+        ("physical", 100),
+        ("domains", 7),
+        ("nodes", True),
+        ("links", 0.0),
+    ],
+)
+def test_an_element_that_the_model_does_not_have_cannot_fail(element: tuple[str, Any]) -> None:
+    kind, row = element
+    with pytest.raises(ValueError, match=f"no row of {kind} {row!r}"):
+        n.FailureEffects(_shared_plant()).shared([element])
+
+
+def test_only_elements_of_the_network_fail_together() -> None:
+    with pytest.raises(ValueError, match="No demands can fail"):
+        n.FailureEffects(_shared_plant()).shared([("demands", 0)])
+
+
 def test_a_policy_names_the_sets_that_its_modes_name() -> None:
     policy = {"modes": [{"weight": 1, "failures": ["cut", {"links": "ab"}]}]}
     model = n.build_model(
@@ -262,6 +285,13 @@ def test_values_that_no_campaign_can_set_are_refused() -> None:
     assert issue.rule == "rule-refused" and issue.elements == ("ac (a, c)",)
     with pytest.raises(ValueError, match="No campaign sets 'metric' of links"):
         n.value_sources(model, "t", {("links", "metric"): (["ab"], [3])})
+    for kind, name in (("nodes", "a"), ("nodes", "c"), ("domains", "one")):
+        with pytest.raises(ValueError, match=f"No campaign sets 'capacity' of {kind}"):
+            n.value_sources(model, "t", {(kind, "capacity"): ([name], [3])})
+    amounts: tuple[Any, ...] = (0, -1, True, "3", None)
+    for amount in amounts:
+        with pytest.raises(ValueError, match=f"A capacity must be a number above zero, not {amount!r}"):
+            n.value_sources(model, "t", {("links", "capacity"): (["ab"], [amount])})
     assert _refusal(lambda: n.value_sources(model, "q", {})).rule == "wrong-kind"
 
 

@@ -13,12 +13,13 @@ from typing import cast
 from ._answers import _ELEMENT, _element, _encode, _Projector  # pyright: ignore[reportPrivateUsage]
 from ._answers_schema import Object
 from ._columns import Ints, NumericColumn, ReferenceColumn
-from ._consequences import Picked, SharedFailure
+from ._consequences import MEMBER_KINDS, Picked, SharedFailure
 from ._failures import FailureEffect
 from ._grammar import address_order
 from ._link_directions import DirectedFailure, LinkDirections, SelectedDirections, pair
 from ._model import Model
 from ._records import Entry, Number, Place, Refused
+from ._result_outputs import case_index
 from ._studies import StudyPlan, StudySet, _chosen, check_pools, plans  # pyright: ignore[reportPrivateUsage]
 
 _Loss = tuple[Fraction, Fraction]
@@ -135,7 +136,16 @@ class FailureEffects:
 
         Ask with all of them at once: a holder can lose its last carrier only to several failures together.
         """
-        return self._view.consequences.shared(elements, expand_groups)
+        tables = self._model.tables()
+        members: list[tuple[str, int]] = []
+        for kind, row in elements:
+            if kind not in MEMBER_KINDS:
+                raise ValueError(f"No {kind} can fail, only {', '.join(MEMBER_KINDS)}")
+            number = case_index(row, f"row of {kind}")
+            if not 0 <= number < len(tables[kind]):
+                raise ValueError(f"no row of {kind} {row!r}")
+            members.append((kind, number))
+        return self._view.consequences.shared(members, expand_groups)
 
     @cached_property
     def _directions(self) -> SelectedDirections:

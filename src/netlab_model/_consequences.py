@@ -30,7 +30,7 @@ from ._requires import Requirements
 from ._tables import Table
 
 _NETWORK_KINDS = ("nodes", "links", "physical")
-_MEMBER_KINDS = (*_NETWORK_KINDS, "domains")
+MEMBER_KINDS = (*_NETWORK_KINDS, "domains")
 Cause = tuple[str, str]
 CauseRow = tuple[str, str, int | DirectedFailure]
 Picked = tuple[FailureEffect, CauseRow]
@@ -174,11 +174,11 @@ class _FailureGroups:
     """What fails with an element through domains: a failed domain takes all that it contains."""
 
     def __init__(self, domains: Table) -> None:
-        self.contained = {kind: domains.relation(f"contains_{kind}") for kind in _MEMBER_KINDS}
+        self.contained = {kind: domains.relation(f"contains_{kind}") for kind in MEMBER_KINDS}
         # The failure domains of each direct member. A domain that one holds is its member, like one it names.
         self.groups: dict[tuple[str, int], list[int]] = defaultdict(list)
         failing = domains.column("failure").state == State.STATED
-        for kind in _MEMBER_KINDS:
+        for kind in MEMBER_KINDS:
             relation = domains.relation(kind)
             for group in map(int, np.flatnonzero(failing)):  # pyright: ignore[reportUnknownMemberType]
                 for row in map(int, relation.targets_at(group)):
@@ -190,7 +190,7 @@ class _FailureGroups:
 
     def expand(self, down: Mapping[str, set[int]]) -> None:
         pending = set(down["domains"])
-        for kind in _MEMBER_KINDS:
+        for kind in MEMBER_KINDS:
             for row in down[kind]:
                 pending.update(self.groups.get((kind, row), ()))
         failed: set[int] = set()
@@ -368,7 +368,7 @@ class Consequences:
         self.failure_groups.expand(target)
 
     def shared(self, elements: Iterable[tuple[str, int]], expand_groups: bool) -> SharedFailure:
-        members: dict[str, set[int]] = {kind: set() for kind in _MEMBER_KINDS}
+        members: dict[str, set[int]] = {kind: set() for kind in MEMBER_KINDS}
         for kind, row in elements:
             members[kind].add(row)
         self._add_contents(members)
@@ -399,7 +399,7 @@ class Consequences:
         down: Effect | None = None,
         group_picks: Iterable[CauseRow] = (),
     ) -> Effect:
-        selected: dict[str, set[int]] = {kind: set() for kind in _MEMBER_KINDS}
+        selected: dict[str, set[int]] = {kind: set() for kind in MEMBER_KINDS}
         directed: set[DirectedRow] = set()
 
         def collect(causes: Iterable[CauseRow], target: dict[str, set[int]]) -> None:
@@ -414,7 +414,7 @@ class Consequences:
         if expand_groups:
             self._expand_groups(selected)
         if group_picks:
-            grouped: dict[str, set[int]] = {kind: set() for kind in _MEMBER_KINDS}
+            grouped: dict[str, set[int]] = {kind: set() for kind in MEMBER_KINDS}
             collect(group_picks, grouped)
             self._expand_groups(grouped)
             for kind, members in grouped.items():
