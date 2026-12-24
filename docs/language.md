@@ -1485,7 +1485,7 @@ failures, health reactions and maintenance. Run 0 is the control with the mean d
 own, with `Request.run_amounts(study, run)` for its offer. Draw 5 has the same factor as draw 5 of a placement with the
 same seed. A `centralized_te` mesh needs `traffic_matrix: measured`, because its controller lays paths for the traffic it
 reads during the run (`forecast` is refused, `release-1`). A gate question draws its own demand, if it draws any: an
-operator who approves the work does not know the actual traffic of the run.
+operator who approves the work does not know the actual traffic of the run, even if both questions write the same seed.
 
 ```yaml
 # uncertain-demand.yaml
@@ -1959,7 +1959,9 @@ past one million outcomes is refused (`release-1`). With `iterations` and `seed`
 
 Draw `i`, indexed from zero, seeds Python's `Random` with `[seed, i]` encoded as compact UTF-8 JSON, the same
 encoding used for time process streams, whose key also names the element and `time_to_failure` or
-`time_to_repair`. The first uniform selects the first mode whose
+`time_to_repair`. A [gate question](#maintenance-in-time) writes `["gate", seed]` in place of `seed`, in this key and in the
+key of its demand, so its draws are independent of every run, whatever the two seeds.
+The first uniform selects the first mode whose
 cumulative weight strictly exceeds the uniform times the total weight. The intervals use exact weights, and
 a zero-weight mode is never selected. The selected mode visits its rules in written order. Each rule visits
 its candidates in resolved pool order.

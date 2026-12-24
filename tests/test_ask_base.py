@@ -7,8 +7,10 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import fields, replace
 from fractions import Fraction
+from math import exp
 from pathlib import Path
 from random import Random
+from statistics import NormalDist
 from typing import Any, cast
 
 import numpy as np
@@ -22,6 +24,7 @@ from test_answers_document import VERSIONS, placement_row, totals, units
 from test_time_fix2 import diamond, healthy_result
 
 import netlab_model as n
+from netlab_model._placement import gate_coordinates
 
 GATE = "operating/one-more"
 PATHS = {"B": ("A-B", "B-D"), "C": ("A-C", "C-D"), "E": ("A-E", "E-D")}
@@ -915,10 +918,10 @@ def test_drawn_gate_on_a_base_numbers_draws_by_cause() -> None:
     model = n.build_model(doc)
     request = n.ask(model, GATE, base=drained(model, "B"))
     (study,) = request.studies
-    # Independent reading of the draw: stream [seed, i], one mode, then one link of six in address order.
+    # Independent reading of the draw: stream [["gate", seed], i], one mode, then one of six links in order.
     picks: list[str] = []
     for i in range(4):
-        stream = Random(json.dumps([1, i], separators=(",", ":")).encode())
+        stream = Random(json.dumps([["gate", 1], i], separators=(",", ":")).encode())
         stream.random()
         picks.append(CUTS[stream.sample(range(6), 1)[0]])
     order = list(dict.fromkeys(picks))
@@ -1068,10 +1071,10 @@ def test_a_based_ask_draws_with_the_seed_of_its_model() -> None:
     doc = e10()
     doc["questions"]["operating"]["questions"]["one-more"].update(seed=4, iterations=1)
     model = n.build_model(doc)
-    # One draw each: seed 4 cuts A-C, seed 3 cuts E-D.
-    assert cause_names(n.ask(model, GATE, base=drained(model, "B", "C")).studies[0]) == ["", "A-C"]
+    # One draw each: seed 4 cuts C-D, seed 3 cuts B-D.
+    assert cause_names(n.ask(model, GATE, base=drained(model, "B", "C")).studies[0]) == ["", "C-D"]
     reseeded = model.with_seed(GATE, 3)
-    assert cause_names(n.ask(reseeded, GATE, base=drained(reseeded, "B", "C")).studies[0]) == ["", "E-D"]
+    assert cause_names(n.ask(reseeded, GATE, base=drained(reseeded, "B", "C")).studies[0]) == ["", "B-D"]
     with pytest.raises(n.Refused, match="the base was not resolved on this model"):
         n.ask(reseeded, GATE, base=drained(model, "B", "C"))
 
@@ -1234,3 +1237,53 @@ def test_measured_violation_is_read_on_the_case_the_gate_measured() -> None:
             continue
         (check,) = run(contract_time(time, row))["events"][-1]["reason"]["checks"]
         assert [(v["study"], v["case"], v["value"]) for v in check["violations"]] == [("p", 1, 5)]
+
+
+def test_a_gate_draws_apart_from_the_run_it_admits() -> None:
+    """Who admits work with the run's own seed must not learn the run's demand or failures."""
+    sigma, seed, draws = 0.3, 11, 64
+    doc = e10()
+    doc["demands"]["gold"]["scale"] = {"mean": 1, "distribution": "lognormal", "sigma": sigma}
+    doc["failures"]["half"] = {"links": "**", "probability": 0.5}
+    drawn = {"failures": ["half"], "iterations": draws, "seed": seed}
+    questions = doc["questions"]["operating"]["questions"]
+    questions["one-more"].update(drawn)
+    questions["alone"] = {**questions["one-more"]}
+    doc["questions"]["time"].update(drawn)
+    model = n.build_model(doc)
+    timed = n.ask(model, "time").studies[0]
+    alone = n.ask(model, "operating/alone").studies[0]
+    gate = n.ask(model, GATE, base=n.TimeCaseResolver(model).resolve(())).studies[0]
+
+    def expected(root: str) -> tuple[list[float], list[set[str]]]:
+        """Each draw's factor and failed links, by the documented streams."""
+        factors: list[float] = []
+        failed: list[set[str]] = []
+        for draw in range(draws):
+            uniform = Random(f'[{root},{draw},["demands","gold"]]'.encode()).random()
+            factors.append(exp(sigma * NormalDist().inv_cdf(uniform) - sigma * sigma / 2))
+            stream = Random(f"[{root},{draw}]".encode())
+            stream.random()  # the mode
+            failed.append({link for link in sorted(CUTS) if stream.random() < 0.5})
+        return factors, failed
+
+    def found(study: n.RequestStudy) -> tuple[list[float], list[set[str]]]:
+        assert study.seed == seed and study.demand_factors[0] == (1,)
+        factors = [float(factor) for (factor,) in study.demand_factors[1:]]
+        return factors, [{link for _, link in causes} for causes in study.cases.causes[1:]]
+
+    ours, admission = expected(str(seed)), expected(f'["gate",{seed}]')
+    assert found(alone) == (pytest.approx(ours[0], rel=1e-12), ours[1])
+    assert [float(factor) for (factor,) in timed.demand_factors[1:]] == pytest.approx(ours[0], rel=1e-12)
+    assert found(gate) == (pytest.approx(admission[0], rel=1e-12), admission[1])
+
+
+def test_the_cases_of_a_drawn_gate_are_counted_from_its_own_draws() -> None:
+    """The reader of a gate's reason knows how many different cases its draws gave."""
+    doc = e10()
+    doc["questions"]["operating"]["questions"]["one-more"].update(seed=0, iterations=4)
+    model = n.build_model(doc)
+    for seed in range(20):
+        seeded = model.with_seed(GATE, seed)
+        (study,) = n.ask(seeded, GATE, base=n.TimeCaseResolver(seeded).resolve(())).studies
+        assert gate_coordinates(seeded, GATE).cases == {"cut": len(study.cases.causes)}

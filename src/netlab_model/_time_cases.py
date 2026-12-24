@@ -30,7 +30,7 @@ from ._integer_text import exact_number
 from ._link_directions import LinkDirections
 from ._maintenance import DrainActions, ExpandedTask, Phase, PlanState, Target
 from ._model import Model
-from ._random import draw_value, seeded_stream
+from ._random import Seed, draw_value, seeded_stream
 from ._records import Number, refuse
 from ._studies import StudyPlan, draw_picks, exact_picks
 from ._time import (
@@ -447,7 +447,7 @@ class KeyedCases:
             cause_weights=self._weights(self.chances),
         )
 
-    def draw(self, study: StudyPlan | None, iterations: int, seed: int) -> Iterator[int]:
+    def draw(self, study: StudyPlan | None, iterations: int, seed: Seed) -> Iterator[int]:
         """Add each draw in order and yield its case."""
         draws = (
             draw_picks(study, iterations=iterations, seed=seed)

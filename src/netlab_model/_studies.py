@@ -25,7 +25,7 @@ from ._consequences import (
 )
 from ._failures import FailureEffect, FailureRecords, FailureSet
 from ._integer_text import decimal_text, model_number
-from ._random import seeded_stream
+from ._random import Seed, seeded_stream
 from ._records import Number, Place, refuse
 from ._schema import ASK, mapping
 from ._tables import Table
@@ -341,7 +341,7 @@ def draw_picks(
     study: StudyPlan,
     *,
     iterations: int,
-    seed: int,
+    seed: Seed,
 ) -> Iterator[tuple[int, tuple[Picked, ...]]]:
     if not iterations:
         return
@@ -361,7 +361,7 @@ def draw_picks(
         yield mode_index, chosen
 
 
-def draw_cases(study: StudyPlan, consequences: Consequences, *, iterations: int, seed: int) -> Cases:
+def draw_cases(study: StudyPlan, consequences: Consequences, *, iterations: int, seed: Seed) -> Cases:
     """Sample a study and combine draws with the same resolved consequences."""
     counts = {HEALTHY: 0}
     weights = _CauseWeights()
@@ -396,7 +396,7 @@ def draw_cases_apart(
     consequences: Consequences,
     resolve: Callable[[tuple[Picked, ...]], CaseRows],
     iterations: int,
-    seed: int,
+    seed: Seed,
 ) -> Cases:
     """Give each draw its own case after case 0, because no two draws have the same demand."""
     draws = (

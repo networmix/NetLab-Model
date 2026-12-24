@@ -86,6 +86,7 @@ from ._question_reading import (
     written_entry,
     written_field,
 )
+from ._random import gate_seed
 from ._records import (
     Entry,
     MissingInput,
@@ -2324,16 +2325,18 @@ def _drawn_study(
     iterations: int | None,
     seed: int | None,
     scales: tuple[DrawnScale, ...],
+    gated: bool = False,
 ) -> RequestStudy:
     """Draw the demand of each case together with its failures, if the question has any."""
     assert iterations is not None and seed is not None
+    root = gate_seed(seed) if gated else seed
     return RequestStudy(
         None if plan is None else plan.name,
         "drawn",
         iterations,
         seed,
-        draw_cases_apart(plan, consequences, resolve, iterations, seed),
-        demand_factors=draw_factors(model, scales, iterations, seed),
+        draw_cases_apart(plan, consequences, resolve, iterations, root),
+        demand_factors=draw_factors(model, scales, iterations, root),
     )
 
 
@@ -2396,7 +2399,7 @@ def _based_studies(
         return resolver._on_base(base, picks, grouped=grouped)  # pyright: ignore[reportPrivateUsage]
 
     consequences = resolver._consequences  # pyright: ignore[reportPrivateUsage]
-    return _keyed_studies(model, planned, iterations, seed, consequences, on_base, scales)
+    return _keyed_studies(model, planned, iterations, seed, consequences, on_base, scales, gated=True)
 
 
 def _state_studies(
@@ -2426,8 +2429,12 @@ def _keyed_studies(
     consequences: Consequences,
     resolve_picks: Callable[[tuple[Picked, ...], bool], CaseRows],
     scales: tuple[DrawnScale, ...],
+    gated: bool = False,
 ) -> tuple[RequestStudy, ...]:
-    """Number each study's cases by their own causes. Case 0 has none and reads the state alone."""
+    """Number each study's cases by their own causes. Case 0 has none and reads the state alone.
+
+    A gated question decides during a run, so its draws are apart from those of every run.
+    """
     studies: list[RequestStudy] = []
     for plan in planned or (None,):
         grouped = plan is not None and plan.expand_groups
@@ -2436,7 +2443,7 @@ def _keyed_studies(
             return resolve_picks(key, grouped)
 
         if scales:
-            studies.append(_drawn_study(model, plan, consequences, resolve, iterations, seed, scales))
+            studies.append(_drawn_study(model, plan, consequences, resolve, iterations, seed, scales, gated))
             continue
         keyed = KeyedCases(consequences, resolve)
         name = None if plan is None else plan.name
@@ -2444,7 +2451,7 @@ def _keyed_studies(
             studies.append(RequestStudy(name, "exact", None, None, keyed.exact(plan)))
             continue
         assert seed is not None
-        for _ in keyed.draw(plan, iterations, seed):
+        for _ in keyed.draw(plan, iterations, gate_seed(seed) if gated else seed):
             pass
         studies.append(RequestStudy(name, "drawn", iterations, seed, keyed.drawn()))
     return tuple(studies)
@@ -2478,7 +2485,7 @@ def _case_counts(
             keyed.exact(plan)
         else:
             assert seed is not None
-            for _ in keyed.draw(plan, iterations, seed):
+            for _ in keyed.draw(plan, iterations, gate_seed(seed)):
                 pass
         counts[plan.name] = len(keyed.order)
     return counts

@@ -14,6 +14,7 @@ from ._records import Number, RecordValue, Refused
 
 Distribution = Literal["exponential", "constant", "lognormal", "weibull"]
 Exact = int | Fraction
+Seed = int | tuple[Literal["gate"], int]
 
 _NORMAL = NormalDist()
 
@@ -44,7 +45,12 @@ def distribution_parameter(
     return parameter
 
 
-def seeded_stream(key: tuple[int, int] | tuple[int, int, tuple[str, ...]]) -> Random:
+def gate_seed(seed: int) -> Seed:
+    """The root of the draws of a question asked on a run's state: whatever the seeds, no run shares it."""
+    return "gate", seed
+
+
+def seeded_stream(key: tuple[Seed, int] | tuple[Seed, int, tuple[str, ...]]) -> Random:
     """Encode the seed, index and any element identity as a compact UTF-8 JSON array."""
     return Random(json.dumps(key, ensure_ascii=False, separators=(",", ":")).encode())
 

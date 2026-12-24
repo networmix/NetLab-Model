@@ -321,7 +321,8 @@ is the `EffectiveTimeCase` that `TimeCaseResolver.resolve` gave for the run's ac
 the candidate task. The request has one plan state, the base's drains. The question's failures are resolved
 together with the base's causes, and its cases are numbered by their causes as
 [Time questions](language.md#maintenance-in-time) describe. Case 0 reads the base alone. A question without
-failures has that one case. The question's bounds and quantum are unchanged. The base is an input of the call
+failures has that one case. A drawn question draws apart from every run, also from one with its own seed: see
+[exact and drawn studies](language.md#10-failures-and-maintenance). The question's bounds and quantum are unchanged. The base is an input of the call
 because a run's state exists only while a simulator runs. A base belongs to the model it was resolved on: its
 rows number that model's nodes, links and physical records, so `ask` accepts it on a model equal to that one
 (`==`, such as the same file read again) and refuses it on any other before reading its rows. Only the empty

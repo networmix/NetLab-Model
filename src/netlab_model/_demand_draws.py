@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from ._columns import ReferenceColumn, State, ValueColumn
 from ._integer_text import model_number
-from ._random import Exact, Law, draw_value, seeded_stream
+from ._random import Exact, Law, Seed, draw_value, seeded_stream
 from ._records import Number, Refused, refuse
 from ._tables import Table
 
@@ -24,7 +24,7 @@ class DrawnScale:
     address: str
     sigma: Exact
 
-    def factor(self, seed: int, draw: int) -> Exact:
+    def factor(self, seed: Seed, draw: int) -> Exact:
         """The factor of one draw. Its stream reads the seed, the draw and this address only."""
         stream = seeded_stream((seed, draw, ("demands", self.address)))
         return model_number(draw_value(Law(1, "lognormal", self.sigma), stream))
@@ -58,7 +58,7 @@ def drawn_scales(
 
 
 def draw_factors(
-    model: Model, scales: tuple[DrawnScale, ...], iterations: int, seed: int
+    model: Model, scales: tuple[DrawnScale, ...], iterations: int, seed: Seed
 ) -> tuple[tuple[Exact, ...], ...]:
     """The factors by case: case 0 has the mean demand, and case i + 1 is draw i."""
 

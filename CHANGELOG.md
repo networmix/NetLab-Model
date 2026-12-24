@@ -36,6 +36,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 - **BREAKING: waits and events of time answers** — a wait for `limits` names the domain, the kind, the limit and the use. Each entry of a gate reason needs `at`, the instant of the state that was asked, and `gate_reason` refuses one without it. The events `mitigation_start` and `mitigation_end` are gone: use `health_phase` and `health_end`. A time answer to a question with maintenance needs its `tasks`, and one with health policies its `health`. Saved answers with the earlier waits or events do not read.
 
+- **BREAKING: draws of a gate** — a question asked with `ask(..., base=)` draws its failures and demand from streams of its own. With the seed of the time question it used to draw what the run itself drew, so work was admitted with knowledge of the run's failures and traffic. Questions asked without a base keep their draws.
+
 - In saved models only these places differ: the new `health` table, the column `max_unavailable` of domains, `phases` in place of `drain` and `limits` of plans, and the removed `mitigation_time`.
 
 - `model.failures.column("probability")` is a `ValueColumn`, as `any` already was, since the field also takes a word. In saved models only this column and the new `chances` of failure sets differ.
