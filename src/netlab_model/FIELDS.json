@@ -2116,27 +2116,6 @@
         }
       }
     },
-    "MitigationTime": {
-      "con": "OneOf",
-      "alternatives": [
-        {
-          "shape": "number",
-          "type": {
-            "use": "Timer"
-          }
-        },
-        {
-          "shape": "string",
-          "type": {
-            "con": "Scalar",
-            "type": "enum",
-            "allowed": [
-              "never"
-            ]
-          }
-        }
-      ]
-    },
     "TimeIndex": {
       "con": "Scalar",
       "type": "integer",
@@ -2525,6 +2504,164 @@
     "PositiveTimeAmount": {
       "use": "TimeAmount",
       "positive": true
+    },
+    "Share": {
+      "con": "Scalar",
+      "type": "share"
+    },
+    "StateBound": {
+      "con": "OneOf",
+      "alternatives": [
+        {
+          "shape": "number",
+          "type": {
+            "con": "Scalar",
+            "type": "integer",
+            "range": {
+              "min": 0
+            }
+          }
+        },
+        {
+          "shape": "string",
+          "type": {
+            "use": "Share"
+          }
+        },
+        {
+          "shape": "list",
+          "type": {
+            "con": "Seq",
+            "order": "kept",
+            "item": {
+              "con": "Record",
+              "fields": {
+                "nodes": {
+                  "use": "Selection",
+                  "target": "network.nodes",
+                  "population": "any",
+                  "draws": "leaves",
+                  "takes": "many",
+                  "scope": "root",
+                  "effect": "itself",
+                  "empty": "refused",
+                  "unit": "member",
+                  "defining": true,
+                  "record_options": true,
+                  "read_as": "kept",
+                  "absent": "no nodes"
+                },
+                "links": {
+                  "use": "Selection",
+                  "target": "network.links",
+                  "population": "any",
+                  "draws": "forwarding_links",
+                  "takes": "many",
+                  "scope": "root",
+                  "effect": "itself",
+                  "empty": "refused",
+                  "unit": "member",
+                  "defining": true,
+                  "record_options": true,
+                  "read_as": "kept",
+                  "absent": "no links"
+                },
+                "physical": {
+                  "use": "Selection",
+                  "target": "physical",
+                  "population": "any",
+                  "draws": "every_level",
+                  "takes": "many",
+                  "scope": "root",
+                  "effect": "itself",
+                  "empty": "refused",
+                  "unit": "member",
+                  "defining": true,
+                  "record_options": true,
+                  "read_as": "kept",
+                  "absent": "no physical elements"
+                },
+                "domains": {
+                  "use": "Selection",
+                  "target": "domains",
+                  "population": "any",
+                  "draws": "every_level",
+                  "takes": "many",
+                  "scope": "root",
+                  "effect": "itself",
+                  "empty": "refused",
+                  "unit": "member",
+                  "defining": true,
+                  "record_options": true,
+                  "read_as": "kept",
+                  "absent": "no domains"
+                },
+                "match": {
+                  "use": "Condition",
+                  "defining": true,
+                  "absent": "no condition"
+                },
+                "limit": {
+                  "use": "MemberCount",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "MaxUnavailable": {
+      "con": "Record",
+      "fields": {
+        "nodes": {
+          "use": "MemberCount",
+          "absent": "no limit on nodes"
+        },
+        "links": {
+          "use": "MemberCount",
+          "absent": "no limit on links"
+        },
+        "domains": {
+          "use": "MemberCount",
+          "absent": "no limit on domains"
+        },
+        "counts": {
+          "con": "Seq",
+          "order": "ignored",
+          "absent": "all three",
+          "item": {
+            "con": "Scalar",
+            "type": "enum",
+            "allowed": [
+              "failures",
+              "maintenance",
+              "health"
+            ]
+          }
+        }
+      }
+    },
+    "MemberCount": {
+      "con": "OneOf",
+      "alternatives": [
+        {
+          "shape": "number",
+          "type": {
+            "con": "Scalar",
+            "type": "integer",
+            "range": {
+              "min": 0
+            }
+          }
+        },
+        {
+          "shape": "string",
+          "type": {
+            "use": "Share"
+          }
+        }
+      ]
     }
   },
   "generic": {
@@ -2696,10 +2833,6 @@
         "time_to_repair": {
           "use": "TimeToRepair",
           "absent": "no process"
-        },
-        "mitigation_time": {
-          "use": "MitigationTime",
-          "absent": "never"
         },
         "detection_time": {
           "use": "Timer",
@@ -3055,10 +3188,6 @@
         "time_to_repair": {
           "use": "TimeToRepair",
           "absent": "no process"
-        },
-        "mitigation_time": {
-          "use": "MitigationTime",
-          "absent": "never"
         }
       }
     },
@@ -3201,10 +3330,6 @@
         "time_to_repair": {
           "use": "TimeToRepair",
           "absent": "no process"
-        },
-        "mitigation_time": {
-          "use": "MitigationTime",
-          "absent": "never"
         }
       }
     },
@@ -3314,6 +3439,10 @@
           "con": "Record",
           "fields": {},
           "absent": "no failure facet"
+        },
+        "max_unavailable": {
+          "use": "MaxUnavailable",
+          "absent": "no limit"
         },
         "forwarding": {
           "use": "ForwardingModel",
@@ -5085,37 +5214,36 @@
             }
           }
         },
-        "drain": {
-          "con": "Scalar",
-          "type": "enum",
-          "allowed": [
-            "soft",
-            "hard"
-          ],
-          "defining": true,
-          "unwritten": "refused"
-        },
-        "limits": {
+        "phases": {
           "con": "Seq",
           "order": "kept",
-          "absent": "tasks may run together",
           "item": {
             "con": "Record",
             "fields": {
-              "group_by": {
-                "use": "Path",
-                "required": true
+              "after": {
+                "use": "Timer",
+                "default": 0
               },
-              "per_group": {
+              "drain": {
                 "con": "Scalar",
-                "type": "integer",
-                "range": {
-                  "min": 1
-                },
-                "required": true
+                "type": "enum",
+                "allowed": [
+                  "soft",
+                  "hard"
+                ],
+                "absent": "no drain"
+              },
+              "effect": {
+                "con": "Scalar",
+                "type": "enum",
+                "allowed": [
+                  "down"
+                ],
+                "absent": "the elements stay up"
               }
             }
-          }
+          },
+          "unwritten": "refused"
         },
         "duration": {
           "use": "PositiveTime",
@@ -5127,7 +5255,7 @@
           "item": {
             "use": "Path"
           },
-          "absent": "refused for competing tasks"
+          "absent": "refused when tasks compete"
         },
         "windows": {
           "con": "Seq",
@@ -5143,14 +5271,175 @@
               "end": {
                 "use": "PositiveTime",
                 "required": true
+              },
+              "period": {
+                "use": "PositiveTime",
+                "absent": "the window opens once"
               }
             }
           }
         },
         "gate": {
-          "con": "Scalar",
-          "type": "text",
+          "con": "Seq",
+          "order": "kept",
+          "item": {
+            "con": "Scalar",
+            "type": "text"
+          },
           "absent": "no gate"
+        }
+      }
+    },
+    "health": {
+      "section": "health",
+      "roles": [
+        {
+          "role": "policy",
+          "when": "otherwise",
+          "requires": []
+        }
+      ],
+      "fields": {
+        "nodes": {
+          "use": "Selection",
+          "target": "network.nodes",
+          "population": "any",
+          "draws": "leaves",
+          "takes": "many",
+          "scope": "root",
+          "effect": "itself",
+          "empty": "refused",
+          "unit": "member",
+          "defining": true,
+          "record_options": true,
+          "column": {
+            "form": "relation",
+            "name": "nodes"
+          },
+          "read_as": "resolved",
+          "absent": "no nodes"
+        },
+        "links": {
+          "use": "Selection",
+          "target": "network.links",
+          "population": "any",
+          "draws": "forwarding_links",
+          "takes": "many",
+          "scope": "root",
+          "effect": "itself",
+          "empty": "refused",
+          "unit": "member",
+          "defining": true,
+          "record_options": true,
+          "column": {
+            "form": "relation",
+            "name": "links"
+          },
+          "read_as": "resolved",
+          "absent": "no links"
+        },
+        "domains": {
+          "use": "Selection",
+          "target": "domains",
+          "population": "any",
+          "draws": "every_level",
+          "takes": "many",
+          "scope": "root",
+          "effect": "itself",
+          "empty": "refused",
+          "unit": "member",
+          "defining": true,
+          "record_options": true,
+          "column": {
+            "form": "relation",
+            "name": "domains"
+          },
+          "read_as": "resolved",
+          "absent": "no domains"
+        },
+        "match": {
+          "use": "Condition",
+          "defining": true,
+          "absent": "no condition"
+        },
+        "require": {
+          "con": "Record",
+          "unwritten": "refused",
+          "fields": {
+            "min_up": {
+              "use": "StateBound",
+              "absent": "no bound"
+            },
+            "min_passing": {
+              "use": "StateBound",
+              "absent": "no bound"
+            }
+          }
+        },
+        "for": {
+          "use": "Timer",
+          "default": 0
+        },
+        "phases": {
+          "con": "Seq",
+          "order": "kept",
+          "item": {
+            "con": "Record",
+            "fields": {
+              "after": {
+                "use": "Timer",
+                "default": 0
+              },
+              "drain": {
+                "con": "Scalar",
+                "type": "enum",
+                "allowed": [
+                  "soft",
+                  "hard"
+                ],
+                "absent": "no drain"
+              }
+            }
+          },
+          "absent": "unhealthy time is only reported"
+        },
+        "hold": {
+          "use": "Timer",
+          "default": 0
+        },
+        "counts": {
+          "con": "Seq",
+          "order": "ignored",
+          "absent": "both",
+          "item": {
+            "con": "Scalar",
+            "type": "enum",
+            "allowed": [
+              "failures",
+              "maintenance"
+            ]
+          }
+        },
+        "respect_limits": {
+          "use": "Selection",
+          "target": "domains",
+          "population": "any",
+          "draws": "every_level",
+          "takes": "many",
+          "scope": "root",
+          "effect": "itself",
+          "empty": "stated_empty",
+          "unit": "member",
+          "read_as": "kept",
+          "absent": "no limit is waited for"
+        },
+        "order": {
+          "con": "Seq",
+          "order": "kept",
+          "item": {
+            "use": "Path"
+          },
+          "absent": "refused when tasks compete"
         }
       }
     }

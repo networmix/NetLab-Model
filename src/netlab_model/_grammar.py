@@ -83,6 +83,7 @@ _DIGITS = re.compile(r"[0-9]+")
 _NUMERIC_ADDRESS_ALIAS = re.compile(r"(?:\[|\.\.)0[0-9]")
 _INDEXED_STEP = re.compile(r"([^\[\]]+)((?:\[[^\[\]]+\])+)")
 _NUMERIC_RANGE = re.compile(r"[0-9]+\.\.[0-9]+")
+_SHARE = re.compile(r"[0-9]+(?:\.[0-9]+)?%")
 _COUNTING_FORM = re.compile(r"(?:group (\S+) of size|position (\S+) in cycles of) ([0-9]+)")
 KINDS = (
     "nodes",
@@ -96,12 +97,18 @@ KINDS = (
     "questions",
     "components",
     "results",
+    "health",
 )
 _MODEL_FIELDS = frozenset(KINDS)
 _SELECTION_KEYS = selection_options().keys()
 _RULE_FIELDS = mapping(kind_cells("rule")["fields"])
 _RULE_SELECTOR = mapping(_RULE_FIELDS["selector"])
 RULE_KINDS = frozenset(names(_RULE_SELECTOR["keys"]))
+
+
+def share(text: str) -> Fraction:
+    """The fraction that a written percentage stands for."""
+    return Fraction(text.removesuffix("%")) / 100
 
 
 def valid_name(name: str) -> bool:
@@ -1812,6 +1819,13 @@ def _typed_value(
             if UNDECLARED_KEY_REFUSAL and not position:
                 if kind == "maintenance" and key == "select" and child == "physical":
                     raise physical_drain_refusal(written.place)
+                if kind == "health" and key == "require":
+                    raise refuse(
+                        "release-1",
+                        f"{label}: health reads which elements are up. Write min_up or min_passing in "
+                        f"require, and bound {child} in a question that a gate names",
+                        written.place,
+                    )
                 raise refuse(
                     UNDECLARED_KEY_REFUSAL, f"{label}: undeclared field {child_path!r}", written.place
                 )
@@ -1959,6 +1973,12 @@ def _check_scalar(spec: Cells, kind: str, key: str, value: Entry, label: str) ->
             message += ". Write one of: " + ", ".join(allowed)
         rule = cast(str, spec.get("refusal", "type"))
         raise refuse(rule, message, value.place, missing_rule=message if rule == "missing-rule" else None)
+    elif scalar == "share" and not (isinstance(raw, str) and _SHARE.fullmatch(raw) and share(raw) <= 1):
+        raise refuse(
+            "type",
+            f"{label} {key}: write a whole number, or a share from 0% to 100% such as 75%",
+            value.place,
+        )
     elif scalar in {"path", "text", "name"} and not isinstance(raw, str):
         raise refuse("type", f"{label} {key} must be text", value.place)
     return value

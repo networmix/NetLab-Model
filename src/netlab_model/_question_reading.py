@@ -326,13 +326,22 @@ def written_bounds(
     return tuple(bounds)
 
 
+def question_group(questions: Table, name: str) -> int | None:
+    """The row of the question group with this address."""
+    address = name.removeprefix("/")
+    if address not in questions.addresses:
+        return None
+    row = questions.addresses.index(address)
+    return row if questions.column("is_group").value_at(row) else None
+
+
 def _declared_gates(maintenance: Table) -> dict[str, str]:
     """Keep the written gate name for diagnostics, even for plans no question runs."""
     names: dict[str, str] = {}
     if (gate := maintenance.get_column("gate")) is not None:
         for row in map(int, (gate.state == State.STATED).nonzero()[0]):
-            name = cast(str, gate.value_at(row))
-            names.setdefault(name.removeprefix("/"), name)
+            for name in cast(tuple[str, ...], gate.value_at(row)):
+                names.setdefault(name.removeprefix("/"), name)
     return names
 
 

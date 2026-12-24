@@ -168,7 +168,7 @@ def test_rule_and_failure_can_match_the_nonforwarding_holder(sites: dict[str, An
 
 
 def test_named_holder_hard_drain_is_one_task_and_excludes_all_wires(sites: dict[str, Any]) -> None:
-    sites["maintenance"] = {"service": {"select": {"links": "A-B"}, "drain": "hard"}}
+    sites["maintenance"] = {"service": {"select": {"links": "A-B"}, "phases": [{"drain": "hard"}]}}
     sites["questions"]["q"]["maintenance"] = ["service"]
     model = build_model(sites)
     healthy, service = ask(model, "q").states

@@ -468,7 +468,6 @@ def test_documented_bounds_have_each_case_and_every_plan_state(tmp_path: Path) -
             [[1], [5], [3], [9]],
             ((("ab-large", "ab-small"), None, 0),),
         ),
-        "in-turn": ([(), ("ab-large",), ("ab-small",)], [[1], [5], [3]], ()),
     }
     for model in _doors(doc, tmp_path / "bounds.yaml"):
         for question, (states, losses, violations) in expected.items():

@@ -167,6 +167,7 @@ def test_ladder_with_its_library(tmp_path: Path) -> None:
         "domains": 13,
         "demands": 11,
         "maintenance": 0,
+        "health": 0,
         "failures": 10,
         "questions": 17,
         "components": 7,

@@ -2,23 +2,22 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from fractions import Fraction
-from functools import cache
 from hashlib import sha256
-from itertools import combinations
 from typing import TYPE_CHECKING, Literal, cast
 
-from ._columns import State, ValueColumn
-from ._consequences import Picked
+from ._availability import Limit
+from ._columns import NumericColumn, State, ValueColumn
+from ._consequences import CauseRow, Consequences, Picked
+from ._health import HealthGroup, HealthPolicy, Rank, StateReader, rank_reader, rank_value
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure
-from ._maintenance import DrainActions, ExpandedTask, PlanState, TaskIdentity, plan_limits, plan_rows
+from ._maintenance import DrainActions, Phase, TaskIdentity, plan_rows
 from ._question_reading import (
     DEMAND_BOUNDS,
+    question_group,
     question_reference,
     reference_place,
     written_entry,
@@ -46,14 +45,11 @@ from ._time_facts import (
     stated_entry,
     written_duration,
 )
-from ._traffic import group_label_reader
 
 if TYPE_CHECKING:
     from ._forwarding import ForwardingModel
     from ._model import Model
 
-RankValue = str | Number | bool
-_RANK_TYPES = (str, int, float, Fraction, bool)
 _TARGETS = ("nodes", "links", "physical")
 
 
@@ -78,21 +74,34 @@ class TimedFault:
 
 @dataclass(frozen=True, slots=True)
 class TimedTask:
+    """One element's work. `rank` holds `None` for a field of `order` that the element does not state."""
+
     identity: TaskIdentity
+    rank: Rank
     duration: Number
-    rank: tuple[RankValue | None, ...]
-    drain: PlanState | None
-    actions: ExpandedTask = dataclass_field(repr=False)
+    phases: tuple[Phase, ...]
     model: str | None = dataclass_field(default=None, compare=False, repr=False)
+    cause: CauseRow | None = dataclass_field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Window:
+    """When whole tasks may run. With a `period` the window opens again after each one."""
+
+    start: Number
+    end: Number
+    period: Number | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class TimedPlan:
+    """A plan's tasks. `gate` names static questions, `gate_policies` positions in the request's health."""
+
     name: str
     tasks: tuple[TimedTask, ...]
-    limits: tuple[tuple[int, tuple[int, ...]], ...]
-    windows: tuple[tuple[Number, Number], ...] | None
+    windows: tuple[Window, ...] | None
     gate: tuple[str, ...]
+    gate_policies: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +112,10 @@ class TimeRequest:
     horizon: Number
     outages: tuple[TimedFault, ...]
     processes: tuple[FailureProcess, ...]
+    health: tuple[HealthPolicy, ...]
+    # The groups of all policies, and the limits of all domains. Tasks and policies name them by position.
+    groups: tuple[HealthGroup, ...]
+    limits: tuple[Limit, ...]
     maintenance: tuple[TimedPlan, ...]
     task_alone: bool
     # How long a run must stay without events, within its coverage, before it counts as settled.
@@ -147,12 +160,12 @@ class TimeRequest:
         return model_number(cast(Number, required_fact(model, model.domains, domain, "spf_delay")))
 
 
-def _windows(model: Model, row: int) -> tuple[tuple[Number, Number], ...] | None:
+def _windows(model: Model, row: int) -> tuple[Window, ...] | None:
     table = model.maintenance
     raw = written_field(table, row, "windows")
     if raw is None:
         return None
-    windows: list[tuple[Number, Number]] = []
+    windows: list[Window] = []
     for i, item in enumerate(cast(tuple[Mapping[str, Number], ...], raw)):
         start, end = model_number(item["start"]), model_number(item["end"])
         if end <= start:
@@ -161,21 +174,55 @@ def _windows(model: Model, row: int) -> tuple[tuple[Number, Number], ...] | None
                 "A window's end must be after its start",
                 fact_place(model, table, row, "windows", (Index(i), "end")),
             )
-        windows.append((start, end))
+        period = model_number(item["period"]) if "period" in item else None
+        if period is not None and period < end - start:
+            raise refuse(
+                "range",
+                f"A window of {end - start} cannot open every {period}. Write a longer period",
+                fact_place(model, table, row, "windows", (Index(i), "period")),
+            )
+        windows.append(Window(start, end, period))
     return tuple(windows)
 
 
-def _gate(model: Model, name: str, place: Place) -> tuple[str, ...]:
+def _gate(model: Model, row: int) -> tuple[tuple[str, ...], tuple[int, ...]]:
+    """The static questions and the health policies that a plan's gate names."""
+    questions: dict[str, None] = {}
+    policies: dict[int, None] = {}
+    for i, name in enumerate(cast(tuple[str, ...], written_field(model.maintenance, row, "gate") or ())):
+        place = fact_place(model, model.maintenance, row, "gate", (Index(i),))
+        address = name.removeprefix("/")
+        group = question_group(model.questions, name)
+        policy = model.health.addresses.index(address) if address in model.health.addresses else None
+        if group is not None and policy is not None:
+            raise refuse(
+                "invalid-question",
+                f"Gate {name!r} names both a question group and a health policy. Rename one of them",
+                place,
+                model.place(int(cast(NumericColumn, model.questions.column("place")).ints[group])),
+                model.place(int(cast(NumericColumn, model.health.column("place")).ints[policy])),
+                elements=(name,),
+            )
+        if policy is not None:
+            policies[policy] = None
+        else:
+            questions.update(dict.fromkeys(_gate_questions(model, name, place)))
+    return tuple(questions), tuple(policies)
+
+
+def _gate_questions(model: Model, name: str, place: Place) -> tuple[str, ...]:
     table = model.questions
-    group = name.removeprefix("/")
-    if group not in table.addresses or not table.column("is_group").value_at(table.addresses.index(group)):
+    if question_group(table, name) is None:
         raise refuse(
-            "invalid-question", f"Gate {name!r} must name one question group", place, elements=(name,)
+            "invalid-question",
+            f"Gate {name!r} must name a question group or a health policy",
+            place,
+            elements=(name,),
         )
     members = tuple(
         item
         for row, item in enumerate(table.addresses)
-        if item.startswith(group + "/") and not table.column("is_group").value_at(row)
+        if item.startswith(name.removeprefix("/") + "/") and not table.column("is_group").value_at(row)
     )
     for member in members:
         row = table.addresses.index(member)
@@ -212,106 +259,47 @@ def base_conflict(model: Model, row: int) -> tuple[str, Place] | None:
     return None
 
 
-def _rank_problem(left: tuple[RankValue | None, ...], right: tuple[RankValue | None, ...]) -> str | None:
-    if not left or not right:
-        return "missing ranks"
-    for a, b in zip(left, right):
-        if a is None or b is None:
-            return "missing ranks"
-        numeric = type(a) in (int, float, Fraction) and type(b) in (int, float, Fraction)
-        if type(a) is not type(b) and not numeric:
-            return "incomparable ranks"
-        if a != b:
-            return None
-    return "tied ranks" if len(left) == len(right) else "incomparable ranks"
-
-
-@dataclass(frozen=True, slots=True)
-class _Plan:
-    row: int
-    duration: Number
-    ranks: tuple[tuple[RankValue | None, ...], ...]
-    gate: tuple[str, ...]
-    limits: tuple[tuple[int, tuple[int, ...]], ...]
-
-
-def _bind_plans(model: Model, question: int, raw: RecordValue) -> tuple[_Plan, ...]:
+def _bind_plans(
+    model: Model, question: int, raw: RecordValue, identity: str | None = None
+) -> tuple[TimedPlan, ...]:
+    """Bind the plans a question names. A task alone starts at zero, so its windows and gate are not read."""
     place = fact_place(model, model.questions, question, "maintenance")
     lone = isinstance(raw, Mapping)
-    plans: list[_Plan] = []
-    membership: list[tuple[int, int, str]] = []
-    competing: list[list[tuple[int, int, str]]] = []
-    gated = False
     table = model.maintenance
-    tables = model.tables()
+    actions = DrainActions(model)
     statement = written_entry(model.questions, question, "maintenance")
+    plans: list[TimedPlan] = []
     for row in plan_rows(model, raw, place, statement=statement):
         plan = model._maintenance_plans[row]  # pyright: ignore[reportPrivateUsage]
+        name = table.addresses[row]
         duration = model_number(cast(Number, required_fact(model, table, row, "duration")))
-        gate_name = None if lone else cast(str | None, written_field(table, row, "gate"))
-        gate = () if gate_name is None else _gate(model, gate_name, fact_place(model, table, row, "gate"))
-        gated |= gate_name is not None
-        tasks: list[tuple[int, int, str]] = []
-        limits = () if lone else plan_limits(model, plan)
-        if not lone:
-            for i, target in enumerate(plan.targets):
-                record = target.selected.link if isinstance(target, DirectedFailure) else target
-                name = element_name(tables[plan.kind], record)
-                if isinstance(target, DirectedFailure):
-                    name += f" from {model.nodes.addresses[target.selected.from_]}"
-                tasks.append((len(plans), i, name))
-            for cap, buckets in limits:
-                sizes = Counter(buckets)
-                groups: dict[int, list[tuple[int, int, str]]] = {}
-                for task, bucket in zip(tasks, buckets, strict=True):
-                    if sizes[bucket] > cap:
-                        groups.setdefault(bucket, []).append(task)
-                competing.extend(groups.values())
-            membership.extend(tasks)
-        plans.append(_Plan(row, duration, ((),) * len(plan.targets), gate, limits))
-
-    @cache
-    def order(plan_index: int) -> tuple[Callable[[int], RecordValue | None], ...]:
-        row = plans[plan_index].row
-        plan = model._maintenance_plans[row]  # pyright: ignore[reportPrivateUsage]
-        paths = cast(tuple[str, ...], written_field(table, row, "order") or ())
-        site = fact_place(model, table, row, "order")
-        return tuple(group_label_reader(tables, field, site, plan.kind, allow_absent=True) for field in paths)
-
-    @cache
-    def rank(plan_index: int, task_index: int) -> tuple[RankValue | None, ...]:
-        plan = model._maintenance_plans[plans[plan_index].row]  # pyright: ignore[reportPrivateUsage]
-        target = plan.targets[task_index]
-        row = target.selected.link if isinstance(target, DirectedFailure) else target
-        values = tuple(read(row) for read in order(plan_index))
-        return tuple(
-            model_number(value)
-            if isinstance(value, float)
-            else value
-            if isinstance(value, _RANK_TYPES)
-            else None
-            for value in values
-        )
-
-    ranks: dict[tuple[int, int], tuple[RankValue | None, ...]] = {}
-    compared = (membership,) if gated else competing
-    for group in compared:
-        for (a, i, left), (b, j, right) in combinations(group, 2):
-            rank_a, rank_b = rank(a, i), rank(b, j)
-            if problem := _rank_problem(rank_a, rank_b):
+        for i, phase in enumerate(plan.phases):
+            if phase.after >= duration:
                 raise refuse(
-                    "invalid-question",
-                    f"Competing tasks {table.addresses[plans[a].row]}/{left} and "
-                    f"{table.addresses[plans[b].row]}/{right}: {problem} {rank_a!r} and {rank_b!r}; "
-                    "write distinct comparable order values",
-                    place,
-                    elements=(left, right),
+                    "range",
+                    f"Maintenance plan {name!r}: a phase after {phase.after} starts when the task of "
+                    f"{duration} is over",
+                    fact_place(model, table, row, "phases", (Index(i), "after")),
+                    elements=(name,),
                 )
-            ranks[a, i], ranks[b, j] = rank_a, rank_b
-    return tuple(
-        replace(plan, ranks=tuple(ranks.get((i, j), ()) for j in range(len(plan.ranks))))
-        for i, plan in enumerate(plans)
-    )
+        gate, policies = ((), ()) if lone else _gate(model, row)
+        readers = () if lone else rank_reader(model, table, row, plan.kind)
+        tasks: list[TimedTask] = []
+        for target in plan.targets:
+            element = target.selected.link if isinstance(target, DirectedFailure) else target
+            tasks.append(
+                TimedTask(
+                    actions.expand(name, plan.kind, target)[0],
+                    tuple(rank_value(read(element)) for read in readers),
+                    duration,
+                    plan.phases,
+                    identity,
+                    (name, plan.kind, target),
+                )
+            )
+        windows = None if lone else _windows(model, row)
+        plans.append(TimedPlan(name, tuple(tasks), windows, gate, policies))
+    return tuple(plans)
 
 
 def time_model_refusals(model: Model) -> list[Refusal]:
@@ -356,7 +344,8 @@ def time_model_refusals(model: Model) -> list[Refusal]:
                 _bind_plans(model, row, raw)
         except Refused as error:
             issues.extend(error.refusals)
-    return issues
+    # Several questions can name one plan, whose windows are also checked without any question.
+    return list(dict.fromkeys(issues))
 
 
 # The last digest taken, with the bytes it was taken of: a simulator checks one model's identity at every
@@ -529,35 +518,19 @@ def time_request(model: Model, row: int, studies: tuple[StudyPlan, ...]) -> Time
                             check_drop_target(model, ("drop", (item.name, "domains", int(target))), site)
     raw = written_field(table, row, "maintenance")
     alone = isinstance(raw, Mapping)
-    maintenance: list[TimedPlan] = []
-    if raw is not None:
-        realize = DrainActions(model)
-        for bound in _bind_plans(model, row, raw):
-            plan = model._maintenance_plans[bound.row]  # pyright: ignore[reportPrivateUsage]
-            name = model.maintenance.addresses[bound.row]
-            tasks: list[TimedTask] = []
-            for target, rank in zip(plan.targets, bound.ranks, strict=True):
-                task = realize.task(name, plan, target)
-                tasks.append(
-                    TimedTask(
-                        task[0],
-                        bound.duration,
-                        rank,
-                        realize.state((task,)) if alone else None,
-                        task,
-                        model=identity,
-                    )
-                )
-            maintenance.append(
-                TimedPlan(
-                    name,
-                    tuple(tasks),
-                    bound.limits,
-                    None if alone else _windows(model, bound.row),
-                    bound.gate,
-                )
-            )
+    maintenance = () if raw is None else _bind_plans(model, row, raw, identity)
+    state = StateReader(Consequences(model), identity)
     outages, processes = _outages(model, row, horizon, identity), _processes(model, row)
     return TimeRequest(
-        unit, horizon, outages, processes, tuple(maintenance), alone, quiet_time, model=identity
+        unit,
+        horizon,
+        outages,
+        processes,
+        state.policies,
+        state.groups,
+        state.limits,
+        maintenance,
+        alone,
+        quiet_time,
+        model=identity,
     )

@@ -182,7 +182,7 @@ duplicate YAML key 'capacity' (twice.yaml:5:36, twice.yaml:5:50)
 A read model is one immutable `Model`. Its element tables have one row per element in address order
 ([part 3 of the reference](language.md#3-addresses-and-selections)): `model.nodes`, `links`, `link_members` (one row
 for each link record and member), `physical`, `domains`, `demands`, `failures`, `maintenance`, `questions`,
-`components` and `results`. `model.tables()` gives them by name in `model.kinds` order, and `model.units` holds the units, each a
+`components`, `results` and `health`. `model.tables()` gives them by name in `model.kinds` order, and `model.units` holds the units, each a
 `Stated(value, place)` or `Absent()`.
 
 Tables belong to the model that assembled them and cannot be replaced individually. Models can
@@ -349,13 +349,26 @@ but requests on them differ when their causes differ. A based answer is gate evi
 A time request has `solver == "netlab-sim"` and `time` holding the horizon, model time unit, outages,
 processes, timed plans and the question's `quiet_time`. Each request study lists `time_runs` with its initial causes and exact weight or
 draw count. Iterate an occurrence's `process_faults` for the process intervals. The runner combines active
-faults and tasks with `TimeCaseResolver.resolve`, supplying any monitors already due as mitigations.
-`mitigation_time(fault, index)` reads the monitor of the fault's cause at `index`, and `on_base(base, faults)`
-resolves added faults with a base's active faults. Both take the fault, never a bare cause, and refuse a fault of
+faults, tasks under way and drained groups with `TimeCaseResolver.resolve`. `on_base(base, faults)` resolves added
+faults together with all that is down in the base. It takes the fault, never a bare cause, and refuses a fault of
 another model as `resolve` does.
+
+`time.health` holds the model's [health policies](language.md#health-policies), `time.groups` the groups of all of
+them, and `time.limits` the [limits](language.md#limits-on-unavailable-elements) of all domains. Policies name groups,
+and the limits they respect, by position. The resolver answers what a runner needs to know at each instant. `tasks`
+pairs each task under way with the position of its phase, `drains` each drained group with the position of its phase:
+
+| Call | Returns |
+| --- | --- |
+| `resolve(active, tasks=, drains=)` | the `EffectiveTimeCase`: what is down and dropped, tasks in a `down` phase included, and what is drained |
+| `broken(active, tasks)` | for each of `time.groups`, a tuple of `Breach(bound, index, value, limit)`, empty when healthy. `index` is the item of the bound's list |
+| `usage(active, tasks, drains)` | for each of `time.limits`, how many elements use it |
+| `touched(task, active)` | positions of the groups with a member that the task takes and the active faults have not taken |
+
+A task or a drained group takes all that would be down if its element were, whatever the phase.
 Each `TimedTask` and `TimedFault` the module produces carries in `model` the identity of the model it came from,
 the digest that model equality uses. `resolve` refuses, with a `ValueError` naming its position, a task, active
-fault or mitigation from another model or made by hand, before it reads any row; `ask` refuses such a base at
+fault or group from another model or made by hand, before it reads any row; `ask` refuses such a base at
 the question. A time run and the time request carry the same identity in `model`. `TimedRun.process_faults(model,
 time)` and the time request's `detection_time`, `fib_update_time` and `spf_delay` read rows of the `model` they are
 given, so they refuse, with a `ValueError` naming the call and whether the run or the time request is foreign, a
@@ -1198,6 +1211,8 @@ below are the records the calls above take or return.
 | `Units` | `model.units`: `rate`, `resolution`, `precision`, `length` and `time`, each `Stated(value, place)` or `Absent()` |
 | `ResultEdge`, `EdgeDrops`, `OutputPosition` | a `DirectedEdge` or `PoolIngress`; drops by edge; a (demand or pair position, expansion) key of an optional output |
 | `TimeRequest`, `TimedRun`, `TimedFault`, `TimedTask`, `TimedPlan`, `FailureProcess`, `Duration` | a [time request](#asking-a-question) and its runs, faults, tasks, plans, failure processes and their duration laws |
+| `Phase`, `Window` | what a task or a policy does from `after` on: `drain` or `down`; when tasks may run |
+| `HealthPolicy`, `HealthGroup`, `Breach`, `Limit` | a health policy; one element it selects; one broken bound of a group; one limit of a domain, as a whole number |
 | `StaticEvidence`, `UnitsReport`, `InputBound`, `SplitBound`, `RangeConstraint`, `RangeRefusal`, `WeightApproximation`, `QuestionReference`, `RosterReference` | a static solver's question-wide evidence: how it chose `q` and what bounded it |
 | `CaseEvidence`, `RowEvidence`, `RowDelivery`, `PlacementTotals`, `DeadCap`, `LinkEvidence`, `DiscardedShare` | a static solver's evidence for one case: rows in leaf or pair order, their delivery, totals, capped forwarding groups, a link by model row, discarded demand shares |
 | `ScaleSearch`, `ScaleProbe`, `ProbeRows` | how a solver reached a case's factor on the question's grid: its stop reason, bound, probes and retained probe rows |

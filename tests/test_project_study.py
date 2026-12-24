@@ -76,12 +76,12 @@ FAILURES: dict[str, Any] = {
     "third": {"links": ["A-B", "B-D", "C-D"], "any": 1},
 }
 PLANS: dict[str, Any] = {
-    "upgrade": {"select": {"nodes": "B"}, "drain": "hard"},
-    "rest": {"select": {"nodes": "D"}, "drain": "soft"},
-    "cable": {"select": {"links": "A-B"}, "drain": "hard"},
-    "tilt": {"select": {"links": "C-D", "from": "C"}, "drain": "soft"},
-    "fanout": {"select": {"links": "fan"}, "drain": "soft"},
-    "fanback": {"select": {"links": "fan", "from": "B"}, "drain": "hard"},
+    "upgrade": {"select": {"nodes": "B"}, "phases": [{"drain": "hard"}]},
+    "rest": {"select": {"nodes": "D"}, "phases": [{"drain": "soft"}]},
+    "cable": {"select": {"links": "A-B"}, "phases": [{"drain": "hard"}]},
+    "tilt": {"select": {"links": "C-D", "from": "C"}, "phases": [{"drain": "soft"}]},
+    "fanout": {"select": {"links": "fan"}, "phases": [{"drain": "soft"}]},
+    "fanback": {"select": {"links": "fan", "from": "B"}, "phases": [{"drain": "hard"}]},
 }
 
 

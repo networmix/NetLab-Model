@@ -32,7 +32,7 @@ demands:
 failures:
   cut: {links: {link: up, from: 'leaf[65001]', to: 'spine[1]'}, effect: down}
 maintenance:
-  work: {select: {nodes: 'spine[1]'}, drain: soft, duration: 600, order: []}
+  work: {select: {nodes: 'spine[1]'}, phases: [{drain: soft}], duration: 600, order: []}
 questions:
   time: {type: loss_over_time, demands: web, failures: cut, horizon: 1000}
   drain: {type: loss_over_time, demands: web, horizon: 1000, maintenance: [work]}
@@ -111,7 +111,7 @@ def _drains(text: str, *selected: dict[str, Any]) -> tuple[n.Model, n.PlanState]
     """The state with every selected element in soft maintenance at once."""
     document = _document(text)
     plans: dict[str, Any] = {
-        f"m{i}": {"select": select, "drain": "soft", "duration": 1, "order": []}
+        f"m{i}": {"select": select, "phases": [{"drain": "soft"}], "duration": 1, "order": []}
         for i, select in enumerate(selected)
     }
     document["maintenance"] = plans
@@ -120,7 +120,7 @@ def _drains(text: str, *selected: dict[str, Any]) -> tuple[n.Model, n.PlanState]
     time = n.ask(model, "time").time
     assert time is not None
     tasks = [task for plan in time.maintenance for task in plan.tasks]
-    return model, n.TimeCaseResolver(model).resolve((), tasks=tasks).drains
+    return model, n.TimeCaseResolver(model).resolve((), tasks=[(task, 0) for task in tasks]).drains
 
 
 def test_a_fabric_runs_one_external_session_per_link() -> None:
@@ -486,9 +486,11 @@ def test_ask_refuses_a_link_without_a_delay_in_each_direction() -> None:
     assert {issue.places[0].key_path[:3] for issue in error.value.refusals} == {("network", "links", "up")}
 
 
-def test_a_monitor_cannot_drain_under_bgp() -> None:
+def test_a_policy_cannot_drain_hard_under_bgp() -> None:
     document = _document(FABRIC)
-    document["network"]["nodes"]["spine"]["mitigation_time"] = 5
+    document["health"] = {
+        "watch": {"nodes": "spine", "require": {"min_passing": "100%"}, "phases": [{"drain": "hard"}]}
+    }
     document["failures"] = {"silent": {"nodes": "spine[1]", "effect": "drop"}}
     question = document["questions"]["time"]
     del question["failures"]
@@ -499,19 +501,13 @@ def test_a_monitor_cannot_drain_under_bgp() -> None:
     resolver = n.TimeCaseResolver(model)
     assert resolver.resolve(time.outages).drains.exclude.nodes == ()
     with pytest.raises(n.Refused) as error:
-        resolver.resolve(time.outages, mitigations=time.outages)
+        resolver.resolve(time.outages, drains=((time.groups[0], 0),))
     (issue,) = error.value.refusals
     assert (issue.rule, issue.message) == (
         "no-drain-policy",
         "Cannot drain 'spine[1]': dc: a hard drain is unavailable under bgp",
     )
     assert issue.places[0].key_path == ("domains", "dc", "drain")
-
-    document["network"]["nodes"]["spine"]["mitigation_time"] = "never"
-    model = n.build_model(document)
-    time = n.ask(model, "time").time
-    assert time is not None
-    assert n.TimeCaseResolver(model).resolve(time.outages, mitigations=time.outages).drains == n.PlanState()
 
 
 def test_a_static_question_does_not_compute_bgp() -> None:
@@ -583,7 +579,7 @@ questions:
 """)
     domain = document["domains"]["wan"]
     domain["meshes"] = {"te": {"demands": "tunneled", "count": 1, "routing": routing}}
-    document["maintenance"] = {"work": {"select": target, "drain": "soft"}}
+    document["maintenance"] = {"work": {"select": target, "phases": [{"drain": "soft"}]}}
     if with_metric:
         domain["forwarding"]["igp"] = "shortest_paths"
         domain["drain"]["soft"]["metric"] = 2
@@ -630,7 +626,7 @@ def test_an_unused_bgp_drain_does_not_change_a_te_question() -> None:
 def test_a_te_question_can_drain_an_internal_bgp_link(on_base: bool) -> None:
     document = _backbone_with_te()
     document["maintenance"] = {
-        "work": {"select": {"links": "P1-E1"}, "drain": "soft", "duration": 1, "order": []}
+        "work": {"select": {"links": "P1-E1"}, "phases": [{"drain": "soft"}], "duration": 1, "order": []}
     }
     document["questions"]["time"]["maintenance"] = ["work"]
     if not on_base:
@@ -648,14 +644,14 @@ def _work_base(model: n.Model) -> n.EffectiveTimeCase:
     time = n.ask(model, "time").time
     assert time is not None
     (work,) = time.maintenance
-    return n.TimeCaseResolver(model).resolve((), tasks=work.tasks)
+    return n.TimeCaseResolver(model).resolve((), tasks=[(task, 0) for task in work.tasks])
 
 
 def test_a_te_gate_refuses_a_node_prepend_in_its_base() -> None:
     document = _backbone_with_te()
     # P1 has only internal links. Its own announcements still carry a prepend.
     document["maintenance"] = {
-        "work": {"select": {"nodes": "P1"}, "drain": "soft", "duration": 1, "order": []}
+        "work": {"select": {"nodes": "P1"}, "phases": [{"drain": "soft"}], "duration": 1, "order": []}
     }
     document["questions"]["time"]["maintenance"] = ["work"]
     model = n.build_model(document)
@@ -674,7 +670,7 @@ def test_a_te_question_names_the_prepend_in_its_owning_domain() -> None:
     network["links"]["yz"] = {"ends": ["y", "z"]}
     domains["access"] = {"nodes": ["y", "z"], "meshes": domains["wan"].pop("meshes")}
     document["demands"]["tunnel"].update(source="y", destination="z")
-    document["maintenance"] = {"work": {"select": {"links": "E1-X"}, "drain": "soft"}}
+    document["maintenance"] = {"work": {"select": {"links": "E1-X"}, "phases": [{"drain": "soft"}]}}
     document["questions"]["placement"]["maintenance"] = ["work"]
 
     with pytest.raises(

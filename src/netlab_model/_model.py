@@ -273,6 +273,7 @@ class Model:
     domains: Table = field(init=False)
     failures: Table = field(init=False)
     maintenance: Table = field(init=False)
+    health: Table = field(init=False)
     components: Table = field(init=False)
     results: Table = field(init=False)
     units: Units
@@ -864,9 +865,10 @@ def _assemble(
     if issues := mesh_selection_refusals(model):
         raise Refused(ordered_refusals(issues, names))
     from ._bgp import drain_refusals
+    from ._health import health_refusals
     from ._time import time_model_refusals
 
-    if issues := [*time_model_refusals(model), *drain_refusals(model)]:
+    if issues := [*health_refusals(model), *time_model_refusals(model), *drain_refusals(model)]:
         raise Refused(ordered_refusals(issues, names))
     return model
 

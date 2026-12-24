@@ -23,9 +23,9 @@ def network() -> dict[str, Any]:
         },
         "demands": {"d": {"source": "A", "destination": "B", "rate": 12}},
         "maintenance": {
-            "router": {"select": {"nodes": "A"}, "drain": "soft"},
-            "port": {"select": {"links": "ab", "from": "A"}, "drain": "soft"},
-            "other": {"select": {"links": "ab", "from": "B"}, "drain": "soft"},
+            "router": {"select": {"nodes": "A"}, "phases": [{"drain": "soft"}]},
+            "port": {"select": {"links": "ab", "from": "A"}, "phases": [{"drain": "soft"}]},
+            "other": {"select": {"links": "ab", "from": "B"}, "phases": [{"drain": "soft"}]},
         },
         "questions": {"q": {"type": "placement", "demands": "d", "maintenance": ["router", "port", "other"]}},
     }
@@ -90,7 +90,9 @@ def test_time_agents_receive_the_original_costs_and_static_base_takes_the_maximu
     assert request.time is not None
     assert request.network.metric.from_a.value_at(0) == 1
     assert request.network.metric.from_b.value_at(0) == 9
-    base = n.TimeCaseResolver(model).resolve((), tasks=request.time.maintenance[0].tasks)
+    base = n.TimeCaseResolver(model).resolve(
+        (), tasks=[(task, 0) for task in request.time.maintenance[0].tasks]
+    )
     assert base.drains.metric == ((0, 0, 6),)
     assert base.drains.prefix_metric == ()
     assert n.ask(model, "q", base=base).states[0].metric == ((0, 0, 9), (0, 1, 9))

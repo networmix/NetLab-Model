@@ -32,6 +32,6 @@ def test_every_exported_name_is_documented() -> None:
 def test_an_operation_has_one_implementation() -> None:
     assert n.model_cost is _cost.model_cost
     assert not hasattr(_placement, "model_cost")
-    assert not hasattr(_time, "detection_time") and not hasattr(_time, "mitigation_time")
+    assert not hasattr(_time, "detection_time")
     assert n.TimeRequest.detection_time is _time.TimeRequest.detection_time
-    assert n.TimeCaseResolver.mitigation_time is _time_cases.TimeCaseResolver.mitigation_time
+    assert n.TimeCaseResolver.broken is _time_cases.TimeCaseResolver.broken

@@ -123,6 +123,7 @@ _GENERIC = (
     "domains",
     "failures",
     "maintenance",
+    "health",
     "components",
     "results",
 )
@@ -259,7 +260,8 @@ def generic_tables(
                     keep_entries=position.get("con") == "Map"
                     or position.get("distinct") is True
                     or position.get("use") == "Studies"
-                    or (kind == "domains" and name in {"forwarding", "meshes", "drain"})
+                    or (kind == "domains" and name in {"forwarding", "meshes", "drain", "max_unavailable"})
+                    or kind == "health"
                     or name in equipment_fields(kind)
                     or (kind == "results" and name in {"model", "case", "forwarding", "offers"}),
                 )

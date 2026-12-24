@@ -17,7 +17,7 @@ demands:
   gold: {source: A, destination: D, rate: 8}
 rules:
   - nodes: {nodes: '**'}
-    set: {detection_time: 0.05, fib_update_time: 0.2, local_repair: true, mitigation_time: 30}
+    set: {detection_time: 0.05, fib_update_time: 0.2, local_repair: true}
   - links: {links: '**', match: {attrs.kind: long}}
     set:
       time_to_failure: {mean: 1000000}
@@ -25,18 +25,19 @@ rules:
 domains:
   net: {nodes: '**', forwarding: {routing: shortest_paths, admission: none}, spf_delay: 0.05,
         drain: {soft: {metric: 16777214}, hard: exclude}}
+  # Work on one of the two west routers at a time.
+  west: {nodes: {nodes: '**', match: {attrs.site: west}}, max_unavailable: {nodes: 1, counts: [maintenance]}}
 failures:
   any-link: {links: '**', any: 1}
   carrier-cd: {links: C-D}
 maintenance:
   upgrade:
     select: {nodes: [B, C, E]}
-    drain: hard
-    limits: [{group_by: attrs.site, per_group: 1}]
+    phases: [{drain: hard}]
     duration: 1800
     order: [attrs.rank]
     windows: [{start: 0, end: 28800}, {start: 86400, end: 115200}]
-    gate: operating
+    gate: [operating]
 questions:
   operating:
     questions:

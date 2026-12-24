@@ -187,7 +187,7 @@ def test_domain_drop_remedy_covers_expanded_links_and_ignores_unreachable_drops(
     doc = time_document()
     doc["network"]["nodes"]["C"] = {"detection_time": 0}
     doc["network"]["links"] = {
-        "fan": {"ends": ["A", ["B", "C"]], "capacity": 10, "mitigation_time": "never"},
+        "fan": {"ends": ["A", ["B", "C"]], "capacity": 10},
     }
     doc["domains"]["rack"] = {"links": "fan", "failure": {}}
     failures: dict[str, dict[str, Any]] = {"dark": {"domains": "rack", "effect": "drop"}}

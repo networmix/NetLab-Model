@@ -267,7 +267,7 @@ class _PhysicalConsequences:
 
 
 @dataclass(slots=True)
-class _Effect:
+class Effect:
     physical: set[int]
     nodes: set[int]
     links: set[int]
@@ -337,9 +337,9 @@ class Consequences:
         picked: Iterable[CauseRow],
         expand_groups: bool,
         *,
-        down: _Effect | None = None,
+        down: Effect | None = None,
         group_picks: Iterable[CauseRow] = (),
-    ) -> _Effect:
+    ) -> Effect:
         selected: dict[str, set[int]] = {kind: set() for kind in _MEMBER_KINDS}
         directed: set[DirectedRow] = set()
 
@@ -389,13 +389,28 @@ class Consequences:
             assert self.physical is not None
             partial = self.physical.carrier_losses(physical, links, None if down is None else down.partial)
             _descend(links, self.held_links)
-        return _Effect(
+        return Effect(
             physical,
             nodes,
             links,
             directed,
             {row: value for row, value in partial.items() if row not in links},
         )
+
+    def effects(
+        self, picked: Iterable[Picked], expand_groups: bool = False, *, grouped: Iterable[Picked] = ()
+    ) -> tuple[Effect, Effect | None]:
+        """Everything the causes take down, and everything they drop, `None` when nothing is dropped."""
+        chosen: dict[str, tuple[list[CauseRow], list[CauseRow]]] = {"down": ([], []), "drop": ([], [])}
+        for i, picks in enumerate((picked, grouped)):
+            for effect, cause in picks:
+                chosen[effect][i].append(cause)
+        single, group = chosen["down"]
+        down = self._expand(single, expand_groups, group_picks=group)
+        single, group = chosen["drop"]
+        if not single and not group:
+            return down, None
+        return down, self._expand(single, expand_groups, down=down, group_picks=group)
 
     def resolve(
         self,
@@ -404,21 +419,13 @@ class Consequences:
         *,
         grouped: Iterable[Picked] = (),
     ) -> CaseRows:
-        down_picks: list[CauseRow] = []
-        drop_picks: list[CauseRow] = []
-        for effect, cause in picked:
-            (down_picks if effect == "down" else drop_picks).append(cause)
-        group_down: list[CauseRow] = []
-        group_drop: list[CauseRow] = []
-        for effect, cause in grouped:
-            (group_down if effect == "down" else group_drop).append(cause)
-        down = self._expand(down_picks, expand_groups, group_picks=group_down)
+        picked, grouped = tuple(picked), tuple(grouped)
+        down, dropped = self.effects(picked, expand_groups, grouped=grouped)
         down_edges = {edge for edge in down.edges if edge[0] not in down.links}
         drop_nodes: set[int] = set()
         drop_links: set[int] = set()
         drop_edges: set[DirectedRow] = set()
-        if drop_picks or group_drop:
-            dropped = self._expand(drop_picks, expand_groups, down=down, group_picks=group_drop)
+        if dropped is not None:
             drop_nodes = dropped.nodes - down.nodes
             drop_links = dropped.links - down.links
             if dropped.partial:
@@ -428,7 +435,11 @@ class Consequences:
                 carriers = tuple(self.model.physical.address(sorted(dropped.partial[row])))
                 names = tuple(
                     sorted(
-                        {name.partition("/modes/[")[0] for name, _, _ in (*drop_picks, *group_drop)},
+                        {
+                            name.partition("/modes/[")[0]
+                            for effect, (name, _, _) in (*picked, *grouped)
+                            if effect == "drop"
+                        },
                         key=address_order,
                     )
                 )

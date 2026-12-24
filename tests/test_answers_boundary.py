@@ -49,7 +49,12 @@ def _gated_request() -> n.Request:
     doc, _, _ = diamond()
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
     doc["maintenance"] = {
-        "upgrade": {"select": {"nodes": "B"}, "drain": "hard", "duration": 1, "gate": "operating"}
+        "upgrade": {
+            "select": {"nodes": "B"},
+            "phases": [{"drain": "hard"}],
+            "duration": 1,
+            "gate": ["operating"],
+        }
     }
     doc["failures"]["cuts"] = {"links": ["A-B", "A-C"], "any": 1}
     doc["questions"]["operating"] = {
@@ -241,7 +246,14 @@ def test_outage_and_mitigation_vocabulary_preserves_events_and_measurements(tmp_
     # A monitored drop stays in the case after mitigation starts. Only its hard drain is lifted on release.
     doc["failures"]["cut"]["effect"] = "drop"
     cause["effect"] = "drop"
-    doc["network"]["links"]["B-D"]["mitigation_time"] = 50
+    doc["health"] = {
+        "watch": {
+            "links": "B-D",
+            "require": {"min_passing": "100%"},
+            "for": 50,
+            "phases": [{"drain": "hard"}],
+        }
+    }
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
     request = n.ask(n.build_model(doc), "q")
     row["context"] = healthy_result(request)["context"]
@@ -283,7 +295,7 @@ def test_tagged_task_and_effective_drain(mode: str, tmp_path: Path) -> None:
     doc["network"]["nodes"]["E"] = {"detection_time": 0}
     for wire in ("A-E", "E-D"):
         doc["network"]["links"][wire] = {"ends": wire.split("-"), "capacity": 11}
-    doc["maintenance"] = {"upgrade": {"select": {"nodes": "B"}, "drain": mode, "duration": 60}}
+    doc["maintenance"] = {"upgrade": {"select": {"nodes": "B"}, "phases": [{"drain": mode}], "duration": 60}}
     doc["domains"]["net"]["drain"] = {"hard": "exclude", "soft": {"metric": 100}}
     question = doc["questions"]["q"]
     del question["outages"]
@@ -319,7 +331,7 @@ def test_tagged_task_and_effective_drain(mode: str, tmp_path: Path) -> None:
     ]
     assert request.time is not None
     (task,) = request.time.maintenance[0].tasks
-    resolved = n.TimeCaseResolver(request.model).resolve((), tasks=(task,)).drains
+    resolved = n.TimeCaseResolver(request.model).resolve((), tasks=((task, 0),)).drains
     if mode == "soft":
         assert [
             (request.model.links.addresses[wire], request.model.nodes.addresses[sender], metric)
@@ -396,7 +408,7 @@ def test_expanded_task_target_keeps_the_wire_and_optional_direction(tmp_path: Pa
     links["fan"] = {"ends": ["A", ["B", "C"]], "capacity": 11}
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
     doc["maintenance"] = {
-        name: {"select": select, "drain": "hard", "duration": 30}
+        name: {"select": select, "phases": [{"drain": "hard"}], "duration": 30}
         for name, select in (("whole", {"links": "fan"}), ("send", {"links": "fan", "from": "A"}))
     }
     question = doc["questions"]["q"]

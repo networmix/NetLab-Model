@@ -56,7 +56,8 @@ another model file.
 | `domains` | named sets of nodes, links and physical elements, with facets | 8 |
 | `demands` | traffic demands and sets of them | 9 |
 | `failures` | failure sets, policies and groups of them | 10 |
-| `maintenance` | plans that drain selected elements | 10, 19 |
+| `maintenance` | plans of work on selected elements, in phases | 10, 19 |
+| `health` | what must be up, and what automation drains when it is not | 19 |
 | `questions` | what to ask of the model | 11 |
 | `components` | equipment, with prices and power | 13 |
 | `results` | recorded forwarding tables, written by a producer | 15 |
@@ -119,7 +120,7 @@ Most sections map names to records. `network` groups `nodes` and `links`, `rules
 
 **Names.** A name is not empty, holds no white space and none of `/ . [ ] $ * ~ ,`, and is none of `match`,
 `nodes`, `links`, `network`, `physical`, `blueprints`, `rules`, `domains`, `demands`, `failures`,
-`maintenance`, `questions`, `components` and `results`. `units` and `vars` hold settings and values, not records,
+`maintenance`, `health`, `questions`, `components` and `results`. `units` and `vars` hold settings and values, not records,
 so both are allowed as names (`nodes: {units: {}, vars: {}}`).
 A record that states nothing is `{}` (`edge: {}`); `edge:` alone is null and refused.
 
@@ -910,7 +911,7 @@ A rule sets facts on the elements a selection names. Rules sit in the top-level 
 
 | Field | Value | Notes |
 | --- | --- | --- |
-| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `questions`, `components`, `results` | the selection, by its section key (one of them) | rules cannot select `blueprints`, `rules` or `maintenance` |
+| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `questions`, `components`, `results` | the selection, by its section key (one of them) | rules cannot select `blueprints`, `rules`, `maintenance` or `health` |
 | `match` | condition | part 3 |
 | `set` | a map of fields to values | facts only: a defining or derived field is refused (`not-settable`) |
 | `expand` | `{vars, mode}` | the rule runs once for each row, its variables bound |
@@ -975,6 +976,7 @@ domains (a duct, a power feed), as routing domains, and as plain groups. Domains
 | `forwarding` | a forwarding (below) | none | how the domain routes and admits the demands no mesh takes |
 | `meshes` | a map of names to meshes (below) | none | LSP meshes, each for the demands it selects |
 | `drain` | `{soft: {metric: <whole number>, as_path_prepend: <whole number>} or last_resort, hard: exclude}` | none | how a drain of the domain's elements is carried out (below) |
+| `max_unavailable` | `{nodes, links, domains, counts}` | no limit | how much of the domain may be out at once ([limits](#limits-on-unavailable-elements)) |
 | `transit` | flag | `false` | whether the routing domain carries traffic between other domains (below) |
 | `linkflap_initial_backoff`, `linkflap_max_backoff` | time | 60 s, 300 s | Open/R penalty from port loss before readmission, doubled on each flap up to the maximum |
 | `link_down_delay`, `link_up_delay`, `adjacency_delay` | time | 1 ms, 100 ms, 1 s | Open/R interface notification on loss and return, then waiting to publish new neighbours or metric changes |
@@ -1316,7 +1318,7 @@ and where several routing domains hold the sending node, the node's rule (below)
   makes B prepend in its announcements toward A. For a drain in both directions, both ends prepend. Node and link
   prepends add up. With `forwarding.igp`, write `metric` too: `soft: {metric: M, as_path_prepend: N}`. M rises on the links
   inside the AS, and a drained link inside it changes only its metric. `hard` and `last_resort` are refused under `bgp`
-  (`no-drain-policy`), so an element that drops traffic there cannot have a finite `mitigation_time`.
+  (`no-drain-policy`), so a [health policy](#health-policies) there can drain only with `soft: {metric: M}`.
   N can be too small. If the other way out is longer by two numbers, N of 1 moves nothing. The model does not refuse
   this, since the traffic must stay when there is no other way out. The answer shows it as loss when the element
   goes down.
@@ -2062,37 +2064,48 @@ gray-back [] [] [('ac', 'c')]
 `cut` routes all 10 over a–b–c. `gray` admits 6 on a–c and delivers 0. Of the 10 offered, 6 are lost to path
 and 4 to capacity. `gray-back` drops only what c sends. The demand still delivers 6.
 
-**Maintenance** (`maintenance`) drains network elements. A hard drain excludes the element, including a node's
-own traffic. It does not excuse a demand. A soft drain keeps the element available but moves traffic off it where
-another path exists. The routing domain's `drain` policy realizes either action (part 8).
+**Maintenance** (`maintenance`) plans work on network elements. A task goes through phases: it drains the element,
+and it can take the element down. A hard drain excludes the element, including a node's own traffic. It does not
+excuse a demand. A soft drain keeps the element available but moves traffic off it where another path exists. The
+routing domain's `drain` policy realizes either action (part 8).
 
 | Field | Value | Unwritten |
 | --- | --- | --- |
 | `select` | a selection of nodes, links or domains, with `from` allowed on links | refused |
-| `drain` | `soft` or `hard` | refused |
-| `limits` | a list of `{group_by: <field path>, per_group: <positive integer>}` | tasks may run together |
+| `phases` | a list of phases, each until the next one starts | refused |
+
+| Field of a phase | Value | Unwritten |
+| --- | --- | --- |
+| `after` | time from the start of the task | 0 |
+| `drain` | `soft` or `hard` | write exactly one of `drain` and `effect` |
+| `effect` | `down`: the elements fail with all consequences, as in a failure set | |
+
+The first phase starts at 0 and each next one later. The last phase lasts until the end of the task. For example, an
+upgrade that drains, reloads and lets routing settle before traffic returns is
+`phases: [{drain: soft}, {after: 600, effect: down}, {after: 2280, drain: soft}]`. A static question has no clock: it
+reads plans of a single drain and refuses others (`release-1`). A time question reads every phase.
 
 Each selected element is one task. A holder or domain is one task and drains what it contains. A domain containing
-physical elements is refused, naming the elements. Select the links over their carrier instead. Each limit applies
-to the tasks that share the selected field value. A task missing the field is refused. The plan's states are all
-sets of its tasks satisfying every limit, in order by size, then by typed task address. The empty set comes first.
+physical elements is refused, naming the elements. Select the links over their carrier instead. The plan's states
+are all sets of its tasks within the domains' [limits](#limits-on-unavailable-elements), in order by size, then by
+typed task address. The empty set comes first.
 A state's task identities include the plan address, the target section and the concrete target, using the link
 identity from part 4 for wires. A directed target pairs that wire identity (`link`) with its sending node (`from`),
 so it cannot be confused with the whole wire. Repeating an action does not apply its metric twice. Hard wins on an
 element drained both ways. A node drain always includes its address. You can still drain one sending direction as a
 link target. A node drain cannot remove a node from transit while leaving its address unchanged.
 
-`maintenance: [upgrade]` asks on every allowed state. Several plans in a list may run together, each under its own
-limits. `maintenance: {upgrade: {any: 1}}` asks on each task alone, without the empty state. A state's drains apply
+`maintenance: [upgrade]` asks on every allowed state. Several plans in a list may run together, and the limits count
+the tasks of all of them. `maintenance: {upgrade: {any: 1}}` asks on each task alone, without the empty state. A state's drains apply
 to the base case and all additional failures. A drawn question draws failures, not states, and reuses the draws
 in every state. Plan states have no chances. A question taking more than one million states is refused. So is a
-question whose states times the cases of an exact study pass one million. Use `{plan: {any: 1}}`, tighter limits,
+question whose states times the cases of an exact study pass one million. Use `{plan: {any: 1}}`, a lower `max_unavailable`,
 or `iterations` and `seed` for the failures. Only a [time question](#19-time-questions) reads duration, order,
 windows and gates.
 
 With soft drains on A, B and C, the following network raises the A path from metric 20 to 1020 and the B–C
 path from 15 to 2015. The A path then carries all 8. With `soft: last_resort`, both paths are marked, so
-ordinary cost chooses the B–C path and it carries all 8. With `drain: hard`, neither path is available and
+ordinary cost chooses the B–C path and it carries all 8. With `phases: [{drain: hard}]`, neither path is available and
 delivery is 0.
 
 ```yaml
@@ -2113,7 +2126,7 @@ domains:
     forwarding: {routing: shortest_paths}
     drain: {soft: {metric: $drain-metric}, hard: exclude}
 maintenance:
-  upgrade: {select: {nodes: [A, B, C]}, drain: soft}
+  upgrade: {select: {nodes: [A, B, C]}, phases: [{drain: soft}]}
 demands:
   d: {source: S, destination: T, rate: 8}
 questions:
@@ -2161,11 +2174,9 @@ network:
     ed: {ends: [E, D], capacity: 6}
 domains:
   net: {nodes: '**', forwarding: {routing: shortest_paths}, drain: {hard: exclude}}
+  west: {nodes: {nodes: '**', match: {attrs.site: west}}, max_unavailable: {nodes: 1}}
 maintenance:
-  upgrade:
-    select: {nodes: [B, C, E]}
-    drain: hard
-    limits: [{group_by: attrs.site, per_group: 1}]
+  upgrade: {select: {nodes: [B, C, E]}, phases: [{drain: hard}]}
 demands:
   gold: {source: A, destination: D, rate: 6}
   bulk: {source: A, destination: D, rate: 4}
@@ -2188,8 +2199,30 @@ each-task [('B',), ('C',), ('E',)]
 plan-worst [(), ('B',), ('C',), ('E',), ('B', 'E'), ('C', 'E')]
 ```
 
-B and C cannot be drained together. Without the site limit, the plan also takes B with C and the set of all
+B and C cannot be drained together. Without the limit of `west`, the plan also takes B with C and the set of all
 three tasks.
+
+### Limits on unavailable elements
+
+`max_unavailable` on a domain says how many of its elements may be out at the same time, whoever takes them out:
+
+| Field | Counts | Unwritten |
+| --- | --- | --- |
+| `nodes` | leaf nodes the domain contains, at any depth | no limit |
+| `links` | forwarding links it contains: wires and links that hold none | no limit |
+| `domains` | the domains it holds or lists itself | no limit |
+| `counts` | a list of `failures`, `maintenance` and `health`: what uses the limit | all three |
+
+A limit is a whole number or a share of all such elements, for example `10%`. A share rounds down: 10% of 25 is 2. A
+domain that limits a kind it contains none of is refused.
+
+A failed or dropping element is out. A task uses the limit for all that would be down if its element were, from
+its start to its end and in every phase: a node uses it for its links too. So does a health policy that drains a
+group. An element out for several reasons counts once. A held domain is out when all its leaf nodes are, and
+all its links that end at none of them. Without any node or link, its physical elements decide.
+
+Static questions apply the limits that count `maintenance` to the sets of tasks. Time questions apply all of them to
+each start ([maintenance in time](#maintenance-in-time)). Limits of overlapping domains all hold.
 
 ### Failure rates and availability
 
@@ -2373,9 +2406,8 @@ naming the ends and the field.
 **Maintenance on a question.** A question that names maintenance is asked on every plan state it names. Each state
 is a base: its drains are in force in every case, the case without failures included, and the question's failures
 fail more on top of it. `maintenance: [upgrade]` takes every state of `upgrade` (part 10): every set of its tasks
-that its limits allow at once, the empty set included. `maintenance: {upgrade: {any: 1}}` takes each task alone,
-whatever the limits. A list of several records takes every set of their tasks in which each record's limits hold for
-its own tasks; a map of several takes each task of each record alone. A map's value other than `{any: 1}` is
+that the domains' limits allow at once, the empty set included. `maintenance: {upgrade: {any: 1}}` takes each task
+alone, whatever the limits. A list of several records takes every set of all their tasks within the limits; a map of several takes each task of each record alone. A map's value other than `{any: 1}` is
 refused. States are taken in their order (part 10), and an answer names the state of each study (results, "A
 study").
 
@@ -2599,8 +2631,8 @@ units: {time: ms}
 network:
   nodes: {A: {}, B: {}, C: {}}
   links:
-    ab-small: {ends: [A, B], capacity: 4, delay: 4, attrs: {bundle: ab}}
-    ab-large: {ends: [A, B], capacity: 6, delay: 6, attrs: {bundle: ab}}
+    ab-small: {ends: [A, B], capacity: 4, delay: 4}
+    ab-large: {ends: [A, B], capacity: 6, delay: 6}
     bc: {ends: [B, C], capacity: 8, delay: 4}
 domains:
   net: {nodes: '**', forwarding: {routing: shortest_paths}, drain: {hard: exclude}}
@@ -2609,13 +2641,11 @@ demands:
 failures:
   any-link: {links: '**', any: 1}
 maintenance:
-  swap: {select: {links: [ab-small, ab-large]}, drain: hard}
-  swap-in-turn: {select: {links: [ab-small, ab-large]}, drain: hard, limits: [{group_by: attrs.bundle, per_group: 1}]}
+  swap: {select: {links: [ab-small, ab-large]}, phases: [{drain: hard}]}
 questions:
   survive-one-cut: {type: placement, demands: ac, failures: [any-link], max_loss: 5}
   each-swap: {type: placement, demands: ac, maintenance: {swap: {any: 1}}, max_loss: 5}
   whole-swap: {type: placement, demands: ac, maintenance: [swap], max_loss: 5}
-  in-turn: {type: placement, demands: ac, maintenance: [swap-in-turn], max_loss: 5}
   in-time: {type: placement, demands: ac, max_delay: [{demands: ac, limit: 10}], delay_percentile: 95}
 ```
 
@@ -2623,7 +2653,7 @@ questions:
 from netlab_model import ask, read_model
 
 model = read_model("bounds.yaml")
-for name in ("survive-one-cut", "each-swap", "whole-swap", "in-turn"):
+for name in ("survive-one-cut", "each-swap", "whole-swap"):
     request = ask(model, name)
     states = [tuple(task[2] for task in state.tasks) for state in request.states]
     print(name, request.max_loss[0].limit, states, [len(study.cases.causes) for study in request.studies])
@@ -2635,7 +2665,6 @@ print(request.network.units.time, request.delay_percentile, request.delay_bounds
 survive-one-cut 5 [()] [4]
 each-swap 5 [('ab-large',), ('ab-small',)] [1, 1]
 whole-swap 5 [(), ('ab-large',), ('ab-small',), ('ab-large', 'ab-small')] [1, 1, 1, 1]
-in-turn 5 [(), ('ab-large',), ('ab-small',)] [1, 1, 1]
 ms 95 DemandBound(key=0, limit=10, positions=(0,))
 ```
 
@@ -2643,7 +2672,7 @@ The cases of `any-link` are the healthy case, then `ab-large`, `ab-small` and `b
 over the two A–B links admits 8 of the 9. Cutting an A–B link loses 5 or 3; cutting `bc` leaves no path and loses
 all 9, so case 3 breaks the bound and NetGraph answers `violated`. `each-swap` drains each A–B link alone and loses 5 or 3: it holds. `whole-swap`
 takes the four states of `swap`: no link, either link, and both; with both drained no path is left and 9 are lost.
-`swap-in-turn` allows one link of the bundle at a time, so `in-turn` has three states and holds.
+With a domain `bundle: {links: [ab-small, ab-large], max_unavailable: {links: 1}}` the last state is gone, and it holds.
 
 ## 13. Equipment and cost
 
@@ -3121,15 +3150,14 @@ be positive. The timer and process fields below can be written on their elements
 | `controller_period` | routing domain | Between two reads of the network by the controller of the meshes. 30 s if not written |
 | `controller_delay` | routing domain | From such a read until the routers have the new tunnels: collecting, computing and delivering |
 | `fib_update_time` | node | From a new routing table or new tunnels until the whole forwarding table is installed |
-| `mitigation_time` | node, link or physical element | From a `drop` until mitigation drains the failed element hard. Without it, or with `never`, nobody reacts |
 | `time_to_failure`, `time_to_repair` | node, link or physical element | Durations from the end of the process's last fault (or the start of the run), and from its next failure, respectively. Neither is needed on elements that do not run a process |
 
 A question that needs a missing fact is refused with its element or domain. A short failure that ends before
 detection is not reported. A new change joins an already waiting SPF calculation or FIB installation without
 restarting its timer. The first new table from any routing source starts the installation. A port change alone does
 not. A table from another source joins it. Local repair removes an installed member at the router's own detection. A drop itself
-is invisible to routing. If it ends before its mitigation timer expires, it is not drained. Mitigation
-releases only its own drain. A hard maintenance drain withdraws its sending directions at once.
+is invisible to routing: only a [health policy](#health-policies) reacts to it. A hard drain withdraws its sending
+directions at once.
 
 ### Tunnels in time
 
@@ -3270,10 +3298,16 @@ Fixed outages and the plan apply in every run.
 
 ### Maintenance in time
 
-Each task of a plan used in time needs a `duration`. A question that names a list of plans executes them together
-starting at zero, constrained by the plans' `limits`, `windows` and `gate`. A window is `{start, end}` with
-`0 <= start < end`. The whole task must fit. When no windows are stated a task may start any time before the
-horizon. A gate names a group of static placement questions. Give each member an effective bound.
+Each task of a plan used in time needs a `duration`, longer than the `after` of its last phase. A question that names a list of plans executes them together
+starting at zero, constrained by the domains' `max_unavailable` and the plans' `windows` and `gate`. A window is
+`{start, end, period}` with `0 <= start < end`. The whole task must fit. With a `period` the window opens again
+after each one, for example `{start: 0, end: 3600, period: 86400}` for one hour a day. When no windows are stated a
+task may start any time before the horizon.
+
+`gate` is a list. Each name is a group of static placement questions or a [health policy](#health-policies), and a
+name that is both is refused. All of them must hold for a task to start. A policy in a gate is a bound on the groups
+the task takes a member of: they must be healthy at once, whatever the policy's `for`. Give each question of a gate
+an effective bound.
 A `max_loss`, `max_loss_ratio` or `max_delay` list in a gate question needs at least one limit. Reading or building the model
 rejects an empty list at that field (`invalid-question`), even if no time question uses the plan.
 A limit of zero is valid, for example `max_loss: [{demands: gold, limit: 0}]`.
@@ -3295,15 +3329,171 @@ example, a link `l3` rides one segment with two rails, and
 state where rail 2 is already down, the member has three cases: 0 (the state, chance 0), 1 (rail 1, chance
 1/2, `l3` down) and 2 (rail 2, chance 1/2, `l3` up).
 
-Give an `order` such as `[attrs.rank]` where tasks compete. A limit makes tasks compete when they share a group
-that can fill. A gate makes all the named plans' tasks compete, across records as well as within a record.
-Competing ranks must be present, distinct and comparable, and are tried in rising order. Independent tasks need
-no rank. A plan's position in the list sets no priority. List-form tasks are bound as targets and drain kinds.
-The runner resolves the policies for the active batch, with hard exclusion taking precedence over a soft
-drain on the same element.
+Give an `order` such as `[attrs.rank]` where tasks compete. Two tasks, or a task and a group of a health policy,
+compete when both are ready at the same instant and only one may start. Their ranks must then be present, distinct
+and comparable, and are tried in rising order. The model does not check ranks beforehand: `rank` holds `None` for a
+field an element does not state, and a run in which nothing decides between two of them stops as disputed. A plan's
+position in the list sets no priority. A hard drain wins over a soft one on the same element.
+
+Two routers are upgraded one at a time, in a nightly window of an hour. Each is drained for 10 minutes, reloads for
+20 and stays drained for 5 more. A start needs the pair to keep one router up through all of it:
+
+```yaml
+# works.yaml
+units: {time: s, resolution: 1}
+network:
+  nodes:
+    A: {detection_time: 0}
+    R1: {detection_time: 0, attrs: {turn: 1}}
+    R2: {detection_time: 0, attrs: {turn: 2}}
+    B: {detection_time: 0}
+  links:
+    a1: {ends: [A, R1], capacity: 10}
+    b1: {ends: [R1, B], capacity: 10}
+    a2: {ends: [A, R2], capacity: 10}
+    b2: {ends: [R2, B], capacity: 10}
+domains:
+  net:
+    nodes: '**'
+    forwarding: {routing: shortest_paths, admission: none}
+    drain: {soft: {metric: 100}}
+  pair: {nodes: [R1, R2], max_unavailable: {nodes: 50%, counts: [maintenance, failures]}}
+health:
+  pair: {domains: pair, require: {min_up: [{nodes: '*', limit: 1}]}, counts: [failures, maintenance]}
+maintenance:
+  os:
+    select: {nodes: [R1, R2]}
+    order: [attrs.turn]
+    duration: 2100
+    phases: [{drain: soft}, {after: 600, effect: down}, {after: 1800, drain: soft}]
+    windows: [{start: 0, end: 3600, period: 86400}]
+    gate: [pair]
+failures:
+  r2: {nodes: R2}
+demands:
+  d: {source: A, destination: B, rate: 8}
+questions:
+  q: {type: loss_over_time, demands: d, horizon: 172800, maintenance: [os],
+      outages: [{failures: r2, start: 90000, end: 90600}]}
+```
+
+```python
+from netlab_model import TimeCaseResolver, ask, read_model
+
+model = read_model("works.yaml")
+time = ask(model, "q").time
+assert time is not None
+resolver = TimeCaseResolver(model)
+(plan,) = time.maintenance
+print(time.limits, plan.windows, plan.gate_policies)
+first, second = plan.tasks
+for number, phase in enumerate(first.phases):
+    state = resolver.resolve((), tasks=[(first, number)])
+    print(phase.after, model.nodes.address(state.failures.nodes), model.nodes.address(state.drains.soft.nodes))
+print("two at once:", resolver.usage((), [(first, 0), (second, 0)]))
+print("R2 is down:", resolver.broken(time.outages, [(first, 1)]))
+```
+
+```text
+(Limit(domain='pair', kind='nodes', count=1),) (Window(start=0, end=3600, period=86400),) (0,)
+0 [] ['R1']
+600 ['R1'] []
+1800 [] ['R1']
+two at once: (2,)
+R2 is down: ((Breach(bound='min_up', index=0, value=0, limit=1),),)
+```
 
 Use `maintenance: {upgrade: {any: 1}}` to ask about each task alone. It starts at zero and stops at its duration,
-without reading its record's order, limits, windows or gate. Other values of `any` are refused.
+without reading its record's order, windows or gate, and without limits. Other values of `any` are refused.
+
+### Health policies
+
+A policy under `health` says what must be up or pass traffic in each group it selects, and what automation does when
+it is not. Every time question reads all policies of the model.
+
+| Field | Value | Unwritten |
+| --- | --- | --- |
+| `nodes`, `links` or `domains`, with `match` | the groups: each selected element is one | refused |
+| `require` | `min_up`, `min_passing` or both | refused |
+| `for` | time a group stays broken before automation acts | 0 |
+| `phases` | drains, as for maintenance: a list of `{after, drain}` | unhealthy time is only reported |
+| `hold` | time a group stays healthy before its drain ends | 0 |
+| `counts` | a list of `failures` and `maintenance`: whose work breaks the bounds | both |
+| `respect_limits` | domains whose `max_unavailable` a drain waits for | waits for none |
+| `order` | a list of field paths, as for maintenance | groups that compete stop the run as disputed |
+
+`min_up` counts elements that are not down. `min_passing` counts those that are neither down nor drop traffic, as a
+perfect probe between the ends would see. Consequences count: a cut cable takes down the links it carries. A drain
+breaks neither bound, so automation never reacts to a drain, its own included.
+
+A bound is a whole number or a share, which rounds up: 75% of 6 needs 5. It counts the group's own element, or for a
+domain the leaf nodes, forwarding links and physical elements it contains. To count other elements, write a list such
+as `min_up: [{links: '*', limit: 100%}]`. Each item selects inside the group: in a link, the links it holds; at a
+node, the links that end at it; in a domain, what it contains. Where a selection takes a holder and something it
+holds, only what is held counts. A holder is up while any leaf in it is up. A bound that needs more than its
+selection has is refused.
+
+`respect_limits` waits only for the domains it names. A policy without it drains at once, and the drain still uses
+the limits that count `health`, so new work waits.
+
+The next network has a bundle of two lines and a router that can drop traffic silently. One line of the bundle is not
+enough, so automation moves traffic off the bundle after 5 s:
+
+```yaml
+# health.yaml
+units: {time: s, resolution: 1}
+network:
+  nodes:
+    A: {detection_time: 0}
+    B: {detection_time: 0}
+    M: {detection_time: 0, attrs: {turn: 1}}
+  links:
+    ab: {ends: [A, B], links: {line: {count: 2, ends: [A, B], capacity: 10}}}
+    am: {ends: [A, M], capacity: 20}
+    mb: {ends: [M, B], capacity: 20}
+domains:
+  net:
+    nodes: '**'
+    forwarding: {routing: shortest_paths, admission: none}
+    drain: {soft: {metric: 100}, hard: exclude}
+    max_unavailable: {nodes: 1}
+health:
+  lag: {links: ab, require: {min_up: [{links: '*', limit: 100%}]}, for: 5, phases: [{drain: soft}]}
+  silent: {nodes: M, require: {min_passing: 100%}, for: 30, hold: 60, respect_limits: net, order: [attrs.turn],
+           phases: [{drain: soft}, {after: 270, drain: hard}]}
+failures:
+  cut: {links: 'ab/line[1]'}
+  dark: {nodes: M, effect: drop}
+demands:
+  d: {source: A, destination: B, rate: 15}
+questions:
+  q: {type: loss_over_time, demands: d, horizon: 60,
+      outages: [{failures: cut, start: 1, end: 10}, {failures: dark, start: 20}]}
+```
+
+```python
+from netlab_model import TimeCaseResolver, ask, read_model
+
+model = read_model("health.yaml")
+time = ask(model, "q").time
+assert time is not None
+resolver = TimeCaseResolver(model)
+cut, dark = time.outages
+for faults in ((cut,), (dark,)):
+    for group, breaches in zip(time.groups, resolver.broken(faults)):
+        for breach in breaches:
+            print(group.identity, breach.bound, f"{breach.value} of {breach.limit}")
+state = resolver.resolve((cut,), drains=[(time.groups[0], 0)])
+print("down", model.links.address(state.failures.links))
+print("drained", model.links.address(state.drains.soft.links))
+```
+
+```text
+('lag', 'links', 'ab') min_up 1 of 2
+('silent', 'nodes', 'M') min_passing 0 of 1
+down ['ab/line[1]']
+drained ['ab/line[1]', 'ab/line[2]']
+```
 
 ### A constant failure process
 

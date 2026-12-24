@@ -8,18 +8,24 @@ from test_time_questions import time_document
 import netlab_model as n
 
 
+def watch(select: dict[str, Any]) -> dict[str, Any]:
+    """Drain hard whatever stops passing traffic."""
+    return {**select, "require": {"min_passing": "100%"}, "phases": [{"drain": "hard"}]}
+
+
 def carriers() -> dict[str, Any]:
     doc = time_document()
     doc["physical"] = {
         "pa": {},
         "pb": {},
-        "P": {"ends": ["pa", "pb"], "mitigation_time": 1},
-        "Q": {"ends": ["pa", "pb"], "mitigation_time": 1},
+        "P": {"ends": ["pa", "pb"]},
+        "Q": {"ends": ["pa", "pb"]},
     }
     doc["network"]["nodes"]["A"]["location"] = "pa"
     doc["network"]["nodes"]["B"]["location"] = "pb"
     doc["network"]["links"]["ab"].update(capacity=75, via={"P": 2, "Q": 1})
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
+    doc["health"] = {"watch": watch({"links": "ab"})}
     doc["failures"] = {
         "p": {"physical": "P", "effect": "drop"},
         "cut": {"physical": "Q"},
@@ -28,7 +34,7 @@ def carriers() -> dict[str, Any]:
     return doc
 
 
-def test_monitors_and_initial_cases_resolve_the_real_carrier_batch() -> None:
+def test_policies_and_initial_cases_resolve_the_real_carrier_batch() -> None:
     doc = carriers()
     q = doc["questions"]["q"]
     q.update(failures=["p"], outages=[{"failures": "cut", "start": 0}])
@@ -37,7 +43,8 @@ def test_monitors_and_initial_cases_resolve_the_real_carrier_batch() -> None:
     control, failed = request.studies[0].time_runs
     (cut,) = request.time.outages
     resolve = n.TimeCaseResolver(request.model).resolve
-    case = resolve((failed.initial, cut), mitigations=(failed.initial,))
+    drains = ((request.time.groups[0], 0),)
+    case = resolve((failed.initial, cut), drains=drains)
     assert case.failures.drop_links == (0,)
     assert case.drains.exclude.links == (0,)
     assert n.case_capacities(request, case.failures.circuits) == {0: 50}
@@ -46,7 +53,7 @@ def test_monitors_and_initial_cases_resolve_the_real_carrier_batch() -> None:
     assert resolve((control.initial, cut)) == resolve((cut,))
     assert resolve((cut,)).failures.drop_links == ()
     with pytest.raises(n.Refused, match="only some circuits"):
-        resolve((failed.initial,), mitigations=(failed.initial,))
+        resolve((failed.initial,), drains=drains)
 
     del q["failures"]
     q["outages"] = [{"failures": name, "start": 0} for name in ("p", "q-drop")]
@@ -54,24 +61,26 @@ def test_monitors_and_initial_cases_resolve_the_real_carrier_batch() -> None:
     assert simultaneous.time is not None
     both = simultaneous.time.outages
     resolve = n.TimeCaseResolver(simultaneous.model).resolve
-    assert resolve(both, mitigations=both).drains.exclude.links == (0,)
-    assert resolve(reversed(both), mitigations=reversed(both)).drains.exclude.links == (0,)
+    drains = ((simultaneous.time.groups[0], 0),)
+    assert resolve(both, drains=drains).drains.exclude.links == (0,)
+    assert resolve(reversed(both), drains=drains).drains.exclude.links == (0,)
     with pytest.raises(n.Refused, match="only some circuits"):
-        resolve(both, mitigations=both[:1])
+        resolve(both[:1], drains=drains)
 
 
-def test_holder_monitor_drains_the_same_leaves_as_static_maintenance() -> None:
+def test_a_holder_group_drains_the_same_leaves_as_static_maintenance() -> None:
     doc = time_document()
     doc["network"]["nodes"] = {
-        "H": {"mitigation_time": 1, "nodes": {"A": {"detection_time": 0}, "B": {"detection_time": 0}}},
+        "H": {"nodes": {"A": {"detection_time": 0}, "B": {"detection_time": 0}}},
         "X": {"detection_time": 0},
     }
     doc["network"]["links"] = {k: {"ends": [f"H/{k}", "X"], "capacity": 10} for k in ("A", "B")}
     doc["demands"]["d"].update(source="H/A", destination="X")
     doc["domains"]["net"].update(nodes=["H/A", "H/B", "X"], drain={"hard": "exclude"})
+    doc["health"] = {"watch": watch({"nodes": "H"})}
     doc["failures"] = {"holder": {"nodes": "H", "effect": "drop"}}
     doc["questions"]["q"]["outages"] = [{"failures": "holder", "start": 0}]
-    doc["maintenance"] = {"work": {"select": {"nodes": "H"}, "drain": "hard"}}
+    doc["maintenance"] = {"work": {"select": {"nodes": "H"}, "phases": [{"drain": "hard"}]}}
     doc["questions"]["static"] = {"type": "placement", "demands": "d", "maintenance": ["work"]}
     model = n.build_model(doc)
     request = n.ask(model, "q")
@@ -79,26 +88,28 @@ def test_holder_monitor_drains_the_same_leaves_as_static_maintenance() -> None:
     faults = request.time.outages
     static = n.ask(model, "static").states[-1].exclude
     assert model.nodes.address(static.nodes) == ["H/A", "H/B"]
-    assert n.TimeCaseResolver(model).resolve(faults, mitigations=faults).drains.exclude == static
+    drains = ((request.time.groups[0], 0),)
+    assert n.TimeCaseResolver(model).resolve(faults, drains=drains).drains.exclude == static
 
 
-def test_list_form_realises_only_active_batch_policies() -> None:
+def test_a_run_realises_only_the_drains_of_its_active_tasks() -> None:
     doc = time_document()
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
     doc["maintenance"] = {
-        key: {"select": {"links": "ab"}, "drain": key, "duration": 2} for key in ("soft", "hard")
+        key: {"select": {"links": "ab"}, "phases": [{"drain": key}], "duration": 2}
+        for key in ("soft", "hard")
     }
     doc["questions"]["q"]["maintenance"] = ["soft", "hard"]
     answer = n.ask(n.build_model(doc), "q")
     assert answer.time is not None
     hard, soft = (plan.tasks[0] for plan in answer.time.maintenance)
-    assert hard.drain is soft.drain is None
+    assert (hard.phases[0].drain, soft.phases[0].drain) == ("hard", "soft")
     resolve = n.TimeCaseResolver(answer.model).resolve
-    result = resolve((), tasks=(soft, hard))
+    result = resolve((), tasks=((soft, 0), (hard, 0)))
     assert result.drains.exclude.links == (0,)
     assert not result.drains.metric
     with pytest.raises(n.Refused, match="soft"):
-        resolve((), tasks=(soft,))
+        resolve((), tasks=((soft, 0),))
     doc["questions"]["q"]["maintenance"] = {"soft": {"any": 1}}
     with pytest.raises(n.Refused, match="soft"):
         n.ask(n.build_model(doc), "q")
@@ -122,7 +133,6 @@ def test_domain_drop_names_an_expressible_failure_in_both_forms() -> None:
             n.ask(n.build_model(doc), "q")
         assert error.value.refusals[0].places[0].key_path == path
         del answer[field]
-    doc["network"]["nodes"]["A"]["mitigation_time"] = "never"
     doc["failures"]["rack-drop"] = {"nodes": "A", "effect": "drop"}
     answer["outages"] = [{"failures": "rack-drop", "start": 0}]
     request = n.ask(n.build_model(doc), "q")
@@ -150,14 +160,14 @@ def test_active_tasks_use_static_typed_order_regardless_of_arrival() -> None:
     doc["network"]["nodes"]["r"] = {"count": 10, "detection_time": 0}
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
     doc["maintenance"] = {
-        "work": {"select": {"nodes": ["r[10]", "r[2]"]}, "drain": "hard", "duration": 2},
+        "work": {"select": {"nodes": ["r[10]", "r[2]"]}, "phases": [{"drain": "hard"}], "duration": 2},
     }
     doc["questions"]["q"]["maintenance"] = ["work"]
     doc["questions"]["static"] = {"type": "placement", "demands": "d", "maintenance": ["work"]}
     model = n.build_model(doc)
     request = n.ask(model, "q")
     assert request.time is not None
-    tasks = request.time.maintenance[0].tasks
+    tasks = [(task, 0) for task in request.time.maintenance[0].tasks]
     static = n.ask(model, "static").states[-1]
     assert static.tasks == (("work", "nodes", "r[2]"), ("work", "nodes", "r[10]"))
     resolve = n.TimeCaseResolver(model).resolve

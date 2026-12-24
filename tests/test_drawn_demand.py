@@ -109,7 +109,7 @@ def test_nested_scales_multiply_and_a_rule_gives_each_demand_its_own() -> None:
 def test_failures_are_drawn_as_without_uncertain_demand_in_every_plan_state() -> None:
     doc = triangle(failures="cut", iterations=20)
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
-    doc["maintenance"] = {"p": {"select": {"links": "bc"}, "drain": "hard"}}
+    doc["maintenance"] = {"p": {"select": {"links": "bc"}, "phases": [{"drain": "hard"}]}}
     doc["questions"]["q"]["maintenance"] = ["p"]
     constant = deepcopy(doc)
     constant["demands"]["m"]["scale"] = 1

@@ -28,6 +28,11 @@ PATHS = {"B": ("A-B", "B-D"), "C": ("A-C", "C-D"), "E": ("A-E", "E-D")}
 CUTS = ("A-B", "A-C", "A-E", "B-D", "C-D", "E-D")
 
 
+def watch(select: dict[str, Any]) -> dict[str, Any]:
+    """Drain hard whatever stops passing traffic."""
+    return {**select, "require": {"min_passing": "100%"}, "phases": [{"drain": "hard"}]}
+
+
 def e10() -> dict[str, Any]:
     """A reaches D over B, C and E; each path holds 10, gold asks 8, and one more cut must lose nothing."""
     return {
@@ -52,10 +57,10 @@ def e10() -> dict[str, Any]:
         "maintenance": {
             "upgrade": {
                 "select": {"nodes": ["B", "C", "E"]},
-                "drain": "hard",
+                "phases": [{"drain": "hard"}],
                 "duration": 60,
                 "order": ["attrs.rank"],
-                "gate": "operating",
+                "gate": ["operating"],
             }
         },
         "questions": {
@@ -78,7 +83,7 @@ def drained(model: n.Model, *nodes: str) -> n.EffectiveTimeCase:
     time = n.ask(model, "time")
     assert time.time is not None
     tasks = {task.identity[-1]: task for task in time.time.maintenance[0].tasks}
-    return n.TimeCaseResolver(model).resolve((), tasks=tuple(tasks[node] for node in nodes))
+    return n.TimeCaseResolver(model).resolve((), tasks=tuple((tasks[node], 0) for node in nodes))
 
 
 def result(
@@ -221,7 +226,7 @@ def test_question_without_failures_reads_the_base_alone() -> None:
     assert time.time is not None
     (cut,) = [run.initial for run in time.studies[0].time_runs if run.initial.causes]
     tasks = {task.identity[-1]: task for task in time.time.maintenance[0].tasks}
-    base = n.TimeCaseResolver(model).resolve((cut,), tasks=(tasks["B"], tasks["C"]))
+    base = n.TimeCaseResolver(model).resolve((cut,), tasks=((tasks["B"], 0), (tasks["C"], 0)))
     request = n.ask(model, GATE, base=base)
     (study,) = request.studies
     assert study.name is None and study.cases.causes == ((),) and study.cases.chances == (1,)
@@ -297,7 +302,7 @@ def composed(failure: dict[str, Any], case: dict[str, Any], extra: dict[str, Any
     doc: dict[str, Any] = {
         "network": {
             "nodes": {"r1": {"detection_time": 0}, "r2": {"detection_time": 0}},
-            "links": {"ab": {"ends": ["r1", "r2"], "capacity": 10, "mitigation_time": "never"}},
+            "links": {"ab": {"ends": ["r1", "r2"], "capacity": 10}},
         },
         "domains": {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths", "admission": "none"}}},
         "demands": {"d": {"source": "r1", "destination": "r2", "rate": 5}},
@@ -410,7 +415,7 @@ def test_gate_member_writes_nothing_beside_its_base(field: str) -> None:
         issue.message
         == f"Gate 'operating': 'operating/one-more' writes {field}; {rule} from another question"
     )
-    assert [place.key_path for place in issue.places] == [("maintenance", "upgrade", "gate"), at]
+    assert [place.key_path for place in issue.places] == [("maintenance", "upgrade", "gate", n.Index(0)), at]
     del doc["maintenance"]["upgrade"]["gate"]
     model = n.build_model(doc)
     n.ask(model, "time")
@@ -454,7 +459,7 @@ def test_gate_rejects_an_empty_bound_at_its_field(field: str, used: bool) -> Non
 def test_unused_gate_checks_nested_members_only_in_its_group() -> None:
     doc = e10()
     del doc["questions"]["time"]
-    doc["maintenance"]["upgrade"]["gate"] = "/operating"
+    doc["maintenance"]["upgrade"]["gate"] = ["/operating"]
     groups = doc["questions"]
     groups["operating-extra"] = deepcopy(groups["operating"])
     groups["operating-extra"]["questions"]["one-more"]["max_loss"] = []
@@ -493,21 +498,21 @@ def test_base_is_a_resolved_run_state_for_a_static_question() -> None:
             replace(healthy, failures=n.CaseRows(links=(0,))),
             "invalid-question",
             "ask: the base's failures or drains differ from the joint resolution of its causes, tasks and "
-            "mitigations; build the base with TimeCaseResolver.resolve",
+            "reactions; build the base with TimeCaseResolver.resolve",
         ),
         # Drains no task gave: a healthy base with B's drain written in.
         (
             replace(healthy, drains=drained(model, "B").drains),
             "invalid-question",
             "ask: the base's failures or drains differ from the joint resolution of its causes, tasks and "
-            "mitigations; build the base with TimeCaseResolver.resolve",
+            "reactions; build the base with TimeCaseResolver.resolve",
         ),
         # A task's drains without the task.
         (
             replace(drained(model, "B"), tasks=()),
             "invalid-question",
             "ask: the base's failures or drains differ from the joint resolution of its causes, tasks and "
-            "mitigations; build the base with TimeCaseResolver.resolve",
+            "reactions; build the base with TimeCaseResolver.resolve",
         ),
         (
             n.EffectiveTimeCase(n.CaseRows(links=(0,)), n.PlanState()),
@@ -521,21 +526,20 @@ def test_base_is_a_resolved_run_state_for_a_static_question() -> None:
         assert [(i.rule, i.message) for i in refused.value.refusals] == [(rule, message)]
 
 
-def test_a_base_keeps_the_mitigations_that_drain_it() -> None:
+def test_a_base_keeps_the_reactions_that_drain_it() -> None:
     doc = e10()
-    doc["network"]["links"]["A-B"]["mitigation_time"] = 0
+    doc["health"] = {"watch": watch({"links": "A-B"})}
     doc["failures"]["dropped"] = {"links": "A-B", "effect": "drop"}
     doc["questions"]["time"]["outages"] = [{"failures": "dropped", "start": 0}]
     model = n.build_model(doc)
     time = n.ask(model, "time").time
     assert time is not None
     (drop,) = time.outages
-    # The monitor on A-B is due at once, so the drop is mitigated by draining A-B hard.
-    mitigated = n.TimeCaseResolver(model).resolve((drop,), mitigations=(drop,))
+    mitigated = n.TimeCaseResolver(model).resolve((drop,), drains=((time.groups[0], 0),))
     assert mitigated.drains.exclude == n.ActionTargets(links=(model.links.rows(["A-B"])[0],))
     n.ask(model, GATE, base=mitigated)
     with pytest.raises(n.Refused) as refused:
-        n.ask(model, GATE, base=replace(mitigated, mitigations=()))
+        n.ask(model, GATE, base=replace(mitigated, reactions=()))
     assert [i.rule for i in refused.value.refusals] == ["invalid-question"]
 
 
@@ -563,13 +567,13 @@ def test_tasks_of_another_model_are_refused_before_their_rows_are_read() -> None
 
 
 def _faulted(*, extra: bool) -> n.Model:
-    # Each source of a fault: an outage that downs B, one that drops C (monitored at once), the inline set of
-    # policy p that downs D, and a random failure process on E.
+    # Each source of a fault: an outage that downs B, one that drops C (which a policy watches), the inline
+    # set of policy p that downs D, and a random failure process on E.
     doc = e10()
     if extra:
         doc["network"]["nodes"]["AA"] = {"detection_time": 0, "fib_update_time": 0, "attrs": {"rank": 5}}
     nodes = doc["network"]["nodes"]
-    nodes["C"]["mitigation_time"] = 0
+    doc["health"] = {"watch": watch({"nodes": "C"})}
     constant = {"mean": 50, "distribution": "constant"}
     nodes["E"].update(time_to_failure=constant, time_to_repair={**constant, "mean": 10})
     doc["failures"].update(
@@ -597,7 +601,7 @@ def _faults(model: n.Model) -> tuple[n.TimedFault, ...]:
     return (*time.outages, run.initial, next(iter(run.process_faults(model, time))))
 
 
-def test_faults_and_mitigations_of_another_model_are_refused_before_their_rows_are_read() -> None:
+def test_faults_and_groups_of_another_model_are_refused_before_their_rows_are_read() -> None:
     first, other = _faulted(extra=False), _faulted(extra=True)
     own, foreign = _faults(other), _faults(first)
     # AA takes node row 1 here, so B, C, D and E each sit one row later than in the first model.
@@ -611,7 +615,8 @@ def test_faults_and_mitigations_of_another_model_are_refused_before_their_rows_a
     _, drop, *_ = own
     for fault in own:
         resolver.resolve((fault,))
-    mitigated = resolver.resolve((drop,), mitigations=(drop,))
+    (group,), (stranger,) = _groups(other), _groups(first)
+    mitigated = resolver.resolve((drop,), drains=((group, 0),))
     assert other.nodes.address(mitigated.drains.exclude.nodes) == ["C"]
 
     def message(kind: str, fault: n.TimedFault) -> str:
@@ -622,8 +627,8 @@ def test_faults_and_mitigations_of_another_model_are_refused_before_their_rows_a
     for fault in foreign:
         with pytest.raises(ValueError, match=f"^{re.escape(message('active fault', fault))}$"):
             resolver.resolve((fault,))
-    with pytest.raises(ValueError, match=f"^{re.escape(message('mitigation', foreign[1]))}$"):
-        resolver.resolve((drop,), mitigations=(foreign[1],))
+    with pytest.raises(ValueError, match=r"^drain 0 \('watch', 'nodes', 'C'\) comes from another model"):
+        resolver.resolve((drop,), drains=((stranger, 0),))
     with pytest.raises(n.Refused) as refused:
         n.ask(other, GATE, base=replace(mitigated, causes=(foreign[0],)))
     (issue,) = refused.value.refusals
@@ -636,7 +641,13 @@ def test_faults_and_mitigations_of_another_model_are_refused_before_their_rows_a
     with pytest.raises(ValueError, match="^active fault 0 .* comes from another model"):
         resolver.resolve((n.TimedFault(0, 200, own[0].causes),))
     # The faults of an equal model read again are this model's.
-    n.TimeCaseResolver(_faulted(extra=True)).resolve(_faults(_faulted(extra=True)), mitigations=(drop,))
+    n.TimeCaseResolver(_faulted(extra=True)).resolve(_faults(_faulted(extra=True)), drains=((group, 0),))
+
+
+def _groups(model: n.Model) -> tuple[n.HealthGroup, ...]:
+    time = n.ask(model, "time").time
+    assert time is not None
+    return time.groups
 
 
 def _occurrence(request: n.Request) -> n.TimedRun:
@@ -709,19 +720,16 @@ def test_resolver_reads_refuse_faults_of_another_model() -> None:
 
 
 def test_a_cause_is_read_only_with_its_event_of_this_model() -> None:
-    # In the first model drop-c drops node row 2, which is B once AA is inserted: a bare cause would read
-    # B's monitor. The cause travels with its fault, and the fault names its model.
+    # In the first model drop-c drops node row 2, which is B once AA is inserted: a bare cause would drop B.
+    # The cause travels with its fault, and the fault names its model.
     first, other = _faulted(extra=False), _faulted(extra=True)
     (_, drop, *_), (_, foreign, *_) = _faults(other), _faults(first)
     resolver = n.TimeCaseResolver(other)
-    assert resolver.mitigation_time(drop, 0) == 0
-    with pytest.raises(ValueError, match="^mitigation_time: the fault has no cause 1$"):
-        resolver.mitigation_time(drop, 1)
     reseeded = n.TimeCaseResolver(other.with_seed("time", 4))
     for reader, fault in ((resolver, foreign), (reseeded, drop)):
-        message = f"^mitigation 0 {re.escape(repr(fault.causes))} comes from another model"
+        message = f"^active fault 0 {re.escape(repr(fault.causes))} comes from another model"
         with pytest.raises(ValueError, match=message):
-            reader.mitigation_time(fault, 0)
+            reader.broken((fault,))
     base = resolver.resolve(())
     for added in (foreign, replace(foreign, expand_groups=True)):
         with pytest.raises(ValueError, match=f"^added fault 0 {re.escape(repr(added.causes))} comes from"):
@@ -736,9 +744,8 @@ def test_a_process_and_a_set_named_after_its_node_both_fail_that_node() -> None:
     doc["questions"]["time"].pop("maintenance")
     doc.pop("maintenance")
     constant = {"mean": 50, "distribution": "constant"}
-    doc["network"]["nodes"]["E"].update(
-        time_to_failure=constant, time_to_repair={**constant, "mean": 10}, mitigation_time=0
-    )
+    doc["network"]["nodes"]["E"].update(time_to_failure=constant, time_to_repair={**constant, "mean": 10})
+    doc["health"] = {"watch": watch({"nodes": "E"})}
     doc["failures"]["E"] = {"nodes": "E", "effect": "drop"}
     doc["questions"]["time"].update(
         random_failures={"nodes": "E"},
@@ -755,7 +762,7 @@ def test_a_process_and_a_set_named_after_its_node_both_fail_that_node() -> None:
     assert (process.causes, drop.causes) == ((("down", ("E", "nodes", 4)),), (("drop", ("E", "nodes", 4)),))
     resolver = n.TimeCaseResolver(model)
     assert model.nodes.address(resolver.resolve((process,)).failures.nodes) == ["E"]
-    mitigated = resolver.resolve((drop,), mitigations=(drop,))
+    mitigated = resolver.resolve((drop,), drains=((time.groups[0], 0),))
     assert model.nodes.address(mitigated.drains.exclude.nodes) == ["E"]
 
 
@@ -918,7 +925,7 @@ def test_drawn_gate_on_a_base_numbers_draws_by_cause() -> None:
 def test_recorded_table_replays_on_the_base_as_on_drained_rows() -> None:
     doc = e10()
     doc["questions"]["operating"]["questions"]["one-more"]["forwarding"] = {"table": "cap"}
-    doc["maintenance"]["only-b"] = {"select": {"nodes": "B"}, "drain": "hard", "duration": 60}
+    doc["maintenance"]["only-b"] = {"select": {"nodes": "B"}, "phases": [{"drain": "hard"}], "duration": 60}
     doc["questions"]["twin"] = {
         "type": "placement",
         "demands": "gold",
@@ -1168,7 +1175,7 @@ def gated(gate: dict[str, Any], change: Callable[[dict[str, Any]], None]) -> tup
         "questions": {"g": {"type": "placement", "demands": "d", "max_loss": 0, **gate}}
     }
     doc["maintenance"] = {
-        "u": {"select": {"nodes": "B"}, "drain": "hard", "duration": 1, "gate": "operating"}
+        "u": {"select": {"nodes": "B"}, "phases": [{"drain": "hard"}], "duration": 1, "gate": ["operating"]}
     }
     doc["questions"]["q"]["maintenance"] = ["u"]
     change(doc)

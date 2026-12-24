@@ -1779,6 +1779,14 @@ def _settled_open_r(
     return replace(network, metric=DirectionalColumns(costs, costs)), tuple(map(settled, states))
 
 
+def _alone_states(model: Model, time: TimeRequest) -> tuple[PlanState, ...]:
+    """The state each task starts in when a question asks about it alone."""
+    resolver = TimeCaseResolver(model)
+    return tuple(
+        resolver.resolve((), tasks=((task, 0),)).drains for plan in time.maintenance for task in plan.tasks
+    )
+
+
 def _check_base(model: Model, row: int, base: object) -> None:
     if base is None:
         return
@@ -1794,16 +1802,14 @@ def _check_base(model: Model, row: int, base: object) -> None:
             here,
         )
     try:
-        resolved = TimeCaseResolver(model).resolve(
-            base.causes, tasks=base.tasks, mitigations=base.mitigations
-        )
+        resolved = TimeCaseResolver(model).resolve(base.causes, tasks=base.tasks, drains=base.reactions)
     except ValueError as error:
         raise refuse("invalid-question", f"ask: the base's {error}", here) from None
     if resolved != base:
         raise refuse(
             "invalid-question",
             "ask: the base's failures or drains differ from the joint resolution of its causes, tasks and "
-            "mitigations; build the base with TimeCaseResolver.resolve",
+            "reactions; build the base with TimeCaseResolver.resolve",
         )
 
 
@@ -2050,11 +2056,7 @@ def _question_request(
             model, maintenance, question, place, statement=written_entry(table, row, "maintenance")
         )
     else:
-        bases = (
-            tuple(cast(PlanState, task.drain) for plan in timing.maintenance for task in plan.tasks)
-            if timing.task_alone
-            else (BASE,)
-        )
+        bases = _alone_states(model, timing) if timing.task_alone else (BASE,)
     if maintenance is None and not planned and bound is not None and base is None:
         bases = (PlanState(exclude=bound.capture.hard, soft=bound.capture.soft),)
     if mesh is not None:
@@ -2086,7 +2088,8 @@ def _question_request(
         raise refuse(
             "release-1",
             f"Question {question!r} takes more than one million maintenance states times "
-            "exact failure cases. Write tighter limits, select each task alone with {plan: {any: 1}}, "
+            "exact failure cases. Write a lower max_unavailable on a domain, "
+            "select each task alone with {plan: {any: 1}}, "
             "or write iterations and seed for drawn failures",
             place,
             elements=(question,),

@@ -41,8 +41,8 @@ def test_time_maintenance_programme(from_yaml: bool, tmp_path: Path) -> None:
     )
     (plan,) = time.maintenance
     assert plan.name == "upgrade"
-    assert plan.limits == ((1, (0, 0, 1)),)
-    assert plan.windows == ((0, 28800), (86400, 115200))
+    assert time.limits == (n.Limit("west", "nodes", 1),)
+    assert plan.windows == (n.Window(0, 28800), n.Window(86400, 115200))
     assert plan.gate == ("operating/one-more-cut",)
     assert [(task.identity, task.duration, task.rank) for task in plan.tasks] == [
         (("upgrade", "nodes", name), 1800, (rank,)) for name, rank in (("B", 1), ("C", 2), ("E", 3))
@@ -54,7 +54,6 @@ def test_time_maintenance_programme(from_yaml: bool, tmp_path: Path) -> None:
     )
     assert tuple(study.state for study in each.studies) == (0, 1, 2)
     assert each.time.maintenance[0].gate == ()
-    assert each.time.maintenance[0].limits == ()
     assert each.time.maintenance[0].windows is None
 
 
@@ -127,80 +126,45 @@ def test_time_operands_refused_at_the_field(
 
 
 @pytest.mark.parametrize("effect", ["drop", "down"])
-def test_nobody_mitigates_a_drop_unless_a_time_is_written(effect: str) -> None:
+def test_nobody_drains_a_failure_unless_a_policy_says_so(effect: str) -> None:
     doc = time_document()
     doc["failures"] = {"fault": {"links": "ab", "effect": effect}}
     question = doc["questions"]["q"]
     question.pop("failures", None)
     question["outages"] = [{"failures": "fault", "start": 0}]
     unwritten = n.build_model(doc)
-    doc["network"]["links"]["ab"]["mitigation_time"] = "never"
-    never = n.build_model(doc)
-    cases: list[n.EffectiveTimeCase] = []
-    for model in (unwritten, never):
+    doc["health"] = {"report": {"links": "ab", "require": {"min_passing": "100%"}}}
+    reported = n.build_model(doc)
+    for model, policies in ((unwritten, 0), (reported, 1)):
         time = n.ask(model, "q").time
         assert time is not None
-        (fault,) = time.outages
+        # A policy without phases only reports.
+        assert [policy.phases for policy in time.health] == [()] * policies
         resolver = n.TimeCaseResolver(model)
-        assert resolver.mitigation_time(fault, 0) == "never"
-        case = resolver.resolve((fault,), mitigations=(fault,))
-        assert case.drains == n.PlanState()
-        cases.append(case)
-    assert cases[0].failures == cases[1].failures
+        assert resolver.resolve(time.outages).drains == n.PlanState()
+        assert [len(breaches) for breaches in resolver.broken(time.outages)] == [1] * policies
 
 
-@pytest.mark.parametrize("limits", [False, True])
-def test_independent_tasks_need_no_order(limits: bool) -> None:
+def test_tasks_need_no_order() -> None:
     doc = yaml.safe_load(EXAMPLE.read_text())
     plan = doc["maintenance"]["upgrade"]
     del plan["gate"], plan["order"]
-    if limits:
-        doc["network"]["nodes"]["C"]["attrs"]["site"] = "centre"
-    else:
-        del plan["limits"]
     request = n.ask(n.build_model(doc), "programme")
     assert request.time is not None
     assert [task.rank for task in request.time.maintenance[0].tasks] == [(), (), ()]
 
 
-def test_competing_tasks_tie_on_site() -> None:
+def test_ranks_of_competing_tasks_are_left_to_the_run() -> None:
+    # Whether two tasks compete is known only at the instant when one of them has to wait.
     doc = yaml.safe_load(EXAMPLE.read_text())
-    plan = doc["maintenance"]["upgrade"]
-    del plan["gate"]
-    plan["order"] = ["attrs.site"]
-    with pytest.raises(n.Refused, match="tied ranks") as exc:
-        n.build_model(doc)
-    assert exc.value.refusals[0].elements == ("B", "C")
-
-
-def test_gate_requires_ranks_across_records() -> None:
-    doc = yaml.safe_load(EXAMPLE.read_text())
-    plan = doc["maintenance"]["upgrade"]
-    plan["select"]["nodes"] = ["B"]
-    doc["maintenance"]["second"] = {"select": {"nodes": "C"}, "drain": "hard", "duration": 1800}
-    doc["questions"]["programme"]["maintenance"] += ["second"]
-    with pytest.raises(n.Refused, match="missing ranks") as exc:
-        n.build_model(doc)
-    assert exc.value.refusals[0].elements == ("C", "B")
-    doc["maintenance"]["second"]["order"] = ["attrs.rank"]
-    assert n.ask(n.build_model(doc), "programme").time is not None
-
-
-def test_gate_compares_tasks_even_if_their_start_order_would_not_change() -> None:
-    doc = yaml.safe_load(EXAMPLE.read_text())
-    doc["network"]["nodes"]["S"] = {"detection_time": 0.05, "fib_update_time": 0.2}
-    for node in ("B", "C"):
-        doc["network"]["links"][f"S-{node}"] = {"ends": ["S", node], "capacity": 10}
-    doc["demands"]["side"] = {"source": "A", "destination": "S", "rate": 1}
-    doc["questions"]["operating"]["questions"]["one-more-cut"]["max_loss"].append(
-        {"demands": "side", "limit": 0}
-    )
-    plan = doc["maintenance"]["upgrade"]
-    plan["select"]["nodes"] = ["B", "E"]
-    del plan["limits"], plan["order"]
-    with pytest.raises(n.Refused, match="missing ranks") as exc:
-        n.build_model(doc)
-    assert exc.value.refusals[0].elements == ("B", "E")
+    doc["maintenance"]["upgrade"]["order"] = ["attrs.site", "attrs.depot"]
+    time = n.ask(n.build_model(doc), "programme").time
+    assert time is not None
+    assert [task.rank for task in time.maintenance[0].tasks] == [
+        ("west", None),
+        ("west", None),
+        ("east", None),
+    ]
 
 
 def test_time_task_map_refuses_any_two() -> None:
@@ -216,13 +180,12 @@ def test_time_task_map_refuses_any_two() -> None:
 def test_each_task_only_reads_the_task_duration() -> None:
     doc = yaml.safe_load(EXAMPLE.read_text())
     del doc["questions"]["programme"]
-    del doc["network"]["nodes"]["B"]["attrs"]["site"]
     plan = doc["maintenance"]["upgrade"]
-    plan.update(order=["attrs.missing"], gate="does-not-exist")
+    plan.update(order=["attrs.missing"], gate=["does-not-exist"])
     request = n.ask(n.build_model(doc), "each-task")
     assert len(request.states) == 3 and request.time is not None
-    assert request.time.maintenance[0].limits == ()
     assert request.time.maintenance[0].gate == ()
+    assert [task.rank for task in request.time.maintenance[0].tasks] == [(), (), ()]
 
 
 def test_task_rank_keeps_numeric_decimal_order_through_both_doors(tmp_path: Path) -> None:

@@ -247,7 +247,7 @@ def test_refused_gate_exports_its_failed_case(name: str | None) -> None:
     doc["questions"]["operating"] = {"questions": {"g": question}}
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
     doc["maintenance"] = {
-        "u": {"select": {"nodes": "B"}, "drain": "hard", "duration": 1, "gate": "operating"}
+        "u": {"select": {"nodes": "B"}, "phases": [{"drain": "hard"}], "duration": 1, "gate": ["operating"]}
     }
     doc["questions"]["q"]["maintenance"] = ["u"]
     model = n.build_model(doc)

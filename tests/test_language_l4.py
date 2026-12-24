@@ -132,7 +132,7 @@ def test_a_drop_or_hard_drain_does_not_remove_the_demand_offer(tmp_path: Path, r
     doc["demands"]["d"]["rate"] = 6
     end = "a" if role == "source" else "c"
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
-    doc["maintenance"] = {"work": {"select": {"nodes": end}, "drain": "hard"}}
+    doc["maintenance"] = {"work": {"select": {"nodes": end}, "phases": [{"drain": "hard"}]}}
     doc["failures"] = {"down": {"nodes": end}, "drop": {"nodes": end, "effect": "drop"}}
     doc["questions"]["fit"]["failures"] = ["down", "drop"]
     doc["questions"]["fit"]["maintenance"] = ["work"]
@@ -156,7 +156,7 @@ def test_a_drop_or_hard_drain_does_not_remove_the_demand_offer(tmp_path: Path, r
 def test_three_drain_realizations(tmp_path: Path, policy: dict[str, int] | str) -> None:
     doc = _example("drain")
     if policy == "exclude":
-        doc["maintenance"]["upgrade"]["drain"] = "hard"
+        doc["maintenance"]["upgrade"]["phases"] = [{"drain": "hard"}]
         doc["domains"]["net"]["drain"] = {"hard": policy}
     else:
         doc["domains"]["net"]["drain"] = {"soft": policy}
@@ -230,7 +230,7 @@ def test_soft_node_at_a_destination(
             forwarding["routes"] = routes
     else:
         domain["meshes"] = {mesh: {"demands": "d", "count": 1, "routing": routing}}
-    doc["maintenance"] = {"work": {"select": {"nodes": "b"}, "drain": "soft"}}
+    doc["maintenance"] = {"work": {"select": {"nodes": "b"}, "phases": [{"drain": "soft"}]}}
     doc["demands"]["d"]["destination"] = "b"
     if pooled:
         doc["demands"]["d"].update(destination=["b", "c"], mode="combine")
@@ -280,12 +280,14 @@ def test_explicit_link_drains_do_not_change_node_addresses(
 def test_repeated_node_drain_only_raises_its_prefix_once(metric: int) -> None:
     doc = _example("drain")
     doc["domains"]["net"]["drain"]["soft"]["metric"] = metric
-    doc["maintenance"] = {name: {"select": {"nodes": "A"}, "drain": "soft"} for name in ("first", "second")}
+    doc["maintenance"] = {
+        name: {"select": {"nodes": "A"}, "phases": [{"drain": "soft"}]} for name in ("first", "second")
+    }
     doc["questions"]["fit"]["maintenance"] = ["first", "second"]
     state = n.ask(n.build_model(doc), "fit").states[-1]
     assert state.metric == ((0, 0, 10 + metric), (3, 0, 10 + metric))
     assert state.prefix_metric == ((0, metric),)
-    doc["maintenance"]["second"]["drain"] = "hard"
+    doc["maintenance"]["second"]["phases"] = [{"drain": "hard"}]
     state = n.ask(n.build_model(doc), "fit").states[-1]
     assert state.exclude == n.ActionTargets(nodes=(0,)) and state.soft == n.ActionTargets()
     assert state.metric == state.prefix_metric == ()
@@ -308,7 +310,7 @@ def test_plan_limits_and_work_with_draws_and_stored_models(tmp_path: Path) -> No
         n.save_model(model, stored)
         assert n.ask(n.load_model(stored), "plan-worst").states == request.states
         assert [tuple(t[2] for t in s.tasks) for s in n.ask(model, "each-task").states] == expected[1:4]
-    del doc["maintenance"]["upgrade"]["limits"]
+    del doc["domains"]["west"]["max_unavailable"]
     assert [tuple(t[2] for t in s.tasks) for s in n.ask(n.build_model(doc), "plan-worst").states] == [
         (),
         ("B",),
@@ -321,13 +323,9 @@ def test_plan_limits_and_work_with_draws_and_stored_models(tmp_path: Path) -> No
     ]
 
 
-def test_refuse_missing_group_label_and_unbounded_plan(tmp_path: Path) -> None:
+def test_refuse_an_unbounded_plan(tmp_path: Path) -> None:
     doc = _example("maintenance")
-    doc["network"]["nodes"]["B"] = {}
-    _both_refuse(
-        doc, tmp_path, "missing-fact", "Write attrs.site on maintenance tasks B", question="plan-worst"
-    )
-    del doc["maintenance"]["upgrade"]["limits"]
+    del doc["domains"]["west"]["max_unavailable"]
     doc["network"]["nodes"].update({f"N{i}": {"attrs": {"site": "same"}} for i in range(20)})
     doc["maintenance"]["upgrade"]["select"]["nodes"] = [f"N{i}" for i in range(20)]
     _both_refuse(
@@ -335,10 +333,10 @@ def test_refuse_missing_group_label_and_unbounded_plan(tmp_path: Path) -> None:
         tmp_path,
         "release-1",
         "Question 'plan-worst' takes more than one million maintenance states. "
-        "Write tighter limits or select each task alone with {plan: {any: 1}}",
+        "Write a lower max_unavailable on a domain or select each task alone with {plan: {any: 1}}",
         question="plan-worst",
     )
-    doc["maintenance"]["upgrade"]["limits"] = [{"group_by": "attrs.site", "per_group": 1}]
+    doc["domains"]["same"] = {"nodes": [f"N{i}" for i in range(20)], "max_unavailable": {"nodes": 1}}
     assert len(n.ask(n.build_model(doc), "plan-worst").states) == 21
 
 
@@ -347,7 +345,8 @@ def test_two_tasks_one_direction_and_hard_wins(tmp_path: Path) -> None:
     doc["network"]["links"]["ac"]["metric"] = 3
     doc["domains"]["net"]["drain"] = {"soft": {"metric": 10}, "hard": "exclude"}
     doc["maintenance"] = {
-        name: {"select": {"links": "ac", "from": "a"}, "drain": "soft"} for name in ("two", "one")
+        name: {"select": {"links": "ac", "from": "a"}, "phases": [{"drain": "soft"}]}
+        for name in ("two", "one")
     }
     doc["questions"]["fit"].update(maintenance=["two", "one"])
     for model in _doors(doc, tmp_path):
@@ -358,11 +357,11 @@ def test_two_tasks_one_direction_and_hard_wins(tmp_path: Path) -> None:
         )
         assert state.metric == ((1, 0, 13),)
         assert state.soft.edges == ((1, 0),)
-    doc["maintenance"]["two"]["drain"] = "hard"
+    doc["maintenance"]["two"]["phases"] = [{"drain": "hard"}]
     state = n.ask(n.build_model(doc), "fit").states[-1]
     assert state.exclude.edges == ((1, 0),)
     assert not state.metric and not state.soft.edges
-    doc["maintenance"]["two"].update(select={"nodes": "a"}, drain="soft")
+    doc["maintenance"]["two"].update(select={"nodes": "a"}, phases=[{"drain": "soft"}])
     state = n.ask(n.build_model(doc), "fit").states[-1]
     assert state.metric == ((0, 0, 11), (1, 0, 23))
 
@@ -438,7 +437,7 @@ def test_max_flow_uses_the_same_maintenance_actions(tmp_path: Path) -> None:
     doc = _example("effect")
     doc["network"]["links"]["ac"]["metric"] = {"a": 7, "c": 2}
     doc["domains"]["net"]["drain"] = {"soft": {"metric": 10}}
-    doc["maintenance"] = {"work": {"select": {"links": "ac", "from": "a"}, "drain": "soft"}}
+    doc["maintenance"] = {"work": {"select": {"links": "ac", "from": "a"}, "phases": [{"drain": "soft"}]}}
     doc["questions"]["fit"] = {"type": "max_flow", "source": "a", "destination": "c", "maintenance": ["work"]}
     for model in _doors(doc, tmp_path):
         request = n.ask(model, "fit")
@@ -452,7 +451,7 @@ def test_metric_overflow_and_no_drain_policy(tmp_path: Path) -> None:
     doc = _example("effect")
     doc["network"]["links"]["ac"]["metric"] = 2**62 - 2
     doc["domains"]["net"]["drain"] = {"soft": {"metric": 1}}
-    doc["maintenance"] = {"work": {"select": {"links": "ac", "from": "a"}, "drain": "soft"}}
+    doc["maintenance"] = {"work": {"select": {"links": "ac", "from": "a"}, "phases": [{"drain": "soft"}]}}
     doc["questions"]["fit"]["maintenance"] = ["work"]
     assert n.ask(n.build_model(doc), "fit").states[-1].metric == ((1, 0, 2**62 - 1),)
     doc["domains"]["net"]["drain"]["soft"]["metric"] = 2
@@ -487,8 +486,8 @@ def test_node_and_whole_link_metric_drains_stack(tmp_path: Path) -> None:
             },
         },
         "maintenance": {
-            "node": {"select": {"nodes": "X"}, "drain": "soft"},
-            "wire": {"select": {"links": "xy"}, "drain": "soft"},
+            "node": {"select": {"nodes": "X"}, "phases": [{"drain": "soft"}]},
+            "wire": {"select": {"links": "xy"}, "phases": [{"drain": "soft"}]},
         },
         "demands": {"d": {"source": "Y", "destination": "X", "rate": 10}},
         "questions": {"fit": {"type": "placement", "demands": "d", "maintenance": ["node", "wire"]}},
@@ -509,7 +508,7 @@ def test_prefix_metric_bounds(tmp_path: Path, metric: int) -> None:
     doc = _example("effect")
     doc["network"]["nodes"]["X"] = {}
     doc["domains"]["net"]["drain"] = {"soft": {"metric": metric}}
-    doc["maintenance"] = {"work": {"select": {"nodes": "X"}, "drain": "soft"}}
+    doc["maintenance"] = {"work": {"select": {"nodes": "X"}, "phases": [{"drain": "soft"}]}}
     doc["questions"]["fit"]["maintenance"] = ["work"]
     if metric < 2**62:
         for model in _doors(doc, tmp_path):
@@ -537,8 +536,8 @@ def test_holder_and_domain_include_their_contents_but_keep_the_task_identity(tmp
             "sub": {"nodes": ["rack/a", "rack/b"], "links": "at"},
         },
         "maintenance": {
-            "rack-work": {"select": {"nodes": "rack"}, "drain": "hard"},
-            "domain-work": {"select": {"domains": "sub"}, "drain": "hard"},
+            "rack-work": {"select": {"nodes": "rack"}, "phases": [{"drain": "hard"}]},
+            "domain-work": {"select": {"domains": "sub"}, "phases": [{"drain": "hard"}]},
         },
         "demands": {"d": {"source": "rack/a", "destination": "T", "rate": 6}},
         "questions": {
@@ -570,7 +569,7 @@ def test_a_named_wire_and_sender_remain_distinct_task_identity(tmp_path: Path) -
         "maintenance": {
             "work": {
                 "select": {"links": {"link": "up", "from": "a", "to": "c"}, "from": "a"},
-                "drain": "hard",
+                "phases": [{"drain": "hard"}],
             }
         },
         "demands": {"d": {"source": "a", "destination": "c", "rate": 6}},
@@ -658,7 +657,7 @@ def test_domain_maintenance_refuses_physical_members(tmp_path: Path, include_rou
         doc["network"]["nodes"]["r3"] = {"location": "DC2"}
         doc["network"]["links"]["alt"] = {"ends": ["r1", "r3"], "capacity": 100, "via": "path-b"}
         doc["domains"]["work"]["nodes"] = "r3"
-    doc["maintenance"] = {"w": {"select": {"domains": "work"}, "drain": "hard"}}
+    doc["maintenance"] = {"w": {"select": {"domains": "work"}, "phases": [{"drain": "hard"}]}}
     doc["questions"]["fit"]["maintenance"] = ["w"]
     _both_refuse(
         doc,
@@ -792,8 +791,8 @@ def test_attach_refuses_an_inconsistent_plan_study(damage: str, message: str) ->
 def test_attached_study_distinguishes_soft_and_hard_drains() -> None:
     doc = _example("drain")
     doc["maintenance"] = {
-        "soft-job": {"select": {"nodes": "A"}, "drain": "soft"},
-        "hard-job": {"select": {"nodes": "B"}, "drain": "hard"},
+        "soft-job": {"select": {"nodes": "A"}, "phases": [{"drain": "soft"}]},
+        "hard-job": {"select": {"nodes": "B"}, "phases": [{"drain": "hard"}]},
     }
     doc["questions"]["fit"]["maintenance"] = ["soft-job", "hard-job"]
     model = n.build_model(doc)
@@ -828,15 +827,15 @@ def test_down_node_is_not_reported_dropped_by_another_set() -> None:
 
 def test_states_times_exact_cases_ceiling_does_not_limit_drawn_cases() -> None:
     doc = _example("effect")
-    doc["network"]["nodes"]["r"] = {"count": 100, "attrs": {"site": "one"}}
+    doc["network"]["nodes"]["r"] = {"count": 100}
     doc["network"]["links"]["left"] = {"count": 99, "ends": ["a", "b"], "capacity": 1}
     doc["network"]["links"]["right"] = {"count": 100, "ends": ["b", "c"], "capacity": 1}
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
+    doc["domains"]["one"] = {"nodes": "r", "max_unavailable": {"nodes": 1}}
     doc["maintenance"] = {
         "work": {
             "select": {"nodes": "r"},
-            "drain": "hard",
-            "limits": [{"group_by": "attrs.site", "per_group": 1}],
+            "phases": [{"drain": "hard"}],
         }
     }
     modes: list[dict[str, int | list[str]]] = [{"weight": 1, "failures": ["left-pick", "right-pick"]}]
@@ -853,7 +852,7 @@ def test_states_times_exact_cases_ceiling_does_not_limit_drawn_cases() -> None:
     assert issue.rule == "release-1"
     assert issue.message == (
         "Question 'fit' takes more than one million maintenance states times exact failure cases. "
-        "Write tighter limits, select each task alone with {plan: {any: 1}}, "
+        "Write a lower max_unavailable on a domain, select each task alone with {plan: {any: 1}}, "
         "or write iterations and seed for drawn failures"
     )
     assert issue.elements == ("fit",)
@@ -877,7 +876,7 @@ def test_states_times_exact_cases_ceiling_does_not_limit_drawn_cases() -> None:
 def test_nineteen_unconstrained_tasks_are_below_the_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
     doc = _example("effect")
     doc["network"]["nodes"]["r"] = {"count": 19}
-    doc["maintenance"] = {"work": {"select": {"nodes": "r"}, "drain": "hard"}}
+    doc["maintenance"] = {"work": {"select": {"nodes": "r"}, "phases": [{"drain": "hard"}]}}
 
     # Enumerate and count the real subsets without constructing half a million drain payloads.
     def omit_actions(*_: object) -> n.PlanState:

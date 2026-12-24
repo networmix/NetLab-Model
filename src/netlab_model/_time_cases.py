@@ -12,13 +12,23 @@ from random import Random
 from statistics import NormalDist
 from typing import cast
 
-from ._consequences import CaseRows, Cases, CaseTrace, Cause, Consequences, Picked, pack_cases, pick_order
+from ._consequences import (
+    CaseRows,
+    Cases,
+    CaseTrace,
+    Cause,
+    CauseRow,
+    Consequences,
+    Picked,
+    pack_cases,
+    pick_order,
+)
 from ._grammar import address_order
-from ._integer_text import exact_number, model_number
-from ._link_directions import DirectedFailure, LinkDirections
-from ._maintenance import DrainActions, DrainTarget, PlanState
+from ._health import Breach, HealthGroup, StateReader
+from ._integer_text import exact_number
+from ._link_directions import LinkDirections
+from ._maintenance import DrainActions, ExpandedTask, Phase, PlanState, Target
 from ._model import Model
-from ._question_reading import written_field
 from ._random_stream import seeded_stream
 from ._records import Number, refuse
 from ._studies import StudyPlan, draw_picks, exact_picks
@@ -170,14 +180,16 @@ class EffectiveTimeCase:
     """Snapshot consequences and drain actions of all causes active together.
 
     Two cases with the same failures and drains are the same state: equality leaves out `causes`, the active
-    faults whose joint resolution gives `failures`, and the `tasks` and `mitigations` that give `drains`.
+    faults, and the `tasks` and `reactions`, each with the position of its phase. The faults and the tasks
+    that are down now give `failures`. The other tasks and the reactions, groups that automation drains,
+    give `drains`.
     """
 
     failures: CaseRows
     drains: PlanState
     causes: tuple[TimedFault, ...] = dataclass_field(default=(), compare=False)
-    tasks: tuple[TimedTask, ...] = dataclass_field(default=(), compare=False)
-    mitigations: tuple[TimedFault, ...] = dataclass_field(default=(), compare=False)
+    tasks: tuple[tuple[TimedTask, int], ...] = dataclass_field(default=(), compare=False)
+    reactions: tuple[tuple[HealthGroup, int], ...] = dataclass_field(default=(), compare=False)
     # Which model's rows these are, as model equality compares models: what is written, so every table
     # the rows number. An equal model, such as the same file read again, reads them alike.
     # Only the empty state, which fits any model, needs none.
@@ -192,52 +204,78 @@ class TimeCaseResolver:
         self._consequences = Consequences(model)
         self._topology = LinkDirections(model.links, model.nodes)
         self._drains: DrainActions | None = None
+        self._expanded: dict[CauseRow, ExpandedTask] = {}
+        self._state: StateReader | None = None
 
-    def mitigation_time(self, fault: TimedFault, index: int) -> Number | str:
-        """Return the monitor time of the fault's cause at `index`, or 'never' if none is written.
+    @property
+    def _reader(self) -> StateReader:
+        if self._state is None:
+            self._state = StateReader(self._consequences, model_identity(self.model))
+        return self._state
 
-        The fault must come from this resolver's model, as `resolve` requires. The monitor is read on the
-        cause's originating element, not on a link that it drops indirectly.
+    def broken(
+        self, active: Iterable[TimedFault], tasks: Iterable[tuple[TimedTask, int]] = ()
+    ) -> tuple[tuple[Breach, ...], ...]:
+        """The broken bounds of each group of `TimeRequest.groups`. A group without any is healthy.
+
+        `tasks` pairs each task under way with the position of its phase. A drain breaks no bound.
         """
-        self._check_events((), (), (fault,))
-        if type(index) is not int or not 0 <= index < len(fault.causes):
-            raise ValueError(f"mitigation_time: the fault has no cause {index!r}")
-        return self._mitigation_time(fault.causes[index])
+        active, tasks = tuple(active), tuple(tasks)
+        self._check_events(active, tasks)
+        return self._reader.broken(*_causes(active), _down(tasks))
 
-    def _mitigation_time(self, pick: Picked) -> Number | str:
-        model = self.model
-        _, (_, kind, row) = pick
-        target = row.selected.link if isinstance(row, DirectedFailure) else row
-        if kind == "domains":
-            check_drop_target(model, pick, fact_place(model, model.domains, target))
-        value = written_field(model.tables()[kind], target, "mitigation_time")
-        return "never" if value in (None, "never") else model_number(cast(Number, value))
+    def usage(
+        self,
+        active: Iterable[TimedFault],
+        tasks: Iterable[tuple[TimedTask, int]] = (),
+        drains: Iterable[tuple[HealthGroup, int]] = (),
+    ) -> tuple[int, ...]:
+        """The places used in each of `TimeRequest.limits`.
+
+        A task and a drained group use all that would be down if their own element were, whatever the phase.
+        """
+        active, tasks, drains = tuple(active), tuple(tasks), tuple(drains)
+        self._check_events(active, tasks, drains)
+        return self._reader.usage(
+            *_causes(active), _targets(task for task, _ in tasks), _targets(group for group, _ in drains)
+        )
+
+    def touched(self, task: TimedTask, active: Iterable[TimedFault] = ()) -> tuple[int, ...]:
+        """The groups with a member that the task takes and the active failures have not taken."""
+        active = tuple(active)
+        self._check_events(active, ((task, 0),))
+        (target,) = _targets((task,))
+        return self._reader.touched(*_causes(active), target)
 
     def _effect(
-        self, faults: Iterable[TimedFault], extra: tuple[Picked, ...] = (), *, grouped: bool = False
+        self,
+        faults: Iterable[TimedFault],
+        extra: tuple[Picked, ...] = (),
+        *,
+        grouped: bool = False,
+        tasks: Iterable[tuple[TimedTask, int]] = (),
     ) -> CaseRows:
-        ordinary: list[Picked] = []
-        expanded: list[Picked] = []
-        for fault in faults:
-            if fault.start == fault.end:
-                continue
-            (expanded if fault.expand_groups else ordinary).extend(fault.causes)
-        (expanded if grouped else ordinary).extend(extra)
+        ordinary, expanded = _causes(faults)
+        ordinary = (*ordinary, *_down(tasks))
+        if grouped:
+            expanded = (*expanded, *extra)
+        else:
+            ordinary = (*ordinary, *extra)
         return self._consequences.resolve(ordinary, False, grouped=expanded)
 
     def on_base(self, base: EffectiveTimeCase, faults: Iterable[TimedFault]) -> CaseRows:
-        """Resolve added faults together with the base's active faults, without reading time facts.
+        """Resolve added faults together with all that is down in the base, without reading time facts.
 
         The base's faults and the added ones must come from this resolver's model.
         """
         faults = tuple(faults)
-        self._check_events(base.causes, (), (), added=faults)
-        return self._effect((*base.causes, *faults))
+        self._check_events(base.causes, base.tasks, added=faults)
+        return self._effect((*base.causes, *faults), tasks=base.tasks)
 
     def _on_base(self, base: EffectiveTimeCase, picks: tuple[Picked, ...], *, grouped: bool) -> CaseRows:
         """Resolve this model's own causes, as a planned case names them, on the base."""
-        self._check_events(base.causes, (), ())
-        return self._effect(base.causes, picks, grouped=grouped)
+        self._check_events(base.causes, base.tasks)
+        return self._effect(base.causes, picks, grouped=grouped, tasks=base.tasks)
 
     def _check_detection(self, case: CaseRows) -> None:
         cut = self._consequences.forwarding_links(case.links) | {link for link, _ in case.edges}
@@ -251,16 +289,20 @@ class TimeCaseResolver:
 
     def validate(self, faults: tuple[TimedFault, ...]) -> CaseRows:
         """Check facts read by these active faults and return their snapshot consequences."""
-        self._check_events(faults, (), ())
+        self._check_events(faults)
         return self._failures(faults)
 
-    def _failures(self, faults: tuple[TimedFault, ...]) -> CaseRows:
+    def _failures(
+        self, faults: tuple[TimedFault, ...], tasks: tuple[tuple[TimedTask, int], ...] = ()
+    ) -> CaseRows:
         for fault in faults:
             if fault.start < fault.end:
                 for pick in fault.causes:
-                    if pick[0] == "drop":
-                        self._mitigation_time(pick)
-        result = self._effect(faults)
+                    _, (_, kind, row) = pick
+                    if kind == "domains":
+                        assert isinstance(row, int)
+                        check_drop_target(self.model, pick, fact_place(self.model, self.model.domains, row))
+        result = self._effect(faults, tasks=tasks)
         self._check_detection(result)
         return result
 
@@ -268,78 +310,100 @@ class TimeCaseResolver:
         self,
         active: Iterable[TimedFault],
         *,
-        tasks: Iterable[TimedTask] = (),
-        mitigations: Iterable[TimedFault] = (),
+        tasks: Iterable[tuple[TimedTask, int]] = (),
+        drains: Iterable[tuple[HealthGroup, int]] = (),
     ) -> EffectiveTimeCase:
-        """Resolve active faults, tasks and monitors that have reached their mitigation time."""
-        active = tuple(active)
-        tasks = tuple(tasks)
-        mitigations = tuple(mitigations)
-        self._check_events(active, tasks, mitigations)
-        failures = self._failures(active)
-        active = tuple(fault for fault in active if fault.start < fault.end)
-        active_tasks = tuple(task.actions for task in tasks)
-        due = tuple(
-            TimedFault(fault.start, fault.end, drops, fault.expand_groups)
-            for fault in mitigations
-            if (
-                drops := tuple(
-                    pick
-                    for pick in fault.causes
-                    if pick[0] == "drop" and self._mitigation_time(pick) != "never"
-                )
+        """Resolve active faults, tasks under way and groups that automation drains.
+
+        Each task and group comes with the position of its phase, from 0. A task whose phase is `down` joins
+        the failures. All other phases drain, and a hard drain wins over a soft one on the same element.
+        """
+        active, tasks, drains = tuple(active), tuple(tasks), tuple(drains)
+        self._check_events(active, tasks, drains)
+        failures = self._failures(active, tasks)
+        state = PlanState()
+        if tasks or drains:
+            if self._drains is None:
+                self._drains = DrainActions(self.model)
+            state = self._drains.state(
+                tuple((self._expand(task), task.phases[phase].drain) for task, phase in tasks),
+                reactions=tuple(
+                    (self._expand(group), self._phases(group)[phase].drain) for group, phase in drains
+                ),
             )
-        )
-        if not active_tasks and not due:
-            return EffectiveTimeCase(
-                failures, PlanState(), active, tasks, mitigations, model_identity(self.model)
-            )
-        if self._drains is None:
-            self._drains = DrainActions(self.model)
-        mitigation: set[DrainTarget] = set()
-        if due:
-            down = tuple(
-                TimedFault(fault.start, fault.end, cuts, fault.expand_groups)
-                for fault in active
-                if (cuts := tuple(pick for pick in fault.causes if pick[0] == "down"))
-            )
-            case = self._effect((*down, *due))
-            mitigation = self._drains.targets(case.drop_nodes, case.drop_links)
-            mitigation.update(("links", link, node) for link, node in case.drop_edges)
         return EffectiveTimeCase(
             failures,
-            self._drains.state(active_tasks, mitigation=mitigation),
-            active,
+            state,
+            tuple(fault for fault in active if fault.start < fault.end),
             tasks,
-            mitigations,
+            drains,
             model_identity(self.model),
         )
+
+    def _phases(self, group: HealthGroup) -> tuple[Phase, ...]:
+        return self._reader.policies[group.policy].phases
+
+    def _expand(self, item: TimedTask | HealthGroup) -> ExpandedTask:
+        assert item.cause is not None and self._drains is not None
+        if item.cause not in self._expanded:
+            name, kind, target = item.cause
+            self._expanded[item.cause] = self._drains.expand(name, cast(Target, kind), target)
+        return self._expanded[item.cause]
 
     def _check_events(
         self,
         active: tuple[TimedFault, ...],
-        tasks: tuple[TimedTask, ...],
-        mitigations: tuple[TimedFault, ...],
+        tasks: tuple[tuple[TimedTask, int], ...] = (),
+        drains: tuple[tuple[HealthGroup, int], ...] = (),
         *,
         added: tuple[TimedFault, ...] = (),
     ) -> None:
         """Refuse an event another model produced before its rows are read: rows are a model's own."""
         identity = model_identity(self.model)
-        named: tuple[tuple[str, str, type[TimedFault | TimedTask], tuple[object, ...]], ...] = (
-            ("active fault", "faults", TimedFault, active),
-            ("task", "tasks", TimedTask, tasks),
-            ("mitigation", "faults", TimedFault, mitigations),
-            ("added fault", "faults", TimedFault, added),
-        )
-        for kind, plural, expected, events in named:
+        for kind, events in (("active fault", active), ("added fault", added)):
             # A caller can pass anything: its type is checked here, not assumed.
             for i, event in enumerate(cast(tuple[object, ...], events)):
-                if not isinstance(event, expected) or event.model != identity:
-                    what = event.identity if isinstance(event, TimedTask) else getattr(event, "causes", event)
-                    raise ValueError(
-                        f"{kind} {i} {what!r} comes from another model; take {plural} from this model's "
-                        "time request"
-                    )
+                if not isinstance(event, TimedFault) or event.model != identity:
+                    raise _foreign(f"{kind} {i}", getattr(event, "causes", event), "faults")
+        for kind, plural, expected, pairs in (
+            ("task", "tasks", TimedTask, tasks),
+            ("drain", "groups", HealthGroup, drains),
+        ):
+            for i, pair in enumerate(cast(tuple[object, ...], pairs)):
+                if not isinstance(pair, tuple) or len(cast(tuple[object, ...], pair)) != 2:
+                    raise ValueError(f"{kind} {i} must pair one of the time request's {plural} with a phase")
+                item, phase = cast(tuple[object, object], pair)
+                if not isinstance(item, expected) or item.model != identity:
+                    raise _foreign(f"{kind} {i}", getattr(item, "identity", item), plural)
+                phases = item.phases if isinstance(item, TimedTask) else self._phases(item)
+                if type(phase) is not int or not 0 <= phase < len(phases):
+                    raise ValueError(f"{kind} {i} {item.identity!r} has no phase {phase!r}")
+
+
+def _foreign(event: str, what: object, plural: str) -> ValueError:
+    return ValueError(
+        f"{event} {what!r} comes from another model; take {plural} from this model's time request"
+    )
+
+
+def _causes(faults: Iterable[TimedFault]) -> tuple[tuple[Picked, ...], tuple[Picked, ...]]:
+    """The causes active for some time, and among them those that also fail the groups they belong to."""
+    ordinary: list[Picked] = []
+    expanded: list[Picked] = []
+    for fault in faults:
+        if fault.start < fault.end:
+            (expanded if fault.expand_groups else ordinary).extend(fault.causes)
+    return tuple(ordinary), tuple(expanded)
+
+
+def _targets(items: Iterable[TimedTask | HealthGroup]) -> tuple[Picked, ...]:
+    """The elements of tasks or groups, as if each were down."""
+    return tuple(("down", item.cause) for item in items if item.cause is not None)
+
+
+def _down(tasks: Iterable[tuple[TimedTask, int]]) -> tuple[Picked, ...]:
+    """The elements of the tasks whose phase takes them down."""
+    return _targets(task for task, phase in tasks if task.phases[phase].down)
 
 
 class KeyedCases:

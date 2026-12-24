@@ -449,7 +449,7 @@ network:
 domains:
   net: {nodes: '**', forwarding: {routing: shortest_paths}, drain: {hard: exclude}}
 maintenance:
-  work: {select: {nodes: a}, drain: hard}
+  work: {select: {nodes: a}, phases: [{drain: hard}]}
 questions:
   flow:
     type: max_flow
@@ -480,8 +480,9 @@ def test_unknown_maintenance_record_points_to_the_second_operand(tmp_path: Path)
 def test_maintenance_reports_an_overridden_name_without_a_file_place(tmp_path: Path) -> None:
     path = tmp_path / "maintenance.yaml"
     text = _MAINTENANCE.replace(
-        "  work: {select: {nodes: a}, drain: hard}",
-        "  work: {select: {nodes: a}, drain: hard}\n  other: {select: {nodes: b}, drain: hard}",
+        "  work: {select: {nodes: a}, phases: [{drain: hard}]}",
+        "  work: {select: {nodes: a}, phases: [{drain: hard}]}\n"
+        "  other: {select: {nodes: b}, phases: [{drain: hard}]}",
     ).replace("      - work\n      - missing", "      - $first\n      - $job")
     path.write_text(text + "vars: {job: other, first: work}\n")
     assert ask(read_model(path), "flow").states[-1].tasks == (
@@ -545,7 +546,7 @@ domains:
 demands:
   d: {source: A, destination: B, rate: 1}
 maintenance:
-  good: {select: {nodes: A}, drain: hard, duration: 1}
+  good: {select: {nodes: A}, phases: [{drain: hard}], duration: 1}
 questions:
   q:
     type: loss_over_time
@@ -564,7 +565,8 @@ questions:
 
     path.write_text(
         text.replace(
-            "questions:\n", "  other: {select: {nodes: B}, drain: hard, duration: 1}\nquestions:\n"
+            "questions:\n",
+            "  other: {select: {nodes: B}, phases: [{drain: hard}], duration: 1}\nquestions:\n",
         ).replace("      - missing", "      - $job")
         + "vars: {job: other}\n"
     )

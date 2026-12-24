@@ -40,6 +40,7 @@ from ._answers import project_placement_case as project_placement_case
 from ._answers import project_study as project_study
 from ._answers_schema import build_answers as build_answers
 from ._answers_schema import read_answers as read_answers
+from ._availability import Limit as Limit
 from ._bgp import BgpPlan as BgpPlan
 from ._bgp import BgpSessions as BgpSessions
 from ._columns import Absent as Absent
@@ -86,6 +87,9 @@ from ._given_table import BoundTable as BoundTable
 from ._given_table import TableKey as TableKey
 from ._grammar import address_order as address_order
 from ._grammar import valid_name as valid_name
+from ._health import Breach as Breach
+from ._health import HealthGroup as HealthGroup
+from ._health import HealthPolicy as HealthPolicy
 from ._link_directions import DirectedLink as DirectedLink
 from ._loads import LoadDirection as LoadDirection
 from ._loads import LoadInterval as LoadInterval
@@ -95,6 +99,7 @@ from ._loads import LoadSeries as LoadSeries
 from ._loads import LoadSizeLimit as LoadSizeLimit
 from ._loads import LossInterval as LossInterval
 from ._maintenance import ActionTargets as ActionTargets
+from ._maintenance import Phase as Phase
 from ._maintenance import PlanState as PlanState
 from ._maintenance import task_order as task_order
 from ._model import Model as Model
@@ -185,6 +190,7 @@ from ._time import TimedFault as TimedFault
 from ._time import TimedPlan as TimedPlan
 from ._time import TimedTask as TimedTask
 from ._time import TimeRequest as TimeRequest
+from ._time import Window as Window
 from ._time_cases import EffectiveTimeCase as EffectiveTimeCase
 from ._time_cases import TimeCaseResolver as TimeCaseResolver
 from ._time_cases import TimedRun as TimedRun
@@ -204,6 +210,7 @@ __all__ = [
     "BgpSessions",
     "BoundRefused",
     "BoundTable",
+    "Breach",
     "BuildMismatch",
     "CaseContext",
     "CaseEvidence",
@@ -252,11 +259,14 @@ __all__ = [
     "GateRefusal",
     "GateResult",
     "GateViolations",
+    "HealthGroup",
+    "HealthPolicy",
     "Index",
     "InputBound",
     "Installed",
     "InstalledBefore",
     "Leaf",
+    "Limit",
     "LinkEvidence",
     "LinkTable",
     "Load",
@@ -282,6 +292,7 @@ __all__ = [
     "OutputUnavailable",
     "PathCostBin",
     "PathDelayBin",
+    "Phase",
     "PhysicalPrice",
     "Place",
     "PlacementTotals",
@@ -354,6 +365,7 @@ __all__ = [
     "ValueColumn",
     "Violation",
     "WeightApproximation",
+    "Window",
     "address_order",
     "ask",
     "attach",

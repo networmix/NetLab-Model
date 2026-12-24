@@ -447,7 +447,6 @@ def test_process_refuses_unrepresentable_clock_step(
 
 def test_active_down_supersedes_drop_until_the_down_cause_ends() -> None:
     doc = time_document()
-    doc["network"]["links"]["ab"]["mitigation_time"] = "never"
     doc["failures"] = {"drop": {"links": "ab", "effect": "drop"}, "cut": {"links": "ab"}}
     doc["questions"]["q"]["outages"] = [
         {"failures": "drop", "start": 0, "end": 10},
@@ -462,11 +461,13 @@ def test_active_down_supersedes_drop_until_the_down_cause_ends() -> None:
     assert resolve(()).failures == n.CaseRows()
 
 
-def test_hard_mitigation_masks_soft_task_then_releases_only_itself() -> None:
+def test_a_hard_drain_masks_a_soft_task_and_its_end_leaves_the_task() -> None:
     doc = time_document()
-    doc["network"]["links"]["ab"]["mitigation_time"] = 1
+    doc["health"] = {
+        "watch": {"links": "ab", "require": {"min_passing": "100%"}, "phases": [{"drain": "hard"}]}
+    }
     doc["domains"]["net"]["drain"] = {"soft": {"metric": 10}, "hard": "exclude"}
-    doc["maintenance"] = {"p": {"select": {"links": "ab"}, "drain": "soft", "duration": 30}}
+    doc["maintenance"] = {"p": {"select": {"links": "ab"}, "phases": [{"drain": "soft"}], "duration": 30}}
     doc["failures"] = {"drop": {"links": "ab", "effect": "drop"}}
     doc["questions"]["q"].update(maintenance=["p"], outages=[{"failures": "drop", "start": 5, "end": 10}])
     request = n.ask(n.build_model(doc), "q")
@@ -474,12 +475,12 @@ def test_hard_mitigation_masks_soft_task_then_releases_only_itself() -> None:
     (drop,) = request.time.outages
     (task,) = request.time.maintenance[0].tasks
     resolver = n.TimeCaseResolver(request.model)
-    assert resolver.mitigation_time(drop, 0) == 1
-    both = resolver.resolve((drop,), tasks=(task,), mitigations=(drop,))
+    (group,) = request.time.groups
+    both = resolver.resolve((drop,), tasks=((task, 0),), drains=((group, 0),))
     assert both.failures == n.CaseRows(drop_links=(0,))
     assert both.drains.exclude == n.ActionTargets(links=(0,))
     assert both.drains.metric == () and both.drains.soft == n.ActionTargets()
-    released = resolver.resolve((), tasks=(task,))
+    released = resolver.resolve((), tasks=((task, 0),))
     assert released.failures == n.CaseRows()
     assert released.drains.tasks == (task.identity,)
     assert released.drains.metric == ((0, 0, 11), (0, 1, 11))
@@ -488,7 +489,6 @@ def test_hard_mitigation_masks_soft_task_then_releases_only_itself() -> None:
 
 def test_equal_effective_drops_retain_separate_initial_causes() -> None:
     doc = time_document()
-    doc["network"]["links"]["ab"]["mitigation_time"] = 1
     doc["failures"] = {
         "one": {"links": "ab", "effect": "drop"},
         "two": {"links": "ab", "effect": "drop"},

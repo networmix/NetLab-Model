@@ -38,7 +38,7 @@ domains:
 demands:
   d: {source: s, destination: t, rate: 10}
 maintenance:
-  work: {select: {nodes: [s, t]}, drain: soft}
+  work: {select: {nodes: [s, t]}, phases: [{drain: soft}]}
 questions:
   fit: {type: placement, demands: d, maintenance: [work]}
 """
@@ -604,7 +604,7 @@ def test_a_refusal_beside_a_read_names_it() -> None:
 vars: {role: missing}
 network: {nodes: {a: {attrs.role: core}}}
 maintenance:
-  m: {select: {nodes: '**', match: {attrs.role: $role}}, drain: hard}
+  m: {select: {nodes: '**', match: {attrs.role: $role}}, phases: [{drain: hard}]}
 """
     with pytest.raises(Refused) as caught:
         build_model(_records(text))

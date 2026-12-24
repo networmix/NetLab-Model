@@ -11,11 +11,23 @@ This project follows Keep a Changelog and Semantic Versioning.
 - **`max_loss_ratio`** bounds the lost share of the offered traffic in each case. There is no default limit.
 - **Failure rate per length** — `time_to_failure: {rate: {events, length, duration}}` on a physical element, instead of `mean`. The element's own length gives its mean time to failure. See [failure rates and availability](docs/language.md#failure-rates-and-availability).
 - **`probability: steady_state`** in a failure set gives each element the share of time it spends in repair, from its mean time to failure and mean time to repair. `failure_policy` reports the values in `PolicySet.chances`.
+- **Health policies** — a new section `health` says what must be up (`min_up`) or pass traffic (`min_passing`) in each selected node, link or domain, and which drains automation applies when it is not: `for`, `phases`, `hold`, `counts`, `respect_limits` and `order`. Time questions read all policies. See [health policies](docs/language.md#health-policies).
+- **Limits on unavailable elements** — `max_unavailable: {nodes, links, domains, counts}` on a domain, as a number or a share. It limits the sets of tasks of static questions, and gives time questions one limit for all plans, failures and automation. See [limits](docs/language.md#limits-on-unavailable-elements).
+- **Phases of maintenance** — `phases` of a plan is a list of `{after, drain}` or `{after, effect: down}`, so work can drain an element, take it down and drain it again. `windows` take a `period`.
+- `TimeCaseResolver.broken`, `usage` and `touched` give a runner the broken bounds of each group, the use of each limit and the groups a task takes members of. New public records: `HealthPolicy`, `HealthGroup`, `Breach`, `Limit`, `Phase` and `Window`.
 - `netlab-answers/7` keeps `drawn_scales`, each case's `demand_factors`, and `loss_bounds`. Only answers with one of the new readings use it; versions 2 to 6 remain readable.
 
 ### Changed
 
 - **Limits by class** — `max_loss`, `max_loss_ratio` and `max_delay` take a number or a list of `{demands, limit}`, where `demands` is any selection. The map from an address is gone: write `max_loss: [{demands: gold, limit: 0}]` for `max_loss: {gold: 0}`. `Request.max_loss` and `Request.delay_bounds` hold `DemandBound` records, which replace `DelayBound`, and `Violation.key` is the place of the limit in the list, which replaces `Violation.demands`.
+
+- **BREAKING: plans of maintenance** — write `phases: [{drain: hard}]` for `drain: hard`, and `gate: [operating]` for `gate: operating`. A gate can also name health policies. `limits` of a plan is gone: write `max_unavailable` on a domain that contains the elements, for example `west: {nodes: {nodes: '**', match: {attrs.site: west}}, max_unavailable: {nodes: 1}}` for one task per site. Such a limit holds for all plans together.
+
+- **BREAKING: `mitigation_time` is gone.** Write a health policy: `{nodes: '**', require: {min_passing: 100%}, for: 300, phases: [{drain: hard}]}` for `mitigation_time: 300`. It drains whatever stops passing traffic, down or dropping.
+
+- **BREAKING: time requests** — `TimeRequest` has `health`, `groups` and `limits`, `TimedTask` has `phases` instead of `drain` and `actions`, `TimedPlan` has `gate_policies` and no `limits`, and its windows are `Window` records. `TimeCaseResolver.resolve` takes tasks and drained groups in pairs with the position of their phase; `mitigations` and `mitigation_time` are gone. `TimedTask.rank` holds `None` where an element does not state a field, and equal or missing ranks are no longer refused before the run.
+
+- In saved models only these places differ: the new `health` table, the column `max_unavailable` of domains, `phases` in place of `drain` and `limits` of plans, and the removed `mitigation_time`.
 
 - `model.failures.column("probability")` is a `ValueColumn`, as `any` already was, since the field also takes a word. In saved models only this column and the new `chances` of failure sets differ.
 

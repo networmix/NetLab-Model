@@ -407,7 +407,7 @@ class Evaluation:
                 self._reconcile(state, kind, name, column=False)
             if not state.traffic.pending:
                 state.traffic = None
-        if kinds & {"domains", "failures"}:
+        if kinds & {"domains", "failures", "health"}:
             state.domain_membership = DomainMembership()
             state.relations(
                 self.preview,

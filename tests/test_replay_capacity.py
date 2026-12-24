@@ -576,7 +576,7 @@ def test_replay_accounts_for_hard_drains_and_drops(change: str) -> None:
     ]
     if change == "hard":
         document["domains"]["one"]["drain"] = {"hard": "exclude"}
-        document["maintenance"] = {"work": {"select": {"nodes": "s"}, "drain": "hard"}}
+        document["maintenance"] = {"work": {"select": {"nodes": "s"}, "phases": [{"drain": "hard"}]}}
         document["questions"]["replay"]["maintenance"] = ["work"]
     else:
         document["failures"] = {"cut": {"links": "st", "effect": "drop"}}

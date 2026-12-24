@@ -46,7 +46,7 @@ def e1_model(*, drawn: bool = False, task: bool = False) -> n.Model:
         )
         settings.update(random_failures={"links": "B-D"}, seed=3, iterations=2)
     if task:
-        doc["maintenance"] = {"x": {"select": {"links": "B-D"}, "drain": "hard", "duration": 1}}
+        doc["maintenance"] = {"x": {"select": {"links": "B-D"}, "phases": [{"drain": "hard"}], "duration": 1}}
         settings["maintenance"] = {"x": {"any": 1}}
     return n.build_model(doc)
 

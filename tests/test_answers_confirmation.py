@@ -133,7 +133,7 @@ def scheduled() -> tuple[n.Model, n.Request, n.Request]:
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
     doc["questions"]["operating"] = {"questions": {"g": {"type": "placement", "demands": "d", "max_loss": 0}}}
     doc["maintenance"] = {
-        "u": {"select": {"nodes": "B"}, "drain": "hard", "duration": 1, "gate": "operating"}
+        "u": {"select": {"nodes": "B"}, "phases": [{"drain": "hard"}], "duration": 1, "gate": ["operating"]}
     }
     doc["questions"]["q"]["maintenance"] = ["u"]
     model = n.build_model(doc)

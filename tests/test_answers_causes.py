@@ -23,9 +23,7 @@ def diamond_document(failures: dict[str, Any]) -> dict[str, Any]:
         "units": {"resolution": 1, "time": "s", "precision": 0.001},
         "network": {
             "nodes": {name: dict(TIME_FACTS) for name in "ABCDX"},
-            "links": {
-                name: {"ends": name.split("-"), "capacity": 11, "mitigation_time": "never"} for name in links
-            },
+            "links": {name: {"ends": name.split("-"), "capacity": 11} for name in links},
         },
         "domains": {"net": DOMAIN, "X": {"links": ["D-X"], "failure": {}}},
         "demands": {"d": {"source": "A", "destination": "D", "rate": 10}},
@@ -341,7 +339,7 @@ def wires() -> n.Model:
             "network": {
                 "nodes": {"s": dict(TIME_FACTS), "m": {"count": 2, **TIME_FACTS}, "t": dict(TIME_FACTS)},
                 "links": {
-                    "up": {"ends": ["s", "m"], "capacity": 11, "mitigation_time": "never"},
+                    "up": {"ends": ["s", "m"], "capacity": 11},
                     "dn": {"ends": ["m", "t"], "capacity": 11},
                 },
             },
@@ -701,7 +699,7 @@ def carrier_model(failures: dict[str, Any], questions: dict[str, Any]) -> n.Mode
                 "west": {},
                 "east": {},
                 "red": {"ends": ["west", "east"], "length": 10},
-                "blue": {"ends": ["west", "east"], "length": 20, "mitigation_time": "never"},
+                "blue": {"ends": ["west", "east"], "length": 20},
             },
             "network": {
                 "nodes": {

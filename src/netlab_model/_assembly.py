@@ -308,7 +308,7 @@ class Assembly:
                 self.read_link_fields(("via", "holder_sum"))
                 prepared = True
 
-        for kind in ("domains", "failures"):
+        for kind in ("domains", "failures", "health"):
             member_relations(
                 kind,
                 self.fills,

@@ -286,7 +286,7 @@ def test_installed_capture_on_every_single_link_case(tmp_path: Path, repair: boo
 
 def test_hard_and_soft_drains_of_one_direction(tmp_path: Path) -> None:
     doc = _diamond()
-    doc["maintenance"] = {"work": {"select": {"links": "bt", "from": "b"}, "drain": "hard"}}
+    doc["maintenance"] = {"work": {"select": {"links": "bt", "from": "b"}, "phases": [{"drain": "hard"}]}}
     for question in doc["questions"].values():
         question["maintenance"] = ["work"]
     _seal(doc)
@@ -301,7 +301,7 @@ def test_hard_and_soft_drains_of_one_direction(tmp_path: Path) -> None:
         assert fresh.states[1].exclude.edges == ((0, 0),)
         assert not fresh.states[1].exclude.links
         # Fresh installs only s-c-t, so it sends all 10 there.
-    doc["maintenance"]["work"]["drain"] = "soft"
+    doc["maintenance"]["work"]["phases"] = [{"drain": "soft"}]
     _seal(doc)
     for model in _doors(doc, tmp_path):
         assert [_amounts(s, 0, "delivered") for s in _answer(model).studies] == [[10], [10]]
@@ -556,7 +556,7 @@ def test_list_refuses_a_missing_or_ambiguous_condition(
         doc["failures"] = {"cut": {"links": "bt"}}
         fit["failures"] = "cut"
     else:
-        doc["maintenance"] = {"work": {"select": {"links": "bt"}, "drain": "hard"}}
+        doc["maintenance"] = {"work": {"select": {"links": "bt"}, "phases": [{"drain": "hard"}]}}
         fit["maintenance"] = ["work"]
     _seal(doc)
     for model in _doors(doc, tmp_path):
@@ -813,7 +813,7 @@ def test_multiwire_circuit_capture_names_a_concrete_wire(tmp_path: Path) -> None
 
 def test_named_table_list_ignores_drops_but_not_plan_drains(tmp_path: Path) -> None:
     doc = _diamond()
-    doc["maintenance"] = {"work": {"select": {"links": "bt", "from": "b"}, "drain": "hard"}}
+    doc["maintenance"] = {"work": {"select": {"links": "bt", "from": "b"}, "phases": [{"drain": "hard"}]}}
     doc["failures"] = {"invisible": {"links": "sb", "effect": "drop"}}
     doc["questions"]["fit"].update(
         failures=["invisible"], maintenance=["work"], forwarding={"table": ["drained", "installed"]}

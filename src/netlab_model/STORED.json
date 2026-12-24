@@ -507,6 +507,9 @@
         "maintenance": {
           "home": "value"
         },
+        "health": {
+          "home": "value"
+        },
         "_maintenance_plans": {
           "home": "value"
         }
@@ -952,13 +955,24 @@
         "kind": {
           "home": "value"
         },
-        "drain": {
+        "phases": {
           "home": "value"
         },
         "targets": {
           "home": "value"
+        }
+      }
+    },
+    "Phase": {
+      "module": "_maintenance",
+      "fields": {
+        "after": {
+          "home": "value"
         },
-        "limits": {
+        "drain": {
+          "home": "value"
+        },
+        "down": {
           "home": "value"
         }
       }

@@ -49,6 +49,9 @@ class Position:
         return f"{self.kind}/{path}{branch}"
 
 
+SECTION_WORDS = {"failures", "maintenance", "health"}
+
+
 class FixtureHole(AssertionError):
     """A generated route could not provide a comparable public observation."""
 
@@ -217,6 +220,8 @@ def _record(kind: str, key: str = "") -> Ref:
         return {name: value for name, value in context.items() if name != key}
     if kind == "failure" and key not in {"nodes", "links", "physical", "domains", "modes", "from"}:
         return {"nodes": "a"}
+    if kind == "domain" and key == "max_unavailable":
+        return {"nodes": "a", "links": "p", "domains": ["a"]}
     if kind == "peer" and key != "domains":
         return {"domains": ["a", "b"]}
     if kind == "physical" and key == "delay":
@@ -288,6 +293,8 @@ def wrap(slots: tuple[Slot, ...], value: Any, companion: Any = None) -> Any:
                     for name, spec in slot.parent.get("fields", {}).items()
                     if name != slot.name and (name == peer or expand(spec).get("required"))
                 )
+                if slot.parent.get("use") == "MaxUnavailable":
+                    value.setdefault("nodes", 1)
                 if slot.parent.get("use") in {"TimeToFailure", "TimeToRepair"}:
                     distribution = {"sigma": "lognormal", "shape": "weibull"}.get(slot.name)
                     if distribution is not None:
@@ -544,6 +551,11 @@ def check_supplier(p: Position, value: Any, provider: str) -> None:
     direct, direct_at, first = document(p, value)
     supplied, supplied_at, second = document(p, value, provider=provider)
     left, right = _build(direct), _build(supplied)
+    if provider == "column" and value in SECTION_WORDS:
+        # An expansion value also names the member, and no name is a section's.
+        assert isinstance(left, Model), left
+        assert right == (("invalid-expand", (supplied_at,)),), right
+        return
     if not isinstance(left, Model):
         leaf_refused = any(direct_at in places for _, places in left)
         shape_refused = bool({"map_spec", "map_by_end"}.intersection(p.alternatives)) and any(
