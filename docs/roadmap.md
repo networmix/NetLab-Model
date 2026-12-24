@@ -185,6 +185,13 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   Add an initial plan-state form when the planner needs to apply every failure case to the already drained network.
 - **Mixed repair times and random drops.** Repair may have distinct automatic and manual populations. Model a
   mixture when measurements distinguish them. Renewal faults currently take their element down, not drop traffic.
+- **Demand that changes during a time run.** A demand's `rate` is one number, held from zero to the horizon, so
+  `loss_over_time` cannot say what a failure costs at the daily peak or how often a surge meets a repair. State the
+  rate as a process around its mean: a profile over the day, or random changes with a distribution and a correlation
+  time, since a distribution alone does not say how fast the rate moves. Say also which demands move together.
+  Independent changes average out on a shared link, and a common factor does not. NetLab-Sim then needs events that
+  change a rate. Its traffic is a flow without queues, so bursts shorter than the reaction of the network stay outside.
+  This waits for a rate that is drawn once per draw, whose words for distributions and common factors it should share.
 - **Forwarding tables as an output.**
   `forwarding_records` writes tables from a replay. NetGraph can retain a computed installation in memory.
   Support export when a solver can supply it in the model’s recorded-table format.
