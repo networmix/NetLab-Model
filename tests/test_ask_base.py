@@ -1287,3 +1287,32 @@ def test_the_cases_of_a_drawn_gate_are_counted_from_its_own_draws() -> None:
         seeded = model.with_seed(GATE, seed)
         (study,) = n.ask(seeded, GATE, base=n.TimeCaseResolver(seeded).resolve(())).studies
         assert gate_coordinates(seeded, GATE).cases == {"cut": len(study.cases.causes)}
+
+
+@pytest.mark.parametrize("selected", ["A-C", "B-D"])
+def test_a_gate_names_a_case_of_its_question_also_when_campaigns_change_capacity(selected: str) -> None:
+    """Whatever the work, `B-D` alone fails, so there are case 0 and case 1."""
+
+    def change(doc: dict[str, Any]) -> None:
+        doc["failures"]["fixed"] = {"links": "B-D", "match": {"capacity": {">": 0}}, "any": "all"}
+        doc["maintenance"]["install"] = {"duration": 2, "phases": []}
+        doc["campaigns"] = {
+            "other": {
+                "select": {"links": selected},
+                "set": {"capacity": 22},
+                "start": 0,
+                "via": ["install"],
+                "stages": [{"first": "100%", "order": ["name"]}],
+            }
+        }
+
+    _, time = gated({"failures": ["fixed"]}, change)
+    for case in (1, 2, 999):
+        row = scheduled_row(time, 5)
+        (violation,) = row["events"][-1]["reason"]["checks"][0]["violations"]
+        violation.update(study="fixed", case=case)
+        if case == 1:
+            assert n.build_answers(contract_time(time, row))
+        else:
+            with pytest.raises(ValueError, match="the gate study has no such case"):
+                contract_time(time, row)

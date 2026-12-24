@@ -137,11 +137,25 @@ def _count(pick: FailureSet) -> int:
     return comb(size, pick.amount)
 
 
+def _outcome_count(study: StudyPlan) -> int:
+    return sum(prod(_count(item.pick) for item in mode.sets) for mode in study.modes if mode.weight > 0)
+
+
+def case_bound(study: StudyPlan, iterations: int | None) -> int:
+    """The most cases that a study with these pools can have, case 0 included."""
+    most = _outcome_count(study)
+    if iterations is not None and most >= iterations:
+        return iterations + 1
+    if most > _EXACT_CEILING:
+        return most + 1
+    return len({(), *(tuple(sorted(picked, key=pick_order)) for picked, _ in exact_picks(study))})
+
+
 def check_ceiling(
     studies: Sequence[StudyPlan], places: Callable[[StudyPlan], tuple[Place, ...]] | None = None
 ) -> None:
     for study in studies:
-        total = sum(prod(_count(item.pick) for item in mode.sets) for mode in study.modes if mode.weight > 0)
+        total = _outcome_count(study)
         if total > _EXACT_CEILING:
             raise refuse(
                 "release-1",

@@ -173,7 +173,7 @@ class _Projector:
         self.topology = LinkDirections(model.links, model.nodes)
         self.multiple = Counter(model.links.addresses)
         self.nodes = model.nodes.addresses
-        self.gate_coordinates: dict[str, GateCoordinates] = {}
+        self.gate_coordinates: dict[tuple[str, str], GateCoordinates] = {}
 
     @cached_property
     def document_digest(self) -> str:
@@ -1280,8 +1280,7 @@ def _gate_evidence(
     if evidence["study"] not in coordinates.cases:
         with answer_field((*point, "study")):
             raise ValueError("the gate question has no such study")
-    count = coordinates.cases[evidence["study"]]
-    if count is not None and evidence["case"] >= count:
+    if evidence["case"] >= coordinates.cases[evidence["study"]]:
         with answer_field((*point, "case")):
             raise ValueError("the gate study has no such case")
     assert request.time is not None
@@ -1441,9 +1440,11 @@ def _bound_gate_reason(
         if not measured:
             continue
         with answer_field((*at, "question")):
-            if name not in projector.gate_coordinates:
-                projector.gate_coordinates[name] = gate_coordinates(projector.model, name)
-        coordinates = projector.gate_coordinates[name]
+            # What work installs, and with it the cases, depends on the question whose run asks.
+            key = request.question, name
+            if key not in projector.gate_coordinates:
+                projector.gate_coordinates[key] = gate_coordinates(projector.model, name, request.time)
+        coordinates = projector.gate_coordinates[key]
         for field, j, evidence in measured:
             _gate_evidence(projector, request, coordinates, evidence, (*at, field, j))
     return record

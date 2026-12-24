@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 from fractions import Fraction
-from typing import Any
+from itertools import product
+from typing import Any, cast
 
 import pytest
 from test_campaign_capacity import bundled, network, row, timed
@@ -87,11 +88,107 @@ def test_a_question_on_a_state_reads_the_new_sum_of_a_bundle() -> None:
     assert failing(doc, ("bun/one", 20)) == {("bun", "bun/one", "bun/two", "y"): 1}
 
 
-def test_the_cases_of_a_gate_question_that_reads_capacity_are_not_counted_in_advance() -> None:
+def bounds(doc: dict[str, Any]) -> tuple[int, int]:
+    """How many cases the reader allows for the gate question `fit`, and the most it has in any state."""
+    model, _, time = timed(doc)
+    (stated,) = gate_coordinates(model, "fit", time).cases.values()
+    (field,) = time.fields
+    values = cast(tuple[n.Number, ...], field.values)
+    ways = [{values[field.initial[i]]} for i in range(len(time.targets))]
+    for campaign in time.campaigns:
+        for _, value in campaign.set:
+            for target in campaign.targets:
+                ways[target].add(values[value])
+    most = 0
+    for state in product(*ways):
+        installed = [(target.row, amount) for target, amount in zip(time.targets, state, strict=True)]
+        try:
+            base = n.TimeCaseResolver(model).resolve((), capacities=installed)
+            (study,) = n.ask(model, "fit", base=base).studies
+        except n.Refused:
+            continue
+        most = max(most, len(study.cases.causes))
+    return stated, most
+
+
+@pytest.mark.parametrize(
+    ("failure", "cases"),
+    [
+        # Work changes only `x`, and each link has more than 5 before and after it.
+        ({"match": {"capacity": {">": 5}}, "any": 1}, 4),
+        ({"match": {"capacity": {">": 5}}, "any": "all"}, 2),
+        ({"links": "y", "any": "all"}, 2),
+        ({"links": ["y", "z"], "match": {"capacity": 20}, "probability": 0.5}, 2),
+        # `y` alone, or with `x` once that has 20.
+        ({"any": 1}, 3),
+        ({"probability": 0.5}, 4),
+        ({"any": 2}, 2),
+        ({"links": "x"}, 2),
+    ],
+)
+def test_the_reader_of_a_gate_knows_how_many_cases_its_question_can_have(
+    failure: dict[str, Any], cases: int
+) -> None:
+    doc = third()
+    doc["failures"]["bad"] = {"links": "**", "match": {"capacity": 20}, **failure}
+    assert bounds(doc) == (cases, cases)
+
+
+def test_a_campaign_of_another_question_does_not_change_the_cases_of_a_gate() -> None:
     doc = third(any=1)
-    assert gate_coordinates(n.build_model(doc), "fit").cases == {"bad": None}
-    doc["questions"]["fit"].update(iterations=5, seed=1)
-    assert gate_coordinates(n.build_model(doc), "fit").cases == {"bad": 6}
+    doc["campaigns"]["other"] = {**doc["campaigns"]["up"], "select": {"links": "z"}}
+    # Only `y` and in this run `x` can have 20.
+    assert bounds(doc) == (3, 3)
+
+
+def test_the_cases_of_a_gate_count_the_sums_of_bundles_and_the_links_of_domains() -> None:
+    doc = bundled("bun/*")
+    doc["network"]["links"]["y"]["capacity"] = 30
+    doc["questions"]["fit"]["failures"] = ["bad"]
+    # The bundle has 20, 30 or 40 as its two links go from 10 to 20.
+    for amount, cases in ((30, 3), (40, 2), (35, 1)):
+        doc["failures"] = {"bad": {"links": ["bun", "y"], "match": {"capacity": amount}, "any": 1}}
+        if cases == 1:
+            with pytest.raises(n.Refused, match="no element matches"):
+                bounds(doc)
+        else:
+            assert bounds(doc) == (cases, cases)
+    doc = third()
+    for name, links in (("one", ["x"]), ("both", ["x", "z"]), ("rest", ["y"])):
+        doc["domains"][name] = {"links": links, "failure": {}}
+    for amount, cases in ((20, 3), (10, 3), ({">": 5}, 4)):
+        doc["failures"] = {"bad": {"domains": "**", "match": {"links.capacity": amount}, "any": 1}}
+        assert bounds(doc) == (cases, cases)
+
+
+def test_a_drawn_gate_question_counts_its_draws_unless_work_changes_what_it_draws_from() -> None:
+    doc = third(any=1, match={"capacity": {">": 5}})
+    doc["questions"]["fit"].update(iterations=2, seed=1)
+    model, _, time = timed(doc)
+    (study,) = n.ask(model, "fit", base=n.TimeCaseResolver(model).resolve(())).studies
+    assert gate_coordinates(model, "fit", time).cases == {"bad": len(study.cases.causes)}
+    # One of two links can fail, or as many as there are draws.
+    doc = third(any=1)
+    for iterations, cases in ((1, 2), (5, 3)):
+        doc["questions"]["fit"].update(iterations=iterations, seed=1)
+        model, _, time = timed(doc)
+        assert gate_coordinates(model, "fit", time).cases == {"bad": cases}
+
+
+def test_the_cases_of_many_different_sums_are_bounded() -> None:
+    """Ten links that grow by different amounts give their bundle more sums than are tried one by one."""
+    doc = network()
+    links = {f"l{i}": {"ends": ["a", "b"], "capacity": 1000 - 2**i} for i in range(10)}
+    doc["network"]["links"]["bun"] = {"ends": ["a", "b"], "links": links}
+    doc["campaigns"]["up"].update(select={"links": "bun/*"}, set={"capacity": 1000})
+    doc["questions"]["fit"]["failures"] = ["bad"]
+    doc["failures"] = {"bad": {"links": ["bun", "x"], "match": {"capacity": [10, 9500]}, "any": 1}}
+    model, _, time = timed(doc)
+    assert gate_coordinates(model, "fit", time).cases == {"bad": 3}
+    doc["domains"]["duct"] = {"links": ["bun"], "failure": {}}
+    doc["failures"] = {"bad": {"domains": "duct", "match": {"links.capacity": {">": 1}}}}
+    model, _, time = timed(doc)
+    assert gate_coordinates(model, "fit", time).cases == {"bad": 2}
 
 
 def test_a_failure_by_capacity_picks_by_the_weights_at_the_start() -> None:

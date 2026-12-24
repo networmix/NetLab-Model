@@ -61,7 +61,6 @@ from ._demand_draws import (
     has_drawn_scale,
 )
 from ._demand_timeline import Clock, DemandTimeline, demand_clocks, next_demand_change
-from ._failures import pool_on, reads_field, with_pool
 from ._flow_ends import read_flow_ends
 from ._forwarding import ForwardingModel, RoutingDomain, capacity_forwarding, check_support_weights
 from ._forwarding_walk import (
@@ -76,7 +75,8 @@ from ._forwarding_walk import (
 )
 from ._given_table import BoundTable, CaptureTargets, TableBindings, table_operand
 from ._grammar import address_order
-from ._holding import with_amounts, with_installed
+from ._holding import with_amounts
+from ._installed import WidestPools, installed_plans
 from ._integer_text import exact_number, model_number
 from ._link_directions import Amount, DirectedLink, LinkColumn
 from ._link_directions import pair as sending_pair
@@ -144,7 +144,7 @@ from ._scale_proof import CaseDemand, NoLimit, SearchRefusal, check_search, leas
 from ._schema import ASK, derived, field_steps, mapping, names
 from ._studies import (
     StudyPlan,
-    StudySet,
+    case_bound,
     check_ceiling,
     check_pools,
     draw_cases,
@@ -163,7 +163,6 @@ from ._time import (
     time_request,
 )
 from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
-from ._time_facts import check_drawn_together
 from ._time_results import MaintenanceFinish, TimeRunResult, TimeStudy, leaf_key, maintenance_finish
 from ._traffic import EndLabels, group_label_reader
 from ._value_faults import ValueFault, run_value_faults
@@ -2332,7 +2331,8 @@ def _question_request(
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     planned = plans(model.failures, records, "questions", row)
     if base is not None and base.capacities:
-        planned = _installed_plans(model, planned, base.capacities)
+        place = _record_place(model, table, row)
+        planned = installed_plans(model, model.tables(), planned, base.capacities, place)
     check_pools(planned)
     if question_type == "loss_over_time":
         for policy in policies:
@@ -2697,8 +2697,8 @@ def _keyed_studies(
 
 @dataclass(frozen=True, slots=True)
 class GateCoordinates:
-    # How many cases each study can have, or None where that depends on the state.
-    cases: Mapping[str | None, int | None]
+    # How many cases each study has, or at most has if its failure sets depend on the state of the run.
+    cases: Mapping[str | None, int]
     states: tuple[tuple[StateTask, ...], ...]
     volumes: Mapping[str, Mapping[int | None, Exact]]
     max_utilization: Exact | None
@@ -2730,52 +2730,19 @@ def _case_counts(
     return counts
 
 
-def _reads_capacity(plan: StudyPlan) -> bool:
-    return any(reads_field(item.pick, "links", "capacity") for mode in plan.modes for item in mode.sets)
+def gate_coordinates(model: Model, question: str, time: TimeRequest | None = None) -> GateCoordinates:
+    """Bind the written axes and bounds of a question asked on a base, without resolving a case.
 
-
-def _installed_plans(
-    model: Model, planned: tuple[StudyPlan, ...], capacities: Iterable[tuple[int, Exact]]
-) -> tuple[StudyPlan, ...]:
-    """The studies with the sets that match a capacity read on the capacities that links have now."""
-    if not any(map(_reads_capacity, planned)):
-        return planned
-    start = model.tables()
-    tables = {**start, "links": with_installed(model.links, dict(capacities))}
-
-    def now(item: StudySet) -> StudySet:
-        if not reads_field(item.pick, "links", "capacity"):
-            return item
-        pool = pool_on(item.pick, tables)
-        return replace(item, pick=with_pool(model, start, item.pick, pool, item.name))
-
-    result: list[StudyPlan] = []
-    for plan in planned:
-        modes = tuple(replace(mode, sets=tuple(map(now, mode.sets))) for mode in plan.modes)
-        for mode in modes:
-            steady: dict[str, list[tuple[Iterable[int], Place]]] = {}
-            for item in mode.sets:
-                if item.pick.chances is not None:
-                    # The check tells sets apart by their places.
-                    written = item.pick.written
-                    place = replace(_study_places(model, plan)[0]) if written is None else written.place
-                    steady.setdefault(item.pick.kind, []).append((map(int, item.pick.pool), place))
-            for kind, sets in steady.items():
-                check_drawn_together(model, start[kind], sets)
-        result.append(replace(plan, modes=modes))
-    return tuple(result)
-
-
-def gate_coordinates(model: Model, question: str) -> GateCoordinates:
-    """Bind the written axes and bounds of a question asked on a base, without resolving a case."""
+    `time` is the question whose run asks it. Without it links have their capacities at the start.
+    """
     table = model.questions
     row = _question_row(model, question)
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     planned = plans(model.failures, records, "questions", row)
-    # Work can change what these sets match, and the state that was asked is not known here.
-    unknown = [plan for plan in planned if _reads_capacity(plan)]
-    counted = tuple(plan for plan in planned if plan not in unknown)
-    check_pools(counted)
+    pools = WidestPools(model, model.tables(), time)
+    widest = [pools.plan(plan) for plan in planned]
+    planned = tuple(plan for plan, _ in widest)
+    check_pools(planned)
     iterations = cast(int | None, written_field(table, row, "iterations"))
     selected = table.relation("demands").targets_at(row)
     drawn = (
@@ -2783,13 +2750,18 @@ def gate_coordinates(model: Model, question: str) -> GateCoordinates:
         and table.column("type").value_at(row) == "placement"
         and has_drawn_scale(model.demands, selected)
     )
-    cases: Mapping[str | None, int | None] = (
+    cases: Mapping[str | None, int] = (
         # Each draw is a case of its own after the healthy one.
         dict.fromkeys((plan.name for plan in planned) if planned else (None,), (iterations or 0) + 1)
         if drawn
         else {
-            **_case_counts(model, counted, iterations, cast(int | None, written_field(table, row, "seed"))),
-            **dict.fromkeys((plan.name for plan in unknown), None if iterations is None else iterations + 1),
+            **_case_counts(
+                model,
+                tuple(plan for plan, varies in widest if not varies),
+                iterations,
+                cast(int | None, written_field(table, row, "seed")),
+            ),
+            **{plan.name: case_bound(plan, iterations) for plan, varies in widest if varies},
         }
         if planned
         else {None: 1}

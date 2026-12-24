@@ -665,3 +665,44 @@ def test_work_gives_a_target_its_own_first_value_or_that_of_a_campaign() -> None
     unknown["answers"][0]["result"]["campaigns"][0]["set"]["attrs.other"] = NEW
     with pytest.raises(ValueError, match="states no such field"):
         n.build_answers(unknown)
+
+
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ({}, "set: write at least one field"),
+        ({"capacity": {"value": -1}}, "set/capacity: a capacity is a number above zero"),
+        ({"capacity": {"number": "-1/2"}}, "set/capacity: a capacity is a number above zero"),
+        ({"capacity": {"value": 0}}, "set/capacity: a capacity is a number above zero"),
+        ({"capacity": {"value": True}}, "set/capacity: a capacity is a number above zero"),
+        ({"capacity": {"value": "hi"}}, "set/capacity: a capacity is a number above zero"),
+        ({"capacity": {"absent": True}}, "set/capacity: a campaign gives a value"),
+        ({"capacity": {"number": "41/2"}}, None),
+    ],
+)
+def test_the_values_of_a_campaign_are_checked_without_any_work(
+    given: dict[str, Any], message: str | None
+) -> None:
+    doc = document([], 1000, [], [], [])
+    result = doc["answers"][0]["result"]
+    run = run_of(doc)
+    result["campaigns"][0].update(start=1000, set=given)
+    initial = [{"value": 20, "targets": [["links", "A-B"], ["links", "A-C"]]}]
+    result["fields"] = [{"field": "capacity", "initial": initial}]
+    stated: dict[str, Any] = {"campaign": "sw", "stages": [], "sick": [], "affected": [], "displaced": []}
+    run["campaigns"] = [{**stated, "finished": None, "outcome": "not_started", "end": None}]
+    steps = [step(0, 1000, ({"value": 20}, 2))]
+    run["values"] = [{"field": "capacity", "steps": steps, "most": 1, "most_time": 1000}]
+    zero = {"done": 0, "not_started": 0, "not_finished": 0, "end": 0}
+    run["tasks"] = [{"plan": "reload", **zero}, {"plan": "urgent", **zero}]
+    if message is None:
+        assert n.build_answers(doc) == doc
+        initial[0]["value"] = 0
+        with pytest.raises(ValueError, match="fields/0/initial/0: a capacity is a number above zero"):
+            n.build_answers(doc)
+        initial[0].update(value=20, targets=[["links", "A-B"], ["nodes", "A"]])
+        with pytest.raises(ValueError, match="only links have a capacity"):
+            n.build_answers(doc)
+    else:
+        with pytest.raises(ValueError, match=message):
+            n.build_answers(doc)

@@ -168,6 +168,8 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
         raise _Invalid(path, f"expected {kind}")
     if isinstance(value, dict):
         record = cast(Object, value)
+        if len(record) < shape.get("minProperties", 0):
+            raise _Invalid(path, "write at least one field")
         properties: Object = shape.get("properties", {})
         for key in shape.get("required", ()):
             if key not in record:
@@ -626,6 +628,11 @@ class _Campaigns:
                 groups
             ):
                 raise _Invalid((*at, "initial"), "each target has one initial value, and each value one row")
+            if row["field"] == "capacity":
+                for j, (form, group) in enumerate(groups):
+                    self._capacity(form, (*at, "initial", j))
+                    if any(cast(tuple[str, str], target)[0] != "links" for target in group):
+                        raise _Invalid((*at, "initial", j, "targets"), "only links have a capacity")
             self.fields[row["field"]] = groups
         # The values that each target can get: its own at zero, and what campaigns set.
         self.initial = {
@@ -637,6 +644,10 @@ class _Campaigns:
             for name, form in cast(dict[str, Object], row["set"]).items():
                 if name not in self.sets:
                     raise _Invalid((*here, "campaigns", i, "set", name), "the result states no such field")
+                if "absent" in form:
+                    raise _Invalid((*here, "campaigns", i, "set", name), "a campaign gives a value")
+                if name == "capacity":
+                    self._capacity(form, (*here, "campaigns", i, "set", name))
                 self.sets[name].add(form_key(form))
         self.targets = {target for groups in self.fields.values() for _, group in groups for target in group}
         for i, row in enumerate(self.rows):
@@ -644,6 +655,13 @@ class _Campaigns:
                 raise _Invalid((*here, "campaigns", i, "targets"), "the fields name fewer targets")
         if len(self.targets) > sum(row["targets"] for row in self.rows):
             raise _Invalid((*here, "fields"), "the fields name more targets than the campaigns have")
+
+    @staticmethod
+    def _capacity(form: Object, at: PathKey) -> None:
+        value = form.get("value", form.get("number"))
+        number = type(value) is int if "value" in form else "number" in form
+        if not number or amount(cast(int | str, value)) <= 0:
+            raise _Invalid(at, "a capacity is a number above zero")
 
     def check(
         self, run: Object, histories: Mapping[object, list[Object]], end: Fraction, at: PathKey

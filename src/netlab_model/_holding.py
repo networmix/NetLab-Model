@@ -159,23 +159,28 @@ def with_capacities(links: LinkTable, values: Mapping[int, RecordValue]) -> Link
     )
 
 
+def raised(links: LinkTable, more: Mapping[int, _Amount]) -> LinkTable:
+    """The links with these amounts more in each direction. A holder gets no new sum by itself."""
+    column = cast(LinkColumn, links.effective("capacity").value)
+
+    def plus(value: RecordValue, amount: _Amount) -> RecordValue:
+        if isinstance(value, Mapping):
+            return {end: model_number(cast(Number, held)) + amount for end, held in value.items()}
+        return model_number(cast(Number, value)) + amount
+
+    return with_capacities(links, {row: plus(column.value_at(row), amount) for row, amount in more.items()})
+
+
 def with_installed(links: LinkTable, amounts: Mapping[int, _Amount]) -> LinkTable:
     """The links once some have another capacity, one for both directions, and their holders' sums."""
-    column = cast(LinkColumn, links.effective("capacity").value)
     parents = cast(NumericColumn, links.column("held_by")).ints
-    values: dict[int, RecordValue] = {}
-
-    def plus(value: RecordValue, more: _Amount) -> RecordValue:
-        if isinstance(value, Mapping):
-            return {end: model_number(cast(Number, amount)) + more for end, amount in value.items()}
-        return model_number(cast(Number, value)) + more
-
+    more: dict[int, _Amount] = {}
     for row, amount in amounts.items():
-        more = amount - cast(_Amount, link_capacity(links, row))
+        change = amount - cast(_Amount, link_capacity(links, row))
         while row >= 0:
-            values[row] = plus(values[row] if row in values else column.value_at(row), more)
+            more[row] = more.get(row, 0) + change
             row = int(parents[row])
-    return with_capacities(links, values)
+    return raised(links, more)
 
 
 def effective_capacity(
