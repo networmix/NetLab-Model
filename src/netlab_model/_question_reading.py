@@ -12,7 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._columns import NumericColumn, PlaceIndex, ReferenceColumn, State, ValueColumn
-from ._demand_draws import demand_scales
+from ._demand_draws import has_drawn_scale
 from ._grammar import unbound_unit_refusal
 from ._integer_text import model_number, number_repr
 from ._layout import Layout, RowsFill
@@ -211,7 +211,7 @@ def _draw_refusals(questions: Table, demands: Table, places: PlaceIndex) -> list
     selected = questions.relation("demands")
     for row in map(int, missing_failures.nonzero()[0]):
         # Drawn demand alone also gives a study something to draw.
-        missing_failures[row] = not demand_scales(demands, selected.targets_at(row)).drawn
+        missing_failures[row] = not has_drawn_scale(demands, selected.targets_at(row))
     missing_seed = (iterations | processes) & ~seed
     missing_iterations = (seed | processes) & ~iterations
     at = cast(NumericColumn, questions.column("place")).ints

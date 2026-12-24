@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from math import exp, prod, sqrt
 from random import Random
 from statistics import NormalDist
 from typing import TYPE_CHECKING, cast
 
-from ._columns import ReferenceColumn, State, ValueColumn
+from ._columns import Ints, ReferenceColumn, State, ValueColumn
 from ._demand_series import DemandSeries, step_at
 from ._integer_text import model_number
 from ._random import Exact, Law, draw_value, seeded_stream
@@ -149,6 +149,35 @@ class DemandScales:
 _NO_PROFILES = DemandScales()
 
 
+def _holding_rows(holders: Ints, row: int) -> Iterator[int]:
+    while row >= 0:
+        yield row
+        row = int(holders[row])
+
+
+def _written_scale(column: ValueColumn, row: int) -> Mapping[str, RecordValue] | None:
+    if column.state[row] == State.STATED and isinstance(value := column.value_at(row), Mapping):
+        return value
+    return None
+
+
+def has_drawn_scale(demands: Table, rows: Iterable[int]) -> bool:
+    """Find whether a selected demand is drawn, without collecting its profile or any other draws."""
+    column = demands.column("scale")
+    if not isinstance(column, ValueColumn):
+        return False
+    holders = cast(ReferenceColumn, demands.column("holder")).targets
+    seen: set[int] = set()
+    for leaf in map(int, rows):
+        for row in _holding_rows(holders, leaf):
+            if row in seen:
+                break
+            seen.add(row)
+            if (value := _written_scale(column, row)) is not None and "distribution" in value:
+                return True
+    return False
+
+
 def demand_scales(demands: Table, rows: Iterable[int]) -> DemandScales:
     """Collect written profiles and the demands they multiply, in holding order."""
     column = demands.column("scale")
@@ -160,13 +189,13 @@ def demand_scales(demands: Table, rows: Iterable[int]) -> DemandScales:
     means: list[tuple[str, DemandSeries]] = []
     drawn_by: list[tuple[int, ...]] = []
     means_by: list[tuple[int, ...]] = []
-    for row in map(int, rows):
+    for leaf in map(int, rows):
         draws: list[int] = []
         profiles: list[int] = []
-        while row >= 0:
+        for row in _holding_rows(holders, leaf):
             if row not in found:
                 random_index = mean_index = None
-                if column.state[row] == State.STATED and isinstance(value := column.value_at(row), Mapping):
+                if (value := _written_scale(column, row)) is not None:
                     address = demands.addresses[row]
                     mean = value
                     if "distribution" in value:
@@ -182,7 +211,6 @@ def demand_scales(demands: Table, rows: Iterable[int]) -> DemandScales:
                 draws.append(random_index)
             if mean_index is not None:
                 profiles.append(mean_index)
-            row = int(holders[row])
         drawn_by.append(tuple(reversed(draws)))
         means_by.append(tuple(reversed(profiles)))
     return DemandScales(

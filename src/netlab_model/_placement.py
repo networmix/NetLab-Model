@@ -56,6 +56,7 @@ from ._demand_draws import (
     check_drawn_forwarding,
     demand_scales,
     draw_factors,
+    has_drawn_scale,
 )
 from ._demand_timeline import Clock, DemandTimeline, demand_clocks, next_demand_change
 from ._flow_ends import read_flow_ends
@@ -2667,7 +2668,7 @@ def gate_coordinates(model: Model, question: str) -> GateCoordinates:
     drawn = (
         iterations is not None
         and table.column("type").value_at(row) == "placement"
-        and bool(demand_scales(model.demands, selected).drawn)
+        and has_drawn_scale(model.demands, selected)
     )
     cases: Mapping[str | None, int] = (
         # Each draw is a case of its own after the healthy one.
