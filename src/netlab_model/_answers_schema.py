@@ -6,7 +6,7 @@ import json
 import re
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -599,7 +599,8 @@ class _Campaigns:
     def __init__(self, result: Object, here: PathKey) -> None:
         self.rows: list[Object] = result.get("campaigns", [])
         self.fields: dict[str, list[tuple[Object, list[object]]]] = {}
-        self.plans = {plan for row in self.rows for plan in cast(list[str], row["plans"])}
+        self.uses = {row["campaign"]: set(cast(list[str], row["plans"])) for row in self.rows}
+        self.plans = {plan for plans in self.uses.values() for plan in plans}
         if len({row["campaign"] for row in self.rows}) != len(self.rows):
             raise _Invalid((*here, "campaigns"), "duplicate campaign")
         for i, row in enumerate(cast(list[Object], result.get("fields", []))):
@@ -617,23 +618,25 @@ class _Campaigns:
             if len(set(targets)) != len(targets) or len({_json(form) for form, _ in groups}) != len(groups):
                 raise _Invalid((*at, "initial"), "each target has one initial value, and each value one row")
             self.fields[row["field"]] = groups
+        everyone = {target for groups in self.fields.values() for _, group in groups for target in group}
+        for i, row in enumerate(self.rows):
+            if row["targets"] > len(everyone):
+                raise _Invalid((*here, "campaigns", i, "targets"), "the fields name fewer targets")
 
     def check(
         self, run: Object, histories: Mapping[object, list[Object]], end: Fraction, at: PathKey
     ) -> None:
         """Check the campaigns and values of a run against its events."""
-        named = {row["campaign"] for row in self.rows}
-        if any(
-            key[0] == "campaign" and key[1] not in named
-            for key in cast(Iterable[tuple[str, object]], histories)
-        ):
-            raise _Invalid((*at, "events"), "an event names a campaign that the result does not state")
+        self._events(run["events"], (*at, "events"))
+        if not self.rows:
+            return
         with answer_field((*at, "campaigns")):
             derived = [
                 campaign_course(
                     row["campaign"],
                     amount(row["start"]),
                     row["stages"],
+                    row["targets"],
                     histories.get(("campaign", row["campaign"]), ()),
                     end,
                 )
@@ -645,6 +648,28 @@ class _Campaigns:
             values = field_values(self.fields, self._works(histories, end), end)
         if _exact_rows(run["values"]) != _exact_rows(values):
             raise _Invalid((*at, "values"), "the values disagree with the initial ones and the run's events")
+
+    def _events(self, events: list[Object], at: PathKey) -> None:
+        """Check that events name stated campaigns, and that one said to hold a job is sick then."""
+        sick: set[str] = set()
+        for j, event in enumerate(events):
+            name = event["element"].get("campaign")
+            if name is not None:
+                if name not in self.uses:
+                    raise _Invalid((*at, j), "the event names a campaign that the result does not state")
+                if event["kind"] == "campaign_sick":
+                    sick.add(name)
+                elif event["kind"] in ("campaign_well", "campaign_closed"):
+                    sick.discard(name)
+                continue
+            reason = event.get("reason")
+            if not isinstance(reason, dict) or cast(Object, reason).get("kind") != "campaign":
+                continue
+            holder = cast(Object, reason)["campaign"]
+            if holder not in sick or event["element"]["task"][0] not in self.uses[holder]:
+                raise _Invalid(
+                    (*at, j, "reason"), "only a campaign that is sick and uses the plan can hold the job"
+                )
 
     def _works(
         self, histories: Mapping[object, list[Object]], end: Fraction
@@ -668,7 +693,10 @@ def _exact_rows(value: object, key: str = "") -> object:
         return [_exact_rows(item, key) for item in cast(list[object], value)]
     if isinstance(value, dict):
         return {name: _exact_rows(item, name) for name, item in cast(Object, value).items()}
-    if key in {"start", "stop", "finished", "end", "most_time", "sick", "displaced"} and value is not None:
+    if (
+        key in {"start", "stop", "finished", "end", "most_time", "sick", "affected", "displaced"}
+        and value is not None
+    ):
         return value if isinstance(value, Fraction) else amount(cast(int | str, value))
     return value
 
@@ -842,8 +870,7 @@ def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
             _task_rows(run.get("tasks", []), histories, end, (*at, "tasks"), campaigns.plans)
         if ("campaigns" in run) != bool(campaigns.rows):
             raise _Invalid((*at, "campaigns"), "a run has campaigns exactly when its result states them")
-        if campaigns.rows:
-            campaigns.check(run, histories, end, at)
+        campaigns.check(run, histories, end, at)
 
 
 def _health_rows(
@@ -868,6 +895,8 @@ def _task_rows(
 ) -> None:
     """Check the totals of each plan against the course of each of its tasks. Campaigns use `shared` plans."""
     counts = {row["plan"]: {"done": 0, "not_started": 0, "not_finished": 0} for row in rows}
+    if len(counts) != len(rows):
+        raise _Invalid(at, "duplicate plan")
     if not shared <= counts.keys():
         raise _Invalid(at, "a plan of a campaign has no row")
     ends: dict[str, Fraction] = {}
@@ -884,7 +913,9 @@ def _task_rows(
             if plan in shared:
                 works[plan].append(campaign_work(history, end))
                 continue
-            if any("set" in event or event["kind"] == "task_interrupt" for event in history):
+            if any(
+                "set" in event or event["kind"] in ("task_interrupt", "task_withdrawn") for event in history
+            ):
                 raise ValueError("only the work of a campaign sets values or is interrupted")
             start, ended, reported = task_course(history, end)
         except ValueError as error:

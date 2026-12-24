@@ -263,12 +263,13 @@ def task_course(
 class CampaignWork:
     """What campaigns did to one target through one plan, and what is left at the end.
 
-    Each job has its start, its end or `None`, and the values it sets. A job is `running` at the end of
-    coverage if a report there says so. `waiting` says that the target still needs work then.
+    Each job has its start, its end or `None`, and the values it sets. An interrupted one has the values it
+    would have set. A job is `running` at the end of coverage if a report there says so. `waiting` says that
+    the target still needs work then.
     """
 
     jobs: tuple[tuple[Exact, Exact | None, Mapping[str, Any]], ...]
-    interrupted: tuple[tuple[Exact, Exact], ...]
+    interrupted: tuple[tuple[Exact, Exact, Mapping[str, Any]], ...]
     running: bool
     waiting: bool
 
@@ -276,13 +277,16 @@ class CampaignWork:
 def campaign_work(events: Iterable[Mapping[str, Any]], end: Exact) -> CampaignWork:
     """Follow the work of one task for campaigns. It can start again after an end or an interruption."""
     jobs: list[tuple[Exact, Exact | None, Mapping[str, Any]]] = []
-    interrupted: list[tuple[Exact, Exact]] = []
+    interrupted: list[tuple[Exact, Exact, Mapping[str, Any]]] = []
     active: tuple[Exact, Mapping[str, Any]] | None = None
     report: str | None = None
+    queued = False
     for event in events:
         kind, instant = event["kind"], event["instant"]
-        if kind == "task_start":
+        if kind in ("task_start", "task_wait"):
             follows = active is None
+        elif kind == "task_withdrawn":
+            follows = queued
         elif kind in ("task_phase", "task_return", "task_end", "task_interrupt"):
             follows = active is not None
         elif kind in ("task_still_running", "task_never_started"):
@@ -293,6 +297,7 @@ def campaign_work(events: Iterable[Mapping[str, Any]], end: Exact) -> CampaignWo
             raise ValueError(f"{kind} at {instant} does not follow from the task's earlier events")
         if kind in ("task_start", "task_end") and not event.get("set"):
             raise ValueError(f"{kind} at {instant} needs the values that the work sets")
+        queued = kind in ("task_wait", "task_return")
         if kind == "task_start":
             active = instant, event["set"]
         elif kind in ("task_still_running", "task_never_started"):
@@ -303,8 +308,10 @@ def campaign_work(events: Iterable[Mapping[str, Any]], end: Exact) -> CampaignWo
                     raise ValueError(f"task_end at {instant} sets other values than its task_start")
                 jobs.append((active[0], instant, active[1]))
             else:
-                interrupted.append((active[0], instant))
+                interrupted.append((active[0], instant, active[1]))
             active = None
+    if queued:
+        raise ValueError("a target that waits needs its task_start, task_withdrawn or task_never_started")
     if active is not None:
         jobs.append((active[0], None, active[1]))
     return CampaignWork(
@@ -342,11 +349,15 @@ def _spans(marks: Iterable[tuple[Exact, tuple[object, ...] | None]], end: Exact)
 
 
 def campaign_course(
-    name: str, start: Exact, stages: int, events: Iterable[Mapping[str, Any]], end: Exact
+    name: str, start: Exact, stages: int, targets: int, events: Iterable[Mapping[str, Any]], end: Exact
 ) -> dict[str, Any]:
-    """The row of one campaign: its stages, when it was sick or displaced, and how it stood at the end."""
+    """The row of one campaign: its stages, when it was sick or displaced, and how it stood at the end.
+
+    `affected` counts the different targets that were unhealthy with its values, sick or not.
+    """
     opened: list[dict[str, Any]] = []
     sick: list[tuple[Exact, tuple[object, ...] | None]] = []
+    affected: list[list[Exact]] = []
     displaced: list[tuple[Exact, tuple[object, ...] | None]] = []
     ill = gone = False
     finished: Exact | None = None
@@ -372,7 +383,10 @@ def campaign_course(
         elif kind in ("campaign_displaced", "campaign_restored"):
             follows &= gone == (kind == "campaign_restored")
         elif kind == "campaign_sick":
-            follows &= 0 < event["ill"] <= event["of"]
+            known = affected[-1][1] if affected else 0
+            follows &= 0 < event["ill"] <= min(event["of"], known) and event["of"] <= targets
+        elif kind == "campaign_affected":
+            follows &= (affected[-1][1] if affected else 0) < event["affected"] <= targets
         if not follows:
             raise ValueError(f"{kind} at {instant} does not follow from the campaign's earlier events")
         if kind == "campaign_stage":
@@ -391,6 +405,8 @@ def campaign_course(
         elif kind == "campaign_restored":
             displaced.append((instant, None))
             gone, outcome, since = False, "running", None
+        elif kind == "campaign_affected":
+            affected.append([instant, event["affected"]])
         else:
             ill = kind == "campaign_sick"
             sick.append((instant, (event["ill"], event["of"]) if ill else None))
@@ -400,6 +416,7 @@ def campaign_course(
         "campaign": name,
         "stages": opened,
         "sick": _spans(sick, end),
+        "affected": affected,
         "displaced": _spans(displaced, end),
         "finished": finished,
         "outcome": outcome,
@@ -434,7 +451,8 @@ def value_steps(
         held = [{**forms[key], "count": count} for key, count in counts.items() if count]
         if start == stop:
             return
-        if steps and steps[-1]["counts"] == held:
+        # Python takes true for 1, and the field does not.
+        if steps and value_key(cast(RecordValue, steps[-1]["counts"])) == value_key(cast(RecordValue, held)):
             steps[-1]["stop"] = stop
         else:
             steps.append({"start": start, "stop": stop, "counts": held})
@@ -471,22 +489,29 @@ def field_values(
         for name, groups in initial.items()
     }
     jobs: dict[object, list[tuple[Exact, Exact | None, Mapping[str, Any]]]] = {}
-    busy: dict[object, list[tuple[Exact, Exact]]] = {}
+    broken: dict[object, list[tuple[Exact, Exact, Mapping[str, Any]]]] = {}
     for target, work in works:
         jobs.setdefault(target, []).extend(work.jobs)
-        busy.setdefault(target, []).extend(work.interrupted)
+        broken.setdefault(target, []).extend(work.interrupted)
     changes: dict[str, list[tuple[Exact, Mapping[str, Any], Mapping[str, Any]]]] = {
         name: [] for name in initial
     }
+
+    def known(target: object, values: Mapping[str, Any]) -> None:
+        for name in values:
+            if target not in held.get(name, {}):
+                raise ValueError(f"no campaign sets {name!r} on {target!r}")
+
     for target, done in jobs.items():
-        spans = [*busy[target], *((start, end if stop is None else stop) for start, stop, _ in done)]
+        spans = [(start, end if stop is None else stop) for start, stop, _ in (*broken[target], *done)]
         spans.sort()
         if any(stop > start for (_, stop), (start, _) in zip(spans, spans[1:])):
             raise ValueError(f"campaign work on {target!r} overlaps")
+        for _, _, values in broken[target]:
+            known(target, values)
         for _, stop, values in sorted(done, key=lambda job: job[0]):
+            known(target, values)
             for name, form in values.items():
-                if target not in held.get(name, {}):
-                    raise ValueError(f"no campaign sets {name!r} on {target!r}")
                 if stop is not None:
                     changes[name].append((stop, held[name][target], form))
                     held[name][target] = form
@@ -737,7 +762,9 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
         "tunnel_down",
         "tunnels_installed",
         "campaign_stage",
+        "task_withdrawn",
         "campaign_sick",
+        "campaign_affected",
         "campaign_well",
         "campaign_displaced",
         "campaign_restored",

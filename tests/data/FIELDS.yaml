@@ -262,6 +262,7 @@ types:
               stage: {use: TimeIndex}
               ill: {use: TimeIndex}
               of: {use: TimeIndex}
+              affected: {use: TimeIndex}
               set: {con: Opaque}
         health:
           con: Seq
@@ -304,6 +305,11 @@ types:
                 order: kept
                 required: true
                 item: {con: Seq, order: kept, length: 4, item: {use: TimeAmount}}
+              affected:
+                con: Seq
+                order: kept
+                required: true
+                item: {con: Seq, order: kept, length: 2, item: {use: TimeAmount}}
               displaced: {con: Seq, order: kept, required: true, item: {use: TimePeriod}}
               finished: {use: TimeAmount}
               outcome:

@@ -1670,9 +1670,10 @@
         "campaign": {"$ref": "#/$defs/Address"},
         "start": {"$ref": "#/$defs/NonnegativeAmount"},
         "stages": {"type": "integer", "minimum": 1},
+        "targets": {"type": "integer", "minimum": 1},
         "plans": {"type": "array", "items": {"$ref": "#/$defs/Address"}, "minItems": 1}
       },
-      "required": ["campaign", "start", "stages", "plans"],
+      "required": ["campaign", "start", "stages", "targets", "plans"],
       "additionalProperties": false
     },
     "TimeCampaign": {
@@ -1705,12 +1706,21 @@
             "maxItems": 4
           }
         },
+        "affected": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [{"$ref": "#/$defs/Rational"}, {"type": "integer", "minimum": 1}],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
         "displaced": {"type": "array", "items": {"$ref": "#/$defs/TimePeriod"}},
         "finished": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
         "outcome": {"enum": ["not_started", "running", "finished", "displaced", "closed"]},
         "end": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]}
       },
-      "required": ["campaign", "stages", "sick", "displaced", "finished", "outcome", "end"],
+      "required": ["campaign", "stages", "sick", "affected", "displaced", "finished", "outcome", "end"],
       "additionalProperties": false
     },
     "TimeValues": {
@@ -2328,6 +2338,23 @@
             "position": {"type": "integer", "minimum": 0},
             "element": {
               "type": "object",
+              "properties": {"task": {"$ref": "#/$defs/Task"}},
+              "required": ["task"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["task_withdrawn"]},
+            "cause": {"$ref": "#/$defs/Address"}
+          },
+          "required": ["instant", "position", "element", "kind", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
               "properties": {"campaign": {"$ref": "#/$defs/Address"}},
               "required": ["campaign"],
               "additionalProperties": false
@@ -2354,6 +2381,23 @@
             "of": {"type": "integer", "minimum": 1}
           },
           "required": ["instant", "position", "element", "kind", "ill", "of"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"campaign": {"$ref": "#/$defs/Address"}},
+              "required": ["campaign"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["campaign_affected"]},
+            "affected": {"type": "integer", "minimum": 1}
+          },
+          "required": ["instant", "position", "element", "kind", "affected"],
           "additionalProperties": false
         },
         {

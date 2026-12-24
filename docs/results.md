@@ -1007,14 +1007,16 @@ These events have the element `{campaign: sw}`:
 | `campaign_stage` | a stage begins, the first at the start of the campaign | `stage` from 0 |
 | `campaign_sick` | the campaign becomes unhealthy, or the number of unhealthy targets changes | `ill`, `of` |
 | `campaign_well` | it is healthy again | |
+| `campaign_affected` | a target is unhealthy with the campaign's values for the first time, even if too few are for the campaign to be sick. It stands before the `campaign_sick` of the same instant | `affected`, how many different targets were so far |
 | `campaign_displaced`, `campaign_restored` | later campaigns take all its targets, or give some back | |
 | `campaign_closed` | it was sick for as long as its `rollback` allows, and its targets go back | `stage` |
 | `campaign_finished` | its last stage is done, again after `campaign_restored` | `stage` |
 
 A job is a task of a plan that the campaign uses. Its `task_start` and `task_end` carry `set`, the values it installs,
 for example `{"attrs.version": {"value": 41}}`. `task_interrupt` says that a failure of the target ended the job without
-installing them. The same target can start another job after an end or an interruption. A `task_wait` of a job has
-these further reasons:
+installing them. The same target can start another job after an end or an interruption. `task_withdrawn` ends a wait
+because the target needs no job any more: its campaign was closed or displaced, or it already has the value wanted. A
+target that needs one again waits anew. A `task_wait` of a job has these further reasons:
 
 | Reason | What holds the job |
 | --- | --- |
@@ -1033,6 +1035,7 @@ A row of `campaigns` holds:
 | --- | --- |
 | `stages` | `{stage, start}` for each stage that began |
 | `sick` | intervals `[start, end, ill, of]`: `ill` of the `of` targets were unhealthy |
+| `affected` | `[instant, affected]` for each `campaign_affected`. The last one before the closing says how many different targets were hurt before the values went back |
 | `displaced` | intervals `[start, end]` |
 | `finished` | when it first finished, or `null` |
 | `outcome` | how it stood at the end of coverage: `not_started`, `running`, `finished`, `displaced` or `closed` |
@@ -1044,14 +1047,14 @@ largest number of different values at once, and `most_time` for how long there w
 
 A plan that campaigns use counts jobs in `tasks`: `done` have ended, `not_finished` are under way at the end, and
 `not_started` are the targets that still wait for one there, each with its `task_never_started`. An interrupted job
-counts in none of them.
+and a withdrawn wait count in none of them.
 
 `maintenance_finish` counts a run as in time only if each campaign had also finished by the deadline, or was displaced
 at the end. A campaign that was closed did not meet it.
 
-The answers document states each campaign beside `studies`, with its `start`, its number of `stages` and its `plans`,
-and in `fields` the value of each target at zero. With them the reader derives `campaigns`, `values` and `tasks` from
-the events and refuses rows that differ.
+The answers document states each campaign beside `studies`, with its `start`, its numbers of `stages` and
+`targets` and its `plans`, and in `fields` the value of each target at zero. With them the reader derives `campaigns`,
+`values` and `tasks` from the events and refuses rows that differ.
 
 ### Targets and changes in events
 

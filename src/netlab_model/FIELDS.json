@@ -2487,6 +2487,9 @@
                 "of": {
                   "use": "TimeIndex"
                 },
+                "affected": {
+                  "use": "TimeIndex"
+                },
                 "set": {
                   "con": "Opaque"
                 }
@@ -2613,6 +2616,19 @@
                     "con": "Seq",
                     "order": "kept",
                     "length": 4,
+                    "item": {
+                      "use": "TimeAmount"
+                    }
+                  }
+                },
+                "affected": {
+                  "con": "Seq",
+                  "order": "kept",
+                  "required": true,
+                  "item": {
+                    "con": "Seq",
+                    "order": "kept",
+                    "length": 2,
                     "item": {
                       "use": "TimeAmount"
                     }

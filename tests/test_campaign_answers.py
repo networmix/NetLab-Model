@@ -49,6 +49,7 @@ CLOSED = rows(
     (0, B, "task_start", sets(NEW)),
     (3600, A, "task_end", sets(NEW)),
     (3600, B, "task_end", sets(NEW)),
+    (3600, "sw", "campaign_affected", {"affected": 1}),
     (3600, "sw", "campaign_sick", {"ill": 1, "of": 2}),
     (7200, "sw", "campaign_closed", {"stage": 0}),
     (7200, undo(A), "task_start", sets(OLD)),
@@ -104,7 +105,7 @@ def document(
     run["events"] = events
     run.update(campaigns=campaigns, values=values, tasks=tasks)
     answer["result"].update(
-        campaigns=[{"campaign": "sw", "start": 0, "stages": 1, "plans": ["reload", "urgent"]}],
+        campaigns=[{"campaign": "sw", "start": 0, "stages": 1, "targets": 2, "plans": ["reload", "urgent"]}],
         fields=[
             {"field": "attrs.version", "initial": [{**OLD, "targets": [["nodes", "A"], ["nodes", "B"]]}]}
         ],
@@ -126,6 +127,7 @@ def closed() -> dict[str, Any]:
                 "campaign": "sw",
                 "stages": [{"stage": 0, "start": 0}],
                 "sick": [[3600, 7200, 1, 2]],
+                "affected": [[3600, 1]],
                 "displaced": [],
                 "finished": None,
                 "outcome": "closed",
@@ -166,7 +168,9 @@ def test_two_versions_at_once_and_a_late_closing() -> None:
         (170, B, "task_start", sets(NEW)),
         (270, B, "task_end", sets(NEW)),
         (300, "sw", "campaign_finished", {"stage": 0}),
+        (350, "sw", "campaign_affected", {"affected": 1}),
         (400, "sw", "campaign_sick", {"ill": 1, "of": 2}),
+        (420, "sw", "campaign_affected", {"affected": 2}),
         (420, "sw", "campaign_sick", {"ill": 2, "of": 2}),
         (450, "sw", "campaign_closed", {"stage": 0}),
         (450, undo(A), "task_start", sets(OLD)),
@@ -181,6 +185,7 @@ def test_two_versions_at_once_and_a_late_closing() -> None:
                 "campaign": "sw",
                 "stages": [{"stage": 0, "start": 0}],
                 "sick": [[400, 420, 1, 2], [420, 450, 2, 2]],
+                "affected": [[350, 1], [420, 2]],
                 "displaced": [],
                 "finished": 300,
                 "outcome": "closed",
@@ -217,7 +222,7 @@ def test_a_displaced_campaign_is_restored_and_holds_again() -> None:
     )
 
     def course(events: list[dict[str, Any]], end: int) -> dict[str, Any]:
-        return campaign_course("sw", 0, 1, events, end)
+        return campaign_course("sw", 0, 1, 2, events, end)
 
     row = course(events, 100)
     assert (row["finished"], row["displaced"], row["outcome"], row["end"]) == (10, [[20, 50]], "finished", 70)
@@ -246,10 +251,14 @@ def put(field: str, path: list[Any], value: object) -> Change:
 DAMAGE: list[tuple[Change, str]] = [
     (put("events", [1, "set", "attrs.version"], {"number": "4/1"}), "whole integer or reduced fraction"),
     (put("events", [1, "set", "attrs.version"], {"value": None}), "set/attrs.version/value: expected"),
-    (put("events", [5, "of"], 0), "expected at least 1"),
-    (put("events", [5, "ill"], 3), "campaign_sick at 3600 does not follow"),
+    (put("events", [6, "of"], 0), "expected at least 1"),
+    (put("events", [6, "ill"], 3), "campaign_sick at 3600 does not follow"),
     (put("campaigns", [0, "outcome"], "finished"), "runs/0/campaigns: the campaigns disagree"),
     (put("campaigns", [0, "sick"], []), "runs/0/campaigns: the campaigns disagree"),
+    (put("campaigns", [0, "affected"], [[3600, 2]]), "runs/0/campaigns: the campaigns disagree"),
+    (put("events", [5, "affected"], 3), "campaign_affected at 3600 does not follow"),
+    (lambda _, result: result["campaigns"][0].update(targets=3), "the fields name fewer targets"),
+    (lambda run, _: run["tasks"].append(dict(run["tasks"][0])), "duplicate plan"),
     (put("campaigns", [0, "end"], 7201), "runs/0/campaigns: the campaigns disagree"),
     (put("values", [0, "steps", 1, "counts", 0, "count"], 1), "runs/0/values: the values disagree"),
     (put("values", [0, "most_time"], 7200), "runs/0/values: the values disagree"),
@@ -257,10 +266,11 @@ DAMAGE: list[tuple[Change, str]] = [
     (put("tasks", [1, "end"], 10801), "runs/0/tasks/1: the totals of a plan disagree"),
     (put("events", [1, "set", "attrs.version"], OLD), "sets other values than its task_start"),
     (put("events", [1, "set"], {"attrs.model": NEW}), "sets other values than its task_start"),
-    (put("events", [6, "element", "campaign"], "other"), "an event names a campaign"),
-    (drop(0), "campaign_sick at 3600 does not follow"),
+    (put("events", [7, "element", "campaign"], "other"), "the event names a campaign"),
+    (drop(0), "campaign_affected at 3600 does not follow"),
     (drop(1), "task_end at 3600 does not follow"),
-    (drop(5), "campaign_closed at 7200 does not follow"),
+    (drop(5), "campaign_sick at 3600 does not follow"),
+    (drop(6), "campaign_closed at 7200 does not follow"),
     (lambda run, _: run.pop("values"), "required field when 'campaigns' is present"),
     (lambda _, result: result["campaigns"][0].update(start=1), "campaign_stage at 0 does not follow"),
     (
@@ -268,7 +278,7 @@ DAMAGE: list[tuple[Change, str]] = [
         "only the work of a campaign sets values",
     ),
     (
-        lambda _, result: result["fields"][0]["initial"][0]["targets"].pop(),
+        lambda _, result: result["fields"][0]["initial"][0].update(targets=[["nodes", "A"], ["nodes", "C"]]),
         "no campaign sets 'attrs.version' on",
     ),
     (
@@ -324,3 +334,110 @@ def test_a_decimal_value_is_exact_and_differs_from_text() -> None:
     assert run_of(doc)["events"][1]["set"] == {"attrs.version": {"value": "41/10"}}
     assert n.build_answers(doc) == doc
     assert [len(row["counts"]) for row in run_of(doc)["values"][0]["steps"]] == [1, 1, 1]
+
+
+def test_a_plain_answer_does_not_take_the_events_of_a_campaign() -> None:
+    """Without the check, the work of a closed campaign read as maintenance that met its deadline."""
+    doc = deepcopy(closed())
+    result, run = doc["answers"][0]["result"], run_of(doc)
+    for owner, keys in ((result, ("campaigns", "fields")), (run, ("campaigns", "values"))):
+        for key in keys:
+            del owner[key]
+    for event in run["events"]:
+        event.pop("set", None)
+    with pytest.raises(ValueError, match="the event names a campaign that the result does not state"):
+        n.build_answers(doc)
+    run["events"] = [event for event in run["events"] if "campaign" not in event["element"]]
+    assert n.build_answers(doc) == doc
+
+
+@pytest.mark.parametrize(("old", "new"), [(True, 1), ([False], [0]), ("1", 1)])
+def test_equal_in_python_is_not_equal_in_a_field(old: object, new: object) -> None:
+    """Both targets change at once, so only the value tells one step from the next."""
+    text = json.dumps(closed()).replace('"value": 40', f'"value": {json.dumps(old)}')
+    doc = json.loads(text.replace('"value": 41', f'"value": {json.dumps(new)}'))
+    assert json.dumps(n.build_answers(doc), sort_keys=True) == json.dumps(doc, sort_keys=True)
+    row = run_of(doc)["values"][0]
+    row["steps"] = [{**row["steps"][0], "stop": 12000}]
+    with pytest.raises(ValueError, match="the values disagree"):
+        n.build_answers(doc)
+
+
+def test_a_campaign_has_no_more_unhealthy_targets_than_targets() -> None:
+    doc = deepcopy(closed())
+    run_of(doc)["events"][5]["affected"] = 3
+    run_of(doc)["events"][6].update(ill=3, of=3)
+    run_of(doc)["campaigns"][0].update(sick=[[3600, 7200, 3, 3]], affected=[[3600, 3]])
+    with pytest.raises(ValueError, match="campaign_affected at 3600 does not follow"):
+        n.build_answers(doc)
+    # Without a third target affected, three cannot be unhealthy at once.
+    with pytest.raises(ValueError, match="campaign_sick at 5 does not follow"):
+        campaign_course(
+            "sw",
+            0,
+            1,
+            9,
+            rows(
+                (0, "sw", "campaign_stage", {"stage": 0}),
+                (4, "sw", "campaign_affected", {"affected": 2}),
+                (5, "sw", "campaign_sick", {"ill": 3, "of": 9}),
+            ),
+            10,
+        )
+
+
+def waiting(*events: tuple[Any, ...]) -> dict[str, Any]:
+    """The closed campaign, with more events in the course of its work."""
+    doc = deepcopy(closed())
+    run = run_of(doc)
+    run["events"] = sorted(
+        [*run["events"], *rows(*events)], key=lambda event: (event["instant"], "task" in event["element"])
+    )
+    for i, event in enumerate(run["events"], 1):
+        event["position"] = i
+    return doc
+
+
+HELD = {"reason": {"kind": "campaign", "campaign": "sw"}}
+
+
+def test_only_a_sick_campaign_that_uses_the_plan_holds_a_job() -> None:
+    wait = (4000, A, "task_wait", HELD)
+    doc = waiting(wait, (7200, A, "task_withdrawn"))
+    assert n.build_answers(doc) == doc
+    other = {"reason": {"kind": "campaign", "campaign": "other"}}
+    for damage in (
+        waiting((3700, A, "task_wait", other), (7200, A, "task_withdrawn")),
+        waiting((11000, A, "task_wait", HELD), (11500, A, "task_withdrawn")),
+    ):
+        with pytest.raises(ValueError, match="only a campaign that is sick and uses the plan"):
+            n.build_answers(damage)
+
+
+def test_a_wait_ends_with_work_or_a_withdrawal() -> None:
+    wait = rows((4, A, "task_wait", HELD), (5, A, "task_wait", HELD))
+    withdrawn = rows((7, A, "task_withdrawn"))
+    never = rows((10, A, "task_never_started"))
+    start = rows((7, A, "task_start", sets(NEW)), (9, A, "task_end", sets(NEW)))
+    assert campaign_work([*wait, *withdrawn], 10).jobs == ()
+    assert not campaign_work([*wait, *withdrawn], 10).waiting
+    assert campaign_work([*wait, *withdrawn, *rows((8, A, "task_wait", HELD)), *never], 10).waiting
+    assert len(campaign_work([*wait, *start], 10).jobs) == 1
+    with pytest.raises(ValueError, match="needs its task_start, task_withdrawn or task_never_started"):
+        campaign_work(wait, 10)
+    for events in (withdrawn, [*wait, *withdrawn, *withdrawn], [*start, *withdrawn]):
+        with pytest.raises(ValueError, match="task_withdrawn at 7 does not follow"):
+            campaign_work(events, 10)
+
+
+def test_an_interrupted_job_also_sets_a_field_of_a_target() -> None:
+    doc = deepcopy(closed())
+    run = run_of(doc)
+    third = ["reload", "nodes", "C"]
+    run["events"] += rows(
+        (11000, third, "task_start", sets(NEW)), (11500, third, "task_interrupt", {"change": {}})
+    )
+    for i, event in enumerate(run["events"], 1):
+        event["position"] = i
+    with pytest.raises(ValueError, match="no campaign sets 'attrs.version' on"):
+        n.build_answers(doc)
