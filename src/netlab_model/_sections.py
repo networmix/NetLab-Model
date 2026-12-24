@@ -1191,9 +1191,48 @@ def changing_fields(tables: Mapping[str, Table]) -> ChangingFields:
 
 def reads_changing(body: Mapping[str, Entry], kind: str, changing: ChangingFields) -> bool:
     """Whether a selection reads such a field, so that it can select other elements later in a run."""
-    if not changing or (condition := body.get("match")) is None:
-        return False
-    return any(changed_by(read, changing) for read in condition_reads(condition, kind))
+    return bool(changing) and any(
+        changed_by(read, changing)
+        for condition in selection_conditions(body, kind)
+        for read in condition_reads(condition, kind)
+    )
+
+
+def selection_conditions(body: Mapping[str, Entry], kind: str) -> Iterator[Entry]:
+    """Every `match` of a selection of `kind`, also those of the selections inside it."""
+    if (condition := body.get("match")) is not None:
+        yield condition
+    pending = [body[kind]] if kind in body else []
+    while pending:
+        entry = pending.pop()
+        if isinstance(entry.value, tuple):
+            pending.extend(reversed(entry.value))
+        elif isinstance(entry.value, dict):
+            yield from selection_conditions(entry.value, kind)
+
+
+def without_conditions(entry: Entry, kind: str) -> Entry:
+    """A selection of `kind` without any `match`."""
+    if isinstance(entry.value, tuple):
+        return replace(entry, value=tuple(without_conditions(item, kind) for item in entry.value))
+    if not isinstance(entry.value, dict) or not entry.value.keys() & {kind, "match"}:
+        return entry
+    inside = entry.value.get(kind)
+    return Entry("**", entry.place) if inside is None else without_conditions(inside, kind)
+
+
+def changing_parts(body: Mapping[str, Entry], kind: str, changing: ChangingFields) -> Iterator[Entry]:
+    """The parts of a selection that a condition on a changing field narrows, without their conditions."""
+    entry = body.get(kind)
+    condition = body.get("match")
+    if condition is not None and any(changed_by(read, changing) for read in condition_reads(condition, kind)):
+        yield Entry("**", condition.place) if entry is None else without_conditions(entry, kind)
+    elif entry is not None:
+        for item in entry.value if isinstance(entry.value, tuple) else (entry,):
+            if isinstance(item.value, dict):
+                yield from changing_parts(item.value, kind, changing)
+            elif isinstance(item.value, tuple):
+                yield from changing_parts({kind: item}, kind, changing)
 
 
 def condition_reads(condition: Entry, kind: str) -> tuple[ConditionPath, ...]:

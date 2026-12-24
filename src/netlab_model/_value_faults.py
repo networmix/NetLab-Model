@@ -18,13 +18,13 @@ import numpy as np
 from ._campaigns import BoundCampaigns
 from ._columns import NumericColumn, State, ValueColumn, immutable
 from ._consequences import Picked
-from ._failures import pool_on, pool_weights
+from ._failures import drawn_rows, pool_on, pool_weights
 from ._holding import with_capacities
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure, SelectedDirections
 from ._random import Law, distribution_parameter, draw_value, log_weight, seeded_stream
 from ._records import Entry, Number, Place, RecordValue, Refused, plain_value, refuse
-from ._sections import changed_by, condition_reads
+from ._sections import changed_by, changing_parts, condition_reads, selection_conditions
 from ._size import admit
 from ._studies import StudyMode, StudyPlan, StudySet
 from ._tables import LinkTable, Table
@@ -257,9 +257,12 @@ def _reads(item: StudySet, bound: BoundCampaigns) -> frozenset[str]:
         return frozenset()
     kinds = {target.kind for target in bound.targets}
     changing = frozenset((kind, field.name) for kind in kinds for field in bound.fields)
-    condition = cast(dict[str, Entry], written.value)["match"]
+    kind = item.pick.kind
     return frozenset(
-        path for read in condition_reads(condition, item.pick.kind) for path in changed_by(read, changing)
+        path
+        for condition in selection_conditions(cast(dict[str, Entry], written.value), kind)
+        for read in condition_reads(condition, kind)
+        for path in changed_by(read, changing)
     )
 
 
@@ -351,8 +354,12 @@ class ValueReader:
     def _check_reads(self, item: StudySet, place: Place) -> None:
         written = item.pick.written
         assert written is not None
-        condition = cast(dict[str, Entry], written.value)["match"]
-        for read in condition_reads(condition, item.pick.kind):
+        reads = (
+            (condition, read)
+            for condition in selection_conditions(cast(dict[str, Entry], written.value), item.pick.kind)
+            for read in condition_reads(condition, item.pick.kind)
+        )
+        for condition, read in reads:
             if read.relations and any(
                 changed_by(read, frozenset({(read.kind, field.name)})) for field in self.bound.fields
             ):
@@ -379,13 +386,21 @@ class ValueReader:
                 while row >= 0 and row not in bundles:
                     bundles.add(row)
                     row = int(parents[row])
-        if found := bundles.intersection(map(int, pool_on(item.pick, self.model.tables(), match=False))):
+        body = cast(dict[str, Entry], written.value)
+        tables = self.model.tables()
+        parts = changing_parts(body, "links", frozenset({("links", "capacity")}))
+        named = {int(link) for part in parts for link in drawn_rows("links", {"links": part}, tables)}
+        if found := bundles & named:
             bundle = links.identity(min(found))
             raise refuse(
                 "release-1",
                 f"Failure set {item.name!r} matches the capacity of {bundle!r}, the sum of links that a "
                 f"campaign changes. Select those links, for example {links.addresses[min(found)] + '/**'!r}",
-                cast(dict[str, Entry], written.value)["match"].place,
+                next(
+                    condition.place
+                    for condition in selection_conditions(body, "links")
+                    if any(read.field == "capacity" for read in condition_reads(condition, "links"))
+                ),
                 place,
                 elements=(item.name, bundle),
             )

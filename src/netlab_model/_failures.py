@@ -13,6 +13,7 @@ import numpy as np
 from ._arrays import array_views
 from ._columns import Ints, NumberPath, NumericColumn, Relation, State, ValueColumn, immutable, relation
 from ._field_rules import address_position, condition_path, require_receiver
+from ._grammar import projected_entry
 from ._layout import Layout, Population, RowsFill
 from ._link_directions import DirectedFailure, SelectedDirections, pair
 from ._projections import placed_value
@@ -28,15 +29,15 @@ from ._records import (
     refuse,
 )
 from ._resolution import IncompleteFamily
+from ._schema import field as field_spec
 from ._schema import relation_fields
 from ._sections import (
     _reference_block,  # pyright: ignore[reportPrivateUsage]
-    changed_by,
     changing_fields,
     check_failure_pick,
-    condition_reads,
     member_selection,
     reads_changing,
+    without_conditions,
 )
 from ._size import admit
 from ._tables import LinkTable, Table
@@ -215,19 +216,22 @@ def reads_field(pick: FailureSet, kind: str, field: str) -> bool:
     """Whether the set matches a field that campaigns change on elements of `kind`."""
     if pick.written is None:
         return False
-    condition = cast(dict[str, Entry], pick.written.value)["match"]
-    changed = frozenset({(kind, field)})
-    return any(changed_by(read, changed) for read in condition_reads(condition, pick.kind))
+    return reads_changing(cast(dict[str, Entry], pick.written.value), pick.kind, frozenset({(kind, field)}))
 
 
 def pool_on(pick: FailureSet, tables: Mapping[str, Table], *, match: bool = True) -> Ints:
     """The elements that the set draws from with the values of these tables, or all that it names."""
     assert pick.written is not None
     written = cast(dict[str, Entry], pick.written.value)
-    body = {key: written[key] for key in (pick.kind, *(("match",) if match else ()))}
-    return immutable(
-        member_selection("failures", pick.kind, None, body, body[pick.kind], tables, {}, {}), np.int64
-    )
+    body = {key: written[key] for key in (pick.kind, "match") if key in written}
+    if not match:
+        body = {pick.kind: without_conditions(body[pick.kind], pick.kind)}
+    return drawn_rows(pick.kind, body, tables)
+
+
+def drawn_rows(kind: str, body: Mapping[str, Entry], tables: Mapping[str, Table]) -> Ints:
+    """The elements that a failure set with this selection draws from."""
+    return immutable(member_selection("failures", kind, None, body, body[kind], tables, {}, {}), np.int64)
 
 
 def with_pool(
@@ -366,7 +370,11 @@ class FailureReader:
         if reads_changing(body, kind, self.changing):
             written = Entry(
                 {
-                    name: placed_value(body[name], cast(RecordValue, values[name]))
+                    name: placed_value(
+                        # The values keep a selection that is only an address as that address.
+                        projected_entry(body[name], field_spec("failures", name)),
+                        cast(RecordValue, values[name]),
+                    )
                     for name in (key, "match", "from", "weight_by")
                     if name in body
                 },

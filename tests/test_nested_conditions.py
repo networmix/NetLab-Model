@@ -1,0 +1,143 @@
+"""A condition on a value that campaigns change works the same at every depth of a selection."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+import pytest
+from test_campaign_capacity import bundled, row, timed
+from test_campaign_capacity_questions import bounds, failing, third
+from test_campaigns import bad, carried
+
+import netlab_model as n
+
+FAST = {"capacity": 20}
+NESTED: list[dict[str, Any]] = [
+    {"links": {"links": "**", "match": FAST}},
+    {"links": {"links": {"links": "**", "match": FAST}}},
+    {"links": {"links": "**"}, "match": FAST},
+    {"links": {"links": "**", "match": {"capacity": {">": 15}}}, "match": {"capacity": {"<": 25}}},
+    {"links": [{"links": ["x", "z"], "match": FAST}, "y"]},
+    {"links": [{"links": ["x", {"links": "z"}], "match": FAST}, {"links": "y", "match": FAST}]},
+]
+
+
+def static(doc: dict[str, Any], capacity: int) -> list[str]:
+    """What the set takes in a model whose file already gives `x` this capacity."""
+    doc = deepcopy(doc)
+    doc["network"]["links"]["x"]["capacity"] = capacity
+    del doc["campaigns"], doc["questions"]["q"]
+    model = n.build_model(doc)
+    (study,) = n.ask(model, "fit").studies
+    return list(model.links.address(study.cases.links.targets_at(len(study.cases.causes) - 1)))
+
+
+@pytest.mark.parametrize("selection", NESTED)
+def test_a_gate_question_reads_the_capacities_now_at_every_depth(selection: dict[str, Any]) -> None:
+    doc = third()
+    doc["failures"]["bad"] = {**selection, "any": "all"}
+    assert failing(doc) == {("y",): 1}
+    assert static(doc, 10) == ["y"]
+    assert failing(doc, ("x", 20)) == {("x", "y"): 1}
+    assert static(doc, 20) == ["x", "y"]
+    # Nothing, `y`, and `x` once it has 20.
+    doc["failures"]["bad"]["any"] = 1
+    assert bounds(doc) == (3, 3)
+
+
+def test_a_gate_question_reads_the_capacities_now_in_a_selection_of_domains() -> None:
+    doc = third()
+    for name, link in (("one", "x"), ("two", "y"), ("three", "z")):
+        doc["domains"][name] = {"links": [link], "failure": {}}
+    fast = {"domains": ["one", "three"], "match": {"links.capacity": 20}}
+    failure: dict[str, Any] = {"domains": {"domains": [fast, "two"]}, "any": "all"}
+    doc["failures"] = {"bad": failure}
+    assert failing(doc) == {("y",): 1}
+    assert failing(doc, ("x", 20)) == {("x", "y"): 1}
+    failure["any"] = 1
+    assert bounds(doc) == (3, 3)
+
+
+def test_the_reader_of_a_gate_keeps_the_exact_count_where_work_changes_nothing() -> None:
+    doc = third()
+    doc["failures"] = {"bad": {"links": [{"links": ["x", "z"], "match": {"capacity": {">": 5}}}], "any": 1}}
+    assert bounds(doc) == (3, 3)
+
+
+@pytest.mark.parametrize("selection", NESTED[:4])
+def test_a_failure_follows_a_capacity_at_every_depth(selection: dict[str, Any]) -> None:
+    doc = third()
+    doc["failures"]["bad"] = {**selection, "any": "all"}
+    doc["questions"]["q"]["outages"] = [{"failures": "bad", "while": "matches"}]
+    _, request, time = timed(doc)
+    (field,) = time.fields
+    faults = {
+        str(time.targets[fault.target].name): fault.carriers for fault in request.run_value_faults(0, 0)
+    }
+    assert faults["x"] == {(field.values.index(20),)}
+    assert "z" not in faults
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"nodes": {"nodes": "leaf/*", "match": {"attrs.version": 41}}},
+        {"nodes": [{"nodes": {"nodes": "**", "match": {"attrs.hall": "a"}}, "match": {"attrs.version": 41}}]},
+    ],
+)
+def test_a_failure_follows_an_attribute_at_every_depth(selection: dict[str, Any]) -> None:
+    doc = bad(**{"while": "matches"})
+    doc["campaigns"]["sw"]["select"] = {"nodes": ["leaf/a1", "leaf/a2", "leaf/a3"]}
+    # No element has the version in the file.
+    doc["failures"] = {"bad": {**selection, "any": "all"}}
+    _, request, time = timed(doc)
+    faults = request.run_value_faults(0, 0)
+    assert [time.targets[fault.target].name for fault in faults] == ["leaf/a1", "leaf/a2", "leaf/a3"]
+    assert all(carried(time, fault) == [41] for fault in faults)
+
+
+def test_only_a_bundle_that_a_condition_on_its_capacity_reads_is_refused() -> None:
+    doc = bundled("bun/*")
+    doc["questions"]["q"]["outages"] = [{"failures": "bad", "while": "matches"}]
+    failure: dict[str, Any] = {"links": [{"links": ["bun", "bun/*"], "match": FAST}], "any": "all"}
+    doc["failures"] = {"bad": failure}
+    with pytest.raises(n.Refused) as error:
+        timed(doc)
+    (issue,) = error.value.refusals
+    assert (issue.rule, issue.elements) == ("release-1", ("bad", "bun (a, b)"))
+    assert issue.places[0].key_path == ("failures", "bad", "links", n.Index(0), "match")
+    failure["links"] = [{"links": "bun/*", "match": FAST}]
+    _, request, time = timed(doc)
+    names = [str(time.targets[fault.target].name) for fault in request.run_value_faults(0, 0)]
+    assert names == ["bun/one", "bun/two"]
+
+
+def test_other_selections_keep_the_elements_that_match_at_the_start() -> None:
+    doc = third()
+    fast = {"links": "**", "match": FAST}
+    doc["domains"]["quick"] = {"links": fast, "max_unavailable": {"links": 1}}
+    doc["domains"]["all"] = {"links": "**"}
+    doc["domains"]["net"]["drain"] = {"soft": {"metric": 100}}
+    every = {"min_up": [{**fast, "limit": "100%"}]}
+    doc["health"] = {
+        "quick": {**fast, "require": {"min_up": "100%"}, "phases": [{"drain": "soft"}]},
+        "whole": {"domains": "all", "require": every},
+    }
+    doc["rules"].append(
+        {"links": "**", "set": {"time_to_failure": {"mean": 5}, "time_to_repair": {"mean": 1}}}
+    )
+    doc["questions"]["q"].update(random_failures=fast, iterations=1, seed=1, failures=["bad"])
+    doc["failures"] |= {"cut-x": {"links": "x"}, "cut-y": {"links": "y"}}
+    doc["questions"]["q"]["outages"] = [{"failures": name, "start": 90} for name in ("cut-x", "cut-y")]
+    model, request, time = timed(doc)
+    # `x` gets 20 in the run, and `y` has it from the start.
+    x, y = row(model, "x"), row(model, "y")
+    assert [target.row for target in time.targets] == [x]
+    assert [group.identity for group in time.groups] == [("quick", "links", "y"), ("whole", "domains", "all")]
+    assert [(process.kind, process.row) for process in time.processes] == [("links", y)]
+    assert request.studies[0].cases.causes == ((), (("bad", "y"),))
+    resolver = n.TimeCaseResolver(model)
+    broken = [[bool(found) for found in resolver.broken((outage,))] for outage in time.outages]
+    assert broken == [[False, False], [True, True]]
+    assert [resolver.usage((outage,)) for outage in time.outages] == [(0,), (1,)]

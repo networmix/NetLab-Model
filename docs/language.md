@@ -3898,8 +3898,8 @@ drained ['ab/line[1]', 'ab/line[2]']
 ### Campaigns
 
 A campaign takes a value, such as a software version, to a set of elements in stages. It says what the elements should
-have. Plans of maintenance do the work, and an element has the new value when its job ends. Traffic, failures and
-questions read only what an element has now.
+have. Plans of maintenance do the work, and an element has the new value when its job ends. Until then it has the old
+one.
 
 | Field | Value | Unwritten |
 | --- | --- | --- |
@@ -3920,6 +3920,19 @@ questions read only what an element has now.
 | `per` | with `first` or `any`: a field. Each group of equal values gets the number or the share | all elements are one group |
 | `weight_by` | with `any`: a field with a number of 0 or more. An element of weight 0 is not picked | equal weights |
 | `done`, `hold`, `via`, `rollback` | as for the campaign | those of the campaign |
+
+**What reads the values of the moment.** The network has the [capacities](#capacity-in-a-campaign) of the moment. The
+`match` of a failure set, at any depth of its selection, reads values of the moment too:
+
+| Failure set in | Its `match` reads |
+| --- | --- |
+| `outages` | every field that the campaigns set, [at each moment](#failures-that-follow-a-value) |
+| a question of a `gate` | the capacities when the gate asks, and all other fields as at the start of the run |
+
+Every other selection is made once, with the values at the start, and keeps its elements for the whole run: `select` of
+campaigns, stages and plans, the members of domains and so what `max_unavailable` counts, the groups of health policies
+and what `min_up` and `min_passing` count in them and in `require`, `random_failures`, and `failures` of the time
+question itself. `order`, `per` and `weight_by` read the start too.
 
 **Stages.** A stage includes the stages before it and adds elements up to its own size. If they already have more, it
 adds none, but its `hold` counts anew. The next stage begins once `done` of all elements up to here have had the values
@@ -4040,7 +4053,7 @@ elements only while they have version 42. Its item in `outages` says when:
 | `while: matches, after: {mean: 3600}` | that long after the installation, until the value changes |
 | `after: {mean: 3600}, time_to_repair: {mean: 600}` | that long after the installation, for the time of the repair |
 | `while: matches, start: 7200` | from this instant, or from the installation if that is later, until the value changes |
-| `start: 7200, end: 9000` | in this interval if it has the value at the start |
+| `start: 7200, end: 9000` | in this interval if it has the value at 7200 |
 
 `after` and `time_to_repair` are laws as for [random failures](#faults-and-random-draws). A repaired element does not fail again until
 a value is installed on it again. Each installation of a value that matches starts `after` anew, also on an element
