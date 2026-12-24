@@ -4,6 +4,8 @@ from fractions import Fraction
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 from netlab_model import FailureAction, FailureChoice, FailureEffects, ask, build_model
 from netlab_model._consequences import Consequences
 
@@ -260,3 +262,109 @@ def test_declared_pool_includes_a_zero_probability_rule_and_zero_weight_siblings
     assert {c.cause["element"]["link"] for c in matches} == {"ab", "other"}
     assert not list(effects.choices("q", "policy", like=never))
     assert ask(model, "q").studies[0].cases.causes == ((), (("pick", "ab"),))
+
+
+@pytest.mark.parametrize("failing", [False, True], ids=["plain", "failure domain"])
+@pytest.mark.parametrize("form", ["held", "named"])
+def test_a_group_fails_with_the_same_elements_whatever_fails_it(form: str, failing: bool) -> None:
+    # g has a itself, b through inner, and c and the line over q through what inner holds. h follows inner.
+    doc = _document()
+    line = {"ends": ["a", "b"], "capacity": 20}
+    doc["failures"]["pick"]["links"] = "other"
+    doc["physical"] = {"p": {}, "q": {}, "x": {}, "y": {}, "over": {"ends": ["x", "y"]}}
+    doc["network"] = {
+        "nodes": {"a": {"location": "x"}, "b": {"location": "y"}},
+        "links": {name: dict(line) for name in ("a1", "b1", "c1", "h1", "other")}
+        | {"q1": line | {"via": "over"}},
+    }
+    inner: dict[str, Any] = {"links": "b1", "domains": {"deep": {"links": "c1", "physical": ["q", "over"]}}}
+    if failing:
+        inner["failure"] = {}
+    group: dict[str, Any] = {"links": "a1", "physical": "p", "failure": {}}
+    name = "g/inner" if form == "held" else "inner"
+    if form == "held":
+        group["domains"] = {"inner": inner}
+    else:
+        group["domains"] = ["inner"]
+        doc["domains"]["inner"] = inner
+    doc["domains"] |= {"g": group, "h": {"links": "h1", "domains": [name], "failure": {}}}
+    effects = FailureEffects(build_model(doc))
+
+    def links(element: dict[str, str], effect: str = "down", expand: bool = True) -> list[str]:
+        found = effects.resolve(_cause(**element) | {"effect": effect}, expand_groups=expand)
+        assert found is not None
+        return [link for link, *_ in found.action.links]
+
+    whole = ["a1", "b1", "c1", "h1", "q1"]
+    for element in ({"domain": "g"}, {"link": "a1"}, {"physical": "p"}, {"domain": name}, {"domain": "h"}):
+        for effect in ("down", "drop"):
+            assert links(element, effect) == whole, (element, effect)
+    # A member of inner is no direct member of g, so it fails inner alone, if that is a failure domain.
+    assert links({"link": "b1"}) == (whole if failing else ["b1"])
+    assert links({"link": "other"}) == ["other"]
+    assert links({"domain": "g"}, expand=False) == ["a1", "b1", "c1", "q1"]
+
+
+def test_a_group_of_a_physical_object_fails_the_groups_of_what_lies_inside_it() -> None:
+    # g has a1 and the conduit p. h has b1 and the cable c inside p. No domain holds or names another.
+    doc = _document()
+    line = {"ends": ["a", "b"], "capacity": 20}
+    doc["physical"] = {"p": {"physical": {"c": {}}}, "elsewhere": {}}
+    doc["network"]["links"] = {name: dict(line) for name in ("a1", "b1", "other")}
+    doc["domains"] |= {
+        "g": {"links": "a1", "physical": "p", "failure": {}},
+        "h": {"links": "b1", "physical": "p/c", "failure": {}},
+    }
+    doc["failures"]["pick"]["links"] = "other"
+    effects = FailureEffects(build_model(doc))
+
+    def links(element: dict[str, str]) -> list[str]:
+        found = effects.resolve(_cause(**element), expand_groups=True)
+        assert found is not None
+        return [link for link, *_ in found.action.links]
+
+    for element in ({"domain": "g"}, {"link": "a1"}, {"physical": "p"}):
+        assert links(element) == ["a1", "b1"], element
+    # The cable is no direct member of g, so g stays up.
+    for element in ({"domain": "h"}, {"link": "b1"}, {"physical": "p/c"}):
+        assert links(element) == ["b1"], element
+    assert links({"physical": "elsewhere"}) == []
+
+
+def test_groups_fail_one_after_another_through_any_number_of_domains() -> None:
+    # Each group names the one before it, and only the first has the failed link.
+    doc = _document()
+    names = [f"l{i}" for i in range(5)]
+    doc["network"]["links"] = {name: {"ends": ["a", "b"], "capacity": 20} for name in names}
+    for i, name in enumerate(names):
+        doc["domains"][f"g{i}"] = {"links": name, "failure": {}} | ({"domains": [f"g{i - 1}"]} if i else {})
+    doc["failures"]["pick"]["links"] = "l0"
+    found = FailureEffects(build_model(doc)).resolve(_cause(link="l0"), expand_groups=True)
+    assert found is not None
+    assert [link for link, *_ in found.action.links] == names
+
+
+def test_the_content_of_a_group_is_read_once_for_all_cases() -> None:
+    doc = _document()
+    names = [f"l{i}" for i in range(12)]
+    doc["network"]["links"] = {name: {"ends": ["a", "b"], "capacity": 20} for name in names}
+    doc["domains"]["g"] = {"links": names, "failure": {}}
+    doc["failures"]["pick"].update(links="**", any=2)
+    doc["failures"]["policy"] = {"expand_groups": True, "modes": [{"weight": 1, "failures": ["pick"]}]}
+    doc["questions"]["q"]["failures"] = "policy"
+    model = build_model(doc)
+    contained = model.domains.relation("contains_links")
+    read: list[int] = []
+    group = model.domains.addresses.index("g")
+    targets_at = type(contained).targets_at
+
+    def counted(self: Any, row: int) -> Any:
+        if self is contained and row == group:
+            read.append(row)
+        return targets_at(self, row)
+
+    with patch.object(type(contained), "targets_at", counted):
+        (study,) = ask(model, "q").studies
+    assert len(study.cases.links.targets_at(1)) == 12
+    # Once for the group itself, not again for each of the 66 cases.
+    assert len(read) == 1

@@ -1368,7 +1368,7 @@ cases:
       shared: {type: placement, demands: d, failures: [cut-x-shared, cut-p-shared, cut-n-shared]}
   expect:
   - ask: {question: plain, request: {studies: [{name: cut-x, cases: [{nodes: [], links: []}, {nodes: [], links: [x]}]}, {name: cut-p, cases: [{nodes: [], links: []}, {nodes: [], links: [x, y]}]}, {name: cut-n, cases: [{nodes: [], links: []}, {nodes: [N], links: [q]}]}]}}
-  - ask: {question: shared, request: {studies: [{name: cut-x-shared, cases: [{nodes: [], links: []}, {nodes: [], links: [w, x, z]}]}, {name: cut-p-shared, cases: [{nodes: [], links: []}, {nodes: [], links: [w, x, y, z]}]}, {name: cut-n-shared, cases: [{nodes: [], links: []}, {nodes: [N], links: [q]}]}]}}
+  - ask: {question: shared, request: {studies: [{name: cut-x-shared, cases: [{nodes: [], links: []}, {nodes: [], links: [w, x, y, z]}]}, {name: cut-p-shared, cases: [{nodes: [], links: []}, {nodes: [], links: [w, x, y, z]}]}, {name: cut-n-shared, cases: [{nodes: [], links: []}, {nodes: [N], links: [q]}]}]}}
 - id: C06-the-place-of-a-node-fails-what-runs-through-it
   use: ordinary
   rules: [s6-055, s6-054, s6-079, s3-056]
