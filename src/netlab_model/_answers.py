@@ -1076,7 +1076,12 @@ def _element(projector: _Projector, raw: object) -> Object:
         if "ends" in record and ("from" in record or "to" in record):
             raise ValueError("answers: an element uses either whole-wire ends or a direction")
         return _wire(projector, record["link"], record.get("from"), record.get("to"), ends=record.get("ends"))
-    for name, section in (("node", "nodes"), ("domain", "domains"), ("physical", "physical")):
+    for name, section in (
+        ("node", "nodes"),
+        ("domain", "domains"),
+        ("physical", "physical"),
+        ("demand", "demands"),
+    ):
         if name in record:
             _members(record, {name}, "element")
             address = record[name]
@@ -1524,7 +1529,7 @@ def _drawn_scales(request: Request, names: Sequence[str]) -> list[Object]:
         {
             "address": scale.address,
             "distribution": "lognormal",
-            "sigma": scale.sigma,
+            "sigma": scale.sigma_at(scale.at, before=scale.before),
             "demands": [
                 name
                 for name, sources in zip(names, request.demands.drawn_by, strict=True)

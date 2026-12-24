@@ -1475,6 +1475,8 @@ def _shape(spec: Cells, value: Entry) -> str:
     for alternative in cast(list[Cells], spec["alternatives"]):
         choice = expand(mapping(alternative["type"]))
         shape = alternative["shape"]
+        if shape == "map_values" and raw.keys() & {"values", "every", "period", "start"}:
+            return "map_values"
         if shape == "map_spec" and _record_shape(choice, raw):
             return "map_spec"
         if shape == "map_by_end":
@@ -1843,6 +1845,20 @@ def _typed_value(
                     if required_position.get("con") == "Seq":
                         message += f". Write {child}: [] for an empty list"
                     raise refuse("presence", message, value.place)
+        if spec.get("use") in {"ScaleSeries", "SigmaSeries"}:
+            series, every, period = (children.get(part) for part in ("values", "every", "period"))
+            if series is not None and series.value == ():
+                raise refuse("range", f"{label} {key} requires at least one value", series.place)
+            if (
+                series is not None
+                and isinstance(series.value, tuple)
+                and every is not None
+                and isinstance(every.value, (int, float, Fraction))
+                and period is not None
+                and isinstance(period.value, (int, float, Fraction))
+                and len(series.value) * model_number(every.value) != model_number(period.value)
+            ):
+                raise refuse("range", f"{label} {key}: period must equal len(values) × every", period.place)
         if (role := spec.get("role")) is not None and isinstance(record_kind := spec.get("kind"), str):
             role_spec = record_role(record_kind, children, False, name=cast(str, role))
             if record_role(record_kind, children, False)["role"] != role:

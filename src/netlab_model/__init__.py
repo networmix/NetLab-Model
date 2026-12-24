@@ -73,6 +73,7 @@ from ._cost import model_cost as model_cost
 from ._delay_bounds import DelayRefusal as DelayRefusal
 from ._delay_bounds import DelayWithin as DelayWithin
 from ._delay_bounds import DemandBound as DemandBound
+from ._demand_timeline import DemandTimeline as DemandTimeline
 from ._failure_effects import FailureAction as FailureAction
 from ._failure_effects import FailureChoice as FailureChoice
 from ._failure_effects import FailureEffects as FailureEffects
@@ -234,6 +235,7 @@ __all__ = [
     "Delivery",
     "DemandFlow",
     "DemandSplit",
+    "DemandTimeline",
     "DemandTree",
     "DemandUnplaced",
     "DenseOutput",

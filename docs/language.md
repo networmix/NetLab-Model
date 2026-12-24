@@ -1476,16 +1476,14 @@ written weights, `pinned`, `bgp` and `open_r` do not read the volume and need no
 places (`release-1`). `headroom` above 1 needs one forwarding or one mesh to carry all the domain's demand in the question.
 
 **The questions.** Case 0 is the healthy network with the mean demand. Each draw is one more case. A placement
-without `iterations` is refused. `max_scale` searches the mean demand and says so in its answer; with `iterations`
+that selects drawn demand requires `iterations`. `max_scale` searches the mean demand and says so in its answer; with `iterations`
 it is refused. It reads the capacity of the network, so it computes paths for each demand it tries, whatever
 `traffic_matrix` and `headroom` say.
 
-`loss_over_time` draws the demand once per run: the network carries that offer from zero to the horizon, through all
-failures, health reactions and maintenance. Run 0 is the control with the mean demand, and each draw is a run of its
-own, with `Request.run_amounts(study, run)` for its offer. Draw 5 has the same factor as draw 5 of a placement with the
-same seed. A `centralized_te` mesh needs `traffic_matrix: measured`, because its controller lays paths for the traffic it
-reads during the run (`forecast` is refused, `release-1`). A gate question draws its own demand, if it draws any: an
-operator who approves the work does not know the actual traffic of the run.
+With constant `mean` and `sigma`, `loss_over_time` holds each draw's offer through the whole run.
+`Request.run_amounts(study, run)` gives its opening offer. A `centralized_te` mesh needs
+`traffic_matrix: measured` with drawn demand because its controller lays paths for the traffic it reads during the
+run. The control run uses the means.
 
 ```yaml
 # uncertain-demand.yaml
@@ -1527,6 +1525,66 @@ for case in range(3):
 1 [80.97, 40.49]
 2 [76.96, 38.48]
 ```
+
+### Demand profiles
+
+Write a series instead of a numeric `scale`, `mean` or `sigma` to change it with time. Each series has a
+nonempty list of `values` and a positive `every`. Each value holds for one step. With `period`, the series
+repeats and the period must equal the number of values times `every`. Without it, the selected series must
+cover the entire time question's interval or the instant of a static question. `start` defaults to 0
+and can be negative. At time `t` the index is the floor of `(t - start) / every`, taken modulo the
+length for a repeating series. Time fields use the model's time unit. Variables can supply whole series,
+lists of values or individual fields.
+
+```yaml
+# demand-profile.yaml
+units: {time: s}
+vars:
+  half_day_start: 36000
+  office: {values: [1, 2], every: 43200, period: 86400}
+network:
+  nodes: {A: {}, B: {}}
+  links:
+    link: {ends: [A, B], capacity: 100}
+domains:
+  wan: {nodes: '**', forwarding: {routing: shortest_paths}}
+demands:
+  office: {source: A, destination: B, rate: 60, scale: $office}
+questions:
+  morning: {type: placement, demands: office, at: $half_day_start}
+  evening: {type: placement, demands: office, at: 72000}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("demand-profile.yaml")
+for name in ("morning", "evening"):
+    print(name, ask(model, name).case_amounts(0, 0)[0])
+```
+
+```text
+morning 60
+evening 120
+```
+
+Nested scales multiply, so an outer weekly series can reduce both values on weekends. For observed rates,
+use `rate: 1` and write the rates as the series.
+
+A drawn scale can add `redraw: {every: 1800, correlation: 0.9}`. Write both fields. The positive step is
+measured from zero, separately from any series' clock. The correlation is between −1 and 1 inclusive.
+The initial standard normal `z` evolves at each redraw as `ρz + sqrt(1−ρ²)ε`, with independent standard
+normal innovations `ε`. The draw at time `t` multiplies the current mean by `exp(σ(t)z − σ(t)²/2)`.
+Without `redraw`, the initial `z` holds throughout, including when a series changes the current `sigma`.
+The process continues across the period boundary. Put a fixed forecast error and a changing deviation on
+different nested sets to use both. The solver rounds the final offer once before splitting demand.
+
+A static `placement` or `max_scale` that selects a series or a redraw requires `at`. The placement's
+draw at that time matches the same draw of a time question with the same seed. `max_scale` searches using
+the means at that time. A gate question gets its time from the run. With `iterations` it uses its own
+trajectories, and without `iterations` it uses the means. See [the demand timeline](results.md#demand-timelines)
+for simulator and gate reads.
+
 
 ### Keeping traffic off named paths
 

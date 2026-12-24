@@ -253,8 +253,9 @@ def _gate_questions(model: Model, name: str, place: Place) -> tuple[str, ...]:
 def base_conflict(model: Model, row: int) -> tuple[str, Place] | None:
     """Name the written field that would give a question a state or an answer besides its base."""
     table = model.questions
-    if written_field(table, row, "maintenance") is not None:
-        return "maintenance", fact_place(model, table, row, "maintenance")
+    for field in ("maintenance", "at"):
+        if written_field(table, row, field) is not None:
+            return field, fact_place(model, table, row, field)
     for field, label in (("forwarding", "forwarding.from"), ("scale", "scale from another question")):
         if question_reference(table, row, field) is not None:
             return label, reference_place(table, row, field, fact_place(model, table, row, field))

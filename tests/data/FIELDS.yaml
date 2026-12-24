@@ -88,13 +88,45 @@ types:
       distribution: {con: Scalar, type: enum, allowed: [exponential, constant, lognormal, weibull], default: exponential}
       sigma: {use: PositiveTime, absent: required only for lognormal}
       shape: {use: PositiveTime, absent: required only for weibull}
+  ScaleSeries:
+    con: Record
+    override: whole
+    fields:
+      values: {con: Seq, order: kept, required: true, item: {use: Timer}}
+      every: {use: PositiveTime, required: true}
+      period: {use: PositiveTime}
+      start: {use: Number}
+  SigmaSeries:
+    use: ScaleSeries
+    fields:
+      values: {con: Seq, order: kept, required: true, item: {use: PositiveTime}}
+      every: {use: PositiveTime, required: true}
+      period: {use: PositiveTime}
+      start: {use: Number}
   DrawnScale:
     con: Record
     override: whole
     fields:
-      mean: {use: Number, range: {min: 0}, required: true, unwritten: refused}
+      mean:
+        con: OneOf
+        alternatives:
+        - {shape: number, type: {use: Timer}}
+        - {shape: map, type: {use: ScaleSeries}}
+        required: true
+        unwritten: refused
       distribution: {con: Scalar, type: enum, allowed: [lognormal], required: true, unwritten: refused}
-      sigma: {use: PositiveTime, required: true, unwritten: refused}
+      sigma:
+        con: OneOf
+        alternatives:
+        - {shape: number, type: {use: PositiveTime}}
+        - {shape: map, type: {use: SigmaSeries}}
+        required: true
+        unwritten: refused
+      redraw:
+        con: Record
+        fields:
+          every: {use: PositiveTime, required: true}
+          correlation: {use: Number, range: {min: -1, max: 1}, required: true}
   TimeToRepair:
     use: TimeToFailure
     fields:
@@ -863,6 +895,7 @@ kinds:
         column: {form: effective, name: scale}
         alternatives:
         - {shape: number, type: {use: Number, range: {min: 0}}}
+        - {shape: map_values, type: {use: ScaleSeries}}
         - {shape: map, type: {use: DrawnScale}}
       exclude: {use: Exclusion, absent: nothing excluded, column: {form: column, name: exclude}}
       destination:
@@ -1105,6 +1138,7 @@ kinds:
       fields_by_type:
         placement:
         - demands
+        - at
         - failures
         - iterations
         - seed
@@ -1141,6 +1175,7 @@ kinds:
         - random_failures
         max_scale:
         - demands
+        - at
         - failures
         - iterations
         - seed
@@ -1148,6 +1183,7 @@ kinds:
         - resolution
         - up_to
     fields:
+      at: {use: Timer, absent: required if selected demand changes with time}
       exclude: {use: Exclusion, absent: nothing excluded, column: {form: column, name: exclude}}
       type:
         con: Scalar

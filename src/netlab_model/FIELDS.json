@@ -2059,15 +2059,35 @@
       },
       "override": "whole"
     },
+    "ScaleSeries": {
+      "con": "Record",
+      "override": "whole",
+      "fields": {
+        "values": {"con": "Seq", "order": "kept", "required": true, "item": {"use": "Timer"}},
+        "every": {"use": "PositiveTime", "required": true},
+        "period": {"use": "PositiveTime"},
+        "start": {"use": "Number"}
+      }
+    },
+    "SigmaSeries": {
+      "use": "ScaleSeries",
+      "fields": {
+        "values": {"con": "Seq", "order": "kept", "required": true, "item": {"use": "PositiveTime"}},
+        "every": {"use": "PositiveTime", "required": true},
+        "period": {"use": "PositiveTime"},
+        "start": {"use": "Number"}
+      }
+    },
     "DrawnScale": {
       "con": "Record",
       "override": "whole",
       "fields": {
         "mean": {
-          "use": "Number",
-          "range": {
-            "min": 0
-          },
+          "con": "OneOf",
+          "alternatives": [
+            {"shape": "number", "type": {"use": "Timer"}},
+            {"shape": "map", "type": {"use": "ScaleSeries"}}
+          ],
           "required": true,
           "unwritten": "refused"
         },
@@ -2081,9 +2101,20 @@
           "unwritten": "refused"
         },
         "sigma": {
-          "use": "PositiveTime",
+          "con": "OneOf",
+          "alternatives": [
+            {"shape": "number", "type": {"use": "PositiveTime"}},
+            {"shape": "map", "type": {"use": "SigmaSeries"}}
+          ],
           "required": true,
           "unwritten": "refused"
+        },
+        "redraw": {
+          "con": "Record",
+          "fields": {
+            "every": {"use": "PositiveTime", "required": true},
+            "correlation": {"use": "Number", "range": {"min": -1, "max": 1}, "required": true}
+          }
         }
       }
     },
@@ -3788,6 +3819,12 @@
               }
             },
             {
+              "shape": "map_values",
+              "type": {
+                "use": "ScaleSeries"
+              }
+            },
+            {
               "shape": "map",
               "type": {
                 "use": "DrawnScale"
@@ -4148,6 +4185,7 @@
           "fields_by_type": {
             "placement": [
               "demands",
+              "at",
               "failures",
               "iterations",
               "seed",
@@ -4174,6 +4212,7 @@
             ],
             "max_scale": [
               "demands",
+              "at",
               "failures",
               "iterations",
               "seed",
@@ -4198,6 +4237,7 @@
         }
       ],
       "fields": {
+        "at": {"use": "Timer", "absent": "required if selected demand changes with time"},
         "exclude": {
           "use": "Exclusion",
           "absent": "nothing excluded",

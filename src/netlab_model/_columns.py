@@ -874,13 +874,14 @@ def pooled_places(bundles: Sequence[tuple[int, ...]], codes: Ints, *, compact: b
 
 
 def mean_scale(written: NumericColumn | ValueColumn) -> NumericColumn:
-    """Read each written scale as a number: a drawn scale gives its mean."""
+    """Read the constant part of each scale. A mean series is multiplied when time is known."""
     if isinstance(written, NumericColumn):
         return written
     values: list[Number] = []
     for row, state in enumerate(written.state):
         value = written.value_at(row) if state == State.STATED else 1
-        values.append(cast(Number, value["mean"] if isinstance(value, Mapping) else value))
+        mean = value.get("mean", 1) if isinstance(value, Mapping) else value
+        values.append(1 if isinstance(mean, Mapping) else cast(Number, mean))
     return replace(numbers(values, written.place), state=written.state)
 
 

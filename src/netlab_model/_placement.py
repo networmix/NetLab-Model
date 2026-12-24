@@ -12,7 +12,7 @@ from fractions import Fraction
 from functools import cache, cached_property
 from heapq import heapify, heappop, heappush
 from itertools import chain, product
-from math import prod
+from math import isfinite, prod
 from types import MappingProxyType
 from typing import Generic, Literal, Self, SupportsIndex, TypeVar, cast, overload
 
@@ -51,11 +51,13 @@ from ._consequences import HEALTHY, CaseRows, Cases, Consequences, Picked, certa
 from ._controller import TunnelController, tunnel_controller
 from ._delay_bounds import DelayRefusal, DelayWithin, DemandBound, delay_counts, late_share
 from ._demand_draws import (
+    DemandScales,
     DrawnScale,
     check_drawn_forwarding,
+    demand_scales,
     draw_factors,
-    drawn_scales,
 )
+from ._demand_timeline import Clock, DemandTimeline, demand_clocks, next_demand_change
 from ._flow_ends import read_flow_ends
 from ._forwarding import ForwardingModel, RoutingDomain, capacity_forwarding, check_support_weights
 from ._forwarding_walk import (
@@ -305,6 +307,8 @@ class RequestDemands:
     drawn_range: tuple[tuple[Exact, Exact], ...] = ()
     """The smallest and largest factor of each demand over every case of the question."""
 
+    profiles: DemandScales | None = None
+
 
 @dataclass(frozen=True, slots=True)
 class RequestStudy:
@@ -380,6 +384,8 @@ class Request:
     scale_up_to: Exact | None = None
     bgp: BgpPlan | None = None
     controller: TunnelController | None = None
+    at: Exact | None = None
+    before: bool = False
 
     @cached_property
     def demand_trees(self) -> tuple[DemandTree, ...]:
@@ -428,17 +434,72 @@ class Request:
 
     def case_amounts(self, study_index: int, case_index: int) -> tuple[Exact, ...]:
         """The exact offer of each demand in one case, before exclusions and rounding."""
-        if self.time is not None and self.demands.drawn_scales:
-            raise ValueError("A time question draws its demand once per run. Read run_amounts")
+        if self.time is not None and (self.demands.drawn_scales or self.demands.profiles):
+            raise ValueError("A time question offers demand by run. Read run_amounts")
         return self._amounts(study_index, case_index)
 
     def run_amounts(self, study_index: int, run_index: int) -> tuple[Exact, ...]:
-        """The exact offer of each demand throughout one of the study's `time_runs`, before rounding."""
+        """The exact opening offer of each demand, before rounding."""
+        self._demand_run(study_index, run_index)
+        if self.demands.profiles is not None:
+            return self.demand_timeline(study_index, run_index).amounts(0)
+        return self._amounts(study_index, run_index)
+
+    def _demand_run(self, study_index: int, run_index: int) -> TimedRun:
         if self.time is None:
             raise ValueError("Only a time question has runs. Read case_amounts")
-        if not 0 <= run_index < len(self.studies[study_index].time_runs):
+        if not 0 <= study_index < len(self.studies):
+            raise ValueError("Choose a study from the request")
+        runs = self.studies[study_index].time_runs
+        if not 0 <= run_index < len(runs):
             raise ValueError("Choose a run of the study")
-        return self._amounts(study_index, run_index)
+        return runs[run_index]
+
+    def demand_timeline(self, study_index: int, run_index: int, *, mean: bool = False) -> DemandTimeline:
+        """Open an independent reader of this run's offers or their means."""
+        run = self._demand_run(study_index, run_index)
+        assert self.time is not None
+        profiles = self.demands.profiles
+        if profiles is None:
+            return DemandTimeline(
+                self.model,
+                self.time.horizon,
+                (lambda: self._mean_amounts()) if mean else (lambda: self._amounts(study_index, run_index)),
+                DemandScales(),
+                None,
+            )
+        sample = None
+        if not mean and run.seed is not None and run.occurrence is not None:
+            sample = run.seed, run.occurrence
+        return DemandTimeline(self.model, self.time.horizon, self._mean_amounts, profiles, sample)
+
+    @cached_property
+    def _gate_clocks(self) -> dict[str, tuple[Clock, ...]]:
+        if self.time is None:
+            return {}
+        clocks: dict[str, tuple[Clock, ...]] = {}
+        questions = self.model.questions
+        names = dict.fromkeys(name for plan in self.time.maintenance for name in plan.gate)
+        for name in names:
+            row = _question_row(self.model, name)
+            selected = questions.relation("demands").targets_at(row)
+            profiles = demand_scales(self.model.demands, selected)
+            mean = written_field(questions, row, "iterations") is None
+            clocks[name] = tuple(demand_clocks(profiles, mean=mean))
+        return clocks
+
+    def next_gate_change(self, questions: Iterable[str], after: Number) -> Exact | None:
+        """Read the next mean or independent draw boundary of the named gate questions."""
+        if self.time is None:
+            raise ValueError("Only a time question has gate boundaries")
+        instant, horizon = model_number(after), model_number(self.time.horizon)
+        if instant >= horizon:
+            return None
+        clocks = dict.fromkeys(clock for name in questions for clock in self._gate_clocks[name])
+        return next_demand_change(clocks, instant, horizon)
+
+    def _mean_amounts(self) -> tuple[Exact, ...]:
+        return tuple(demand_amount(self, i) for i in range(len(self.demands.rows)))
 
     def _amounts(self, study_index: int, index: int) -> tuple[Exact, ...]:
         factors = self.studies[study_index].demand_factors
@@ -446,13 +507,15 @@ class Request:
         return tuple(demand_amount(self, i, chosen) for i in range(len(self.demands.rows)))
 
     def offer_range(self) -> tuple[tuple[Exact, Exact], ...]:
-        """The smallest and largest offer of each demand over every case or run of the question.
+        """The smallest and largest offer of each demand over all cases, or at the opening of all runs.
 
         `for_case` keeps this range, so a solver that chooses its quantum from it measures one case in the
         same units as the whole question.
         """
         ranges = self.demands.drawn_range
-        amounts = [demand_amount(self, i) for i in range(len(self.demands.rows))]
+        amounts = self._mean_amounts()
+        if self.time is not None and (profiles := self.demands.profiles) is not None:
+            amounts = profiles.with_means(amounts, profiles.mean_factors(0))
         if not ranges:
             return tuple((amount, amount) for amount in amounts)
         return tuple(
@@ -491,6 +554,8 @@ class Request:
             self.model == other.model
             and self.question == other.question
             and self.scale == other.scale
+            and self.at == other.at
+            and self.before == other.before
             and snapshots(self.replays) == snapshots(other.replays)
             and installed_table(self.forwarding) == installed_table(other.forwarding)
             and base(self) == base(other)
@@ -1439,7 +1504,7 @@ def _demands(model: Model, rows: _Units) -> tuple[RequestDemands, bool]:
     source_labels, target_labels = model._demand_labels  # pyright: ignore[reportPrivateUsage]
     absent = Absent()
     ungrouped = (None,) * len(rows)
-    drawn, drawn_by = drawn_scales(table, rows)
+    scales = demand_scales(table, rows)
     demands = RequestDemands(
         rows,
         table.relation("source").take(rows),
@@ -1455,8 +1520,9 @@ def _demands(model: Model, rows: _Units) -> tuple[RequestDemands, bool]:
         (_NO_EXCLUSION,) * len(rows),
         tuple(source_labels.get(int(row)) for row in rows) if source_labels else ungrouped,
         tuple(target_labels.get(int(row)) for row in rows) if target_labels else ungrouped,
-        drawn,
-        drawn_by,
+        scales.drawn,
+        scales.drawn_by,
+        profiles=scales if scales.temporal else None,
     )
     exclusion = cast(ValueColumn, table.column("exclude"))
     if (exclusion.state[owners] == State.STATED).any():
@@ -1804,10 +1870,13 @@ def ask(
     answers: Mapping[str, Answer[Study | TimeStudy]] | None = None,
     results: Results | Sequence[Results] | None = None,
     base: EffectiveTimeCase | None = None,
+    at: Number | None = None,
+    before: bool = False,
 ) -> Request:
     """Build an engine-independent request for a question.
 
     `base` asks a static question on a time run's state.
+    `at` is the run's time there. `before` reads its left limit at a closing boundary.
     """
     asked = name
     try:
@@ -1818,7 +1887,7 @@ def ask(
         row = _question_row(model, name)
         asked = model.questions.addresses[row]
         _check_base(model, row, base)
-        return _question_request(model, row, answers, offered, base=base)
+        return _question_request(model, row, answers, offered, base=base, runtime_at=at, before=before)
     except Refused as error:
         reported = model._report_named_refusals(error)  # pyright: ignore[reportPrivateUsage]
         # Gate evidence reads which question was asked, and whether on a base, from the refusal.
@@ -1972,6 +2041,8 @@ def _question_request(
     results: Sequence[Results],
     *,
     base: EffectiveTimeCase | None = None,
+    runtime_at: Number | None = None,
+    before: bool = False,
 ) -> Request:
     table = model.questions
     question = table.addresses[row]
@@ -1993,13 +2064,40 @@ def _question_request(
             )
         if (conflict := base_conflict(model, row)) is not None:
             field, at = conflict
-            raise refuse(
-                "invalid-question",
-                f"Question {question!r} writes {field}; a question asked on a base writes no maintenance, "
-                "forwarding.from or scale from another question",
-                at,
-                elements=(question,),
+            message = (
+                f"Question {question!r} gets its time from the run. Remove at"
+                if field == "at"
+                else f"Question {question!r} writes {field}; a question asked on a base writes no "
+                "maintenance, forwarding.from or scale from another question"
             )
+            raise refuse("invalid-question", message, at, elements=(question,))
+
+    authored_at = written("at")
+    if runtime_at is not None and (
+        base is None
+        or type(runtime_at) not in (int, float, Fraction)
+        or isinstance(runtime_at, float)
+        and not isfinite(runtime_at)
+        or runtime_at < 0
+    ):
+        raise refuse(
+            "invalid-question",
+            f"Question {question!r} needs a nonnegative time on a base",
+            question_place,
+            elements=(question,),
+        )
+    if before and (runtime_at is None or runtime_at <= 0):
+        raise refuse(
+            "invalid-question",
+            f"Question {question!r} needs a positive time for a left limit",
+            question_place,
+            elements=(question,),
+        )
+    instant = (
+        None
+        if runtime_at is None and authored_at is None
+        else model_number(cast(Number, authored_at) if runtime_at is None else runtime_at)
+    )
 
     demand_relation = table.relation("demands")
     if question_type != "max_flow" and demand_relation.state[row] == State.ABSENT:
@@ -2054,6 +2152,40 @@ def _question_request(
         network.require_delay()
     flow = _flow_request(model, row) if question_type == "max_flow" else None
     demands, has_exclusions = _demands(model, demand_rows)
+    profiles = demands.profiles
+    if profiles is not None and question_type != "loss_over_time":
+        if instant is None:
+            raise refuse(
+                "presence",
+                f"Question {question!r} selects demand that changes with time. Supply at",
+                question_place,
+                elements=(question,),
+            )
+        profiles.check_coverage(model, instant, before=before)
+        if profiles.means:
+            means = profiles.mean_factors(instant, before=before)
+            demands = replace(demands, scale=profiles.with_means(demands.scale, means))
+        if question_type == "max_scale" and iterations is not None:
+            raise refuse(
+                "release-1",
+                f"Question {question!r} searches mean demand at {instant}. Remove iterations and seed",
+                question_place,
+                elements=(question,),
+            )
+    if demands.drawn_scales:
+        if base is not None and iterations is None and question_type == "placement":
+            demands = replace(demands, drawn_scales=(), drawn_by=())
+        elif instant is not None or base is not None:
+            demands = replace(
+                demands,
+                drawn_scales=tuple(
+                    replace(
+                        scale, at=instant or 0, gate=question if base is not None else None, before=before
+                    )
+                    for scale in demands.drawn_scales
+                ),
+            )
+
     max_loss, max_loss_ratio, max_excused, delay_bounds = (
         _demand_bounds(model, row, demands.rows, field) for field in DEMAND_BOUNDS
     )
@@ -2113,6 +2245,8 @@ def _question_request(
         for policy in policies:
             check_time_routing(model, policy)
     timing = time_request(model, row, planned) if question_type == "loss_over_time" else None
+    if timing is not None and profiles is not None:
+        profiles.check_coverage(model, 0, model_number(timing.horizon))
     controller = None if timing is None else tunnel_controller(model, row, timing, policies)
     # Tunnels of a time question run over the domain's own routing, even if no demand uses it directly.
     routed = policies if controller is None else (*policies, controller.forwarding)
@@ -2250,6 +2384,8 @@ def _question_request(
         scale_up_to=scale_up_to,
         bgp=bgp,
         controller=controller,
+        at=instant,
+        before=before,
     )
     if any(policy.routing == "pinned" and "edge_weights" in policy.options for policy in policies):
         for leaf in demand_leaves(request.demand_trees):
@@ -2492,8 +2628,10 @@ def gate_coordinates(model: Model, question: str) -> GateCoordinates:
     planned = plans(model.failures, records, "questions", row)
     iterations = cast(int | None, written_field(table, row, "iterations"))
     selected = table.relation("demands").targets_at(row)
-    drawn = table.column("type").value_at(row) == "placement" and bool(
-        drawn_scales(model.demands, selected)[0]
+    drawn = (
+        iterations is not None
+        and table.column("type").value_at(row) == "placement"
+        and bool(demand_scales(model.demands, selected).drawn)
     )
     cases: Mapping[str | None, int] = (
         # Each draw is a case of its own after the healthy one.
@@ -3155,7 +3293,7 @@ def _drawn_range(
 def _check_drawn_offers(request: Request, index: int, study: ResultStudy, q: Fraction) -> None:
     """Refuse a result that did not offer the demand of each draw. Only a completed case has amounts."""
     planned = request.studies[index]
-    if not planned.demand_factors:
+    if not planned.demand_factors and (request.demands.profiles is None or request.type != "placement"):
         return
     label = f"result study {index} ({planned.name!r}, state {planned.state})"
     for case, status in enumerate(study.status):
@@ -3381,11 +3519,73 @@ def check_time_input(
         for run, supplied in zip(checked.time_runs, study.runs, strict=True)
     )
     runs = bind_time_runs(request, planned, runs, here, view, document)
-    if planned.demand_factors:
+    if request.demands.profiles is not None:
+        study_index = next(i for i, study in enumerate(request.studies) if study is planned)
+        for i, run in enumerate(runs):
+            with answer_field((*here, "runs", i, "delivery")):
+                timeline = request.demand_timeline(study_index, i)
+                _check_profile_offers(request, timeline, run, q)
+            with answer_field((*here, "runs", i, "events")):
+                _check_demand_events(timeline, run)
+    elif planned.demand_factors:
         for i, run in enumerate(runs):
             with answer_field((*here, "runs", i, "delivery")):
                 _check_run_offers(request, planned.demand_factors[i], run, q)
     return checked, runs
+
+
+def _check_demand_events(timeline: DemandTimeline, run: TimeRunResult) -> None:
+    """Bind the demand records to the run's scheduled boundaries."""
+    events: dict[Exact, set[str]] = {}
+    for event in run.events:
+        if event["kind"] == "demand_change":
+            at = cast(Exact, event["instant"])
+            element = cast(Mapping[str, str], event["element"])
+            address = element["demand"].removeprefix("/")
+            addresses = events.setdefault(at, set())
+            if address in addresses:
+                raise ValueError(f"duplicate demand_change for {address!r} at {at}")
+            addresses.add(address)
+    if run.covered[1] > 0:
+        at = timeline.next_change(0)
+        while at is not None and at < run.covered[1]:
+            expected = set(timeline.changed_at(at))
+            if events.pop(at, set()) != expected:
+                raise ValueError(f"demand_change at {at} must name {', '.join(sorted(expected))}")
+            at = timeline.next_change(at)
+    if events:
+        raise ValueError(f"unexpected demand_change at {min(events)}")
+
+
+def _check_profile_offers(
+    request: Request, timeline: DemandTimeline, run: TimeRunResult, q: Fraction
+) -> None:
+    """Check constant delivery rates against every offer within their recorded interval."""
+    positions = {address: i for i, address in enumerate(request.model.demands.address(request.demands.rows))}
+    by_interval: dict[tuple[Exact, Exact], dict[str, Exact]] = {}
+    for row in run.delivery or ():
+        name = leaf_key(row)[0]
+        interval = cast(tuple[Exact, Exact], row["interval"])
+        offered = cast(Exact, row["offered"]) + cast(Exact, row["excused"])
+        totals = by_interval.setdefault(interval, {})
+        totals[name] = totals.get(name, 0) + offered
+    for (start, end), given in sorted(by_interval.items()):
+        at = start
+        while at < end:
+            amounts = timeline.amounts(at)
+            for name, offered in given.items():
+                i = positions[name]
+                expected = (
+                    0
+                    if isinstance(request.demand_trees[i], DemandUnplaced)
+                    else q * offer_units(amounts[i], q)
+                )
+                if offered != expected:
+                    raise ValueError(
+                        f"the run offers and excuses {offered} of demand {name!r} at {at}; "
+                        f"its trajectory has {expected}"
+                    )
+            at = timeline.next_change(at) or end
 
 
 def _check_run_offers(request: Request, factors: tuple[Exact, ...], run: TimeRunResult, q: Fraction) -> None:

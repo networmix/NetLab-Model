@@ -65,6 +65,7 @@ available until its row says so.
 | M-25 | Draw failures by rate per length and by the share of time in repair. Say in health policies what must be up and which drains follow when it is not, bound unavailable elements on a domain, and give plans phases, periodic windows, a gate per policy and a deadline. Draw demand once per run and bound the traffic excused by ends that are down. | M-10, M-24 | ready ([health policies](language.md#health-policies), [limits](language.md#limits-on-unavailable-elements), [failure rates](language.md#failure-rates-and-availability)) | implemented | [Policies and limits](../tests/test_health.py), [plans](../tests/test_plan_records.py), [static states](../tests/test_static_phases.py), [demand by run](../tests/test_drawn_runs.py), [deadline](../tests/test_finish_by.py) |
 | M-26 | Let an audit see announced outages and the returns they bring, drain ahead of them, and give up a start that waited too long. Ask a static question after automation has reacted, and on the states a time run visited. | M-25 | pending | planned | – |
 | M-27 | Widen the waves of a plan by share, and let finished work change an attribute of its element, such as the software version, so that a study can count the versions in the network at once. | M-25 | pending | planned | – |
+| M-29 | Read piecewise-constant and correlated demand in time, with static slices and lazy clocks for simulation and gate forecasts. | M-25 | ready ([demand profiles](language.md#demand-profiles)) | implemented | [Timeline tests](../tests/test_demand_timeline.py) |
 
 ## Deferred
 
@@ -189,14 +190,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   Add an initial plan-state form when the planner needs to apply every failure case to the already drained network.
 - **Mixed repair times and random drops.** Repair may have distinct automatic and manual populations. Model a
   mixture when measurements distinguish them. Renewal faults currently take their element down, not drop traffic.
-- **Demand that changes during a time run.** A demand's `rate` is one number, held from zero to the horizon, so
-  `loss_over_time` cannot say what a failure costs at the daily peak or how often a surge meets a repair. State the
-  rate as a process around its mean: a profile over the day, or random changes with a distribution and a correlation
-  time, since a distribution alone does not say how fast the rate moves. Say also which demands move together.
-  Independent changes average out on a shared link, and a common factor does not. NetLab-Sim then needs events that
-  change a rate. Its traffic is a flow without queues, so bursts shorter than the reaction of the network stay outside.
-  A placement already draws a `scale` once per draw ([uncertain demand](language.md#uncertain-demand)). The process
-  should share its words for distributions and its way of moving demands together.
 - **More kinds of uncertain demand.** A drawn `scale` multiplies one demand or one set. Whole matrices of past
   forecast errors would also keep how traffic shifts between pairs. `distributed_te`, computed `wcmp_controller`,
   optimized weights and paths by free capacity need a rule for the demand they were computed for, and several meshes

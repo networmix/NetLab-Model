@@ -608,11 +608,11 @@ def test_a_gate_can_judge_drawn_demand_by_class() -> None:
     model, time = gated({**gate, "iterations": 3, "seed": 1}, drawn)
     request = n.ask(model, "operating/g", base=n.TimeCaseResolver(model).resolve(()))
     assert request.studies[0].cases.occurrences == (0, 1, 1, 1)
-    offered = [(10,), (10,), (10,), (9,)]  # 9.99, 9.58 and 8.51 rounded up.
-    answer = n.attach(model, request, snapshot(request, offered, [(10,), (10,), (10,), (5,)], None))
+    offered = [(10,), (7,), (14,), (11,)]  # Gate stream: 6.16, 13.83 and 10.21 rounded up.
+    answer = n.attach(model, request, snapshot(request, offered, [(10,), (7,), (14,), (5,)], None))
     check = n.gate_violations(answer)
     assert [(v["case"], v["bound"], v.get("key"), v["value"]) for v in check["violations"]] == [
-        (3, "max_loss_ratio", 0, "4/9")
+        (3, "max_loss_ratio", 0, "6/11")
     ]
     check["at"] = 0
     assert n.gate_reason((check,))["kind"] == "gate"
