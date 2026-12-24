@@ -369,6 +369,9 @@ pairs each task under way with the position of its phase, `drains` each drained 
 | `unmet(task, active, tasks, replacing=)` | the `Breach` records of the plan's own `require` if the task started now. `min_up` leaves out the faults in `replacing`, those of a value that waiting work replaces |
 
 A task or a drained group takes all that would be down if its element were, whatever the phase.
+`TimedFault.known_from` is the instant from which the runner may use the fault's `start` and `end` in a forecast. `None`
+means that it was not announced: its end is unknown until it comes. An `end` at the horizon promises no repair.
+
 Each `TimedTask` and `TimedFault` the module produces carries in `model` the identity of the model it came from,
 the digest that model equality uses. `resolve` refuses, with a `ValueError` naming its position, a task, active
 fault or group from another model or made by hand, before it reads any row; `ask` refuses such a base at
@@ -991,7 +994,27 @@ A physical transition records its `change` or names the position of that change 
 `batch`. The record with the change can appear before or after a reference to it. Only terminal reports
 (`task_never_started`, `task_still_running` or `stop`) may appear at the covered interval's end. In every run with a
 baseline a task that is under way there needs its `task_still_running`, also when the run stopped early.
-Use `outage_start` and `outage_end` for an outage. Write a task element as `{task: [upgrade, nodes, B]}`
+Use `outage_start` and `outage_end` for an outage. If the outage is
+[announced](language.md#announced-outages), record one `outage_notice` at `known_from` for each of its causes, before the
+`outage_start` of the same instant:
+
+```json
+{
+  "instant": 2,
+  "position": 0,
+  "kind": "outage_notice",
+  "element": {"link": "y"},
+  "cause": {"failure": "cut", "effect": "down", "element": {"link": "y"}},
+  "start": 5,
+  "end": 9
+}
+```
+
+Leave out `end` if the repair is at the horizon or later. A notice changes nothing in the network, so it has no `change`
+and does not interrupt the quiet time. `attach` compares the notices with the question's outages up to the end of coverage.
+An outage that starts at the horizon or later has none.
+
+Write a task element as `{task: [upgrade, nodes, B]}`
 and a health group as `{group: [plane, domains, planes/one]}`, with the plan or policy as the `cause`:
 
 | Event | When | Fields |
@@ -1344,7 +1367,7 @@ The version names the newest kind of reading in the document. The first row that
 
 | `schema` | The document has |
 | --- | --- |
-| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, `traffic_matrix` in a scale search, `health`, `tasks` or `campaigns` of a time run, a state that names the effect of a task, or work on a physical element |
+| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, `traffic_matrix` in a scale search, `health`, `tasks`, `campaigns` or an `outage_notice` of a time run, a state that names the effect of a task, or work on a physical element |
 | `netlab-answers/6` | a static case with `cause_weights` or `selected_loads` |
 | `netlab-answers/5` | a time run with `run.controller` |
 | `netlab-answers/4` | a load series with recorded `loss`, an empty array included |

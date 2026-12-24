@@ -411,6 +411,7 @@ forwarding link, of a demand and of a `max_flow` question are leaves; naming a h
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
 | `location` | address of a physical place | none: stands in no place | **held**: a held node stands where its holder does unless it states a finer place inside it (part 6) |
+| `requires` | `{min_up: [{physical: ..., limit: n}]}` | stays up whatever fails elsewhere | how many physical elements, such as power feeds, must be up for the node to be up ([part 6](#what-a-node-requires)) |
 | `hardware` | `{component: C, count: n, default_optic: O}` | none | on a leaf only; the node's platform and the optic its links' ends take where a link names none (part 13) |
 | `local_repair` | flag | refused where an answer depends on it | before recomputation, the router drops a member that leaves over a failed link of its own from its group, and splits traffic over the remaining members. The group holds ECMP or WCMP next hops, or the LSPs of a tunnel head |
 | `asn` | whole number from 1 to 4294967295 | refused where the node routes by `bgp` | the node's AS number (part 8) |
@@ -742,7 +743,8 @@ refused (`rule-refused`).
 
 **Shared fate.** A thing fails with what holds it. A carrier fails with a place at either end or with any of its
 segments. A carrier that holds carriers fails when they all fail. A link fails with its carrier, and a failure
-domain fails its members (part 8).
+domain fails its members (part 8). A node also fails when too few of the elements it
+[requires](#what-a-node-requires) are up.
 
 Two sites joined by two fibre paths, one of them holding two rails. Link `main` runs over one rail; link `spare` runs
 in three circuits, two over the other rail and one over the second path:
@@ -799,6 +801,81 @@ for case, circuits in enumerate(cases.circuits):
 
 Cutting `path-a` takes both rails: `main` is
 down, and `spare` keeps one circuit of three, 25. Case 0 is the healthy network; part 10 says how cases are made.
+
+### What a node requires
+
+A `location` is one place, and the node fails with it. A router with two power feeds stays up while either works. Write
+what it needs in `requires`: each item of `min_up` selects physical elements, and at least `limit` of them must be up.
+Otherwise the node is down, with all it holds and all its links.
+
+`limit` is a whole number or a share, which rounds up: 2 of three feeds, or `60%`, which is also 2. All items must
+hold. Addresses are read from the root of `physical`, unlike a bound of a [health policy](#health-policies), which
+selects inside its group. An empty selection, or a limit above its size, is refused.
+
+The feeds are checked after every physical consequence, so a feed that fails with its room counts. Only `down` counts: a
+`drop` failure takes no power. The node takes no feed with it.
+
+Router `x` needs one feed of two. Feed A fails on [1, 6) and an electrician works on feed B on [4, 8):
+
+```yaml
+# power.yaml
+units: {time: s, rate: Gb/s, resolution: 1}
+vars: {feeds: 1}
+physical: {A: {}, B: {}}
+network:
+  nodes:
+    a: {}
+    x: {requires: {min_up: [{physical: [A, B], limit: $feeds}]}}
+    b: {}
+  links:
+    ax: {ends: [a, x], capacity: 20}
+    xb: {ends: [x, b], capacity: 20}
+rules:
+  - {nodes: '**', set: {detection_time: 0, fib_update_time: 0}}
+domains: {net: {nodes: '**', spf_delay: 0, forwarding: {routing: shortest_paths, admission: none}}}
+health:
+  router: {nodes: x, require: {min_up: 100%}}
+  faults: {nodes: x, require: {min_up: 100%}, counts: [failures]}
+failures:
+  feed-a: {physical: A}
+maintenance:
+  feed-b: {select: {physical: B}, duration: 4, phases: [{effect: down}], windows: [{start: 4, end: 8}]}
+demands:
+  d: {source: a, destination: b, rate: 4, scale: {values: [2, 3], every: 5, period: 10}}
+questions:
+  q: {type: loss_over_time, demands: d, horizon: 10, maintenance: [feed-b],
+      outages: [{failures: feed-a, start: 1, end: 6}]}
+```
+
+```python
+from netlab_model import TimeCaseResolver, ask, read_model
+
+model = read_model("power.yaml")
+time = ask(model, "q").time
+assert time is not None
+resolver = TimeCaseResolver(model)
+work = (time.maintenance[0].tasks[0], 0)
+for start, failures, tasks in ((1, time.outages, ()), (4, time.outages, (work,)), (6, (), (work,))):
+    state = resolver.resolve(failures, tasks=tasks).failures
+    broken = [
+        group.identity[0] for group, bounds in zip(time.groups, resolver.broken(failures, tasks)) if bounds
+    ]
+    print(start, model.nodes.address(state.nodes), model.links.address(state.links), broken)
+```
+
+```text
+1 [] [] []
+4 ['x'] ['ax', 'xb'] ['router']
+6 [] [] []
+```
+
+`x` is down on [4, 6), when both feeds are out, and the repair of A brings it back. The demand is 8 until 5 and 12 after,
+so 8 + 12 = 20 Gb are lost. A policy or a limit first keeps the causes its `counts` names and then counts the feeds:
+`faults` sees the failure of A alone, and for it the router is healthy.
+
+Work on several feeds acts together: while both are drained, so is the node. A failure does not widen a drain. If A has
+failed, a phase `drain: soft` on B moves no traffic off `x`, and `x` goes down when B does. A [gate](#maintenance-in-time)
+that names a health policy of `x` holds the work on B back.
 
 ### Propagation delay
 
@@ -2498,7 +2575,7 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
 | `finish_by` | finite time above 0, up to `horizon` | no deadline | `loss_over_time` with `maintenance` | when every task must be over: the answer gives the share of runs that met it ([maintenance in time](#maintenance-in-time)) |
 | `controller_phase` | `worst`, `mean`, or a finite positive time of at most the controller's period | `worst` | `loss_over_time` | from time zero to the controller's first read: a whole period, half a period or the time written ([tunnels in time](#tunnels-in-time)) |
-| `outages` | list of `{failures, start, end}`; for [failures by value](#failures-that-follow-a-value) also `while`, `after` and `time_to_repair` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19), except by value |
+| `outages` | list of `{failures, start, end, notice}`, where `notice` is [how long ahead the outage is announced](#announced-outages); for [failures by value](#failures-that-follow-a-value) also `while`, `after` and `time_to_repair` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19), except by value |
 | `random_failures` | element selection | no failure processes | `loss_over_time` | requires `iterations` and `seed` |
 | `campaigns` | a list of names of campaigns | none | `loss_over_time` | which [campaigns](#campaigns) run |
 | `maintenance` | a list of maintenance names, or a map from a name to `{any: 1}` | none | all | plan states for a static question, timed tasks for a time question (part 19) |
@@ -3490,6 +3567,8 @@ separate study. An `outages` row names one failure set under `failures`, with `s
 qualify on a pool of two elements. The outage has the set's effect and requires `0 <= start < end`.
 To drop elements in a time question, name the concrete nodes, links or physical records instead of a failure domain.
 
+`notice` says that people [know of the outage beforehand](#announced-outages).
+
 `random_failures` selects whole elements by kind, for example `{links: '**', match: {attrs.kind: long}}`. Each
 selected element runs its own process. It starts healthy, alternates time to failure and repair, and fails
 `down`. Other active causes do not move its clock. A physical fault removes only circuits that use the
@@ -3658,6 +3737,73 @@ what share of runs every task was over by then, and in how many a task was not o
 Use `maintenance: {upgrade: {any: 1}}` to ask about each task alone. It starts at zero and stops at its duration,
 without reading its record's order, windows or gate, and without limits. Other values of `any` are refused.
 
+### Announced outages
+
+A provider writes that it will cut a link from 5 to 9. `notice: 3` on the outage says that its start and its end are known
+3 before the start, here from 2 on, or from 0 if the start is nearer than that. A gate then sees the outage coming:
+
+| Written | What a gate knows |
+| --- | --- |
+| no `notice` | the outage once it has started, as any failure, and never when it ends |
+| `notice: 0` | both times, from the start of the outage |
+| `notice: 3` | both times, from 3 before the start |
+| `notice` without `end`, or with an `end` at the horizon or later | the start as above, and no repair within the run |
+
+Before a task takes anything down, the gate is asked about every state from now until the work and what follows from it are
+over, with the announced starts and ends in their places. It is asked only about states that the work changes. While the element
+would be down without the work too, there is no question. Once an announced end would bring the element up and the work
+still keeps it down, there is one. A notice does not take the outage back, does not move it, and does not make a task
+return that is being drained already.
+
+`notice` belongs to outages at fixed times. An outage whose elements [follow a value](#failures-that-follow-a-value) refuses
+it, and random failures come unannounced.
+
+Here link `x` needs 7 s of work, and its neighbour `y` will be cut on [5, 9). From 7 on the demand is 9:
+
+```yaml
+# notice.yaml
+units: {time: s, resolution: 1}
+vars: {lead: 3}
+network:
+  nodes: {S: {detection_time: 0, fib_update_time: 0}, T: {detection_time: 0, fib_update_time: 0}}
+  links:
+    x: {ends: [S, T], capacity: 10, metric: 1}
+    y: {ends: [S, T], capacity: 10, metric: 2}
+    z: {ends: [S, T], capacity: 6, metric: 3}
+domains:
+  net: {nodes: '**', spf_delay: 0, forwarding: {routing: shortest_paths, admission: none}}
+maintenance:
+  service: {select: {links: x}, duration: 7, windows: [{start: 3, end: 17}], phases: [{effect: down}], gate: [safe]}
+failures:
+  cut: {links: y}
+demands:
+  d: {source: S, destination: T, rate: 1, scale: {values: [6, 9, 9], every: 7}}
+questions:
+  safe: {questions: {capacity: {type: placement, demands: d, max_loss: 0}}}
+  q: {type: loss_over_time, demands: d, horizon: 17, maintenance: [service],
+      outages: [{failures: cut, start: 5, end: 9, notice: $lead}]}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("notice.yaml")
+for lead in (3, 0, 10):
+    time = ask(model.with_vars({"lead": lead}), "q").time
+    assert time is not None
+    (cut,) = time.outages
+    print(lead, cut.start, cut.end, cut.known_from)
+```
+
+```text
+3 5 9 2
+0 5 9 5
+10 5 9 0
+```
+
+Work from 3 to 10 would leave only `z` with its 6 from 7 to 9. With `notice: 3` the gate sees this at 3 and holds the
+work until `y` is back. With `notice: 0` nobody knows of the cut at 3. The work starts, and (9 − 6) × 2 = 6 are lost.
+
 ### Health policies
 
 A policy under `health` says what must be up or pass traffic in each group it selects, and what automation does when
@@ -3793,12 +3939,13 @@ if the campaigns name the same plan for it. Without an `order` that says otherwi
 
 **Work.** What a job installs is fixed when it starts, and it is finished even if the campaign becomes sick. A failure of the
 element ends the job, the old value stays and the element waits again. An element that is down already takes no second
-place in `max_unavailable`, and a `gate` is not asked about work on an element that is down or drops traffic. That holds
-even if the work keeps the element down for longer than its repair would, since nobody knows when a repair will end. For
-example, each of two routers can carry all 12 Gb/s, and the gate allows no loss. The first is down until second 2, and
-work on it from second 0 keeps it down until second 10. The second fails for good at second 1. With the work 108 Gb are
-lost, without it 12. In a gate and in `require`, `min_up` does not count a
-[failure by value](#failures-that-follow-a-value) if a job that replaces the value waits and its campaign may start it.
+place in `max_unavailable`, and a `gate` is not asked about work on an element while failures keep it down or dropping
+traffic. Nobody knows when a repair will end unless the outage was [announced](#announced-outages). So the gate does not
+object if work keeps the element down for longer than the repair would. For example, each of two routers can carry all
+12 Gb/s, and the gate allows no loss. The first is down until second 2, and work on it from second 0 keeps it down until
+second 10. The second fails for good at second 1. With the work 108 Gb are lost, without it 12. In a gate and in
+`require`, `min_up` does not count a [failure by value](#failures-that-follow-a-value) if a job that replaces the value
+waits and its campaign may start it.
 
 **Going back.** Being sick for `after` closes a campaign for good, whichever elements are unhealthy in the meantime. Make
 `after` longer than an ordinary repair. On each element that has its value, or is getting it:

@@ -868,8 +868,12 @@ def _assemble(
     from ._bgp import drain_refusals
     from ._campaigns import campaign_refusals
     from ._health import health_refusals
+    from ._requires import requires_refusals
     from ._time import time_model_refusals
 
+    # Every reader of consequences reads what nodes require, so they are checked first.
+    if issues := requires_refusals(model):
+        raise Refused(ordered_refusals(issues, names))
     if issues := [
         *health_refusals(model),
         *campaign_refusals(model),

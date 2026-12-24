@@ -766,6 +766,7 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
     terminal = {"task_never_started", "task_still_running", "stop"}
     observation = {
         "demand_change",
+        "outage_notice",
         "health_broken",
         "health_restored",
         "health_wait",

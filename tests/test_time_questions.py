@@ -198,3 +198,15 @@ def test_task_rank_keeps_numeric_decimal_order_through_both_doors(tmp_path: Path
         before, after, _ = request.time.maintenance[0].tasks
         assert before.rank == (Fraction(1, 10),) and after.rank == (2,)
         assert before.rank < after.rank
+
+
+@pytest.mark.parametrize("stated", [{"random_failures": {"links": "ab"}}, {"random_failures.links": "ab"}])
+def test_random_failures_that_only_a_rule_states_run(stated: dict[str, Any]) -> None:
+    doc = time_document()
+    law = {"time_to_failure": {"mean": 5}, "time_to_repair": {"mean": 1}}
+    doc["rules"] = [*doc.get("rules", []), {"links": "ab", "set": law}, {"questions": "q", "set": stated}]
+    doc["failures"] = {**doc.get("failures", {}), "half": {"links": "ab", "probability": 0.5}}
+    doc["questions"]["q"].update(failures="half", seed=1, iterations=2)
+    time = n.ask(n.build_model(doc), "q").time
+    assert time is not None
+    assert [process.kind for process in time.processes] == ["links"]

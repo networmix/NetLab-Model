@@ -158,11 +158,11 @@ def _process_faults(
 class EffectiveTimeCase:
     """Snapshot consequences and drain actions of all causes active together.
 
-    Two cases with the same failures and drains are the same state: equality leaves out `causes`, the active
-    faults, and the `tasks` and `reactions`, each with the position of its phase. The faults and the tasks
-    that are down now give `failures`. The other tasks and the reactions, groups that automation drains,
-    give `drains`. `capacities` has the row and the capacity of each link that work gave another one than
-    the model writes, whole, without what its lost circuits take.
+    Two cases with the same failures, drains and capacities are the same state: equality leaves out `causes`,
+    the active faults, and the `tasks` and `reactions`, each with the position of its phase. The faults and
+    the tasks that are down now give `failures`. The other tasks and the reactions, groups that automation
+    drains, give `drains`. `capacities` has the row and the capacity of each link that work gave another one
+    than the model writes, whole, without what its lost circuits take.
     """
 
     failures: CaseRows
