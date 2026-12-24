@@ -1557,10 +1557,13 @@ def _check_exclusion_forwarding(
             )
 
 
-def _drawn_forwarding(
-    network: RequestNetwork, demands: RequestDemands, models: tuple[ForwardingModel, ...]
-) -> Iterator[tuple[ForwardingModel, DrawnScale]]:
-    """Each forwarding whose traffic, or the capacity left for it, changes with a drawn scale.
+def _varying_forwarding(
+    network: RequestNetwork,
+    demands: RequestDemands,
+    models: tuple[ForwardingModel, ...],
+    changed_by: tuple[tuple[int, ...], ...],
+) -> Iterator[tuple[ForwardingModel, int]]:
+    """Each forwarding whose traffic, or the capacity left for it, depends on a varying scale.
 
     Drawn demand takes capacity from demand of its own priority and later ones, on links that both can reach.
     """
@@ -1568,17 +1571,17 @@ def _drawn_forwarding(
     rows = range(len(demands.rows))
     priority = tuple(cast(int, demands.priority.value_at(i)) for i in rows)
     reach = tuple({parts[node] for node in map(int, demands.source.targets_at(i))} for i in rows)
-    drawn = tuple(i for i in rows if demands.drawn_by[i])
+    changing = tuple(i for i in rows if changed_by[i])
     for index, policy in enumerate(models):
         carried = tuple(i for i in rows if demands.forwarding[i] == index)
-        source = next((i for i in carried if demands.drawn_by[i]), None)
+        source = next((i for i in carried if changed_by[i]), None)
         if source is None:
             source = next(
-                (j for i in carried for j in drawn if priority[j] <= priority[i] and reach[j] & reach[i]),
+                (j for i in carried for j in changing if priority[j] <= priority[i] and reach[j] & reach[i]),
                 None,
             )
         if source is not None:
-            yield policy, demands.drawn_scales[demands.drawn_by[source][0]]
+            yield policy, changed_by[source][0]
 
 
 def _connected_parts(network: RequestNetwork) -> dict[int, int]:
@@ -1629,7 +1632,10 @@ def _check_drawn_question(
             model.place(int(questions.column("forwarding").place[row])),
             elements=elements,
         )
-    forwardings = tuple(_drawn_forwarding(network, demands, models))
+    forwardings = tuple(
+        (policy, demands.drawn_scales[index])
+        for policy, index in _varying_forwarding(network, demands, models, demands.drawn_by)
+    )
     check_drawn_forwarding(forwardings)
     if question_type != "loss_over_time":
         return
@@ -2153,6 +2159,7 @@ def _question_request(
     flow = _flow_request(model, row) if question_type == "max_flow" else None
     demands, has_exclusions = _demands(model, demand_rows)
     profiles = demands.profiles
+    constant_scales = demands.scale
     if profiles is not None and question_type != "loss_over_time":
         if instant is None:
             raise refuse(
@@ -2165,13 +2172,6 @@ def _question_request(
         if profiles.means:
             means = profiles.mean_factors(instant, before=before)
             demands = replace(demands, scale=profiles.with_means(demands.scale, means))
-        if question_type == "max_scale" and iterations is not None:
-            raise refuse(
-                "release-1",
-                f"Question {question!r} searches mean demand at {instant}. Remove iterations and seed",
-                question_place,
-                elements=(question,),
-            )
     if demands.drawn_scales:
         if base is not None and iterations is None and question_type == "placement":
             demands = replace(demands, drawn_scales=(), drawn_by=())
@@ -2207,15 +2207,41 @@ def _question_request(
     if (producer := _dependency(table, row, "forwarding")) is not None:
         producer_name = table.addresses[producer]
         producer_scale, producer_scale_from, _ = _question_scale(model, producer, answers)
+        at = model.place(int(table.column("forwarding").place[row]))
+        forwarding_place = reference_place(table, row, "forwarding", at)
         if producer_scale != scale:
-            at = model.place(int(table.column("forwarding").place[row]))
             raise refuse(
                 "invalid-question",
                 f"forwarding.from on {question!r}: {producer_name!r} uses a different scale; "
                 "use the same effective scale",
-                reference_place(table, row, "forwarding", at),
+                forwarding_place,
                 elements=(question, producer_name),
             )
+        if profiles is not None and profiles.means:
+            producer_at = cast(Number | None, written_field(table, producer, "at"))
+            if producer_at is None:
+                raise refuse(
+                    "invalid-question",
+                    f"forwarding.from on {question!r}: supply at for {producer_name!r}",
+                    forwarding_place,
+                    elements=(question, producer_name),
+                )
+            producer_time = model_number(producer_at)
+            profiles.check_coverage(model, producer_time)
+            producer_scales = profiles.with_means(constant_scales, profiles.mean_factors(producer_time))
+            if scale and any(
+                demand_scale != producer_demand_scale and demands.rate.value_at(i)
+                for i, (demand_scale, producer_demand_scale) in enumerate(
+                    zip(demands.scale, producer_scales, strict=True)
+                )
+            ):
+                raise refuse(
+                    "invalid-question",
+                    f"forwarding.from on {question!r}: {producer_name!r} uses different demand offers; "
+                    "choose times with the same effective offers",
+                    forwarding_place,
+                    elements=(question, producer_name),
+                )
         scale_from = tuple(dict.fromkeys((*scale_from, *producer_scale_from)))
         prior_forwarding = written_field(table, producer, "forwarding")
         captured = None
@@ -2247,6 +2273,16 @@ def _question_request(
     timing = time_request(model, row, planned) if question_type == "loss_over_time" else None
     if timing is not None and profiles is not None:
         profiles.check_coverage(model, 0, model_number(timing.horizon))
+        if profiles.means and any(policy.routing == "centralized_te" for policy in policies):
+            for policy, index in _varying_forwarding(network, demands, policies, profiles.means_by):
+                if policy.routing == "centralized_te" and policy.options.get("traffic_matrix") != "measured":
+                    address = profiles.means[index][0]
+                    raise refuse(
+                        "release-1",
+                        f"Demand {address!r} changes over time. Write traffic_matrix: measured",
+                        policy.place(("traffic_matrix",)),
+                        elements=(question, address),
+                    )
     controller = None if timing is None else tunnel_controller(model, row, timing, policies)
     # Tunnels of a time question run over the domain's own routing, even if no demand uses it directly.
     routed = policies if controller is None else (*policies, controller.forwarding)
@@ -3527,14 +3563,17 @@ def check_time_input(
                 _check_profile_offers(request, timeline, run, q)
             with answer_field((*here, "runs", i, "events")):
                 _check_demand_events(timeline, run)
-    elif planned.demand_factors:
+    else:
         for i, run in enumerate(runs):
-            with answer_field((*here, "runs", i, "delivery")):
-                _check_run_offers(request, planned.demand_factors[i], run, q)
+            if planned.demand_factors:
+                with answer_field((*here, "runs", i, "delivery")):
+                    _check_run_offers(request, planned.demand_factors[i], run, q)
+            with answer_field((*here, "runs", i, "events")):
+                _check_demand_events(None, run)
     return checked, runs
 
 
-def _check_demand_events(timeline: DemandTimeline, run: TimeRunResult) -> None:
+def _check_demand_events(timeline: DemandTimeline | None, run: TimeRunResult) -> None:
     """Bind the demand records to the run's scheduled boundaries."""
     events: dict[Exact, set[str]] = {}
     for event in run.events:
@@ -3546,7 +3585,7 @@ def _check_demand_events(timeline: DemandTimeline, run: TimeRunResult) -> None:
             if address in addresses:
                 raise ValueError(f"duplicate demand_change for {address!r} at {at}")
             addresses.add(address)
-    if run.covered[1] > 0:
+    if timeline is not None and run.covered[1] > 0:
         at = timeline.next_change(0)
         while at is not None and at < run.covered[1]:
             expected = set(timeline.changed_at(at))

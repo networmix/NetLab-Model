@@ -1070,7 +1070,7 @@ is closed to it. It takes `ab`, which admits 4 of its 10; 6 are `lost_capacity`.
 | `multipath`, `parallel_edges` | flag | `true` | `shortest_paths`: every equal path, or one; parallel links as several next hops, or one. `bgp` reads `multipath` alone: every equal BGP path, or one; equal IGP paths to its next hop all stay in use |
 | `igp` | `shortest_paths` or `open_r` | none: no IGP | `bgp`: the routing inside each AS |
 | `scope`, `igp_domain`, `bgp_edge` | `next_hop`, `group` or `all_routers`; `{nodes: <selection>}` each | `next_hop`; refused | `wcmp_controller`: two disjoint, nonempty sets of devices |
-| `traffic_matrix` | `forecast` or `measured` | the constant demand; refused with drawn demand | `centralized_te`: the demand the paths are computed for ([uncertain demand](#uncertain-demand)) |
+| `traffic_matrix` | `forecast` or `measured` | the constant demand; required for drawn demand and changing demand in time questions | `centralized_te`: the demand the paths are computed for ([uncertain demand](#uncertain-demand)) |
 | `headroom` | number of 1 or more | 1 | with `traffic_matrix: forecast`: how many times the forecast the paths are computed for |
 | `routes`, `supports`, `weights`, `forwarding_groups` | maps of named definitions | none; `routes` refused for `pinned` | below; `pinned` sends over every route of `routes` |
 
@@ -1482,8 +1482,8 @@ it is refused. It reads the capacity of the network, so it computes paths for ea
 
 With constant `mean` and `sigma`, `loss_over_time` holds each draw's offer through the whole run.
 `Request.run_amounts(study, run)` gives its opening offer. A `centralized_te` mesh needs
-`traffic_matrix: measured` with drawn demand because its controller lays paths for the traffic it reads during the
-run. The control run uses the means.
+`traffic_matrix: measured` with drawn demand or a demand profile because its controller lays paths for the
+traffic it reads during the run. The control run uses the means.
 
 ```yaml
 # uncertain-demand.yaml
@@ -1550,9 +1550,19 @@ domains:
   wan: {nodes: '**', forwarding: {routing: shortest_paths}}
 demands:
   office: {source: A, destination: B, rate: 60, scale: $office}
+  jitter:
+    source: A
+    destination: B
+    rate: 60
+    scale:
+      mean: $office
+      distribution: lognormal
+      sigma: 0.15
+      redraw: {every: 1800, correlation: 0.9}
 questions:
   morning: {type: placement, demands: office, at: $half_day_start}
   evening: {type: placement, demands: office, at: 72000}
+  sample: {type: placement, demands: jitter, at: 72000, iterations: 3, seed: 11}
 ```
 
 ```python
@@ -1561,11 +1571,14 @@ from netlab_model import ask, read_model
 model = read_model("demand-profile.yaml")
 for name in ("morning", "evening"):
     print(name, ask(model, name).case_amounts(0, 0)[0])
+sample = ask(model, "sample")
+print("draw", f"{float(sample.case_amounts(0, 1)[0]):.2f}")
 ```
 
 ```text
 morning 60
 evening 120
+draw 123.29
 ```
 
 Nested scales multiply, so an outer weekly series can reduce both values on weekends. For observed rates,
@@ -1581,7 +1594,9 @@ different nested sets to use both. The solver rounds the final offer once before
 
 A static `placement` or `max_scale` that selects a series or a redraw requires `at`. The placement's
 draw at that time matches the same draw of a time question with the same seed. `max_scale` searches using
-the means at that time. A gate question gets its time from the run. With `iterations` it uses its own
+the means at that time. A deterministic series can be used in a `max_scale` that samples failures.
+For `forwarding: {from: q}`, the two questions must have equal effective offers at their respective times.
+A gate question gets its time from the run. With `iterations` it uses its own
 trajectories, and without `iterations` it uses the means. See [the demand timeline](results.md#demand-timelines)
 for simulator and gate reads.
 

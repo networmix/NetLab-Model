@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from test_ask_base import gated
 from test_drawn_runs import result, timed
+from test_tunnel_controller import model as tunnel_model
 
 import netlab_model as n
 
@@ -208,3 +209,69 @@ def test_shifted_day_keeps_its_last_value_at_midnight() -> None:
         80,
     ]
     assert timeline.next_change(86399) == timeline.next_change(86400) == 93600
+
+
+def test_forwarding_from_requires_the_same_offer_at_both_instants() -> None:
+    doc = timed()
+    del doc["questions"]["t"]
+    doc["demands"]["m"]["scale"] = {"values": [1, 2], "every": 43200, "period": 86400}
+    doc["domains"]["net"]["forwarding"] = {"routing": "centralized_te"}
+    doc["questions"] = {
+        "morning": {"type": "placement", "demands": "m", "at": 0},
+        "peak": {"type": "placement", "demands": "m", "at": 50000, "forwarding": {"from": "morning"}},
+        "next_day": {"type": "placement", "demands": "m", "at": 86400, "forwarding": {"from": "morning"}},
+    }
+    model = n.build_model(doc)
+    assert n.ask(model, "next_day").case_amounts(0, 0) == n.ask(model, "morning").case_amounts(0, 0)
+    with pytest.raises(n.Refused, match="different demand offers") as caught:
+        n.ask(model, "peak")
+    assert caught.value.refusals[0].places[0].key_path == ("questions", "peak", "forwarding", "from")
+
+
+@pytest.mark.parametrize("matrix", ["", ", traffic_matrix: forecast", ", traffic_matrix: measured"])
+def test_a_time_mesh_with_a_demand_series_requires_measured(matrix: str) -> None:
+    model = tunnel_model(
+        ("routing: centralized_te, admission: none}", f"routing: centralized_te, admission: none{matrix}}}"),
+        ("rate: 40, attrs:", "rate: 40, scale: {values: [1, 2], every: 30000}, attrs:"),
+    )
+    if matrix.endswith("measured"):
+        assert n.ask(model, "tunnels").demand_timeline(0, 0).amounts(30000) == (80,)
+    else:
+        with pytest.raises(n.Refused, match="traffic_matrix: measured"):
+            n.ask(model, "tunnels")
+
+
+def test_max_scale_samples_failures_with_a_deterministic_profile() -> None:
+    doc = timed()
+    del doc["questions"]["t"]
+    doc["demands"]["m"]["scale"] = {"values": [1, 2], "every": 50}
+    doc["questions"]["q"] = {
+        "type": "max_scale",
+        "demands": "m",
+        "at": 50,
+        "resolution": 1,
+        "failures": "cut",
+        "iterations": 2,
+        "seed": 1,
+    }
+    request = n.ask(n.build_model(doc), "q")
+    assert request.case_amounts(0, 0) == (160, 80)
+    assert request.studies[0].kind == "drawn"
+
+
+def test_fixed_demand_run_refuses_demand_change() -> None:
+    doc = timed()
+    del doc["questions"]["q"]
+    doc["demands"]["m"]["scale"] = 1
+    model = n.build_model(doc)
+    request = n.ask(model, "t")
+    events = [{"instant": 50, "position": 0, "element": {"demand": "m"}, "kind": "demand_change"}]
+    with pytest.raises(ValueError, match="unexpected demand_change at 50"):
+        n.attach(model, request, result(request, events=events))
+
+
+@pytest.mark.parametrize("rho", [-1.01, 1.01])
+def test_invalid_correlation_names_both_bounds_and_the_field(rho: float) -> None:
+    with pytest.raises(n.Refused, match="from -1 to 1") as caught:
+        n.build_model(document(rho))
+    assert caught.value.refusals[0].places[0].key_path[-2:] == ("redraw", "correlation")

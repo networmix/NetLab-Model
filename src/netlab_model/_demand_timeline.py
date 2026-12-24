@@ -1,10 +1,9 @@
 """Lazy reads of a demand matrix on the run's clock."""
 
 from collections.abc import Callable, Iterable
-from math import prod
 from typing import TYPE_CHECKING
 
-from ._demand_draws import DemandScales, DrawCursor, checked_factor
+from ._demand_draws import DemandScales, DrawCursor, checked_factor, multiply_factors
 from ._integer_text import model_number
 from ._random import Exact
 from ._records import Number
@@ -126,11 +125,8 @@ class DemandTimeline:
                     value = cursor.factor(instant)
                 except (OverflowError, ValueError):
                     value = 0
-                factors.append(checked_factor(self._model, cursor.scale, draw, instant, value))
-            amounts = tuple(
-                base * prod(factors[i] for i in indices)
-                for base, indices in zip(amounts, profiles.drawn_by, strict=True)
-            )
+                factors.append(value or checked_factor(self._model, cursor.scale, draw, instant, value))
+            amounts = multiply_factors(amounts, factors, profiles.drawn_by)
         self._amounts = amounts
         self._last, self._until = instant, self.next_change(instant)
         return amounts

@@ -41,5 +41,7 @@ class DemandSeries:
 
 
 def step_at(offset: Exact, every: Exact, *, before: bool = False) -> int:
+    if not before:
+        return offset // every
     index, remainder = divmod(offset, every)
-    return index - (before and not remainder)
+    return index - (not remainder)

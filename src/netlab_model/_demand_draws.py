@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from math import exp, prod, sqrt
 from random import Random
@@ -52,7 +52,8 @@ class DrawnScale:
     def factor(self, seed: int, draw: int) -> Exact:
         """Read the draw at the request's time with the original stream and arithmetic."""
         if self.redraw is None:
-            law = Law(1, "lognormal", self.sigma_at(self.at, before=self.before))
+            sigma = self.sigma if self.spread is None else self.spread.value(self.at, before=self.before)
+            law = Law(1, "lognormal", sigma)
             return model_number(draw_value(law, self.stream(seed, draw)))
         return DrawCursor(self, seed, draw).factor(self.at, before=self.before)
 
@@ -76,6 +77,7 @@ class DrawCursor:
         self.z = _normal(self.stream)
         self.rho = 1.0 if scale.redraw is None else float(scale.redraw.correlation)
         self.innovation = sqrt(1 - self.rho * self.rho)
+        self.fixed_spread: tuple[float, float] | None = None
 
     def factor(self, at: Exact, *, before: bool = False) -> Exact:
         redraw = self.scale.redraw
@@ -89,8 +91,28 @@ class DrawCursor:
                 self.z = self.rho * self.z + self.innovation * _normal(self.stream)
             self.step = step
         z = -self.z if self.rho == -1 and step % 2 else self.z
-        sigma = float(self.scale.sigma_at(at, before=before))
+        if self.scale.spread is None:
+            if self.fixed_spread is None:
+                sigma = float(self.scale.sigma)
+                self.fixed_spread = sigma, -sigma * sigma / 2
+            sigma, log_mean = self.fixed_spread
+            return model_number(exp(log_mean + sigma * z))
+        sigma = float(self.scale.spread.value(at, before=before))
         return model_number(exp(-sigma * sigma / 2 + sigma * z))
+
+
+def multiply_factors(
+    amounts: tuple[Exact, ...], factors: Sequence[Exact], by_demand: tuple[tuple[int, ...], ...]
+) -> tuple[Exact, ...]:
+    """Multiply one or more exact factors into each offer."""
+    multiplied: list[Exact] = []
+    for amount, indices in zip(amounts, by_demand, strict=True):
+        if len(indices) == 1:
+            amount *= factors[indices[0]]
+        elif indices:
+            amount *= prod(factors[i] for i in indices)
+        multiplied.append(amount)
+    return tuple(multiplied)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,10 +132,7 @@ class DemandScales:
     def with_means(self, amounts: tuple[Exact, ...], means: tuple[Exact, ...]) -> tuple[Exact, ...]:
         if not means:
             return amounts
-        return tuple(
-            amount * prod(means[i] for i in indices)
-            for amount, indices in zip(amounts, self.means_by, strict=True)
-        )
+        return multiply_factors(amounts, means, self.means_by)
 
     def check_coverage(
         self, model: Model, at: Exact, end: Exact | None = None, *, before: bool = False

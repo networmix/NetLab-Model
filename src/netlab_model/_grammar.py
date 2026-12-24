@@ -1947,6 +1947,8 @@ def _check_scalar(spec: Cells, kind: str, key: str, value: Entry, label: str) ->
                 if scalar == "integer"
                 else f"a number above {low} and at most {high}"
                 if exclusive and "max" in bounds
+                else f"a number from {low} to {high}"
+                if "min" in bounds and "max" in bounds
                 else "a finite positive number"
                 if exclusive and low == 0
                 else "a nonnegative number"
