@@ -1405,15 +1405,16 @@ def case_capacities(
     network: RequestNetwork,
     circuits: Sequence[tuple[int, int, int]],
     capacities: Iterable[tuple[int, Exact]] = (),
-) -> dict[int, Amount | tuple[Amount, Amount]]:
+) -> dict[int, tuple[Amount, Amount]]:
     """Effective capacities of the forwarding wires with fewer live circuits or another capacity.
+
+    Each is a pair, from the `a` end of the wire and from its `b` end.
 
     `network` is that of a request, or `resolved_network(model)`. `capacities` are those of a time run's
     state, which its request does not know. A question asked on a base has them in its `network` already.
     """
     links = model.links
-    installed = dict(capacities)
-    remaining: dict[int, Amount | tuple[Amount, Amount]] = {**installed}
+    remaining: dict[int, tuple[Amount, Amount]] = {row: (amount, amount) for row, amount in capacities}
     losses: dict[int, int] = {}
     for row, _, down in circuits:
         losses[row] = losses.get(row, 0) + down
@@ -1422,13 +1423,12 @@ def case_capacities(
         if index == len(network.link_rows) or network.link_rows[index] != row:
             continue
         total = sum(item.count for item in links.circuit_carriers(row))
-        if row in installed:
-            a = b = installed[row]
-        else:
-            a = model_number(network.capacity.from_a.value_at(index))
-            b = model_number(network.capacity.from_b.value_at(index))
+        a, b = remaining.get(row) or (
+            model_number(network.capacity.from_a.value_at(index)),
+            model_number(network.capacity.from_b.value_at(index)),
+        )
         share = Fraction(total - down, total)
-        remaining[row] = share * a if a == b else (share * a, share * b)
+        remaining[row] = share * a, share * b
     return remaining
 
 
@@ -3541,8 +3541,7 @@ class _FullestReader:
         rows = case_rows(planned.cases, case)
         hard = request.states[planned.state].exclude
         units = self.installed.copy()
-        for link, amount in case_capacities(request.model, request.network, rows.circuits).items():
-            sides = amount if isinstance(amount, tuple) else (amount, amount)
+        for link, sides in case_capacities(request.model, request.network, rows.circuits).items():
             for place, side in zip(self.of_link[link], sides, strict=True):
                 units[place] = self._units(side)
         for node in (*rows.nodes, *rows.drop_nodes, *hard.nodes):

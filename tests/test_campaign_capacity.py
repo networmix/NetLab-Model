@@ -161,15 +161,17 @@ def test_a_link_in_circuits_keeps_the_share_of_its_new_capacity() -> None:
     fault, *_ = request.studies[0].time_runs[-1].process_faults(model, time)
     cut = n.TimeCaseResolver(model).resolve((fault,), capacities=[(x, 20), (y, 40)])
     # One of the two circuits is lost: half of 10 before the work, and half of 20 after it.
-    assert n.case_capacities(request.model, request.network, cut.failures.circuits) == {x: 5}
+    assert n.case_capacities(request.model, request.network, cut.failures.circuits) == {x: (5, 5)}
     assert n.case_capacities(request.model, request.network, cut.failures.circuits, cut.capacities) == {
-        x: 10,
-        y: 40,
+        x: (10, 10),
+        y: (40, 40),
     }
-    assert n.case_capacities(request.model, request.network, (), cut.capacities) == {x: 20, y: 40}
+    assert n.case_capacities(request.model, request.network, (), cut.capacities) == {x: (20, 20), y: (40, 40)}
     on_base = n.ask(model, "fit", base=cut)
     assert directions(on_base) == {"x": (20, 20), "y": (40, 40)}
-    assert n.case_capacities(on_base.model, on_base.network, on_base.studies[0].cases.circuits[0]) == {x: 10}
+    assert n.case_capacities(on_base.model, on_base.network, on_base.studies[0].cases.circuits[0]) == {
+        x: (10, 10)
+    }
 
 
 def test_a_question_on_a_state_reads_its_capacities() -> None:

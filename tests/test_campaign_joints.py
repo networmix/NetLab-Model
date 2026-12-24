@@ -126,7 +126,7 @@ def test_a_node_without_power_keeps_the_capacity_of_its_links() -> None:
     assert run.names(lit) == ([], [])
     assert n.case_capacities(
         run.request.model, run.request.network, lit.failures.circuits, lit.capacities
-    ) == {run.links["ax"]: 10}
+    ) == {run.links["ax"]: (10, 10)}
 
 
 def test_a_gate_question_adds_its_failures_to_the_power_and_the_capacity_of_the_state() -> None:
@@ -145,7 +145,7 @@ def test_a_gate_question_adds_its_failures_to_the_power_and_the_capacity_of_the_
                     dict(n.case_capacities(request.model, request.network, circuits)),
                 )
     # With B under work the loss of A alone takes `x`. The cable takes half of the 20.
-    assert found == {"a-out": (["x"], {}), "cable": ([], {run.links["ax"]: 10})}
+    assert found == {"a-out": (["x"], {}), "cable": ([], {run.links["ax"]: (10, 10)})}
 
 
 def test_a_known_repair_brings_the_question_back() -> None:

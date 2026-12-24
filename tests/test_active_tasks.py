@@ -48,7 +48,7 @@ def test_policies_and_initial_cases_resolve_the_real_carrier_batch() -> None:
     case = resolve((failed.initial, cut), drains=drains)
     assert case.failures.drop_links == (0,)
     assert case.drains.exclude.links == (0,)
-    assert n.case_capacities(request.model, request.network, case.failures.circuits) == {0: 50}
+    assert n.case_capacities(request.model, request.network, case.failures.circuits) == {0: (50, 50)}
     assert case_labels(request.model, request.studies[0].cases) == ((), (("p", "P"),))
     assert request.studies[0].cases.circuits == (case.failures.circuits, case.failures.circuits)
     assert resolve((control.initial, cut)) == resolve((cut,))

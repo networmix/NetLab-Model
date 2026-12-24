@@ -63,6 +63,7 @@ from ._columns import State as State
 from ._columns import ValueColumn as ValueColumn
 from ._consequences import CaseRows as CaseRows
 from ._consequences import Cases as Cases
+from ._consequences import Picked as Picked
 from ._consequences import SharedFailure as SharedFailure
 from ._consequences import cause_labels as cause_labels
 from ._controller import TopologyEdge as TopologyEdge
@@ -320,6 +321,7 @@ __all__ = [
     "PathDelayBin",
     "Phase",
     "PhysicalPrice",
+    "Picked",
     "Place",
     "PlacementTotals",
     "PlanState",

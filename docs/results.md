@@ -393,7 +393,8 @@ runs draw other histories. A model read again from the same document has the sam
 and time requests are accepted.
 `case_capacities(model, network, case.failures.circuits, case.capacities)`, with the `network` of the request or
 `resolved_network(model)`, gives the capacity of the wires that are partially cut
-or that work gave [another capacity](language.md#capacity-in-a-campaign). All others have that of `request.network`. A
+or that work gave [another capacity](language.md#capacity-in-a-campaign): for each link row a pair, from the link's
+`a` end and from its `b` end. All others have that of `request.network`. A
 question asked with `base=` has the capacities of the base in its `network` already, so leave them out there.
 The module does not decide when a task starts, how routing reacts or how much service is lost.
 
@@ -1417,7 +1418,7 @@ below are the records the calls above take or return.
 | `Number`, `RecordValue` | an `int`, `float` or `Fraction`; a written value: text, a number, a flag, or maps and lists of them |
 | `Column`, `ValueColumn`, `NumericColumn`, `FlagColumn`, `ReferenceColumn`, `NumberPath` | the column kinds `Table.column` returns, by the field's type; `NumberPath` says how a numeric cell is stored: `INT64`, `BINARY64` or `EXACT` |
 | `Relation`, `Family`, `Coordinates`, `CoordinateKind`, `LinkTable` | `Table.relation`'s several-elements-a-row form; a table's families and their member coordinates; the links table |
-| `CaseRows`, `PlanState`, `RoutingDomain`, `TableKey` | one case's down and dropped rows; one maintenance state's tasks and drains; a routing domain's routers and transit; one recorded-forwarding instruction |
+| `CaseRows`, `Picked`, `PlanState`, `RoutingDomain`, `TableKey` | one case's down and dropped rows; one cause of a case, `("down" or "drop", (failure address, element kind, element row))`, as `Cases.causes` lists it; one maintenance state's tasks and drains; a routing domain's routers and transit; one recorded-forwarding instruction |
 | `DemandTree`, `ReplayPairs`, `DirectionalColumns`, `ScopeKey`, `LoadBasis` | a request's demand tree node; a replay's pairs; numeric columns by sending end (`from_a`, `from_b`); a forwarding scope, `("domain", name)` or `("mesh", name)`; `"traffic"` or `"wire"` |
 | `CaseContext`, `Load`, `Delivery` | the model, question, state, study and case a reading belongs to; one scope's load on one sending direction; one leaf's quantities in whole quanta |
 | `Units` | `model.units`: `rate`, `resolution`, `precision`, `length` and `time`, each `Stated(value, place)` or `Absent()` |
