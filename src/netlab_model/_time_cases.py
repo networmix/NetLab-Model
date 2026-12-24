@@ -125,7 +125,9 @@ def _process_faults(
     producer: str | None,
 ) -> Iterator[TimedFault]:
     identity = _identity(model, process)
-    stream = seeded_stream((seed, occurrence, identity))
+    # Each law draws from its own stream, so that changing one leaves the other's durations as they were.
+    uptimes = seeded_stream((seed, occurrence, (*identity, "time_to_failure")))
+    repairs = seeded_stream((seed, occurrence, (*identity, "time_to_repair")))
     target = process.row
     name = model.links.identity(target) if process.kind == "links" and len(identity) > 2 else identity[1]
     picked: Picked = ("down", (identity[1], process.kind, target))
@@ -134,7 +136,7 @@ def _process_faults(
         process.repair.distribution == "constant" and process.repair.mean > 0
     )
 
-    def advance(offset: Number, duration: Duration, field: str) -> Number:
+    def advance(offset: Number, duration: Duration, field: str, stream: Random) -> Number:
         binary_offset = float(offset)
         try:
             draw = _draw(duration, stream)
@@ -158,10 +160,10 @@ def _process_faults(
 
     end: Number = 0
     while end < horizon:
-        start = advance(end, process.uptime, "time_to_failure")
+        start = advance(end, process.uptime, "time_to_failure", uptimes)
         if start >= horizon:
             return
-        end = advance(start, process.repair, "time_to_repair")
+        end = advance(start, process.repair, "time_to_repair", repairs)
         yield TimedFault(start, end, (picked,), model=producer)
 
 

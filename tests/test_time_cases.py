@@ -6,12 +6,12 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from fractions import Fraction
 from math import log1p, sqrt
 from pathlib import Path
 from random import Random
-from typing import Any
+from typing import Any, TypeVar
 
 import pytest
 from test_time_questions import time_document
@@ -34,6 +34,31 @@ def draw(doc: dict[str, Any]) -> tuple[n.Request, tuple[tuple[n.TimedFault, ...]
         (0, 1, 1, False),
     ]
     return request, tuple(tuple(item.process_faults(request.model, time)) for item in runs)
+
+
+def streams(seed: int, occurrence: int) -> tuple[Random, Random]:
+    """The uptimes and the repairs of link ab have a stream each."""
+    uptime, repair = (
+        Random(f'[{seed},{occurrence},["links","ab","{field}"]]'.encode())
+        for field in ("time_to_failure", "time_to_repair")
+    )
+    return uptime, repair
+
+
+_Time = TypeVar("_Time", float, Fraction)
+
+
+def renewals(
+    uptime: Callable[[], _Time], repair: Callable[[], _Time], horizon: float
+) -> list[tuple[_Time, _Time]]:
+    """Alternate the two durations from a healthy start until a failure would start at the horizon."""
+    faults: list[tuple[_Time, _Time]] = []
+    start = uptime()
+    while start < horizon:
+        end = start + repair()
+        faults.append((start, end))
+        start = end + uptime()
+    return faults
 
 
 def link_process(uptime: Mapping[str, object], repair: Mapping[str, object]) -> dict[str, Any]:
@@ -196,14 +221,15 @@ def test_mixed_process_adds_the_same_draws_to_exact_constants(constant_uptime: b
     doc = link_process(uptime, repair)
     doc["questions"]["q"]["horizon"] = horizon
     _, histories = draw(doc)
+    assert any(histories)
     c = Fraction(3, 10)
     for i, history in enumerate(histories):
-        rng = Random(f'[3,{i},["links","ab"]]'.encode())
-        first, second = (Fraction(-log1p(-rng.random())) for _ in range(2))
-        if constant_uptime:
-            expected = [(c, c + first), (2 * c + first, 2 * c + first + second)]
-        else:
-            expected = [(first, first + c), (first + c + second, first + 2 * c + second)]
+        rng = streams(3, i)[constant_uptime]
+
+        def drawn() -> Fraction:
+            return Fraction(-log1p(-rng.random()))
+
+        expected = renewals(*((lambda: c, drawn) if constant_uptime else (drawn, lambda: c)), horizon)
         assert [(fault.start, fault.end) for fault in history] == expected
 
 
@@ -240,12 +266,23 @@ def test_physical_process_only_cuts_two_of_three_circuits() -> None:
 
 
 _EXPONENTIAL = (
-    [(104.307803, 114.307803), (239.444555, 249.444555)],
-    [(129.949622, 139.949622), (143.924155, 153.924155)],
+    [
+        (81.727835, 91.727835),
+        (93.150683, 103.150683),
+        (269.381679, 279.381679),
+        (491.188207, 501.188207),
+    ],
+    [(369.50318, 379.50318), (453.163867, 463.163867)],
 )
-_WEIBULL_LOGNORMAL = (
-    [(54.400588, 65.069782)],
-    [(84.434522, 85.475093), (191.124959, 202.188012), (215.841225, 260.111015)],
+_WEIBULL_LOGNORMAL: tuple[list[tuple[float, float]], ...] = (
+    [
+        (33.397195, 34.451521),
+        (34.461643, 37.164549),
+        (175.328269, 179.373427),
+        (403.683454, 408.957247),
+        (412.249127, 435.616744),
+    ],
+    [],
 )
 
 
@@ -272,6 +309,7 @@ def test_reference_streams_survive_another_link(
 ) -> None:
     reference = tuple([(Fraction(str(start)), Fraction(str(end))) for start, end in run] for run in expected)
     doc = link_process(uptime, repair)
+    doc["questions"]["q"]["horizon"] = 500
     histories: list[tuple[tuple[n.TimedFault, ...], ...]] = []
     for added in (False, True):
         if added:
@@ -301,6 +339,31 @@ def test_reference_streams_survive_another_link(
     )
 
 
+def test_another_repair_law_keeps_every_uptime() -> None:
+    laws: list[dict[str, object]] = [
+        {"mean": 10, "distribution": "constant"},
+        {"mean": 10},
+        {"mean": 30, "distribution": "lognormal", "sigma": 1},
+    ]
+    uptimes: list[list[list[float]]] = []
+    for law in laws:
+        doc = link_process({"mean": 100}, law)
+        doc["questions"]["q"]["horizon"] = 5000
+        _, histories = draw(doc)
+        runs: list[list[float]] = []
+        for history in histories:
+            ends = [0.0, *(float(fault.end) for fault in history)]
+            runs.append([float(fault.start) - end for fault, end in zip(history, ends)])
+        uptimes.append(runs)
+    for run in range(2):
+        count = min(len(law[run]) for law in uptimes)
+        assert count > 20
+        ups, _ = streams(3, run)
+        expected = [-log1p(-ups.random()) * 100 for _ in range(count)]
+        for law in uptimes:
+            assert law[run][:count] == pytest.approx(expected, rel=1e-9)
+
+
 def test_shape_one_draws_exactly_the_exponential_up_times() -> None:
     repair = {"mean": 10, "distribution": "constant"}
     _, exp = draw(link_process({"mean": 100}, repair))
@@ -312,15 +375,15 @@ def test_sampled_uptime_and_repair_accumulate_binary64_times() -> None:
     doc = link_process({"mean": 1}, {"mean": 20})
     doc["questions"]["q"]["horizon"] = 29.5
     _, histories = draw(doc)
+    assert any(histories)
     for i, history in enumerate(histories):
-        rng = Random(f'[3,{i},["links","ab"]]'.encode())
-        first, repair, uptime, final_repair = (-log1p(-rng.random()) * mean for mean in (1, 20, 1, 20))
-        end = first + repair
-        second = end + uptime
-        assert [(fault.start, fault.end) for fault in history] == [
-            (first, end),
-            (second, second + final_repair),
-        ]
+        ups, repairs = streams(3, i)
+        expected = renewals(
+            lambda: -log1p(-ups.random()),
+            lambda: -log1p(-repairs.random()) * 20,
+            29.5,
+        )
+        assert [(fault.start, fault.end) for fault in history] == expected
 
 
 @pytest.mark.parametrize(
@@ -343,11 +406,11 @@ def test_zero_repair_preserves_sampled_clock_and_draw_order(distribution: str) -
     doc = link_process({"mean": 1}, {"mean": 0, "distribution": distribution})
     doc["questions"]["q"]["horizon"] = 2.5
     _, histories = draw(doc)
+    assert any(histories)
     for i, history in enumerate(histories):
-        rng = Random(f'[3,{i},["links","ab"]]'.encode())
-        first = -log1p(-rng.random())
-        second = first - log1p(-rng.random())
-        assert [(fault.start, fault.end) for fault in history] == [(first, first), (second, second)]
+        ups, _ = streams(3, i)
+        expected = renewals(lambda: -log1p(-ups.random()), lambda: 0.0, 2.5)
+        assert [(fault.start, fault.end) for fault in history] == expected
 
 
 @pytest.mark.parametrize(
@@ -462,8 +525,8 @@ def test_expanded_wire_seed_includes_both_ends_in_typed_order() -> None:
         _, (_, kind, row) = fault.causes[0]
         assert isinstance(row, int) and kind == "links"
         first.setdefault(request.model.links.identity(row), round(float(fault.start), 6))
-    # Seed JSON ends with ["links","fan","r[2]","r[3]"] and with ["links","fan","r[2]","r[10]"].
-    assert first == {"fan (r[2], r[3])": 16.581154, "fan (r[2], r[10])": 348.921823}
+    # Seed JSON ends with ["links","fan","r[2]","r[3]","time_to_failure"], and with "r[10]" for the other.
+    assert first == {"fan (r[2], r[3])": 55.268327, "fan (r[2], r[10])": 92.794101}
 
 
 def test_group_expansion_of_initial_policy_does_not_spread_a_fixed_outage() -> None:

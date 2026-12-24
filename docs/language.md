@@ -1948,7 +1948,8 @@ In a static study without a base, cases with the same consequences are combined.
 past one million outcomes is refused (`release-1`). With `iterations` and `seed`, `ask` draws the study's cases.
 
 Draw `i`, indexed from zero, seeds Python's `Random` with `[seed, i]` encoded as compact UTF-8 JSON, the same
-encoding used for time process streams. The first uniform selects the first mode whose
+encoding used for time process streams, whose key also names the element and `time_to_failure` or
+`time_to_repair`. The first uniform selects the first mode whose
 cumulative weight strictly exceeds the uniform times the total weight. The intervals use exact weights, and
 a zero-weight mode is never selected. The selected mode visits its rules in written order. Each rule visits
 its candidates in resolved pool order.
@@ -3185,9 +3186,10 @@ finite binary64 value.
 Faults start strictly before the horizon. A repair that reaches or passes the horizon keeps its full duration
 and ends the process for that run.
 
-With processes, write `seed` and `iterations` together. The module uses a separate stream per occurrence and
-typed concrete element. Adding another selected element cannot change an existing element's draws. Repeated
-initial cases still get separate runs. An undrawn healthy control has no process faults and counts zero.
+With processes, write `seed` and `iterations` together. In each occurrence, every concrete element has one stream
+for its times to failure and another for its times to repair. Adding another selected element cannot change an
+existing element's draws. Another repair law keeps the same draws of the time to failure: an element works as long
+before its n-th failure, and only the repairs in between differ. Repeated initial cases still get separate runs. An undrawn healthy control has no process faults and counts zero.
 Without processes, cases retain their exact chance or draw count. Time studies do not combine cases merely
 because their initial effective rows match. Different authored causes can have different monitor times.
 Fixed outages and the plan apply in every run.

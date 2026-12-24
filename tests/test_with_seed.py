@@ -25,7 +25,7 @@ def stream(*key: object) -> Random:
 
 def renewal(seed: int, occurrence: int, horizon: float = 250.0) -> list[tuple[float, float]]:
     """Link ab has exponential uptime with mean 100 and a constant repair time of 10."""
-    rng = stream(seed, occurrence, ["links", "ab"])
+    rng = stream(seed, occurrence, ["links", "ab", "time_to_failure"])
     faults: list[tuple[float, float]] = []
     end = 0.0
     while True:
@@ -72,8 +72,8 @@ def test_with_seed_replaces_the_written_seed_before_the_processes_draw() -> None
     model = timed_link()
     written = n.ask(model, "q")
     assert [[(round(a, 6), round(b, 6)) for a, b in run] for run in histories(written)] == [
-        [(104.307803, 114.307803), (239.444555, 249.444555)],
-        [(129.949622, 139.949622), (143.924155, 153.924155)],
+        [(81.727835, 91.727835), (93.150683, 103.150683)],
+        [],
     ]
     assert histories(written) == [renewal(3, 0), renewal(3, 1)]
     assert n.ask(model.with_seed("q", 3), "q") == written
@@ -81,8 +81,8 @@ def test_with_seed_replaces_the_written_seed_before_the_processes_draw() -> None
     assert other != written and other.studies[0].seed == 4
     assert histories(other) == [renewal(4, 0), renewal(4, 1)]
     assert [[(round(a, 6), round(b, 6)) for a, b in run] for run in histories(other)] == [
-        [(28.020857, 38.020857)],
-        [(244.835502, 254.835502)],
+        [(32.275561, 42.275561), (141.75316, 151.75316)],
+        [(17.601866, 27.601866), (99.360564, 109.360564), (114.52971, 124.52971)],
     ]
     assert histories(n.ask(model.with_seed("q", 4), "q")) == histories(other)
     assert all(run.seed == 4 for run in other.studies[0].time_runs)

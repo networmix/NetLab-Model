@@ -15,6 +15,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 - **Limits by class** — `max_loss`, `max_loss_ratio` and `max_delay` take a number or a list of `{demands, limit}`, where `demands` is any selection. The map from an address is gone: write `max_loss: [{demands: gold, limit: 0}]` for `max_loss: {gold: 0}`. `Request.max_loss` and `Request.delay_bounds` hold `DemandBound` records, which replace `DelayBound`, and `Violation.key` is the place of the limit in the list, which replaces `Violation.demands`.
 
+- **Random failures in time draw other histories for the same seed**, once. Times to failure and times to repair now have separate random streams, so changing the repair law of an element no longer moves its later failures. The cases drawn from `failures` and the demand draws are unchanged.
+
 ### Fixed
 
 - **Weight of a recorded table's case** — a question that replays one recorded table without `failures` now has `cause_weights` too: the whole weight without a cause. Its answers are written as `netlab-answers/6`.
