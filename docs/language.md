@@ -1443,8 +1443,8 @@ down: its traffic is asked, and what does not arrive is lost.
 
 ### Uncertain demand
 
-A forecast can be wrong. Write the spread of its error as a `scale`, and a placement with `iterations` and `seed`
-draws the demand of each case, together with its failures if the question has any.
+A forecast can be wrong. Write the spread of its error as a `scale`, and a placement or a time question with
+`iterations` and `seed` draws the demand of each case or run, together with its failures if the question has any.
 
 | Field of `scale` | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
@@ -1477,7 +1477,14 @@ places (`release-1`). `headroom` above 1 needs one forwarding or one mesh to car
 **The questions.** Case 0 is the healthy network with the mean demand. Each draw is one more case. A placement
 without `iterations` is refused. `max_scale` searches the mean demand and says so in its answer; with `iterations`
 it is refused. It reads the capacity of the network, so it computes paths for each demand it tries, whatever
-`traffic_matrix` and `headroom` say. `loss_over_time` refuses drawn demand.
+`traffic_matrix` and `headroom` say.
+
+`loss_over_time` draws the demand once per run: the network carries that offer from zero to the horizon, through all
+failures, health reactions and maintenance. Run 0 is the control with the mean demand, and each draw is a run of its
+own, with `Request.run_amounts(study, run)` for its offer. Draw 5 has the same factor as draw 5 of a placement with the
+same seed. A `centralized_te` mesh needs `traffic_matrix: measured`, because its controller lays paths for the traffic it
+reads during the run (`forecast` is refused, `release-1`). A gate question draws its own demand, if it draws any: an
+operator who approves the work does not know the actual traffic of the run.
 
 ```yaml
 # uncertain-demand.yaml

@@ -753,7 +753,7 @@ of both kinds of identifiers when translating to and from the solver.
 | `Request.demand_trees` | One healthy tree per row of `RequestDemands`. A `DemandFlow` gives source and target model rows and its branch. The engine front end uses a shared head only for optimized sources of a counted centralized TE mesh. Each flow supplies its own endpoints for transit. A `DemandSplit` divides whole units over its ordered children. A `DemandUnplaced` accounts for the share under its reason. |
 | `Request.leaves` | Delivery keys, in request-tree order. Each `Leaf(demand, expansion, source, destination)` identifies a demand position, its zero-based leaf expansion and both groups of model node rows. |
 | `ForwardingModel` | The carrying domain row `domain` and optional local mesh name `mesh`, `routing`, `options`, `admission`, and mesh `count` and `up_to`. `routes`, `supports`, `weights` and `forwarding_groups` use local names. A `DirectedLink` holds a model link row and the sending node row `from_`. A route gives nodes, links or a support name, with `head` only where needed. `wcmp_controller` gives scope and the two selected device sets. `place(path)` gives the written field’s place. |
-| `RequestStudy` and `Cases` | `name`, `kind`, `iterations`, `seed`, `cases` and `state` identify the study, its settings, its materialized cases and its position in `Request.states`. With [drawn demand](language.md#uncertain-demand) every draw is a case after case 0, and `demand_factors` gives for each case the factor of each of `demands.drawn_scales`, 1 in case 0. `Request.case_amounts(study, case)` gives the exact offers of the case, before exclusions and rounding. `Cases` contains the failure consequences and causes described under [A study](#a-study). |
+| `RequestStudy` and `Cases` | `name`, `kind`, `iterations`, `seed`, `cases` and `state` identify the study, its settings, its materialized cases and its position in `Request.states`. With [drawn demand](language.md#uncertain-demand) every draw is a case after case 0, and `demand_factors` gives for each case the factor of each of `demands.drawn_scales`, 1 in case 0. `Request.case_amounts(study, case)` gives the exact offers of the case, before exclusions and rounding. In a time question every draw is a run instead: the factors follow `time_runs`, and `Request.run_amounts(study, run)` gives the offers. `Cases` contains the failure consequences and causes described under [A study](#a-study). |
 | `FlowRequest` | `source` and `destination` are model node rows. `mode` is `combine` or `pairwise`. With grouping, `pairs` gives the ordered pairs of source and destination row tuples; otherwise it is `None`. The required `exclude: ActionTargets` applies to every pair and case, including the native healthy reading. |
 | `TableReplay` | The recorded table one case replays: `table` is the `BoundTable`, `target` walks it in this case, and the capture's injections come from `offers` or else from `capture`, the table walked in its capture case. |
 | `TableWalks` | `walks` follows `Request.pairs`: each pair's `TableVisit`s with its ingress row first and every visit before those it sends to, or `None` when the case leaves the pair unsent. `admission` follows `Request.demands.rows`. `live_directions` are the directions some walk sends on. `case` gives the case's rows. |
@@ -972,6 +972,17 @@ A `reason` to wait or return has one of these forms. `at` is the instant in the 
 If such members compete in the run itself, nothing says which goes first. The run stops with `status: disputed` and
 `reason: {kind: order, instant, members}`, where `instant` is the end of its coverage. It keeps its readings up to there
 and its place among the runs.
+
+With [drawn demand](language.md#uncertain-demand) every draw is a run, and a run's `delivery` must offer the amounts of
+`Request.run_amounts(study, run)`, rounded up to whole quanta. Add up losses by class with `Answer.lost_by(field)`:
+
+```text
+answer.lost_by("attrs.class")   # (({'gold': 100, 'bulk': 0}, ...),), a row per study and a map per run
+answer.lost_by("priority")
+```
+
+The field is any one value a demand states or inherits. Demands without it are under `None`. The maps cover the same
+period as the rows of `loss`, and a run that measured nothing has `None` instead of a map.
 
 `attach` derives `health` and `tasks` from the events before the end of coverage and refuses rows that differ. A task whose
 time is up exactly at that end is done, though no event can say so. A run without a baseline has neither table.

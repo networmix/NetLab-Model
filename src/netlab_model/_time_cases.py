@@ -474,8 +474,14 @@ def time_cases(
     study: StudyPlan | None,
     iterations: int | None,
     seed: int | None,
+    *,
+    drawn_demand: bool = False,
 ) -> tuple[Cases, tuple[TimedRun, ...]]:
-    """Retain authored causes and per-occurrence histories alongside the initial cases."""
+    """Retain authored causes and per-occurrence histories alongside the initial cases.
+
+    With `drawn_demand` every draw is a run of its own, as with failure processes.
+    """
+    separate = drawn_demand or bool(time.processes)
     grouped = study is not None and study.expand_groups
     identity = model_identity(resolver.model)
     outages = tuple(outage for outage in time.outages if outage.start == 0)
@@ -533,7 +539,7 @@ def time_cases(
 
     assert seed is not None
     for occurrence, i in enumerate(keyed.draw(study, iterations, seed)):
-        if time.processes:
+        if separate:
             runs.append(
                 timed(
                     i,
@@ -545,7 +551,7 @@ def time_cases(
     initial_faults = faults()
     for initial in initial_faults:
         validate_later(initial)
-    if not time.processes:
+    if not separate:
         runs = [
             timed(i, fault, count=keyed.counts[i], control=not keyed.counts[i])
             for i, fault in enumerate(initial_faults)

@@ -180,7 +180,7 @@ def test_the_model_hands_the_traffic_matrix_and_headroom_to_the_solver() -> None
     [
         ({"iterations": None, "seed": None}, "presence", "q"),
         ({"type": "max_scale", "resolution": 1}, "release-1", "iterations"),
-        ({"type": "loss_over_time", "horizon": 1, "failures": "cut"}, "release-1", "q"),
+        ({"type": "loss_over_time", "horizon": 1, "iterations": None, "seed": None}, "presence", "q"),
     ],
 )
 def test_questions_that_cannot_draw_the_demand(change: dict[str, object], rule: str, field: str) -> None:

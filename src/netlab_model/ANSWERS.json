@@ -2321,6 +2321,7 @@
       "properties": {
         "context": {"$ref": "#/$defs/TimeContext"},
         "case": {"$ref": "#/$defs/TimeCase"},
+        "demand_factors": {"type": "object", "additionalProperties": {"$ref": "#/$defs/NonnegativeAmount"}},
         "run": {"$ref": "#/$defs/TimeMetadata"},
         "loss": {"type": "array", "items": {"$ref": "#/$defs/TimeLoss"}},
         "downtime": {"type": "array", "items": {"$ref": "#/$defs/TimeDowntime"}},
@@ -2359,6 +2360,7 @@
       "type": "object",
       "properties": {
         "kind": {"const": "loss_over_time"},
+        "drawn_scales": {"type": "array", "items": {"$ref": "#/$defs/DrawnScale"}, "minItems": 1},
         "studies": {"type": "array", "items": {"$ref": "#/$defs/TimeStudy"}}
       },
       "required": ["kind", "studies"],

@@ -146,7 +146,7 @@ from ._time import (
 )
 from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
 from ._time_results import TimeRunResult, TimeStudy, leaf_key
-from ._traffic import EndLabels
+from ._traffic import EndLabels, group_label_reader
 from ._view import view_digest
 
 _AMOUNTS = ("offered", "delivered", "lost_capacity", "lost_path", "excused")
@@ -307,8 +307,8 @@ class RequestDemands:
 class RequestStudy:
     """The materialized cases and settings of an exact or drawn study.
 
-    With drawn demand every draw is a case, and `demand_factors` gives for each case the factor of each
-    of the request's `demands.drawn_scales`.
+    With drawn demand every draw is a case, or a run of a time question. `demand_factors` gives the factor of
+    each of the request's `demands.drawn_scales`, by case or by run.
     """
 
     name: str | None
@@ -424,8 +424,21 @@ class Request:
 
     def case_amounts(self, study_index: int, case_index: int) -> tuple[Exact, ...]:
         """The exact offer of each demand in one case, before exclusions and rounding."""
+        if self.time is not None and self.demands.drawn_scales:
+            raise ValueError("A time question draws its demand once per run. Read run_amounts")
+        return self._amounts(study_index, case_index)
+
+    def run_amounts(self, study_index: int, run_index: int) -> tuple[Exact, ...]:
+        """The exact offer of each demand throughout one of the study's `time_runs`, before rounding."""
+        if self.time is None:
+            raise ValueError("Only a time question has runs. Read case_amounts")
+        if not 0 <= run_index < len(self.studies[study_index].time_runs):
+            raise ValueError("Choose a run of the study")
+        return self._amounts(study_index, run_index)
+
+    def _amounts(self, study_index: int, index: int) -> tuple[Exact, ...]:
         factors = self.studies[study_index].demand_factors
-        chosen = factors[case_index] if factors else ()
+        chosen = factors[index] if factors else ()
         return tuple(demand_amount(self, i, chosen) for i in range(len(self.demands.rows)))
 
     @contextmanager
@@ -1086,6 +1099,42 @@ class Answer(Generic[_StudyT]):
     evidence: StaticEvidence | None = dataclass_field(default=None, kw_only=True)
     load_size_limit: LoadSizeLimit | None = dataclass_field(default=None, kw_only=True)
 
+    def lost_by(self, field: str) -> tuple[tuple[Mapping[RecordValue | None, Exact] | None, ...], ...]:
+        """The volume that each class of demand lost over the coverage of each run of a time answer.
+
+        `field` names the class on a demand, such as `attrs.class` or `priority`. Demands that do not state it
+        are under `None`. Rows follow the studies and their runs, with `None` for a run that measured nothing.
+        """
+        request = self.request
+        if request is None or request.time is None:
+            raise ValueError("lost_by reads an attached time answer")
+        demands = request.model.demands
+        read = group_label_reader(
+            request.model.tables(), field, Place("lost_by"), "demands", allow_absent=True
+        )
+        labels: dict[object, RecordValue | None] = {}
+        for row in map(int, request.demands.rows):
+            label = read(row)
+            if isinstance(label, (Mapping, tuple)):
+                raise refuse(
+                    "invalid-condition",
+                    f"{field!r} of demand {demands.addresses[row]!r} is not one value",
+                    _record_place(request.model, demands, row),
+                )
+            labels[demands.addresses[row]] = label
+        order = dict.fromkeys(labels.values())
+
+        def lost(run: TimeRunResult) -> Mapping[RecordValue | None, Exact] | None:
+            rows = [row for row in run.loss if row["period"] == run.covered]
+            if not rows:
+                return None
+            volumes: dict[RecordValue | None, Exact] = dict.fromkeys(order, 0)
+            for row in rows:
+                volumes[labels[leaf_key(row)[0]]] += cast(Exact, row["volume"])
+            return MappingProxyType(volumes)
+
+        return tuple(tuple(lost(run) for run in cast(TimeStudy, study).runs) for study in self.studies)
+
 
 def _load_basis(basis: LoadBasis) -> None:
     if basis == "wire":
@@ -1457,10 +1506,6 @@ def _check_drawn_question(
                 elements=elements,
             )
         return
-    if question_type == "loss_over_time":
-        raise refuse(
-            "release-1", f"{selects}. A time question takes constant demand", place, elements=elements
-        )
     if iterations is None:
         raise refuse("presence", f"{selects}. Write iterations and seed", place, elements=elements)
     if written_field(questions, row, "forwarding") is not None:
@@ -1470,7 +1515,19 @@ def _check_drawn_question(
             model.place(int(questions.column("forwarding").place[row])),
             elements=elements,
         )
-    check_drawn_forwarding(_drawn_forwarding(network, demands, models))
+    forwardings = tuple(_drawn_forwarding(network, demands, models))
+    check_drawn_forwarding(forwardings)
+    if question_type != "loss_over_time":
+        return
+    for policy, scale in forwardings:
+        if policy.options.get("traffic_matrix") == "forecast":
+            raise refuse(
+                "release-1",
+                f"Demand {scale.address!r} has a drawn scale, and in a time question the controller lays "
+                "paths for the traffic of the run. Write traffic_matrix: measured",
+                policy.place(("traffic_matrix",)),
+                elements=(question, scale.address),
+            )
 
 
 def _check_headroom(
@@ -2028,7 +2085,13 @@ def _question_request(
         resolver = TimeCaseResolver(model)
         timed: list[RequestStudy] = []
         for plan in planned or (None,):
-            cases, runs = time_cases(resolver, timing, plan, iterations, seed)
+            scales = demands.drawn_scales
+            cases, runs = time_cases(resolver, timing, plan, iterations, seed, drawn_demand=bool(scales))
+            factors: tuple[tuple[Exact, ...], ...] = ()
+            if scales:
+                assert iterations is not None and seed is not None
+                # The control is the first run, as the healthy case is the first case.
+                factors = draw_factors(model, scales, iterations, seed)
             timed.append(
                 RequestStudy(
                     None if plan is None else plan.name,
@@ -2037,6 +2100,7 @@ def _question_request(
                     seed,
                     cases,
                     time_runs=runs,
+                    demand_factors=factors,
                 )
             )
         studies = tuple(timed)
@@ -3208,7 +3272,34 @@ def check_time_input(
         replace(run, loads=supplied.loads)
         for run, supplied in zip(checked.time_runs, study.runs, strict=True)
     )
-    return checked, bind_time_runs(request, planned, runs, here, view, document)
+    runs = bind_time_runs(request, planned, runs, here, view, document)
+    if planned.demand_factors:
+        for i, run in enumerate(runs):
+            with answer_field((*here, "runs", i, "delivery")):
+                _check_run_offers(request, planned.demand_factors[i], run, q)
+    return checked, runs
+
+
+def _check_run_offers(request: Request, factors: tuple[Exact, ...], run: TimeRunResult, q: Fraction) -> None:
+    """Refuse a run that did not offer the demand drawn for it."""
+    given: dict[tuple[str, object], Fraction] = {}
+    for row in run.delivery or ():
+        key = leaf_key(row)[0], row["interval"]
+        offered = Fraction(cast(Exact, row["offered"])) + cast(Exact, row["excused"])
+        given[key] = given.get(key, Fraction(0)) + offered
+    drawn = {
+        # A demand with no flow offers nothing.
+        name: Fraction(0)
+        if isinstance(request.demand_trees[i], DemandUnplaced)
+        else q * offer_units(demand_amount(request, i, factors), q)
+        for i, name in enumerate(request.model.demands.address(request.demands.rows))
+    }
+    for (name, _), offered in given.items():
+        if offered != drawn[name]:
+            raise ValueError(
+                f"the run offers and excuses {offered} of demand {name!r}; its draw has {drawn[name]}. "
+                "The solver must read the demand of each run from the request"
+            )
 
 
 def _exact_q(q: object, owner: str = "a result") -> Fraction:

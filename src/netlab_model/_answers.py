@@ -529,14 +529,10 @@ class _Projector:
                     draw, mode, first = trace
                     info["trace"] = {"draw": draw, "mode": mode, "causes": [self.cause(row) for row in first]}
             if planned.demand_factors:
-                info["demand_factors"] = {
-                    drawn.address: factor
-                    for drawn, factor in zip(
-                        study._request.demands.drawn_scales,  # pyright: ignore[reportPrivateUsage]
-                        planned.demand_factors[case],
-                        strict=True,
-                    )
-                }
+                info["demand_factors"] = _demand_factors(
+                    study._request,  # pyright: ignore[reportPrivateUsage]
+                    planned.demand_factors[case],
+                )
             cases.append(info)
         doc: Object = {
             "name": study.name,
@@ -835,6 +831,9 @@ class _Projector:
                     )
                 ]
             doc["result"] = {"kind": question_type, "studies": rows}
+            if request.demands.drawn_scales:
+                names = self.model.demands.address(request.demands.rows)
+                doc["result"]["drawn_scales"] = _drawn_scales(request, names)
             return doc
         if answer.load_size_limit is not None:
             raise ValueError("only a time answer carries a load size limit")
@@ -857,19 +856,7 @@ class _Projector:
         result: Object = {"kind": kind, "studies": projected}
         names = self.model.demands.address(request.demands.rows)
         if drawn := request.demands.drawn_scales:
-            result["drawn_scales"] = [
-                {
-                    "address": scale.address,
-                    "distribution": "lognormal",
-                    "sigma": scale.sigma,
-                    "demands": [
-                        name
-                        for name, sources in zip(names, request.demands.drawn_by, strict=True)
-                        if index in sources
-                    ],
-                }
-                for index, scale in enumerate(drawn)
-            ]
+            result["drawn_scales"] = _drawn_scales(request, names)
         if kind == "max_scale":
             if drawn:
                 result["demand"] = "mean"
@@ -1512,6 +1499,28 @@ def _time_event(
     return event
 
 
+def _demand_factors(request: Request, factors: Sequence[int | Fraction]) -> Object:
+    return {
+        drawn.address: factor for drawn, factor in zip(request.demands.drawn_scales, factors, strict=True)
+    }
+
+
+def _drawn_scales(request: Request, names: Sequence[str]) -> list[Object]:
+    return [
+        {
+            "address": scale.address,
+            "distribution": "lognormal",
+            "sigma": scale.sigma,
+            "demands": [
+                name
+                for name, sources in zip(names, request.demands.drawn_by, strict=True)
+                if index in sources
+            ],
+        }
+        for index, scale in enumerate(request.demands.drawn_scales)
+    ]
+
+
 def _time_case(projector: _Projector, timed: TimedRun) -> Object:
     """Write a run's source case as the request planned it: the static case of the causes active at zero."""
     case: Object = {
@@ -1777,6 +1786,8 @@ def _time_study(
         ],
         "records": records,
     }
+    for row, factors in zip(projected["runs"], planned.demand_factors):
+        row["demand_factors"] = _demand_factors(request, factors)
     if planned.kind == "drawn":
         projected.update(seed=planned.seed, iterations=planned.iterations)
     if study.scopes is not None:

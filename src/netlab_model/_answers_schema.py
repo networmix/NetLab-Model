@@ -590,6 +590,7 @@ def _time(
     here: PathKey,
     metadata: dict[str, object],
 ) -> tuple[str, object, object]:
+    drawn_scales = {scale["address"] for scale in answer["result"].get("drawn_scales", ())}
     records: Object = study["records"]
     scopes: list[Object] | None = study.get("scopes")
     if metadata.setdefault("scopes", scopes is not None) != (scopes is not None):
@@ -617,6 +618,7 @@ def _time(
         for j, (series, roster) in enumerate(zip(row.pop("loads", ()), scopes or (), strict=True)):
             _load_series(series, roster, meta["covered"], quantum, (*at, "loads", j))
         case: Object = row.pop("case")
+        _run_factors(row.pop("demand_factors", {}), drawn_scales, context, at)
         weights.append(_case_weight(case, context, at, "count" in study["runs"][0]["case"]))
         source = _freeze({key: value for key, value in case.items() if key not in ("chance", "count")})
         if initial.setdefault(context["case"], source) != source:
@@ -706,9 +708,24 @@ def _time(
     return next(iter(context_keys))
 
 
+def _run_factors(factors: Object, addresses: set[str], context: Object, at: PathKey) -> None:
+    """Match a run's factors with the drawn scales of its answer."""
+    path = (*at, "demand_factors")
+    if factors.keys() != addresses:
+        raise _Invalid(path, "a run needs one factor for each drawn scale")
+    if not addresses:
+        return
+    if context.get("control") is True:
+        if any(amount(factor) != 1 for factor in factors.values()):
+            raise _Invalid(path, "the control has the mean demand")
+    elif "occurrence" not in context:
+        raise _Invalid((*at, "context", "occurrence"), "each draw of the demand is a run of its own")
+
+
 def _time_answer(answer: Object, digest: str, here: PathKey, document_digest: str | None) -> str | None:
     studies: set[tuple[object, object]] = set()
     metadata: dict[str, object] = {}
+    _distinct_scales(answer["result"].get("drawn_scales", []), (*here, "result"))
     for j, study in enumerate(answer["result"]["studies"]):
         path = (*here, "result", "studies", j)
         doc, name, task = _time(study, answer, digest, path, metadata)
@@ -814,12 +831,17 @@ def _loss_breaks(
             yield bound["bound"], bound["key"], value, amount(bound["limit"])
 
 
-def _check_drawn(result: Object, roster: set[str], path: PathKey) -> None:
-    """Match the factors of each draw with the drawn scales that the answer lists."""
-    drawn: list[Object] = result.get("drawn_scales", [])
+def _distinct_scales(drawn: Sequence[Object], path: PathKey) -> set[str]:
     addresses = {scale["address"] for scale in drawn}
     if len(addresses) != len(drawn):
         raise _Invalid((*path, "drawn_scales"), "duplicate drawn scale")
+    return addresses
+
+
+def _check_drawn(result: Object, roster: set[str], path: PathKey) -> None:
+    """Match the factors of each draw with the drawn scales that the answer lists."""
+    drawn: list[Object] = result.get("drawn_scales", [])
+    addresses = _distinct_scales(drawn, path)
     for i, scale in enumerate(drawn):
         if len(set(scale["demands"])) != len(scale["demands"]) or not roster.issuperset(scale["demands"]):
             raise _Invalid(
@@ -1355,6 +1377,8 @@ def answers_version(answers: Sequence[Object]) -> str:
             ):
                 version = max(version, 6)
             continue
+        if "drawn_scales" in answer["result"]:
+            version = 7
         for study in answer["result"]["studies"]:
             for run in study["runs"]:
                 if "controller" in run["run"]:
