@@ -7,7 +7,7 @@ Python block with no ``text`` block after it prints nothing. Each file name must
 Python block on the same page.
 
 The parallel-link example also compares the NetGraph CLI's JSON output with the displayed fields.
-Examples that use NetGraph run where it is installed.
+Examples that use NetGraph or NetLab-Sim run where it is installed.
 """
 
 from __future__ import annotations
@@ -112,6 +112,10 @@ def test_example_prints_what_the_page_says(
     example = _examples(page)[index]
     if "ngraph" in example.code.text:
         pytest.importorskip("ngraph.frontend")
+    if "netlab_sim" in example.code.text:
+        sim = pytest.importorskip("netlab_sim.frontend")
+        if "states" not in sim.GateRequest.__dataclass_fields__:
+            pytest.skip("this NetLab-Sim does not read plans in phases")
     assert _run(example.code, page) == example.output
 
 
