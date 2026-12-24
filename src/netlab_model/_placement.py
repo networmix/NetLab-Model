@@ -2979,12 +2979,14 @@ def _check_replays(request: Request, study: ResultStudy, index: int, label: str)
         _check_replay_case(request, study, item, counts, positions, bool(failed[case]), at, case)
 
 
-def _check_drawn_offers(request: Request, index: int, study: ResultStudy, q: Fraction, label: str) -> None:
-    """Refuse a result that did not offer the demand of each draw."""
-    if not request.studies[index].demand_factors:
+def _check_drawn_offers(request: Request, index: int, study: ResultStudy, q: Fraction) -> None:
+    """Refuse a result that did not offer the demand of each draw. Only a completed case has amounts."""
+    planned = request.studies[index]
+    if not planned.demand_factors:
         return
+    label = f"result study {index} ({planned.name!r}, state {planned.state})"
     for case, status in enumerate(study.status):
-        if status == "failed":
+        if status != "ok":
             continue
         for i, amount in enumerate(request.case_amounts(index, case)):
             # A demand with no flow offers nothing.
@@ -3571,7 +3573,6 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         _check_replays(request, study, i, label)
         check_scale(request, expected_study, study, result.q, label)
         study = _attach_leaves(request, study, label)
-        _check_drawn_offers(request, i, study, result.q, label)
         if request.type == "max_flow":
             study = _attach_capacity(request, study, label)
         study = _attach_delay(request, expected_study, study, label)
@@ -3606,6 +3607,8 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
             from_a=None if study.from_a is None else _owned_load(study.from_a),
             from_b=None if study.from_b is None else _owned_load(study.from_b),
         )
+    for i, study in enumerate(attached):
+        _check_drawn_offers(request, i, study, result.q)
     view = view_digest(model)
     document = model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
     readings = tuple(

@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from dataclasses import replace
 from fractions import Fraction as F
 from math import ceil, log
 from pathlib import Path
@@ -386,6 +387,35 @@ def test_an_answer_keeps_its_draws_in_order() -> None:
     cases[1]["trace"]["draw"], cases[2]["trace"]["draw"] = 1, 0
     with pytest.raises(ValueError, match="the cases must follow the draws"):
         n.build_answers(document)
+
+
+def test_an_answer_cannot_repeat_a_draw() -> None:
+    """The last draw breaks the limit. A copy of the one before it, without its trace, would hide that."""
+    _, document = drawn_answer()
+    (row,) = document["answers"]
+    cases = row["result"]["studies"][0]["cases"]
+    cases[3] = {**deepcopy(cases[2]), "index": 3}
+    del cases[3]["trace"]
+    row.update(verdict="held", violations=[])
+    with pytest.raises(ValueError, match="this trace must name draw 2"):
+        n.build_answers(document)
+
+
+@pytest.mark.parametrize("status", ["reaction", "loss_iteration"])
+@pytest.mark.parametrize("limit", [None, 0.5])
+def test_a_case_without_an_answer_keeps_its_diagnostic(status: str, limit: float | None) -> None:
+    model = n.build_model(triangle(iterations=2, **({} if limit is None else {"max_loss_ratio": limit})))
+    request = n.ask(model, "q")
+    rows = [*whole_offers(request)[:2], (0, 0)]
+    failure = n.ForwardingFailure(status, "not converged")
+    result = snapshot(request, rows, rows, None, failed={2: failure})
+    study = replace(result.studies[0], status=("ok", "ok", status))
+    result = replace(result, studies=(study,))
+    if limit is None:
+        assert n.attach(model, request, result).studies[0].failure(2) == failure
+    else:
+        with pytest.raises(n.BoundRefused, match="case 2: not converged"):
+            n.attach(model, request, result)
 
 
 @pytest.mark.parametrize("change", ["mean", "nothing", "one unit less"])

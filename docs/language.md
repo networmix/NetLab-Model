@@ -1460,7 +1460,8 @@ one can give a factor that the 64-bit calculation rounds to 0. Such a draw is re
 **The paths.** A controller may have laid its tunnels before the traffic changed. So a `centralized_te`
 forwarding or mesh must say which demand they were laid for (`missing-rule`) if it carries drawn demand, or if drawn
 demand of the same or an earlier priority can take capacity from what it carries. Traffic in a part of the network
-that no link connects to the drawn demand needs no field.
+that no link connects to the drawn demand needs no field. In a connected network the field is needed even if the
+paths turn out to share no link, because the question is checked before any path is computed. The field takes one of two values:
 
 - `traffic_matrix: forecast`: the paths and their shares are computed for the mean demand in each failure
   state, and the drawn demand is sent over them. `headroom: 1.8` computes them for 1.8 times the mean. Demand that
