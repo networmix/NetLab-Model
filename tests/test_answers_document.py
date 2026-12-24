@@ -215,6 +215,7 @@ def test_static_diamond_and_order(offer: int, tmp_path: Path) -> None:
             "destinations": ["D"],
             "pool": None,
             "reference_request_units": 3 * offer,
+            "offered_units": 3 * offer,
             "reference_shortfall_units": 3 * (offer - delivered),
             "result": {
                 "requested_units": 3 * offer,
@@ -374,7 +375,7 @@ def test_time_e1_replays_from_the_public_document(tmp_path: Path) -> None:
         {
             "demand": "d",
             "sources": ["A"],
-            "targets": ["D"],
+            "destinations": ["D"],
             "offered_units": 10,
             "delivered_units": 5,
             "excused_units": 0,

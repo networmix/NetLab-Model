@@ -37,7 +37,7 @@ def delivering(units: int, reading: dict[str, Any]) -> dict[str, Any]:
     answer["result"]["studies"][0]["cases"] = [first]
     (row,), (demand,), (scope,) = first["rows"], first["demands"], first["scopes"]
     row["result"].update(requested_units=units, admitted_units=units, delivered_units=units)
-    row["reference_request_units"] = units
+    row["reference_request_units"] = row["offered_units"] = units
     for counts in (demand, scope):
         counts.update(offered_units=units, delivered_units=units)
     first["totals"].update(reference_request_units=units, delivered_units=units)

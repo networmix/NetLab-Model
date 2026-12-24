@@ -1355,7 +1355,7 @@ traffic of the demands.
 `max_utilization` is the limit on utilization. With it, each measured case has `fullest`, the direction that the limit
 judges, with its `load_units` and the `capacity_units` in force in the case, or null if no direction has capacity.
 Reading checks that the violations follow from these directions and, for a recorded table, that none of its
-`most_loaded_wires` is fuller. The `capacity` there is the one before the failures of the case.
+`most_loaded_wires` is fuller. The `configured` there is the capacity before the failures of the case.
 
 Ordinary and recorded-table placement documents keep `time_unit`, `delay_percentile` and `delay_bounds`
 when delay is bounded. Each group has a `key` as in `loss_bounds`, a time `limit` and its demand
@@ -1414,13 +1414,13 @@ it: compute the answers again.
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references. The counts of
 a static answer must add up: a request is what was admitted and refused, an offer what was delivered and lost, and
-totals, demands and scopes are the sums of their rows, as is the traffic on each direction. Two counts of a row differ
-on purpose. `reference_request_units` is what it asked, and `requested_units` what it sends once a failure has dropped
-traffic, so the losses of a case can be less than its `reference_shortfall_units`. The totals leave out the rows of
-excused demand. The document of a scale search does not say which rows these are, so there the rows only bound the
-losses in the totals. The capacity in `fullest` is taken as stated, since the document does not have the capacities of
-the network. Both check time answers less closely, since a simulator can write rounded numbers: a volume or a downtime
-that disagrees with the recorded delivery is not refused.
+totals, demands and scopes are the sums of their rows, as is the traffic on each direction. Three counts of a row
+differ on purpose. `reference_request_units` is what it asked, `offered_units` what the case still offers of that, and
+`requested_units` what the row sends once a failure has dropped traffic, so the losses of a case can be less than its
+`reference_shortfall_units`. A row whose sources or destinations are all down offers nothing, and the totals leave it
+out. The capacity in `fullest` is taken as stated, since the document does not have the capacities of the network.
+Both check time answers less closely, since a simulator can write rounded numbers: a volume or a downtime that
+disagrees with the recorded delivery is not refused.
 Neither needs a model or engine. They refuse missing or unexpected fields and floating-point values. `read_answers`
 refuses a JSON object that repeats a member name at that member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 

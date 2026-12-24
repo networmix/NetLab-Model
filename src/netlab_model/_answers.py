@@ -67,7 +67,7 @@ from ._placement import (
 )
 from ._question_reading import LimitName
 from ._records import Index, KeyPath, Number, Place, RecordValue, Refused, value_key
-from ._replay import demand_leaves
+from ._replay import demand_leaves, flow_excused
 from ._result_outputs import (
     OUTPUT_NAMES,
     CaseOutputs,
@@ -430,6 +430,7 @@ class _Projector:
         position: tuple[int, int],
         *,
         demand: str | None,
+        excused: bool = False,
     ) -> Object:
         reading = evidence.result
         result: Object = dict(
@@ -469,10 +470,12 @@ class _Projector:
             if evidence.shortfall_units is not None:
                 doc["shortfall_units"] = self.evidence(evidence.shortfall_units)
         else:
+            asked = _need(evidence.reference_request_units, "leaf reference request")
             doc.update(
                 demand=demand,
                 expansion=position[1],
-                reference_request_units=_need(evidence.reference_request_units, "leaf reference request"),
+                reference_request_units=asked,
+                offered_units=0 if excused else asked,
                 reference_shortfall_units=_need(
                     evidence.reference_shortfall_units, "leaf reference shortfall"
                 ),
@@ -537,7 +540,12 @@ class _Projector:
         return doc
 
     def leaf_rows(
-        self, request: Request, rows: tuple[RowEvidence, ...], outputs: Mapping[OutputPosition | None, Object]
+        self,
+        study: Study,
+        request: Request,
+        case: int,
+        rows: tuple[RowEvidence, ...],
+        outputs: Mapping[OutputPosition | None, Object],
     ) -> list[Object]:
         leaves = request.leaves if request.type == "placement" else demand_leaves(request.demand_trees)
         demands = self.model.demands.address(request.demands.rows)
@@ -545,6 +553,7 @@ class _Projector:
             raise ValueError("answers: solver row evidence does not match the delivery leaves")
         if outputs.keys() - {None, *((leaf.demand, leaf.expansion) for leaf in leaves)}:
             raise ValueError("answers: optional output names no delivery leaf")
+        down = frozenset(map(int, study.cases.nodes.targets_at(case)))
         return [
             self.row(
                 entry,
@@ -553,6 +562,7 @@ class _Projector:
                 self.names("nodes", leaf.destination),
                 (leaf.demand, leaf.expansion),
                 demand=demands[leaf.demand],
+                excused=flow_excused(leaf.source, leaf.destination, down),
             )
             for leaf, entry in zip(leaves, rows, strict=True)
         ]
@@ -587,7 +597,7 @@ class _Projector:
             scopes.append(scope_row)
         doc: Object = {
             "demands": [{"demand": name, **values} for name, values in zip(names, amounts, strict=True)],
-            "rows": self.leaf_rows(request, rows, outputs),
+            "rows": self.leaf_rows(study, request, case, rows, outputs),
             "totals": self.evidence(totals),
             "dead_caps": self.evidence(_need(evidence.dead_caps, "dead cap reading")),
             "scopes": scopes,
@@ -643,11 +653,16 @@ class _Projector:
         if search.best_probe is None and (evidence.rows is not None or evidence.totals is not None):
             raise ValueError("answers: a search without a best probe cannot carry a best placement")
         if search.best_probe is not None:
-            doc["rows"] = self.leaf_rows(request, _need(evidence.rows, "best placement rows"), outputs)
+            doc["rows"] = self.leaf_rows(
+                study, request, case, _need(evidence.rows, "best placement rows"), outputs
+            )
             doc["totals"] = self.evidence(_need(evidence.totals, "best placement totals"))
         if search.probe_rows is not None:
             doc["probe_rows"] = [
-                {"index": row.index, "rows": self.leaf_rows(request, row.rows, self.outputs(row.outputs, 0))}
+                {
+                    "index": row.index,
+                    "rows": self.leaf_rows(study, request, case, row.rows, self.outputs(row.outputs, 0)),
+                }
                 for row in search.probe_rows
             ]
         return doc
@@ -689,7 +704,7 @@ class _Projector:
                 {
                     "demand": names[leaf.demand],
                     "sources": [self.nodes[i] for i in leaf.source],
-                    "targets": [self.nodes[i] for i in leaf.destination],
+                    "destinations": [self.nodes[i] for i in leaf.destination],
                     **(
                         {"delay_distribution": bins[key]}
                         if (key := (leaf.demand, leaf.expansion)) in bins
@@ -704,7 +719,11 @@ class _Projector:
                 for i, leaf in enumerate(study.leaves)
             ],
             "most_loaded_wires": [
-                {**self.direction(link, node), "load_units": _in_units(load, answer.q), "capacity": capacity}
+                {
+                    **self.direction(link, node),
+                    "load_units": _in_units(load, answer.q),
+                    "configured": capacity,
+                }
                 for link, node, load, capacity in loads
             ],
             "edge_flows": self.direction_map(

@@ -334,7 +334,7 @@
         "delay_distribution": {"$ref": "#/$defs/DeliveredByPathDelay"},
         "demand": {"type": "string"},
         "sources": {"type": "array", "items": {"type": "string"}},
-        "targets": {"type": "array", "items": {"type": "string"}},
+        "destinations": {"type": "array", "items": {"type": "string"}},
         "delivered_units": {"type": "integer", "minimum": 0},
         "excused_units": {"type": "integer", "minimum": 0},
         "admitted_units": {"type": "integer", "minimum": 0},
@@ -342,7 +342,7 @@
         "dropped_units": {"type": "integer", "minimum": 0},
         "offered_units": {"type": "integer", "minimum": 0}
       },
-      "required": ["demand", "sources", "targets", "offered_units", "delivered_units", "excused_units"],
+      "required": ["demand", "sources", "destinations", "offered_units", "delivered_units", "excused_units"],
       "additionalProperties": false
     },
     "ReplayDigest": {
@@ -362,10 +362,10 @@
         "link": {"$ref": "#/$defs/Address"},
         "from": {"$ref": "#/$defs/Address"},
         "load_units": {"type": "integer", "minimum": 0},
-        "capacity": {"$ref": "#/$defs/Rational"},
+        "configured": {"$ref": "#/$defs/Rational"},
         "to": {"$ref": "#/$defs/Address"}
       },
-      "required": ["link", "from", "load_units", "capacity"],
+      "required": ["link", "from", "load_units", "configured"],
       "additionalProperties": false
     },
     "FullestDirection": {
@@ -863,6 +863,7 @@
         "demand": {"type": "string"},
         "expansion": {"type": "integer", "minimum": 0},
         "reference_request_units": {"type": "integer", "minimum": 0},
+        "offered_units": {"type": "integer", "minimum": 0},
         "reference_shortfall_units": {"type": "integer", "minimum": 0},
         "edge_flows": {"$ref": "#/$defs/DirectionalUnits"},
         "edge_reservations": {"$ref": "#/$defs/DirectionalUnits"},
@@ -882,6 +883,7 @@
         "demand",
         "expansion",
         "reference_request_units",
+        "offered_units",
         "reference_shortfall_units"
       ],
       "additionalProperties": false

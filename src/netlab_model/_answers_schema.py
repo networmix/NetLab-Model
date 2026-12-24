@@ -24,6 +24,7 @@ from ._integer_text import decimal_integer
 from ._model import Results, build_results
 from ._question_reading import LOSS_BOUNDS, QUESTION_LIMITS
 from ._records import Index, Place, Refused
+from ._replay import flow_excused
 from ._result_outputs import ForwardingFailure, check_owning_pool, check_pool_ends, pool_sources
 from ._scale_proof import NoLimit, SearchRefusal, check_search, least_scale
 from ._time_results import (
@@ -1171,12 +1172,12 @@ def _delivery_counts(result: Object, path: PathKey) -> None:
 _DROPS = ("unadmitted_units", "source_drop_units", "edge_drop_units")
 
 
-def _placed_rows(rows: list[Object], path: PathKey) -> None:
-    """Check the counts of each placement row.
+def _placed_rows(rows: list[Object], down: frozenset[str], path: PathKey) -> None:
+    """Check the counts of each placement row of a case whose nodes `down` failed.
 
-    `reference_request_units` is what the row asked before the failures of its case. `requested_units` is what
-    it still sends: a failure that drops traffic leaves the paths of the healthy case, and only what these
-    admitted is sent again.
+    `reference_request_units` is what the row asked before the failures of its case, and `offered_units` what
+    the case still offers of that. `requested_units` is what it sends: a failure that drops traffic leaves the
+    paths of the healthy case, and only what these admitted is sent again.
     """
     for i, row in enumerate(rows):
         at, result = (*path, i), row["result"]
@@ -1189,34 +1190,18 @@ def _placed_rows(rows: list[Object], path: PathKey) -> None:
         shortfall = reference - result["delivered_units"]
         if row["reference_shortfall_units"] != shortfall:
             raise _Invalid((*at, "reference_shortfall_units"), f"the row falls short by {shortfall} units")
+        offered = 0 if flow_excused(row["sources"], row["destinations"], down) else reference
+        if row["offered_units"] != offered:
+            raise _Invalid((*at, "offered_units"), f"the case offers {offered} units of this row")
 
 
-def _placed_totals(
-    rows: list[Object], totals: Object, demands: Mapping[str, Object] | None, path: PathKey
-) -> None:
-    """Compare the totals of a case with its rows. The totals leave out the rows of released demand.
-
-    `demands` says how much of each demand is excused. A search does not write that, and a demand excused in
-    part does not say which of its rows are: such rows only bound the totals.
-    """
-    _same_counts(
-        totals, {"delivered_units": sum(row["result"]["delivered_units"] for row in rows)}, path, "the rows"
-    )
-    least, most = dict.fromkeys(_DROPS, 0), dict.fromkeys(_DROPS, 0)
-    for row in rows:
-        demand = None if demands is None else demands[row["demand"]]
-        if demand is not None and demand["excused_units"] and not demand["offered_units"]:
-            continue
-        for field in _DROPS:
-            units = row["result"][field] or 0
-            most[field] += units
-            if demand is not None and not demand["excused_units"]:
-                least[field] += units
-    for field in _DROPS:
-        if not least[field] <= totals[field] <= most[field]:
-            name, low, high = field.removesuffix("_units").replace("_", " "), least[field], most[field]
-            given = f"give {low}" if low == high else f"allow {low} to {high}"
-            raise _Invalid((*path, field), f"{name} units disagree with the rows, which {given}")
+def _placed_totals(rows: list[Object], totals: Object, path: PathKey) -> None:
+    """Compare the totals of a case with its rows. They leave out the rows of released demand."""
+    offered = [row for row in rows if row["offered_units"]]
+    sums = {field: sum(row["result"][field] or 0 for row in offered) for field in _DROPS}
+    sums["delivered_units"] = sum(row["result"]["delivered_units"] for row in rows)
+    sums["reference_request_units"] = sum(row["offered_units"] for row in offered)
+    _same_counts(totals, sums, path, "the rows")
     _check_totals(totals, path)
 
 
@@ -1239,28 +1224,24 @@ def _placed_case(case: Object, resolved: Mapping[str, Fraction] | None, q: Fract
 
     `resolved` has the rate that each demand asks, None where each case draws its own.
     """
-    _placed_rows(case["rows"], (*path, "rows"))
-    demands = {demand["demand"]: demand for demand in case["demands"]}
-    _placed_totals(case["rows"], case["totals"], demands, (*path, "totals"))
+    _placed_rows(case["rows"], frozenset(case["down"]["nodes"]), (*path, "rows"))
+    _placed_totals(case["rows"], case["totals"], (*path, "totals"))
     by_demand: defaultdict[str, list[Object]] = defaultdict(list)
     for row in case["rows"]:
         by_demand[row["demand"]].append(row)
     for i, demand in enumerate(case["demands"]):
         at, name = (*path, "demands", i), demand["demand"]
         rows = by_demand[name]
-        delivered = sum(row["result"]["delivered_units"] for row in rows)
-        _same_counts(demand, {"delivered_units": delivered}, at, "the leaves")
-        asked, offered = sum(row["reference_request_units"] for row in rows), demand["offered_units"]
-        # A row of released demand may state what it asked, or nothing.
-        if not offered <= asked <= offered + demand["excused_units"]:
-            raise _Invalid((*at, "offered_units"), f"the rows of the demand ask {asked} units")
+        sums = {
+            "offered_units": sum(row["offered_units"] for row in rows),
+            "delivered_units": sum(row["result"]["delivered_units"] for row in rows),
+        }
+        _same_counts(demand, sums, at, "the leaves")
         _sum(demand, at, "offered_units", "delivered_units", "lost_capacity_units", "lost_path_units")
         if resolved is not None:
             units = ceil(resolved[name] / q)
-            if offered + demand["excused_units"] != units:
+            if demand["offered_units"] + demand["excused_units"] != units:
                 raise _Invalid((*at, "excused_units"), f"the demand must offer or excuse {units} units")
-    asked = sum(demand["offered_units"] for demand in case["demands"])
-    _same_counts(case["totals"], {"reference_request_units": asked}, (*path, "totals"), "the demands")
     fields = ("offered_units", "delivered_units", "lost_capacity_units", "lost_path_units")
     for i, scope in enumerate(case["scopes"]):
         _sum(scope, (*path, "scopes", i), *fields)
@@ -1583,7 +1564,7 @@ def _utilization_break(
         ):
             raise _Invalid((*path, "fullest", "load_units"), "the fullest direction carries another load")
         for direction, wire in loaded.items():
-            capacity = amount(wire["capacity"]) // q
+            capacity = amount(wire["configured"]) // q
             if fullest and direction == _direction(fullest) and fullest["capacity_units"] > capacity:
                 raise _Invalid(
                     (*path, "fullest", "capacity_units"), "the fullest direction has less capacity"
@@ -1941,9 +1922,10 @@ def _search(case: Object, q: Fraction, at: PathKey) -> None:
     # A published best probe carries its placement.
     if search.best_probe is not None and ("rows" not in case or "totals" not in case):
         raise _Invalid(at, "the best probe's placement needs its rows and totals")
+    down = frozenset[str](case["down"]["nodes"])
     if "rows" in case:
-        _placed_rows(case["rows"], (*at, "rows"))
-        _placed_totals(case["rows"], case["totals"], None, (*at, "totals"))
+        _placed_rows(case["rows"], down, (*at, "rows"))
+        _placed_totals(case["rows"], case["totals"], (*at, "totals"))
     seen: set[int] = set()
     for j, row in enumerate(case.get("probe_rows", ())):
         i: int = row["index"]
@@ -1954,8 +1936,8 @@ def _search(case: Object, q: Fraction, at: PathKey) -> None:
         if i in seen or probes[i].outcome not in {"feasible", "infeasible", "below_resolution"}:
             raise _Invalid((*at, "probe_rows"), "probe rows must identify distinct measured probes")
         totals = case["history"][i]["totals"]
-        _placed_rows(row["rows"], (*at, "probe_rows", j, "rows"))
-        _placed_totals(row["rows"], totals, None, (*at, "history", i, "totals"))
+        _placed_rows(row["rows"], down, (*at, "probe_rows", j, "rows"))
+        _placed_totals(row["rows"], totals, (*at, "history", i, "totals"))
         seen.add(i)
 
 

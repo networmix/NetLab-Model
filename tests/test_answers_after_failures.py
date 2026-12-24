@@ -52,7 +52,10 @@ def test_the_totals_leave_out_released_demand() -> None:
     model = _model({"a": 3, "c": 5}, {"nodes": "a"}, PLACED)
     document = netgraph_document(model, "q")
     _, case = document["answers"][0]["result"]["studies"][0]["cases"]
-    assert [row["reference_request_units"] for row in case["rows"]] == [3, 5]
+    assert [_counts(row, ("reference_request_units", "offered_units")) for row in case["rows"]] == [
+        [3, 0],
+        [5, 5],
+    ]
     assert [_counts(row, ("offered_units", "excused_units")) for row in case["demands"]] == [[0, 3], [5, 0]]
     assert _counts(case["totals"], COUNTS) == [5, 5, 0]
     assert case["totals"]["feasible"] is True
@@ -70,6 +73,45 @@ def test_the_totals_leave_out_released_demand() -> None:
 def test_a_failed_source_is_published(failed: dict[str, Any], question: dict[str, Any], rate: int) -> None:
     document = netgraph_document(_model({"a": rate, "c": 5}, failed, question), "q")
     assert n.build_answers(document)["answers"] == document["answers"]
+
+
+@pytest.mark.parametrize("field", LOSSES)
+@pytest.mark.parametrize("question", [PLACED, SCALED])
+def test_the_totals_follow_the_rows_that_the_case_offers(question: dict[str, Any], field: str) -> None:
+    # The source of 3 units is down, so its row offers none and is no part of the totals.
+    document = netgraph_document(_model({"a": 3, "c": 5}, {"nodes": "a"}, question), "q")
+    case = document["answers"][0]["result"]["studies"][0]["cases"][1]
+    assert [row["offered_units"] for row in case["rows"]] == [0, 5]
+    offered = deepcopy(document)
+    offered["answers"][0]["result"]["studies"][0]["cases"][1]["rows"][0]["offered_units"] = 3
+    with pytest.raises(ValueError, match=r"rows/0/offered_units"):
+        n.build_answers(offered)
+    for totals in (case["totals"], *(probe["totals"] for probe in case.get("history", ()))):
+        totals[field] += 1
+    with pytest.raises(ValueError, match=r"/totals/"):
+        n.build_answers(document)
+
+
+@pytest.mark.parametrize("probes", [False, True])
+def test_a_search_cannot_count_a_row_that_fell_short_as_delivered(probes: bool) -> None:
+    # The link carries 4. At 7 units a placement refuses 3, and the scale 1 of 4 units delivers all.
+    (short,), (whole,) = (
+        netgraph_document(_model({"a": rate}, {"links": "cb"}, PLACED), "q")["answers"][0]["result"][
+            "studies"
+        ][0]["cases"][0]["rows"]
+        for rate in (7, 4)
+    )
+    document = netgraph_document(_model({"a": 4}, {"links": "cb"}, SCALED), "q")
+    case = document["answers"][0]["result"]["studies"][0]["cases"][0]
+    assert case["rows"] == [whole] and case["totals"]["feasible"] is True
+    if probes:
+        case["probe_rows"] = [{"index": case["best_probe"], "rows": [whole]}]
+        assert n.build_answers(document)["answers"] == document["answers"]
+        case["probe_rows"][0]["rows"] = [short]
+    else:
+        case["rows"] = [short]
+    with pytest.raises(ValueError, match="disagree"):
+        n.build_answers(document)
 
 
 @pytest.mark.parametrize(
