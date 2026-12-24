@@ -105,12 +105,118 @@ def rank_value(value: RecordValue | None) -> RankValue | None:
     return value if isinstance(value, (str, int, Fraction, bool)) else None
 
 
+class BoundReader:
+    """Read the bounds that `require` of a table's records puts on the members of an element."""
+
+    def __init__(self, elements: Elements, table: Table, label: str) -> None:
+        self.model = elements.model
+        self.elements = elements
+        self.table = table
+        self.label = label
+
+    def bounds(
+        self, row: int, name: str, kind: Target, rows: tuple[int, ...]
+    ) -> dict[int, tuple[HealthBound, ...]]:
+        """The bounds of each element under `require` of one record."""
+        table = self.table
+        found: dict[int, list[HealthBound]] = {target: [] for target in rows}
+        require = written_field(table, row, "require")
+        if not require:
+            raise refuse(
+                "presence",
+                f"{self.label} {name!r} must state min_up or min_passing in require",
+                fact_place(self.model, table, row, "require"),
+                elements=(name,),
+            )
+        written = cast(dict[str, Entry], written_statement(table, row, "require").value)
+        for bound in _BOUNDS:
+            if bound not in written:
+                continue
+            value = written[bound]
+            if not isinstance(value.value, tuple):
+                for target in rows:
+                    members = self.elements.members(kind, target)
+                    found[target].append(self._bound(name, bound, 0, value, members, kind, target))
+                continue
+            for index, item in enumerate(value.value):
+                body = cast(dict[str, Entry], item.value)
+                chosen = self._chosen(name, kind, rows, body, item.place)
+                for target in rows:
+                    found[target].append(
+                        self._bound(name, bound, index, body["limit"], chosen[target], kind, target)
+                    )
+        return {target: tuple(bounds) for target, bounds in found.items()}
+
+    def _bound(
+        self,
+        owner: str,
+        bound: BoundName,
+        index: int,
+        limit: Entry,
+        members: tuple[Leaves, ...],
+        kind: Target,
+        target: int,
+    ) -> HealthBound:
+        need = at_least(cast(int | str, limit.value), len(members))
+        if need > len(members) or not members:
+            group = self.model.tables()[kind].addresses[target]
+            raise refuse(
+                "range" if members else "selection-finds-nothing",
+                f"{self.label} {owner!r}: {bound} asks for {limit.value} members of {group!r}, "
+                f"which has {len(members)}",
+                limit.place,
+                elements=(owner, group),
+            )
+        return HealthBound(bound, index, need, members)
+
+    def _chosen(
+        self, name: str, kind: Target, rows: tuple[int, ...], body: dict[str, Entry], place: Place
+    ) -> dict[int, tuple[Leaves, ...]]:
+        """The members a bound selects in each group.
+
+        A selection of a node's or link's own kind starts inside it, and any other reads as elsewhere and
+        keeps what the group contains.
+        """
+        wanted = sorted(body.keys() & set(KINDS))
+        if len(wanted) != 1:
+            raise refuse(
+                "presence",
+                f"{self.label} {name!r}: a bound's selection names one of nodes, links, physical or domains",
+                place,
+                elements=(name,),
+            )
+        (section,) = wanted
+        selector = Entry({key: value for key, value in body.items() if key != "limit"}, place)
+        tables = self.model.tables()
+        elements = self.elements
+        relative = section == kind and kind != "domains"
+        everywhere = None if relative else frozenset(map(int, select_entry(tables, section, selector)))
+        result: dict[int, tuple[Leaves, ...]] = {}
+        for target in rows:
+            selected = everywhere
+            if selected is None:
+                try:
+                    inside = select_entry(tables, section, selector, tables[kind].addresses[target])
+                except Refused as error:
+                    raise Refused(
+                        tuple(
+                            Refusal(issue.rule, f"{self.label} {name!r}: {issue.message}", (place,), (name,))
+                            for issue in error.refusals
+                        )
+                    ) from error
+                selected = frozenset(map(int, inside))
+            members = elements.lowest(section, selected & elements.inside(kind, target, section))
+            result[target] = tuple(elements.leaves(section, member) for member in members)
+        return result
+
+
 class _PolicyReader:
     def __init__(self, elements: Elements, limits: tuple[Limit, ...], identity: str | None) -> None:
         self.model = elements.model
         self.elements = elements
         self.limits = limits
         self.identity = identity
+        self.bounds = BoundReader(elements, self.model.health, "Health policy")
         self.actions = DrainActions(self.model)
         self.groups: list[HealthGroup] = []
 
@@ -132,7 +238,7 @@ class _PolicyReader:
         kind: Target = kinds[0]
         rows = tuple(map(int, table.relation(kind).targets_at(row)))
         phases = self._phases(row, name)
-        bounds = self._bounds(row, name, kind, rows)
+        bounds = self.bounds.bounds(row, name, kind, rows)
         readers = rank_reader(model, table, row, kind)
         first = len(self.groups)
         for target in rows:
@@ -160,109 +266,15 @@ class _PolicyReader:
         table = self.model.health
         if (raw := written_field(table, row, "phases")) is None:
             return ()
-        entry = _statement(table, row, "phases")
+        entry = written_statement(table, row, "phases")
         return read_phases(raw, entry, "Health policy", name)
-
-    def _bounds(
-        self, row: int, name: str, kind: Target, rows: tuple[int, ...]
-    ) -> dict[int, tuple[HealthBound, ...]]:
-        table = self.model.health
-        found: dict[int, list[HealthBound]] = {target: [] for target in rows}
-        require = written_field(table, row, "require")
-        if not require:
-            raise refuse(
-                "presence",
-                f"Health policy {name!r} must state min_up or min_passing in require",
-                fact_place(self.model, table, row, "require"),
-                elements=(name,),
-            )
-        written = cast(dict[str, Entry], _statement(table, row, "require").value)
-        for bound in _BOUNDS:
-            if bound not in written:
-                continue
-            value = written[bound]
-            if not isinstance(value.value, tuple):
-                for target in rows:
-                    members = self.elements.members(kind, target)
-                    found[target].append(self._bound(name, bound, 0, value, members, kind, target))
-                continue
-            for index, item in enumerate(value.value):
-                body = cast(dict[str, Entry], item.value)
-                chosen = self._chosen(name, kind, rows, body, item.place)
-                for target in rows:
-                    found[target].append(
-                        self._bound(name, bound, index, body["limit"], chosen[target], kind, target)
-                    )
-        return {target: tuple(bounds) for target, bounds in found.items()}
-
-    def _bound(
-        self,
-        policy: str,
-        bound: BoundName,
-        index: int,
-        limit: Entry,
-        members: tuple[Leaves, ...],
-        kind: Target,
-        target: int,
-    ) -> HealthBound:
-        need = at_least(cast(int | str, limit.value), len(members))
-        if need > len(members) or not members:
-            group = self.model.tables()[kind].addresses[target]
-            raise refuse(
-                "range" if members else "selection-finds-nothing",
-                f"Health policy {policy!r}: {bound} asks for {limit.value} members of {group!r}, "
-                f"which has {len(members)}",
-                limit.place,
-                elements=(policy, group),
-            )
-        return HealthBound(bound, index, need, members)
-
-    def _chosen(
-        self, name: str, kind: Target, rows: tuple[int, ...], body: dict[str, Entry], place: Place
-    ) -> dict[int, tuple[Leaves, ...]]:
-        """The members a bound selects in each group.
-
-        A selection of a node's or link's own kind starts inside it, and any other reads as elsewhere and
-        keeps what the group contains.
-        """
-        wanted = sorted(body.keys() & set(KINDS))
-        if len(wanted) != 1:
-            raise refuse(
-                "presence",
-                f"Health policy {name!r}: a bound's selection names one of nodes, links, physical or domains",
-                place,
-                elements=(name,),
-            )
-        (section,) = wanted
-        selector = Entry({key: value for key, value in body.items() if key != "limit"}, place)
-        tables = self.model.tables()
-        elements = self.elements
-        relative = section == kind and kind != "domains"
-        everywhere = None if relative else frozenset(map(int, select_entry(tables, section, selector)))
-        result: dict[int, tuple[Leaves, ...]] = {}
-        for target in rows:
-            selected = everywhere
-            if selected is None:
-                try:
-                    inside = select_entry(tables, section, selector, tables[kind].addresses[target])
-                except Refused as error:
-                    raise Refused(
-                        tuple(
-                            Refusal(issue.rule, f"Health policy {name!r}: {issue.message}", (place,), (name,))
-                            for issue in error.refusals
-                        )
-                    ) from error
-                selected = frozenset(map(int, inside))
-            members = elements.lowest(section, selected & elements.inside(kind, target, section))
-            result[target] = tuple(elements.leaves(section, member) for member in members)
-        return result
 
     def _respected(self, row: int, name: str) -> tuple[int, ...]:
         table = self.model.health
         raw = written_field(table, row, "respect_limits")
         if raw is None or raw == ():
             return ()
-        entry = _statement(table, row, "respect_limits")
+        entry = written_statement(table, row, "respect_limits")
         addresses = self.model.domains.addresses
         selected = {addresses[int(domain)] for domain in select_entry(self.model.tables(), "domains", entry)}
         respected = tuple(i for i, limit in enumerate(self.limits) if limit.domain in selected)
@@ -281,7 +293,8 @@ def _written(table: Table, row: int, field: str, default: RecordValue) -> Record
     return default if value is None else value
 
 
-def _statement(table: Table, row: int, field: str) -> Entry:
+def written_statement(table: Table, row: int, field: str) -> Entry:
+    """The stated field of a record with the places of its parts."""
     entry = placed_entry(cast(ValueColumn, table.column(field)), row) or stated_entry(table, row, field)
     assert entry is not None
     return entry
@@ -323,8 +336,8 @@ class StateReader:
     """Judge the groups and count the used places in a state, from its causes alone."""
 
     def __init__(self, consequences: Consequences, identity: str | None) -> None:
-        self._consequences = consequences
-        elements = Elements(consequences)
+        self.consequences = consequences
+        self.elements = elements = Elements(consequences)
         self.limits = read_limits(elements)
         self.policies, self.groups = read_policies(elements, self.limits, identity)
         self._bounds = [
@@ -334,7 +347,7 @@ class StateReader:
         self._places = Census(limit.members for limit in self.limits)
 
     def _effects(self, picked: Iterable[Picked], grouped: Iterable[Picked]) -> tuple[Effect, Effect | None]:
-        return self._consequences.effects(picked, grouped=grouped)
+        return self.consequences.effects(picked, grouped=grouped)
 
     def broken(
         self, faults: tuple[Picked, ...], grouped: tuple[Picked, ...], work: tuple[Picked, ...]

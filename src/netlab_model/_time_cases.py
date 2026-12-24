@@ -11,6 +11,7 @@ from math import isfinite
 from random import Random
 from typing import cast
 
+from ._availability import Leaf, out_of_service
 from ._consequences import (
     CaseRows,
     Cases,
@@ -27,7 +28,7 @@ from ._consequences import (
 from ._grammar import address_order
 from ._health import Breach, HealthGroup, StateReader
 from ._integer_text import exact_number
-from ._link_directions import LinkDirections
+from ._link_directions import DirectedFailure, LinkDirections
 from ._maintenance import DrainActions, ExpandedTask, Phase, PlanState, Target
 from ._model import Model
 from ._random import Seed, draw_value, seeded_stream
@@ -35,7 +36,6 @@ from ._records import Number, refuse
 from ._studies import StudyPlan, draw_picks, exact_picks
 from ._time import (
     FailureProcess,
-    TimedFault,
     TimedTask,
     TimeRequest,
     check_drop_target,
@@ -43,6 +43,7 @@ from ._time import (
     model_identity,
 )
 from ._time_facts import Duration, fact_place, required_fact
+from ._value_faults import TimedFault
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,9 +231,65 @@ class TimeCaseResolver:
         """
         active, tasks = tuple(active), tuple(tasks)
         self._check_events(active, (*tasks, (task, 0)))
+        if not task.phases:
+            return ()
         (target,) = _targets((task,))
         faults, grouped = _causes(active)
         return self._reader.touched((*faults, *_targets(other for other, _ in tasks)), grouped, target)
+
+    def failed(self, task: TimedTask, active: Iterable[TimedFault]) -> bool:
+        """Whether the failures alone take down or drop everything that the task works on."""
+        active = tuple(active)
+        self._check_events(active, ((task, 0),))
+        assert task.cause is not None
+        _, kind, target = task.cause
+        ordinary, grouped = _causes(active)
+        effects = [
+            effect for effect in self._consequences.effects(ordinary, grouped=grouped) if effect is not None
+        ]
+        if isinstance(target, DirectedFailure):
+            wires = target.wires
+            return bool(wires) and all(
+                any(
+                    wire.link in effect.links or (wire.link, wire.from_) in effect.edges for effect in effects
+                )
+                for wire in wires
+            )
+        leaves = self._reader.elements.leaves(kind, target)
+        return bool(leaves) and out_of_service(*effects).issuperset(leaves)
+
+    def unmet(
+        self,
+        task: TimedTask,
+        active: Iterable[TimedFault],
+        tasks: Iterable[tuple[TimedTask, int]] = (),
+        *,
+        replacing: Iterable[TimedFault] = (),
+    ) -> tuple[Breach, ...]:
+        """The bounds of the plan's `require` that do not hold on the task's element before it starts.
+
+        Failures and the `tasks` under way that are down now count. A drain breaks no bound. `min_up` leaves
+        out the failures in `replacing`, those of a value that waiting work replaces.
+        """
+        active, tasks, replacing = tuple(active), tuple(tasks), tuple(replacing)
+        self._check_events(active, (*tasks, (task, 0)), added=replacing)
+        if not task.bounds:
+            return ()
+        work = _down(tasks)
+        kept = active if not replacing else tuple(fault for fault in active if fault not in replacing)
+
+        def out(faults: tuple[TimedFault, ...], dropped: bool) -> set[Leaf]:
+            ordinary, grouped = _causes(faults)
+            down, drop = self._consequences.effects((*ordinary, *work), grouped=grouped)
+            return out_of_service(down, drop if dropped else None)
+
+        lost = {"min_up": out(kept, False), "min_passing": out(active, True)}
+        found: list[Breach] = []
+        for bound in task.bounds:
+            value = sum(not lost[bound.name].issuperset(leaves) for leaves in bound.members)
+            if value < bound.limit:
+                found.append(Breach(bound.name, bound.index, value, bound.limit))
+        return tuple(found)
 
     def _effect(
         self,
@@ -309,11 +366,11 @@ class TimeCaseResolver:
         self._check_events(active, tasks, drains)
         failures = self._failures(active, tasks)
         state = PlanState()
-        if tasks or drains:
+        if drains or any(task.phases for task, _ in tasks):
             if self._drains is None:
                 self._drains = DrainActions(self.model)
             state = self._drains.state(
-                tuple((self._expand(task), task.phases[phase].drain) for task, phase in tasks),
+                tuple((self._expand(task), task.phases[phase].drain) for task, phase in tasks if task.phases),
                 reactions=tuple(
                     (self._expand(group), self._phases(group)[phase].drain) for group, phase in drains
                 ),
@@ -363,7 +420,8 @@ class TimeCaseResolver:
                 if not isinstance(item, expected) or item.model != identity:
                     raise _foreign(f"{kind} {i}", getattr(item, "identity", item), plural)
                 phases = item.phases if isinstance(item, TimedTask) else self._phases(item)
-                if type(phase) is not int or not 0 <= phase < len(phases):
+                # Work without phases has the position 0.
+                if type(phase) is not int or not 0 <= phase < max(len(phases), 1):
                     raise ValueError(f"{kind} {i} {item.identity!r} has no phase {phase!r}")
 
 
@@ -384,13 +442,17 @@ def _causes(faults: Iterable[TimedFault]) -> tuple[tuple[Picked, ...], tuple[Pic
 
 
 def _targets(items: Iterable[TimedTask | HealthGroup]) -> tuple[Picked, ...]:
-    """The elements of tasks or groups, as if each were down."""
-    return tuple(("down", item.cause) for item in items if item.cause is not None)
+    """The elements of tasks or groups, as if each were down. A task without phases takes nothing."""
+    return tuple(
+        ("down", item.cause)
+        for item in items
+        if item.cause is not None and not (isinstance(item, TimedTask) and not item.phases)
+    )
 
 
 def _down(tasks: Iterable[tuple[TimedTask, int]]) -> tuple[Picked, ...]:
     """The elements of the tasks whose phase takes them down."""
-    return _targets(task for task, phase in tasks if task.phases[phase].down)
+    return _targets(task for task, phase in tasks if task.phases and task.phases[phase].down)
 
 
 class KeyedCases:
@@ -492,7 +554,7 @@ def time_cases(
 
     With `drawn_demand` every draw is a run of its own, as with failure processes.
     """
-    separate = drawn_demand or bool(time.processes)
+    separate = drawn_demand or time.separate
     grouped = study is not None and study.expand_groups
     identity = model_identity(resolver.model)
     outages = tuple(outage for outage in time.outages if outage.start == 0)

@@ -135,6 +135,11 @@ types:
       sigma: {use: PositiveTime, absent: required only for lognormal}
       shape: {use: PositiveTime, absent: required only for weibull}
   Share: {con: Scalar, type: share}
+  Rollback:
+    con: Record
+    fields:
+      after: {use: Timer, required: true}
+      via: {con: Seq, order: kept, item: {con: Scalar, type: text}, absent: the plans that installed the values}
   MemberCount:
     con: OneOf
     alternatives:
@@ -711,7 +716,7 @@ types:
       parallel_edges:
         use: Flag
 generic:
-  applies: [node, link, physical, domain, demand, failure, maintenance, question, component, result]
+  applies: [node, link, physical, domain, demand, failure, maintenance, campaign, question, component, result]
   fields:
     attrs: {use: Attrs, column: {form: column, name: "attrs.<path>"}}
     count:
@@ -978,6 +983,56 @@ kinds:
           name: destination
         read_as: resolved
         unwritten: refused
+  campaign:
+    section: campaigns
+    roles:
+      - {role: campaign, when: otherwise, requires: []}
+    fields:
+      select:
+        con: Record
+        unwritten: refused
+        fields:
+          nodes: {use: Selection, target: network.nodes, population: any, draws: leaves, takes: many, scope: root, effect: itself, empty: refused, unit: member, defining: true, record_options: true, read_as: kept, absent: "no nodes"}
+          links: {use: Selection, target: network.links, population: any, draws: forwarding_links, takes: many, scope: root, effect: itself, empty: refused, unit: member, defining: true, record_options: true, read_as: kept, absent: "no links"}
+          physical: {use: Selection, target: physical, population: any, draws: every_level, takes: many, scope: root, effect: itself, empty: refused, unit: member, defining: true, record_options: true, read_as: kept, absent: "no physical elements"}
+          domains: {use: Selection, target: domains, population: any, draws: every_level, takes: many, scope: root, effect: itself, empty: refused, unit: member, defining: true, record_options: true, read_as: kept, absent: "no domains"}
+          match: {use: Condition, defining: true, absent: "no condition"}
+      set:
+        con: Map
+        unwritten: refused
+        key: {use: Path}
+        value: {con: Scalar, type: any}
+      start: {use: Timer, unwritten: refused}
+      stages:
+        con: Seq
+        order: kept
+        unwritten: refused
+        item:
+          con: Record
+          fields:
+            select:
+              con: Record
+              absent: another pick
+              fields:
+                nodes: {use: Selection, target: network.nodes, population: any, draws: leaves, takes: many, scope: root, effect: itself, empty: refused, unit: member, defining: true, record_options: true, read_as: kept, absent: "no nodes"}
+                links: {use: Selection, target: network.links, population: any, draws: forwarding_links, takes: many, scope: root, effect: itself, empty: refused, unit: member, defining: true, record_options: true, read_as: kept, absent: "no links"}
+                physical: {use: Selection, target: physical, population: any, draws: every_level, takes: many, scope: root, effect: itself, empty: refused, unit: member, defining: true, record_options: true, read_as: kept, absent: "no physical elements"}
+                domains: {use: Selection, target: domains, population: any, draws: every_level, takes: many, scope: root, effect: itself, empty: refused, unit: member, defining: true, record_options: true, read_as: kept, absent: "no domains"}
+                match: {use: Condition, defining: true, absent: "no condition"}
+            first: {use: MemberCount, absent: another pick}
+            any: {use: MemberCount, absent: another pick}
+            order: {con: Seq, order: kept, item: {use: Path}, absent: refused with first}
+            per: {use: Path, absent: the campaign as one group}
+            weight_by: {use: Path, absent: equal weights}
+            done: {use: Share, absent: that of the campaign}
+            hold: {use: Timer, absent: that of the campaign}
+            via: {con: Seq, order: kept, item: {con: Scalar, type: text}, absent: that of the campaign}
+            rollback: {use: Rollback, absent: that of the campaign}
+      healthy: {con: Seq, order: kept, item: {con: Scalar, type: text}, absent: the campaign is never sick}
+      done: {use: Share, default: 100%}
+      hold: {use: Timer, default: 0}
+      via: {con: Seq, order: kept, item: {con: Scalar, type: text}, absent: refused unless each stage states it}
+      rollback: {use: Rollback, absent: a sick campaign stands}
   failure:
     section: failures
     holds: {failures: failure}
@@ -1050,10 +1105,17 @@ kinds:
             end: {use: PositiveTime, required: true}
             period: {use: PositiveTime, absent: the window opens once}
       gate: {con: Seq, order: kept, item: {con: Scalar, type: text}, absent: no gate}
+      require:
+        con: Record
+        absent: work starts on any element
+        fields:
+          min_up: {use: StateBound, absent: no bound}
+          min_passing: {use: StateBound, absent: no bound}
+      max_parallel: {con: Scalar, type: integer, range: {min: 1}, absent: no limit}
       select:
         con: Record
         defining: true
-        unwritten: refused
+        absent: the targets of the campaigns that name the plan
         fields:
           nodes:
             use: Selection
@@ -1226,6 +1288,7 @@ kinds:
         - iterations
         - seed
         - maintenance
+        - campaigns
         - horizon
         - quiet_time
         - finish_by
@@ -1274,8 +1337,11 @@ kinds:
           con: Record
           fields:
             failures: {con: Scalar, type: text, required: true, unwritten: refused}
-            start: {use: Timer, required: true, unwritten: refused}
+            start: {use: Timer, absent: refused without while or after}
             end: {use: PositiveTime, absent: ends at the horizon}
+            while: {con: Scalar, type: enum, allowed: [matches], absent: the end does not depend on the elements}
+            after: {use: TimeToRepair, absent: at once}
+            time_to_repair: {use: TimeToRepair, absent: refused with after but without while}
       random_failures:
         con: Record
         absent: no processes
@@ -1374,6 +1440,11 @@ kinds:
           type:
             con: Scalar
             type: text
+      campaigns:
+        con: Seq
+        order: ignored
+        absent: no campaigns
+        item: {use: Reference, target: campaigns, population: any, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: kept}
       maintenance:
         con: OneOf
         absent: no tasks
@@ -1821,7 +1892,7 @@ kinds:
     section: rules
     item_of: list
     fields:
-      selector: {use: Selection, target: selected, population: any, draws: any_record, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: own, keys: [nodes, links, physical, domains, demands, failures, maintenance, questions, components, results], not_said_keys: {keys: [blueprints, rules], refusal: rule-refused}}
+      selector: {use: Selection, target: selected, population: any, draws: any_record, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: own, keys: [nodes, links, physical, domains, demands, failures, maintenance, campaigns, questions, components, results], not_said_keys: {keys: [blueprints, rules], refusal: rule-refused}}
       match: {use: Condition, read_as: own}
       set: {con: Record, kind: selected, settable_only: true, makes_records: refused, read_as: own}
       expand: {use: Expand, read_as: own}

@@ -51,7 +51,9 @@ class Phase:
 
 @dataclass(frozen=True, slots=True)
 class MaintenancePlan:
-    kind: Target
+    """A plan's phases and targets. A plan without `select` has no kind and works for campaigns alone."""
+
+    kind: Target | None
     phases: tuple[Phase, ...]
     targets: tuple[int | DirectedFailure, ...]
 
@@ -137,11 +139,14 @@ def read_maintenance(
             row = int(rank)
             try:
                 name = table.addresses[row]
-                kind, body = _plan_selection(group, name)
                 written = _plan_phases(table, row, group, name)
                 phases = read_phases(
                     cast(RecordValue, table.column("phases").value_at(row)), written, "Maintenance plan", name
                 )
+                if "select" not in group.body:
+                    plans[row] = MaintenancePlan(None, phases, ())
+                    continue
+                kind, body = _plan_selection(group)
                 pool = member_selection(
                     "maintenance",
                     f"select.{kind}",
@@ -170,20 +175,19 @@ def _plan_phases(table: Table, row: int, group: Population, name: str) -> Entry:
     """The phases as the plan or a rule wrote them."""
     column = table.get_column("phases")
     written = placed_entry(column, row) if isinstance(column, ValueColumn) else None
-    if written is None or not written.value:
+    if written is None:
         raise refuse(
             "presence",
-            f"Maintenance record {name!r} must state phases, for example [{{drain: soft}}]",
-            group.entry.place if written is None else written.place,
+            f"Maintenance record {name!r} must state phases, for example [{{drain: soft}}], "
+            "or [] for work that takes nothing out of service",
+            group.entry.place,
             elements=(name,),
         )
     return written
 
 
-def _plan_selection(group: Population, name: str) -> tuple[Target, dict[str, Entry]]:
-    select = group.body.get("select")
-    if select is None:
-        raise refuse("presence", f"Maintenance record {name!r} must state select", group.entry.place)
+def _plan_selection(group: Population) -> tuple[Target, dict[str, Entry]]:
+    select = group.body["select"]
     assert isinstance(select.value, dict)
     body = select.value
     kinds = body.keys() & {"nodes", "links", "physical", "domains"}
@@ -208,7 +212,18 @@ def _ceiling(question: str, place: Place) -> Refused:
 def plan_rows(
     model: Model, value: RecordValue, place: Place, *, statement: Entry | None = None
 ) -> tuple[int, ...]:
+    """The plans that a list or a map of their names gives, in address order."""
     names = tuple(cast(Mapping[str, object] | tuple[str, ...], value))
+    return named_rows(model, model.maintenance, names, place, statement=statement)
+
+
+def named_rows(
+    model: Model, table: Table, names: tuple[str, ...], place: Place, *, statement: Entry | None = None
+) -> tuple[int, ...]:
+    """The records of a table that names give, each once and in address order. A name can take a family."""
+    label = {"maintenance": "maintenance record", "campaigns": "campaign", "health": "health policy"}[
+        table.kind
+    ]
     operands = None if statement is None else statement.value
     rows: set[int] = set()
     for index, name in enumerate(names):
@@ -218,25 +233,40 @@ def plan_rows(
         elif isinstance(operands, dict) and name in operands:
             site = operands[name].place
         try:
-            matches = model.maintenance.rows((name,))
+            matches = table.rows((name,))
         except Refused as error:
             places = model._file_places((site,))  # pyright: ignore[reportPrivateUsage]
             raise Refused(tuple(replace(issue, places=places) for issue in error.refusals)) from error
         if not len(matches):
             raise refuse(
                 "selection-finds-nothing",
-                f"{name!r} finds no maintenance record",
+                f"{name!r} finds no {label}",
                 site,
                 elements=(name,),
             )
         for row in map(int, matches):
             if row in rows:
-                plan = model.maintenance.addresses[row]
                 raise refuse(
-                    "stated-twice", f"Maintenance record {plan!r} is named twice. Name it once", site
+                    "stated-twice",
+                    f"{label.capitalize()} {table.addresses[row]!r} is named twice. Name it once",
+                    site,
                 )
             rows.add(row)
     return tuple(sorted(rows))
+
+
+def selected_kind(model: Model, row: int, place: Place) -> Target:
+    """What the plan selects. A question that names a plan by itself needs the plan to select something."""
+    kind = model._maintenance_plans[row].kind  # pyright: ignore[reportPrivateUsage]
+    if kind is None:
+        name = model.maintenance.addresses[row]
+        raise refuse(
+            "presence",
+            f"Maintenance plan {name!r} has no select. Write it, or name the plan in the via of a campaign",
+            place,
+            elements=(name,),
+        )
+    return kind
 
 
 def _effects(plan: MaintenancePlan) -> tuple[PhaseEffect, ...]:
@@ -259,10 +289,18 @@ def plan_states(
     for row in plan_rows(model, value, place, statement=statement):
         plan = model._maintenance_plans[row]  # pyright: ignore[reportPrivateUsage]
         name = model.maintenance.addresses[row]
-        effects = _effects(plan)
+        kind = selected_kind(model, row, place)
+        if not (effects := _effects(plan)):
+            raise refuse(
+                "rule-refused",
+                f"Question {question!r}: work of maintenance plan {name!r} takes nothing out of service, "
+                "so no state depends on it. Leave the plan out",
+                place,
+                elements=(question, name),
+            )
         for target in plan.targets:
-            tasks.append((realize.expand(name, plan.kind, target), effects))
-            causes.append(("down", (name, plan.kind, target)))
+            tasks.append((realize.expand(name, kind, target), effects))
+            causes.append(("down", (name, kind, target)))
 
     def states(subset: tuple[int, ...]) -> Iterator[PlanState]:
         for chosen in product(*(tasks[i][1] for i in subset)):

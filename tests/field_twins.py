@@ -402,6 +402,16 @@ def document(
             "work": {"select": {"nodes": "a"}, "duration": 1, "phases": [{"effect": "down"}]}
         }
         record["maintenance"] = ["work"]
+    if kind == "question" and first == "campaigns":
+        # Each campaign installs a value by a plan that selects nothing itself.
+        doc["maintenance"] = {"work": {"duration": 1, "phases": [{"effect": "down"}]}}
+        campaign = {"select": {"nodes": "a"}, "set": {"attrs.version": 2}, "start": 0}
+        doc["campaigns"] = {
+            name: {**extra, **campaign, "stages": [{"any": "100%", "via": ["work"]}]}
+            for name, extra in {"p": {}, "z": {}, "x": {"count": 3}}.items()
+        }
+        doc["domains"] = {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths"}}}
+        record.update(type="loss_over_time", horizon=10)
     if p.path[-1].name == "as_path_prepend":
         record["forwarding"] = {"routing": "bgp"}
     if kind in {"units", "plan", "rule"}:

@@ -30,6 +30,7 @@ from ._answer_evidence import (
 )
 from ._answers_schema import PathKey, answer_field, read_time_study
 from ._bgp import BgpPlan, bgp_plan, check_protocol_domain, refuse_computed, refuse_mesh_prepend
+from ._campaigns import campaign_outcomes, run_stages
 from ._carriers import link_delays
 from ._columns import (
     Absent,
@@ -152,6 +153,7 @@ from ._time import (
 from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
 from ._time_results import MaintenanceFinish, TimeRunResult, TimeStudy, leaf_key, maintenance_finish
 from ._traffic import EndLabels, group_label_reader
+from ._value_faults import ValueFault, run_value_faults
 from ._view import view_digest
 
 _AMOUNTS = ("offered", "delivered", "lost_capacity", "lost_path", "excused")
@@ -502,6 +504,29 @@ class Request:
 
     def _mean_amounts(self) -> tuple[Exact, ...]:
         return tuple(demand_amount(self, i) for i in range(len(self.demands.rows)))
+
+    def run_stages(self, study_index: int, run_index: int) -> tuple[tuple[tuple[int, ...], ...], ...]:
+        """The targets of each stage of each campaign in one run, with those of the stages before it.
+
+        They are positions in the request's `time.targets`, in the order the stage takes them. The control
+        run has the stages of the first draw.
+        """
+        time, study, run = self._campaign_run(study_index, run_index)
+        return run_stages(time.campaigns, study.seed, run.occurrence or 0)
+
+    def run_value_faults(self, study_index: int, run_index: int) -> tuple[ValueFault, ...]:
+        """The failures of one run that follow the values campaigns set, with every draw made.
+
+        The control run has only those that nothing draws.
+        """
+        time, study, run = self._campaign_run(study_index, run_index)
+        return run_value_faults(time.value_sources, study.seed, run.occurrence, time.model)
+
+    def _campaign_run(self, study_index: int, run_index: int) -> tuple[TimeRequest, RequestStudy, TimedRun]:
+        study = self.studies[study_index]
+        if self.time is None or not 0 <= run_index < len(study.time_runs):
+            raise ValueError("Choose a run of a time question")
+        return self.time, study, study.time_runs[run_index]
 
     def _amounts(self, study_index: int, index: int) -> tuple[Exact, ...]:
         factors = self.studies[study_index].demand_factors
@@ -3465,6 +3490,21 @@ def _unavailable_captures(run: TimeRunResult, reasons: Mapping[str, str]) -> Tim
     return replace(run, tables_at=captures)
 
 
+def _with_campaigns(request: Request, run: TimeRunResult, here: PathKey) -> TimeRunResult:
+    """Fill in the rows of campaigns and values that a simulator leaves for the module to derive."""
+    assert request.time is not None
+    if (
+        not request.time.campaigns
+        or run.campaigns
+        or run.values
+        or run.run["status"] == "incomplete_baseline"
+    ):
+        return run
+    with answer_field((*here, "events")):
+        campaigns, values, _ = campaign_outcomes(request.time, run.events, run.covered[1])
+    return replace(run, campaigns=campaigns, values=values)
+
+
 def bind_time_runs(
     request: Request,
     planned: RequestStudy,
@@ -3728,9 +3768,8 @@ def _attach_time(
     rate = request.network.units.rate
     attached: list[TimeStudy] = []
     for i, (supplied, planned) in enumerate(zip(result.studies, request.studies, strict=True)):
-        checked, runs = check_time_input(
-            request, planned, supplied, result.q, ("answers", 0, "result", "studies", i), view, document
-        )
+        here: PathKey = ("answers", 0, "result", "studies", i)
+        checked, runs = check_time_input(request, planned, supplied, result.q, here, view, document)
         (verified,) = checked.time_studies
         records = verified.records
         reasons: dict[str, str] = {}
@@ -3758,6 +3797,7 @@ def _attach_time(
         if reasons:
             runs = tuple(_unavailable_captures(run, reasons) for run in runs)
             records = MappingProxyType({name: row for name, row in records.items() if name not in reasons})
+        runs = tuple(_with_campaigns(request, run, (*here, "runs", j)) for j, run in enumerate(runs))
         attached.append(
             TimeStudy(runs, records, bound_records=MappingProxyType(bound_records), scopes=supplied.scopes)
         )

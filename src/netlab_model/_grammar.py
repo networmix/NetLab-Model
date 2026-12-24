@@ -98,6 +98,7 @@ KINDS = (
     "components",
     "results",
     "health",
+    "campaigns",
 )
 _MODEL_FIELDS = frozenset(KINDS)
 _SELECTION_KEYS = selection_options().keys()

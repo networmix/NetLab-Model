@@ -75,3 +75,13 @@ def draw_value(law: Law, stream: Random) -> float:
         shape = float(law.parameter)
         return (mean / gamma(1 + 1 / shape)) * e ** (1 / shape)
     return e * mean
+
+
+def log_weight(weight: Number) -> float:
+    """The logarithm of a positive weight, also of one outside the range of binary64."""
+    try:
+        return log(weight)
+    except (OverflowError, ValueError):
+        # A positive exact fraction may be outside the float range.
+        ratio = Fraction(model_number(weight))
+        return log(ratio.numerator) - log(ratio.denominator)

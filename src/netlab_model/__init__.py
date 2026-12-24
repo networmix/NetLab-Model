@@ -43,6 +43,11 @@ from ._answers_schema import read_answers as read_answers
 from ._availability import Limit as Limit
 from ._bgp import BgpPlan as BgpPlan
 from ._bgp import BgpSessions as BgpSessions
+from ._campaigns import CampaignStage as CampaignStage
+from ._campaigns import Rollback as Rollback
+from ._campaigns import TimedCampaign as TimedCampaign
+from ._campaigns import TimedField as TimedField
+from ._campaigns import TimedTarget as TimedTarget
 from ._columns import Absent as Absent
 from ._columns import Column as Column
 from ._columns import CoordinateKind as CoordinateKind
@@ -187,7 +192,6 @@ from ._tables import LinkTable as LinkTable
 from ._tables import Rows as Rows
 from ._tables import Table as Table
 from ._time import FailureProcess as FailureProcess
-from ._time import TimedFault as TimedFault
 from ._time import TimedPlan as TimedPlan
 from ._time import TimedTask as TimedTask
 from ._time import TimeRequest as TimeRequest
@@ -199,6 +203,8 @@ from ._time_facts import Duration as Duration
 from ._time_results import MaintenanceFinish as MaintenanceFinish
 from ._time_results import TimeRunResult as TimeRunResult
 from ._time_results import TimeStudy as TimeStudy
+from ._value_faults import TimedFault as TimedFault
+from ._value_faults import ValueFault as ValueFault
 from ._view import view_digest as view_digest
 from ._warnings import UnpairedEnd as UnpairedEnd
 from ._warnings import UnpairedLinkEnds as UnpairedLinkEnds
@@ -214,6 +220,7 @@ __all__ = [
     "BoundTable",
     "Breach",
     "BuildMismatch",
+    "CampaignStage",
     "CaseContext",
     "CaseEvidence",
     "CaseOutputs",
@@ -327,6 +334,7 @@ __all__ = [
     "ResultStudy",
     "Results",
     "RosterReference",
+    "Rollback",
     "RoutingDomain",
     "RowDelivery",
     "RowEvidence",
@@ -350,9 +358,12 @@ __all__ = [
     "TimeRequest",
     "TimeRunResult",
     "TimeStudy",
+    "TimedCampaign",
     "TimedFault",
+    "TimedField",
     "TimedPlan",
     "TimedRun",
+    "TimedTarget",
     "TimedTask",
     "TopologyEdge",
     "Tunnel",
@@ -367,6 +378,7 @@ __all__ = [
     "Units",
     "UnitsReport",
     "ValueColumn",
+    "ValueFault",
     "Violation",
     "WeightApproximation",
     "Window",

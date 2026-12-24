@@ -1,0 +1,499 @@
+"""Failures that follow the values campaigns set: whom they take, and what each run draws of them."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
+from fractions import Fraction
+from itertools import accumulate, product
+from math import isfinite, log
+from random import Random
+from types import MappingProxyType
+from typing import TYPE_CHECKING, cast
+
+import numpy as np
+
+from ._campaigns import BoundCampaigns
+from ._columns import State, ValueColumn, immutable
+from ._consequences import Picked
+from ._failures import FailureSet, pool_weights
+from ._integer_text import model_number
+from ._link_directions import DirectedFailure, SelectedDirections
+from ._random import Law, distribution_parameter, draw_value, log_weight, seeded_stream
+from ._records import Entry, Number, Place, RecordValue, Refused, plain_value, refuse
+from ._sections import changed_by, condition_reads
+from ._selection import select_entry
+from ._size import admit
+from ._studies import StudyMode, StudyPlan, StudySet
+from ._tables import Table
+from ._time_facts import element_name, steady_state
+
+if TYPE_CHECKING:
+    from ._model import Model
+    from ._random import Distribution
+
+Values = tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TimedFault:
+    """A fault active from `start` to `end`. `model` identifies the model that produced it."""
+
+    start: Number
+    end: Number
+    causes: tuple[Picked, ...]
+    expand_groups: bool = False
+    model: str | None = dataclass_field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class ValueFault:
+    """A failure of one target that holds for some values of its fields. Its draws are made already.
+
+    `carriers` has those values, each a tuple of positions in the `values` of every field of the request. With
+    a `start` the target fails then, or later, when it first has such values, unless `lasts` is given: then
+    only the values at `start` count. Without a `start` it fails `after` it has had them for that long. A
+    failure that does not state how long it `lasts` ends when the target has other values.
+    """
+
+    target: int
+    causes: tuple[Picked, ...]
+    carriers: frozenset[Values]
+    start: Number | None
+    after: Number
+    lasts: Number | None
+    expand_groups: bool = False
+    model: str | None = dataclass_field(default=None, compare=False, repr=False)
+
+    def at(self, start: Number, end: Number) -> TimedFault:
+        """The fault of the network while this failure lasts."""
+        return TimedFault(start, end, self.causes, self.expand_groups, self.model)
+
+
+@dataclass(frozen=True, slots=True)
+class OutageForm:
+    """When a failure that follows values begins and ends. A number is certain, and a law is drawn."""
+
+    start: Number | None
+    after: Number | Law
+    lasts: Number | Law | None
+
+    @property
+    def drawn(self) -> bool:
+        return isinstance(self.after, Law) or isinstance(self.lasts, Law)
+
+
+@dataclass(frozen=True, slots=True)
+class _Pick:
+    """A failure set on the elements that can have one combination of values.
+
+    `chances` has the chance of each, 0 or 1 where nothing is drawn. `count` of them are picked instead when
+    it is given, each with the logarithm of its weight.
+    """
+
+    name: str
+    targets: tuple[int, ...]
+    causes: tuple[Picked, ...]
+    chances: tuple[Fraction, ...] = ()
+    count: int | None = None
+    weights: tuple[float, ...] = ()
+
+    @property
+    def certain(self) -> bool:
+        if self.count is not None:
+            return self.count in (0, len(self.targets))
+        return all(chance in (0, 1) for chance in self.chances)
+
+
+@dataclass(frozen=True, slots=True)
+class _Case:
+    """One combination of the values that a policy reads."""
+
+    label: tuple[str, ...]
+    carriers: frozenset[Values]
+    bounds: tuple[Fraction, ...]
+    modes: tuple[tuple[_Pick, ...], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ValueSource:
+    """One failure policy or set under one item of `outages`."""
+
+    name: str
+    form: OutageForm
+    expand_groups: bool
+    cases: tuple[_Case, ...]
+    names: tuple[str, ...]
+
+    @property
+    def drawn(self) -> bool:
+        return any(len(case.modes) > 1 for case in self.cases) or any(
+            not pick.certain or self.form.drawn and bool(pick.targets)
+            for case in self.cases
+            for picks in case.modes
+            for pick in picks
+        )
+
+    def causes(self) -> Iterator[Picked]:
+        """Everything that the source can take."""
+        for case in self.cases:
+            for picks in case.modes:
+                for pick in picks:
+                    yield from pick.causes
+
+    def faults(self, stream: Callable[..., Random] | None, identity: str | None) -> Iterator[ValueFault]:
+        """The failures of one run, or without a stream those that nothing draws."""
+        form = self.form
+        for case in self.cases:
+            modes = case.modes
+            chosen = 0
+            if len(modes) > 1:
+                if stream is None:
+                    continue
+                point = Fraction(stream(self.name, *case.label, "mode").random()) * case.bounds[-1]
+                chosen = next(i for i, bound in enumerate(case.bounds) if point < bound)
+            for pick in modes[chosen]:
+                if stream is None and (not pick.certain or form.drawn):
+                    continue
+                for i in _picked(pick, case.label, self.names, stream):
+                    element = pick.name, *case.label, self.names[pick.targets[i]]
+
+                    def length(law: Number | Law, name: str, element: tuple[str, ...] = element) -> Number:
+                        if not isinstance(law, Law):
+                            return law
+                        assert stream is not None
+                        return draw_value(law, stream(*element, name))
+
+                    yield ValueFault(
+                        pick.targets[i],
+                        (pick.causes[i],),
+                        case.carriers,
+                        form.start,
+                        length(form.after, "after"),
+                        None if form.lasts is None else length(form.lasts, "time_to_repair"),
+                        self.expand_groups,
+                        identity,
+                    )
+
+
+def _picked(
+    pick: _Pick, label: tuple[str, ...], names: tuple[str, ...], stream: Callable[..., Random] | None
+) -> Iterable[int]:
+    if pick.count is not None:
+        if pick.certain:
+            return range(pick.count)
+        assert stream is not None
+        scores: list[tuple[float, int]] = []
+        for i, target in enumerate(pick.targets):
+            uniform = stream(pick.name, *label, names[target], "any").random() or 2.0**-1074
+            scores.append((log(-log(uniform)) - pick.weights[i], i))
+        return sorted(i for _, i in sorted(scores)[: pick.count])
+    found: list[int] = []
+    for i, chance in enumerate(pick.chances):
+        if 0 < chance < 1:
+            assert stream is not None
+            if stream(pick.name, *label, names[pick.targets[i]], "probability").random() >= chance:
+                continue
+        if chance:
+            found.append(i)
+    return found
+
+
+def run_value_faults(
+    sources: Iterable[ValueSource], seed: int | None, occurrence: int | None, identity: str | None
+) -> tuple[ValueFault, ...]:
+    """Every failure by value in one run. Without an occurrence, those that nothing draws."""
+
+    def stream(*names: str) -> Random:
+        assert seed is not None and occurrence is not None
+        return seeded_stream((seed, occurrence, ("values", *names)))
+
+    drawn = None if occurrence is None else stream
+    return tuple(fault for source in sources for fault in source.faults(drawn, identity))
+
+
+def read_law(values: Mapping[str, RecordValue], what: str, place: Callable[[str], Place]) -> Number | Law:
+    """A length of time that `outages` writes: its mean, or a law when it is drawn."""
+    family = cast("Distribution", values.get("distribution", "exponential"))
+
+    def refusal(rule: str, message: str, key: str) -> Refused:
+        return refuse(rule, f"{what}: {message}", place(key))
+
+    parameter = distribution_parameter(values, family, refusal)
+    mean = model_number(cast(Number, values["mean"]))
+    if family == "constant" or not mean:
+        return mean
+    law = Law(mean, family, parameter)
+    try:
+        usable = isfinite(draw_value(law, Random(0)))
+    except (OverflowError, ValueError, ZeroDivisionError):
+        usable = False
+    if not usable:
+        raise refusal("range", "the mean and the parameter cannot be drawn in binary64", "mean")
+    return law
+
+
+def follows(model: Model, study: StudyPlan, bound: BoundCampaigns) -> bool:
+    """Whether any set of a policy reads a value that the question's campaigns change."""
+    return any(_reads(item, bound) for mode in study.modes for item in mode.sets)
+
+
+def _reads(item: StudySet, bound: BoundCampaigns) -> frozenset[str]:
+    """The fields of the campaigns that decide what a set selects."""
+    written = item.pick.written
+    if written is None:
+        return frozenset()
+    kinds = {target.kind for target in bound.targets}
+    changing = frozenset((kind, field.name) for kind in kinds for field in bound.fields)
+    condition = cast(dict[str, Entry], written.value)["match"]
+    return frozenset(
+        path for read in condition_reads(condition, item.pick.kind) for path in changed_by(read, changing)
+    )
+
+
+def unchanged_carriers(studies: Iterable[StudyPlan], bound: BoundCampaigns) -> set[tuple[str, int]]:
+    """Elements outside the campaigns that a set already selects, and always will."""
+    return {
+        (item.pick.kind, int(row))
+        for study in studies
+        for mode in study.modes
+        for item in mode.sets
+        for row in item.pick.pool
+        if (item.pick.kind, int(row)) not in bound.rows
+    }
+
+
+class ValueReader:
+    """Read the sets of failure policies under each combination of the values that campaigns set."""
+
+    def __init__(self, model: Model, bound: BoundCampaigns) -> None:
+        self.model = model
+        self.bound = bound
+        self.names = tuple(
+            f"{target.kind} {element_name(model.tables()[target.kind], target.row)}"
+            for target in bound.targets
+        )
+        self._tables: dict[tuple[str, tuple[tuple[int, int], ...]], Mapping[str, Table]] = {}
+        self._directions: SelectedDirections | None = None
+
+    def source(self, study: StudyPlan, form: OutageForm, place: Place) -> ValueSource:
+        fields = self.bound.fields
+        reads: set[str] = set()
+        for mode in study.modes:
+            if mode.weight <= 0:
+                continue
+            for item in mode.sets:
+                found = _reads(item, self.bound)
+                if not found:
+                    raise refuse(
+                        "rule-refused",
+                        f"Outage {study.name!r}: failure set {item.name!r} matches no field that the "
+                        "campaigns set. Write its outage as an item of its own, with start",
+                        place,
+                        elements=(study.name, item.name),
+                    )
+                self._check_reads(item, place)
+                reads |= found
+        positions = tuple(i for i, field in enumerate(fields) if field.name in reads)
+        sizes = [len(fields[i].values) for i in positions]
+        count = 1
+        for size in sizes:
+            count *= size
+        admit(count, "combinations of values", place)
+        cases: list[_Case] = []
+        weights = [Fraction(model_number(mode.weight)) for mode in study.modes if mode.weight > 0]
+        for combination in product(*map(range, sizes)):
+            able = tuple(
+                target
+                for target, reach in enumerate(zip(*(self.bound.reach[i] for i in positions), strict=True))
+                if all(value in values for value, values in zip(combination, reach, strict=True))
+            )
+            if not able:
+                continue
+            chosen = tuple(zip(positions, combination, strict=True))
+            modes = tuple(
+                tuple(self._pick(mode, item, able, chosen, place) for item in mode.sets)
+                for mode in study.modes
+                if mode.weight > 0
+            )
+            if not any(pick.targets for picks in modes for pick in picks):
+                continue
+            cases.append(
+                _Case(
+                    tuple(
+                        f"{fields[i].name}={json.dumps(fields[i].forms[value], sort_keys=True, default=dict)}"
+                        for i, value in chosen
+                    ),
+                    self._carriers(dict(chosen)),
+                    tuple(accumulate(weights)),
+                    modes,
+                )
+            )
+        return ValueSource(study.name, form, study.expand_groups, tuple(cases), self.names)
+
+    def _carriers(self, chosen: Mapping[int, int]) -> frozenset[Values]:
+        """The values of every field that agree with those chosen."""
+        axes = [
+            (chosen[i],) if i in chosen else tuple(range(len(field.values)))
+            for i, field in enumerate(self.bound.fields)
+        ]
+        return frozenset(product(*axes))
+
+    def _check_reads(self, item: StudySet, place: Place) -> None:
+        written = item.pick.written
+        assert written is not None
+        condition = cast(dict[str, Entry], written.value)["match"]
+        for read in condition_reads(condition, item.pick.kind):
+            if read.relations and any(
+                changed_by(read, frozenset({(read.kind, field.name)})) for field in self.bound.fields
+            ):
+                raise refuse(
+                    "release-1",
+                    f"Failure set {item.name!r} matches {'.'.join(read.steps)!r} of another element, and a "
+                    "campaign changes it. Match a field of the failing element itself",
+                    condition.place,
+                    place,
+                    elements=(item.name,),
+                )
+
+    def _table(self, kind: str, chosen: tuple[tuple[int, int], ...]) -> Mapping[str, Table]:
+        """The tables of the model with the chosen values on every target of a kind."""
+        key = kind, chosen
+        if key not in self._tables:
+            tables = self.model.tables()
+            rows = [target.row for target in self.bound.targets if target.kind == kind]
+            fields = self.bound.fields
+            values = {tuple(fields[i].name.split(".")[1:]): fields[i].values[value] for i, value in chosen}
+            self._tables[key] = {**tables, kind: _with_attributes(tables[kind], rows, values)}
+        return self._tables[key]
+
+    def _pick(
+        self,
+        mode: StudyMode,
+        item: StudySet,
+        able: tuple[int, ...],
+        chosen: tuple[tuple[int, int], ...],
+        place: Place,
+    ) -> _Pick:
+        pick, model = item.pick, self.model
+        tables = self._table(pick.kind, chosen)
+        table = tables[pick.kind]
+        assert pick.written is not None
+        written = cast(dict[str, Entry], pick.written.value)
+        rows = {int(row) for row in select_entry(tables, pick.kind, _selection(pick))}
+        targets = [
+            target
+            for target in able
+            if self.bound.targets[target].kind == pick.kind and self.bound.targets[target].row in rows
+        ]
+        pool = np.asarray([self.bound.targets[target].row for target in targets], dtype=np.int64)
+        directed: Mapping[int, DirectedFailure] | None = None
+        if (sender := written.get("from")) is not None:
+            if self._directions is None:
+                self._directions = SelectedDirections(model.links, model.nodes)
+            directed = self._directions.resolve(pool, sender, plain_value(sender))
+        effect = pick.effect or mode.effect
+        causes: tuple[Picked, ...] = tuple(
+            (effect, (item.name, pick.kind, int(row) if directed is None else directed[int(row)]))
+            for row in pool
+        )
+        if pick.pick is None or not targets:
+            return _Pick(item.name, tuple(targets), causes, (Fraction(1),) * len(targets))
+        if pick.pick == "probability":
+            if pick.amount == "steady_state":
+                chances = tuple(map(Fraction, steady_state(model, table, map(int, pool))))
+            else:
+                chances = (Fraction(model_number(cast(Number, pick.amount))),) * len(targets)
+            return _Pick(item.name, tuple(targets), causes, chances)
+        if not isinstance(pick.amount, int):
+            return _Pick(item.name, tuple(targets), causes, (Fraction(1),) * len(targets))
+        weights: Sequence[Number] = (1,) * len(targets)
+        if (by := written.get("weight_by")) is not None:
+            weights = pool_weights(
+                model, table, pool, cast(str, by.value), by, item.name, directed, self._directions
+            )
+        kept = [i for i, weight in enumerate(weights) if weight > 0]
+        if pick.amount > len(kept):
+            values = " and ".join(
+                f"{self.bound.fields[i].name} {plain_text(self.bound.fields[i].values[value])}"
+                for i, value in chosen
+            )
+            raise refuse(
+                "range",
+                f"Failure set {item.name!r} picks {pick.amount} elements, but only {len(kept)} can get "
+                f"{values}",
+                pick.written.place,
+                place,
+                elements=(item.name,),
+            )
+        return _Pick(
+            item.name,
+            tuple(targets[i] for i in kept),
+            tuple(causes[i] for i in kept),
+            count=pick.amount,
+            weights=tuple(log_weight(weights[i]) for i in kept),
+        )
+
+
+def plain_text(value: RecordValue | None) -> str:
+    return "unwritten" if value is None else repr(value) if isinstance(value, str) else str(value)
+
+
+def _selection(pick: FailureSet) -> Entry:
+    """The written selection without what picks among its elements."""
+    assert pick.written is not None
+    body = cast(dict[str, Entry], pick.written.value)
+    return replace(
+        pick.written, value={key: item for key, item in body.items() if key not in ("from", "weight_by")}
+    )
+
+
+def _with_attributes(
+    table: Table, rows: Iterable[int], values: Mapping[tuple[str, ...], RecordValue | None]
+) -> Table:
+    """A table whose listed rows have other attributes. A value of `None` removes the attribute."""
+    column = table.get_column("attrs")
+    if isinstance(column, ValueColumn):
+        state, codes, pool = column.state.copy(), column.codes.copy(), list(column.pool)
+        places = column.place
+    else:
+        size = len(table)
+        state, codes = np.zeros(size, dtype=np.uint8), np.full(size, -1, dtype=np.int32)
+        pool, places = [], immutable(np.full(size, -1, dtype=np.int64), np.int64)
+    changed: dict[int, int] = {}
+    for row in rows:
+        code = int(codes[row])
+        if code not in changed:
+            attrs: Mapping[str, RecordValue] = {}
+            if code >= 0:
+                attrs = cast(Mapping[str, RecordValue], pool[code])
+            for path, value in values.items():
+                attrs = _assign(attrs, path, value)
+            changed[code] = len(pool)
+            pool.append(attrs)
+        codes[row] = changed[code]
+        state[row] = State.STATED
+    # A rule may have stored single attributes beside the map. They would still hold the old values.
+    bare = table._declaration("attrs", column=False, effective=False)  # pyright: ignore[reportPrivateUsage]
+    return bare._with_fields(  # pyright: ignore[reportPrivateUsage]
+        columns={
+            "attrs": ValueColumn(immutable(state, np.uint8), places, immutable(codes, np.int32), tuple(pool))
+        }
+    )
+
+
+def _assign(
+    attrs: Mapping[str, RecordValue], path: tuple[str, ...], value: RecordValue | None
+) -> Mapping[str, RecordValue]:
+    key, *rest = path
+    if rest:
+        inner = attrs.get(key)
+        part: RecordValue | None = _assign(inner if isinstance(inner, Mapping) else {}, tuple(rest), value)
+    else:
+        part = value
+    result = {name: item for name, item in attrs.items() if name != key}
+    if part is not None and not (rest and not part):
+        result[key] = part
+    return MappingProxyType(result)

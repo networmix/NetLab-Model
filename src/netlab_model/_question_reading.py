@@ -207,7 +207,7 @@ def _draw_refusals(questions: Table, demands: Table, places: PlaceIndex) -> list
     seed = stated("seed")
     failures = questions.column("failures").state == State.STATED
     processes = stated("random_failures")
-    missing_failures = (iterations | seed) & ~failures & ~processes
+    missing_failures = (iterations | seed) & ~failures & ~processes & ~stated("campaigns")
     selected = questions.relation("demands")
     for row in map(int, missing_failures.nonzero()[0]):
         # Drawn demand alone also gives a study something to draw.

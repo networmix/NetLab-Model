@@ -2,19 +2,32 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from fractions import Fraction
+from functools import cache
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal, cast
 
 from ._availability import Limit
+from ._campaigns import BoundCampaigns, TimedCampaign, TimedField, TimedTarget, bind_campaigns, campaign_rows
 from ._columns import NumericColumn, State, ValueColumn
 from ._consequences import CauseRow, Consequences, Picked
-from ._health import HealthGroup, HealthPolicy, Rank, StateReader, rank_reader, rank_value
+from ._demand_draws import has_drawn_scale
+from ._health import (
+    BoundReader,
+    HealthBound,
+    HealthGroup,
+    HealthPolicy,
+    Rank,
+    StateReader,
+    rank_reader,
+    rank_value,
+)
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure
-from ._maintenance import DrainActions, Phase, TaskIdentity, plan_rows
+from ._maintenance import DrainActions, Phase, Target, TaskIdentity, plan_rows, selected_kind
 from ._question_reading import (
     DEMAND_BOUNDS,
     question_group,
@@ -23,6 +36,7 @@ from ._question_reading import (
     written_entry,
     written_field,
 )
+from ._random import Law
 from ._records import (
     Index,
     Number,
@@ -34,7 +48,7 @@ from ._records import (
     refuse,
 )
 from ._selection import select_typed
-from ._studies import StudyPlan, StudySet, unique_pick
+from ._studies import StudyPlan, StudySet, study_plan, unique_pick
 from ._time_facts import (
     Duration,
     ElementKind,
@@ -44,6 +58,15 @@ from ._time_facts import (
     required_fact,
     stated_entry,
     written_duration,
+)
+from ._value_faults import (
+    OutageForm,
+    TimedFault,
+    ValueReader,
+    ValueSource,
+    follows,
+    read_law,
+    unchanged_carriers,
 )
 
 if TYPE_CHECKING:
@@ -62,17 +85,6 @@ class FailureProcess:
 
 
 @dataclass(frozen=True, slots=True)
-class TimedFault:
-    """A fault active from `start` to `end`. `model` identifies the model that produced it."""
-
-    start: Number
-    end: Number
-    causes: tuple[Picked, ...]
-    expand_groups: bool = False
-    model: str | None = dataclass_field(default=None, compare=False, repr=False)
-
-
-@dataclass(frozen=True, slots=True)
 class TimedTask:
     """One element's work. `rank` holds `None` for a field of `order` that the element does not state."""
 
@@ -82,6 +94,10 @@ class TimedTask:
     phases: tuple[Phase, ...]
     model: str | None = dataclass_field(default=None, compare=False, repr=False)
     cause: CauseRow | None = dataclass_field(default=None, compare=False, repr=False)
+    # The position in the request's targets of the element that the task changes for campaigns.
+    target: int | None = None
+    # What the plan's `require` asks of the element before its task starts.
+    bounds: tuple[HealthBound, ...] = dataclass_field(default=(), compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,13 +111,19 @@ class Window:
 
 @dataclass(frozen=True, slots=True)
 class TimedPlan:
-    """A plan's tasks. `gate` names static questions, `gate_policies` positions in the request's health."""
+    """A plan's tasks. `gate` names static questions, `gate_policies` positions in the request's health.
+
+    At most `max_parallel` tasks are under way together. The tasks of a plan with `campaign` start only when
+    campaigns need them, and can start again.
+    """
 
     name: str
     tasks: tuple[TimedTask, ...]
     windows: tuple[Window, ...] | None
     gate: tuple[str, ...]
     gate_policies: tuple[int, ...] = ()
+    max_parallel: int | None = None
+    campaign: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,8 +144,22 @@ class TimeRequest:
     quiet_time: Number
     # When every task must be over. A solver does not need it: the module compares it with the tasks of a run.
     finish_by: Number | None = None
+    # What campaigns change: the elements, their fields, and the campaigns in order of start and address.
+    targets: tuple[TimedTarget, ...] = ()
+    fields: tuple[TimedField, ...] = ()
+    campaigns: tuple[TimedCampaign, ...] = ()
+    value_sources: tuple[ValueSource, ...] = dataclass_field(default=(), compare=False, repr=False)
     # The identity of the model that produced the request; its timers are read only on that model.
     model: str | None = dataclass_field(default=None, compare=False, repr=False)
+
+    @property
+    def separate(self) -> bool:
+        """Whether every draw of the question is a run of its own."""
+        return (
+            bool(self.processes)
+            or any(campaign.drawn for campaign in self.campaigns)
+            or any(source.drawn for source in self.value_sources)
+        )
 
     def detection_time(self, model: Model, node: int) -> Number:
         """Read the live router's timer when observing a lost adjacency."""
@@ -263,20 +299,63 @@ def base_conflict(model: Model, row: int) -> tuple[str, Place] | None:
 
 
 def _bind_plans(
-    model: Model, question: int, raw: RecordValue, identity: str | None = None
+    model: Model,
+    question: int,
+    raw: RecordValue | None,
+    state: Callable[[], StateReader],
+    bound: BoundCampaigns,
+    identity: str | None = None,
 ) -> tuple[TimedPlan, ...]:
-    """Bind the plans a question names. A task alone starts at zero, so its windows and gate are not read."""
+    """Bind the plans that a question names and those of its campaigns, in address order.
+
+    A task alone starts at zero, so its windows, gate and limits are not read.
+    """
     place = fact_place(model, model.questions, question, "maintenance")
     lone = isinstance(raw, Mapping)
-    table = model.maintenance
-    actions = DrainActions(model)
     statement = written_entry(model.questions, question, "maintenance")
+    named = () if raw is None else plan_rows(model, raw, place, statement=statement)
+    reader = _PlanReader(model, state, identity)
     plans: list[TimedPlan] = []
-    for row in plan_rows(model, raw, place, statement=statement):
-        plan = model._maintenance_plans[row]  # pyright: ignore[reportPrivateUsage]
+    for row in sorted((*named, *bound.work)):
+        if row in bound.work:
+            numbers = bound.work[row]
+            targets: list[_Work] = [(bound.targets[i].kind, bound.targets[i].row, i) for i in numbers]
+        else:
+            kind = selected_kind(model, row, place)
+            plan = model._maintenance_plans[row]  # pyright: ignore[reportPrivateUsage]
+            targets = [(kind, target, None) for target in plan.targets]
+        plans.append(reader.read(row, targets, lone))
+    return tuple(plans)
+
+
+# An element, and its position among the targets of campaigns if one of them needs the work.
+_Work = tuple[Target, int | DirectedFailure, int | None]
+
+
+class _PlanReader:
+    def __init__(self, model: Model, state: Callable[[], StateReader], identity: str | None) -> None:
+        self.model = model
+        self.identity = identity
+        self.actions = DrainActions(model)
+        self.state = state
+
+    def bounds(
+        self, row: int, name: str, kind: Target, rows: tuple[int, ...]
+    ) -> dict[int, tuple[HealthBound, ...]]:
+        reader = BoundReader(self.state().elements, self.model.maintenance, "Maintenance plan")
+        return reader.bounds(row, name, kind, rows)
+
+    def read(
+        self,
+        row: int,
+        targets: Sequence[_Work],
+        lone: bool,
+    ) -> TimedPlan:
+        model, table = self.model, self.model.maintenance
         name = table.addresses[row]
+        phases = model._maintenance_plans[row].phases  # pyright: ignore[reportPrivateUsage]
         duration = model_number(cast(Number, required_fact(model, table, row, "duration")))
-        for i, phase in enumerate(plan.phases):
+        for i, phase in enumerate(phases):
             if phase.after >= duration:
                 raise refuse(
                     "range",
@@ -286,23 +365,68 @@ def _bind_plans(
                     elements=(name,),
                 )
         gate, policies = ((), ()) if lone else _gate(model, row)
-        readers = () if lone else rank_reader(model, table, row, plan.kind)
+        by_kind: dict[Target, list[int]] = {}
+        for kind, target, _ in targets:
+            by_kind.setdefault(kind, []).append(
+                target.selected.link if isinstance(target, DirectedFailure) else target
+            )
+        readers = {kind: () if lone else rank_reader(model, table, row, kind) for kind in by_kind}
+        required = not lone and written_field(table, row, "require") is not None
+        bounds = {
+            kind: self.bounds(row, name, kind, tuple(dict.fromkeys(rows)))
+            for kind, rows in by_kind.items()
+            if required
+        }
         tasks: list[TimedTask] = []
-        for target in plan.targets:
+        for kind, target, number in targets:
             element = target.selected.link if isinstance(target, DirectedFailure) else target
             tasks.append(
                 TimedTask(
-                    actions.expand(name, plan.kind, target)[0],
-                    tuple(rank_value(read(element)) for read in readers),
+                    self.actions.expand(name, kind, target)[0],
+                    tuple(rank_value(read(element)) for read in readers[kind]),
                     duration,
-                    plan.phases,
-                    identity,
-                    (name, plan.kind, target),
+                    phases,
+                    self.identity,
+                    (name, kind, target),
+                    number,
+                    bounds[kind][element] if required else (),
                 )
             )
-        windows = None if lone else _windows(model, row)
-        plans.append(TimedPlan(name, tuple(tasks), windows, gate, policies))
-    return tuple(plans)
+        most = None if lone else cast("int | None", written_field(table, row, "max_parallel"))
+        return TimedPlan(
+            name,
+            tuple(tasks),
+            None if lone else _windows(model, row),
+            gate,
+            policies,
+            most,
+            any(number is not None for _, _, number in targets),
+        )
+
+
+def _bind_work(
+    model: Model,
+    row: int,
+    raw: RecordValue | None,
+    state: Callable[[], StateReader],
+    horizon: Number,
+    identity: str | None = None,
+) -> tuple[tuple[TimedPlan, ...], BoundCampaigns, tuple[ValueSource, ...]]:
+    """The maintenance and the campaigns of a question, and the failures that follow the campaigns."""
+    named = written_field(model.questions, row, "campaigns")
+    if named and isinstance(raw, Mapping):
+        raise refuse(
+            "rule-refused",
+            "Each task alone starts at zero, and the work of campaigns does not. Ask for them in separate "
+            "questions",
+            fact_place(model, model.questions, row, "maintenance"),
+            fact_place(model, model.questions, row, "campaigns"),
+        )
+    place = fact_place(model, model.questions, row, "maintenance")
+    statement = written_entry(model.questions, row, "maintenance")
+    own = () if raw is None else plan_rows(model, raw, place, statement=statement)
+    bound, sources = _bind_values(model, row, state, own, horizon) if named else (BoundCampaigns(), ())
+    return _bind_plans(model, row, raw, state, bound, identity), bound, sources
 
 
 def _check_deadline(model: Model, row: int, deadline: Number, horizon: Number, has_work: bool) -> None:
@@ -311,7 +435,7 @@ def _check_deadline(model: Model, row: int, deadline: Number, horizon: Number, h
     if not has_work:
         raise refuse(
             "presence",
-            f"question {name!r}: finish_by is the deadline of maintenance. Write maintenance",
+            f"question {name!r}: finish_by is the deadline of maintenance. Write maintenance or campaigns",
             place,
             elements=(name,),
         )
@@ -350,6 +474,11 @@ def time_model_refusals(model: Model) -> list[Refusal]:
     if not isinstance(types, ValueColumn) or "loss_over_time" not in types.pool:
         return issues
     code = types.pool.index("loss_over_time")
+
+    @cache
+    def state() -> StateReader:
+        return StateReader(Consequences(model), None)
+
     for row in map(int, ((types.state == State.STATED) & (types.codes == code)).nonzero()[0]):
         try:
             horizon = required_fact(model, questions, row, "horizon")
@@ -365,9 +494,10 @@ def time_model_refusals(model: Model) -> list[Refusal]:
                 )
             raw = written_field(questions, row, "maintenance")
             if (deadline := written_field(questions, row, "finish_by")) is not None:
-                _check_deadline(model, row, cast(Number, deadline), cast(Number, horizon), raw is not None)
-            if raw is not None:
-                _bind_plans(model, row, raw)
+                work = raw is not None or bool(campaign_rows(model, row))
+                _check_deadline(model, row, cast(Number, deadline), cast(Number, horizon), work)
+            if raw is not None or written_field(questions, row, "campaigns"):
+                _bind_work(model, row, raw, state, model_number(cast(Number, horizon)))
         except Refused as error:
             issues.extend(error.refusals)
     # Several questions can name one plan, whose windows are also checked without any question.
@@ -405,33 +535,24 @@ def check_producer(producer: str | None, model: Model, what: str) -> None:
         raise ValueError(f"{what} comes from another model; ask this model for it")
 
 
-def _outages(model: Model, row: int, horizon: Number, identity: str | None) -> tuple[TimedFault, ...]:
-    table = model.questions
-    records = model._failure_records  # pyright: ignore[reportPrivateUsage]
-    raw = cast(tuple[Mapping[str, RecordValue], ...], written_field(table, row, "outages") or ())
+def _outages(
+    model: Model, row: int, horizon: Number, bound: BoundCampaigns, identity: str | None
+) -> tuple[TimedFault, ...]:
+    """The outages at fixed times, whose elements do not depend on what campaigns set."""
     result: list[TimedFault] = []
-    for i, item in enumerate(raw):
-        path = (Index(i),)
-        name = cast(str, item["failures"]).removeprefix("/")
-        start = model_number(cast(Number, item["start"]))
-        end = model_number(cast(Number, item.get("end", horizon)))
-        if end <= start:
-            raise refuse(
-                "range",
-                "An outage's end must be after its start",
-                fact_place(model, table, row, "outages", (*path, "end")),
-            )
+    for item in _written_outages(model, row):
+        if _follows(model, item, bound):
+            continue
+        name = item.name
+        start, end = _outage_period(model, row, item, horizon)
+        site = item.place("failures")
         try:
-            pick = records.sets[model.failures.addresses.index(name)]
+            pick = model._failure_records.sets[model.failures.addresses.index(name)]  # pyright: ignore[reportPrivateUsage]
         except (ValueError, KeyError) as error:
             raise refuse(
-                "invalid-question",
-                f"Outage {name!r} must name one failure set",
-                fact_place(model, table, row, "outages", (*path, "failures")),
-                elements=(name,),
+                "invalid-question", f"Outage {name!r} must name one failure set", site, elements=(name,)
             ) from error
         chosen = unique_pick(StudySet(name, pick))
-        site = fact_place(model, table, row, "outages", (*path, "failures"))
         if chosen is None:
             raise refuse(
                 "invalid-question",
@@ -439,10 +560,203 @@ def _outages(model: Model, row: int, horizon: Number, identity: str | None) -> t
                 site,
                 elements=(name,),
             )
+        if not chosen and pick.written is not None:
+            raise refuse(
+                "selection-finds-nothing",
+                f"Outage {name!r}: no element matches the values at the start, and the question has no "
+                "campaign that changes them",
+                site,
+                elements=(name,),
+            )
         for cause in chosen:
             check_drop_target(model, cause, site)
         result.append(TimedFault(start, end, chosen, model=identity))
     return tuple(result)
+
+
+@dataclass(frozen=True, slots=True)
+class _Outage:
+    """One item of `outages`. `place` finds the place of one of its fields."""
+
+    name: str
+    body: Mapping[str, RecordValue]
+    place: Callable[..., Place]
+
+
+def _written_outages(model: Model, row: int) -> Iterator[_Outage]:
+    table = model.questions
+    raw = cast(tuple[Mapping[str, RecordValue], ...], written_field(table, row, "outages") or ())
+    for i, item in enumerate(raw):
+
+        def place(*path: str, index: int = i) -> Place:
+            return fact_place(model, table, row, "outages", (Index(index), *path))
+
+        yield _Outage(cast(str, item["failures"]).removeprefix("/"), item, place)
+
+
+def _outage_period(model: Model, row: int, item: _Outage, horizon: Number) -> tuple[Number, Number]:
+    if "start" not in item.body:
+        raise refuse(
+            "presence",
+            f"Outage {item.name!r} must state start",
+            item.place("start"),
+            elements=(item.name,),
+        )
+    start = model_number(cast(Number, item.body["start"]))
+    end = model_number(cast(Number, item.body.get("end", horizon)))
+    if end <= start:
+        raise refuse("range", "An outage's end must be after its start", item.place("end"))
+    return start, end
+
+
+def _follows(model: Model, item: _Outage, bound: BoundCampaigns) -> bool:
+    """Whether an outage depends on the values that the question's campaigns set."""
+    if stated := [field for field in ("while", "after", "time_to_repair") if field in item.body]:
+        if not bound.campaigns:
+            raise refuse(
+                "rule-refused",
+                f"Outage {item.name!r}: {stated[0]} follows the values that campaigns set. "
+                "Write campaigns, or only start and end",
+                item.place(stated[0]),
+                elements=(item.name,),
+            )
+        return True
+    if not bound.campaigns:
+        return False
+    try:
+        studies = _outage_studies(model, item)
+    except Refused:
+        # The outage at a fixed time says what is wrong with its name.
+        return False
+    return any(follows(model, study, bound) for study in studies)
+
+
+def _outage_studies(model: Model, item: _Outage) -> tuple[StudyPlan, ...]:
+    """The policies and sets under a name: one, or every member of a family or group."""
+    table, records = model.failures, model._failure_records  # pyright: ignore[reportPrivateUsage]
+    try:
+        rows = [int(row) for row in table.rows((item.name,))]
+    except Refused:
+        rows = []
+    found: list[int] = []
+    for row in rows:
+        if table.column("failure_kind").value_at(row) == "group":
+            inside = table.addresses[row] + "/"
+            found.extend(
+                other
+                for other, name in enumerate(table.addresses)
+                if name.startswith(inside) and table.column("failure_kind").value_at(other) != "group"
+            )
+        else:
+            found.append(row)
+    if not found:
+        raise refuse(
+            "invalid-question",
+            f"Outage {item.name!r} must name a failure set, a policy or a family of them",
+            item.place("failures"),
+            elements=(item.name,),
+        )
+    return tuple(study_plan(table, records, row) for row in dict.fromkeys(found))
+
+
+def _outage_form(model: Model, row: int, item: _Outage, horizon: Number) -> OutageForm:
+    """Read which of the forms of a failure by value an outage has."""
+    body = item.body
+
+    def law(field: str) -> Number | Law:
+        values = cast(Mapping[str, RecordValue], body[field])
+        return read_law(values, f"Outage {item.name!r}, {field}", lambda key: item.place(field, key))
+
+    def no(field: str, why: str) -> None:
+        if field in body:
+            raise refuse(
+                "rule-refused", f"Outage {item.name!r}: {why}", item.place(field), elements=(item.name,)
+            )
+
+    if "while" in body:
+        no("end", "with while: matches the failure ends when the value changes, so leave out end")
+        no("time_to_repair", "write either while: matches or time_to_repair, not both")
+        after = law("after") if "after" in body else 0
+        if "start" in body:
+            no("after", "write either start or after, not both")
+            return OutageForm(model_number(cast(Number, body["start"])), 0, None)
+        return OutageForm(None, after, None)
+    if "after" in body or "time_to_repair" in body:
+        for field in ("start", "end"):
+            no(field, f"after counts from the installation, so leave out {field}")
+        if "time_to_repair" not in body:
+            raise refuse(
+                "presence",
+                f"Outage {item.name!r}: write while: matches if the failure lasts as long as the value, or "
+                "time_to_repair if it is repaired",
+                item.place("after"),
+                elements=(item.name,),
+            )
+        return OutageForm(None, law("after") if "after" in body else 0, law("time_to_repair"))
+    start, end = _outage_period(model, row, item, horizon)
+    return OutageForm(start, 0, model_number(Fraction(end) - Fraction(start)))
+
+
+def _bind_values(
+    model: Model, row: int, state: Callable[[], StateReader], own: Iterable[int], horizon: Number
+) -> tuple[BoundCampaigns, tuple[ValueSource, ...]]:
+    """Bind the campaigns of a question and the failures that follow their values."""
+    bound = bind_campaigns(model, row, state(), own)
+    if not bound.campaigns:
+        return bound, ()
+    chosen = [
+        (item, _outage_studies(model, item), _outage_form(model, row, item, horizon))
+        for item in _written_outages(model, row)
+        if _follows(model, item, bound)
+    ]
+    others = unchanged_carriers((study for _, studies, _ in chosen for study in studies), bound)
+    if others:
+        bound = bind_campaigns(model, row, state(), own, others)
+    reader = ValueReader(model, bound)
+    sources: list[ValueSource] = []
+    for item, studies, form in chosen:
+        found = [reader.source(study, form, item.place("failures")) for study in studies]
+        if not any(source.cases for source in found):
+            raise refuse(
+                "selection-finds-nothing",
+                f"Outage {item.name!r}: no element matches with any value that the campaigns can give it",
+                item.place("failures"),
+                elements=(item.name,),
+            )
+        for source in found:
+            for cause in source.causes():
+                check_drop_target(model, cause, item.place("failures"))
+            sources.append(source)
+    _check_draws(model, row, bound, sources)
+    return bound, tuple(sources)
+
+
+def _check_draws(model: Model, row: int, bound: BoundCampaigns, sources: Sequence[ValueSource]) -> None:
+    table = model.questions
+    name = element_name(table, row)
+    drawn = [f"campaign {campaign.name!r}" for campaign in bound.campaigns if campaign.drawn]
+    drawn += [f"outage {source.name!r}" for source in sources if source.drawn]
+    counted = written_field(table, row, "iterations") is not None
+    if drawn and not counted:
+        raise refuse(
+            "presence",
+            f"question {name!r}: {drawn[0]} is drawn in each run. Write iterations and seed",
+            fact_place(model, table, row, "campaigns"),
+            elements=(name,),
+        )
+    if (
+        counted
+        and not drawn
+        and all(written_field(table, row, field) is None for field in ("failures", "random_failures"))
+    ):
+        demands = table.relation("demands").targets_at(row)
+        if not has_drawn_scale(model.demands, demands):
+            raise refuse(
+                "presence",
+                f"question {name!r}: nothing in it is drawn. Leave out iterations and seed",
+                fact_place(model, table, row, "iterations"),
+                elements=(name,),
+            )
 
 
 def _processes(model: Model, row: int) -> tuple[FailureProcess, ...]:
@@ -545,9 +859,10 @@ def time_request(model: Model, row: int, studies: tuple[StudyPlan, ...]) -> Time
                             check_drop_target(model, ("drop", (item.name, "domains", int(target))), site)
     raw = written_field(table, row, "maintenance")
     alone = isinstance(raw, Mapping)
-    maintenance = () if raw is None else _bind_plans(model, row, raw, identity)
     state = StateReader(Consequences(model), identity)
-    outages, processes = _outages(model, row, horizon, identity), _processes(model, row)
+    maintenance, bound, sources = _bind_work(model, row, raw, lambda: state, horizon, identity)
+    outages = _outages(model, row, horizon, bound, identity)
+    processes = _processes(model, row)
     return TimeRequest(
         unit,
         horizon,
@@ -560,5 +875,9 @@ def time_request(model: Model, row: int, studies: tuple[StudyPlan, ...]) -> Time
         alone,
         quiet_time,
         None if deadline is None else model_number(cast(Number, deadline)),
+        bound.targets,
+        bound.fields,
+        bound.campaigns,
+        sources,
         model=identity,
     )

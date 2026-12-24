@@ -59,6 +59,7 @@ another model file.
 | `failures` | failure sets, policies and groups of them | 10 |
 | `maintenance` | plans of work on selected elements, in phases | 10, 19 |
 | `health` | what must be up, and what automation drains when it is not | 19 |
+| `campaigns` | which values elements should get, in stages, and when to go back | 19 |
 | `questions` | what to ask of the model | 11 |
 | `components` | equipment, with prices and power | 13 |
 | `results` | recorded forwarding tables, written by a producer | 15 |
@@ -121,7 +122,7 @@ Most sections map names to records. `network` groups `nodes` and `links`, `rules
 
 **Names.** A name is not empty, holds no white space and none of `/ . [ ] $ * ~ ,`, and is none of `match`,
 `nodes`, `links`, `network`, `physical`, `blueprints`, `rules`, `domains`, `demands`, `failures`,
-`maintenance`, `health`, `questions`, `components` and `results`. `units` and `vars` hold settings and values, not records,
+`maintenance`, `health`, `campaigns`, `questions`, `components` and `results`. `units` and `vars` hold settings and values, not records,
 so both are allowed as names (`nodes: {units: {}, vars: {}}`).
 A record that states nothing is `{}` (`edge: {}`); `edge:` alone is null and refused.
 
@@ -912,7 +913,7 @@ A rule sets facts on the elements a selection names. Rules sit in the top-level 
 
 | Field | Value | Notes |
 | --- | --- | --- |
-| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `maintenance`, `questions`, `components`, `results` | the selection, by its section key (one of them) | rules cannot select `blueprints`, `rules` or `health` |
+| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `maintenance`, `campaigns`, `questions`, `components`, `results` | the selection, by its section key (one of them) | rules cannot select `blueprints`, `rules` or `health` |
 | `match` | condition | part 3 |
 | `set` | a map of fields to values | facts only: a defining or derived field is refused (`not-settable`) |
 | `expand` | `{vars, mode}` | the rule runs once for each row, its variables bound |
@@ -2160,8 +2161,8 @@ routing domain's `drain` policy realizes either action (part 8).
 
 | Field | Value | Unwritten |
 | --- | --- | --- |
-| `select` | a selection of nodes, links, physical elements or domains, with `from` allowed on links | refused; a rule cannot set it (`not-settable`) |
-| `phases` | a list of phases, each until the next one starts | refused |
+| `select` | a selection of nodes, links, physical elements or domains, with `from` allowed on links | the elements of the [campaigns](#campaigns) that name the plan; a question cannot name it then. A rule cannot set it (`not-settable`) |
+| `phases` | a list of phases, each until the next one starts. `[]` is work that takes nothing out of service, for campaigns | refused |
 
 | Field of a phase | Value | Unwritten |
 | --- | --- | --- |
@@ -2495,8 +2496,9 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
 | `finish_by` | finite time above 0, up to `horizon` | no deadline | `loss_over_time` with `maintenance` | when every task must be over: the answer gives the share of runs that met it ([maintenance in time](#maintenance-in-time)) |
 | `controller_phase` | `worst`, `mean`, or a finite positive time of at most the controller's period | `worst` | `loss_over_time` | from time zero to the controller's first read: a whole period, half a period or the time written ([tunnels in time](#tunnels-in-time)) |
-| `outages` | list of `{failures, start, end}` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19) |
+| `outages` | list of `{failures, start, end}`; for [failures by value](#failures-that-follow-a-value) also `while`, `after` and `time_to_repair` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19), except by value |
 | `random_failures` | element selection | no failure processes | `loss_over_time` | requires `iterations` and `seed` |
+| `campaigns` | a list of names of campaigns | none | `loss_over_time` | which [campaigns](#campaigns) run |
 | `maintenance` | a list of maintenance names, or a map from a name to `{any: 1}` | none | all | plan states for a static question, timed tasks for a time question (part 19) |
 | `forwarding` | `{from: <question>}`, `{table: <result>}` or `{table: [<results>]}` | the forwarding each case computes | `placement` | which forwarding the placement delivers on (below) |
 | `scale` | finite positive number, or the name of a `max_scale` question | 1 | `placement` | multiplies the already scaled demand rates |
@@ -3482,7 +3484,7 @@ uses Open/R and numeric soft drains. Under BGP the IGP must be `open_r`.
 
 `failures` applies each initial case at zero and holds it through the horizon. Each named set or policy is a
 separate study. An `outages` row names one failure set under `failures`, with `start` and optionally `end`
-(default the horizon). The set must have one static outcome. For example, `any: 2` and `any: all` both
+(default the horizon). [Failures by value](#failures-that-follow-a-value) have more forms. The set must have one static outcome. For example, `any: 2` and `any: all` both
 qualify on a pool of two elements. The outage has the set's effect and requires `0 <= start < end`.
 To drop elements in a time question, name the concrete nodes, links or physical records instead of a failure domain.
 
@@ -3538,6 +3540,13 @@ the task takes a member of, alone or together with the tasks under way: they mus
 an effective bound.
 A `max_loss`, `max_loss_ratio`, `max_excused` or `max_delay` list in a gate question needs at least one limit. Reading or building the model
 rejects an empty list at that field (`invalid-question`), even if no time question uses the plan.
+`require` is a condition of the plan itself, with `min_up` and `min_passing` as in a [health policy](#health-policies):
+before a task starts, the element it takes must meet it. `require: {min_up: 100%}` starts no work on an element that is
+down. `max_parallel` is how many tasks of the plan may be under way at once.
+
+A task waits for the actual end of other work. The planned end is not used to admit it earlier, since the work may be
+interrupted and end otherwise.
+
 A limit of zero is valid, for example `max_loss: [{demands: gold, limit: 0}]`. Add `max_excused` when the work must not
 go on while an end of the traffic is down: such traffic is not offered, so `max_loss` does not see it.
 The gate sees the candidate drain
@@ -3735,6 +3744,195 @@ print("drained", model.links.address(state.drains.soft.links))
 down ['ab/line[1]']
 drained ['ab/line[1]', 'ab/line[2]']
 ```
+
+### Campaigns
+
+A campaign takes a value, such as a software version, to a set of elements in stages. It says what the elements should
+have. Plans of maintenance do the work, and an element has the new value when its job ends. Traffic, failures and
+questions read only what an element has now.
+
+| Field | Value | Unwritten |
+| --- | --- | --- |
+| `select` | a selection of nodes, links, physical elements or domains | refused |
+| `set` | a map of attributes to values, such as `{attrs.version: 42}` | refused |
+| `start` | when the first stage begins | refused |
+| `stages` | a list of stages, below | refused |
+| `healthy` | names of [health policies](#health-policies) that judge the elements with the new values | the campaign is never sick |
+| `done` | the share of a stage that must have the values and be healthy | 100% |
+| `hold` | for how long without a break it must be so before the next stage | 0 |
+| `via` | the plans of maintenance that do the work. Exactly one must cover each element | refused, unless each stage states it |
+| `rollback` | `{after, via}`: after being sick for `after`, the campaign is closed and its elements go back | a sick campaign stands |
+
+| Field of a stage | Value | Unwritten |
+| --- | --- | --- |
+| `select`, `first` or `any` | write one: named elements, the first ones by `order`, or random ones. `first` and `any` take a number or a share, rounded up | refused |
+| `order` | with `first`: a list of field paths that tell all elements apart, or `name` | refused with `first` |
+| `per` | with `first` or `any`: a field. Each group of equal values gets the number or the share | all elements are one group |
+| `weight_by` | with `any`: a field with a number of 0 or more. An element of weight 0 is not picked | equal weights |
+| `done`, `hold`, `via`, `rollback` | as for the campaign | those of the campaign |
+
+**Stages.** A stage includes the stages before it and adds elements up to its own size. If they already have more, it
+adds none, but its `hold` counts anew. The next stage begins once `done` of all elements up to here have had the values
+and been healthy for `hold`. With `hold: 0` several stages can begin at one instant. Which elements a stage has does not
+depend on how the work goes. `any` is drawn once in each run, so each run has other elements, and the question needs
+`iterations` and `seed`. Work takes the elements of `first` in its `order`, those of `any` as drawn, and those of
+`select` by the `order` of the plan. Without one that decides, the run stops as disputed.
+
+**Sick.** An element is unhealthy if it has the values and a group of a policy in `healthy` with this element is broken.
+The campaign is sick when the unhealthy ones are more than `1 - done` of its stages so far. It then starts no jobs.
+Planned work never makes it sick. It is judged after its last stage too. An element that a later campaign took over
+while unhealthy still counts as unhealthy for the earlier one.
+
+**Several campaigns.** An element should have the value of the campaign with the latest `start` among those that have
+reached it and are not closed. Two campaigns cannot set different values of one field on one element from the same
+`start`. A later campaign that takes all elements of an earlier one displaces it, and the earlier one opens no more
+stages. If the later one is closed, the earlier one counts its `hold` anew. One job installs everything due on the element,
+if the campaigns name the same plan for it. Without an `order` that says otherwise, work for an earlier campaign goes first.
+
+**Work.** What a job installs is fixed when it starts, and it is finished even if the campaign becomes sick. A failure of the
+element ends the job, the old value stays and the element waits again. An element that is down already takes no second
+place in `max_unavailable`, and a `gate` is not asked about work on an element that is down or drops traffic. In a
+gate and in `require`, `min_up` does not count a [failure by value](#failures-that-follow-a-value) if a job that
+replaces the value waits and its campaign may start it.
+
+**Going back.** Being sick for `after` closes a campaign for good, whichever elements are unhealthy in the meantime. Make
+`after` longer than an ordinary repair. On each element that has its value, or is getting it:
+
+1. If a later campaign has reached the element and is neither sick nor displaced, the element does not go back. The job
+   of the later campaign comes next, even if a window, a gate or a limit holds it.
+2. Otherwise the plan of `rollback` restores the last value the element had whose campaign is not closed, or the one from the
+   start. If the later campaign recovers while the job waits, the job is withdrawn. A job under way is finished.
+3. An earlier campaign whose value the element never had installs it afterwards in its usual way, as a second job.
+4. A restored value belongs again to the campaign that installed it. A value whose installation was interrupted was never
+   there.
+
+So an element can go back to the value of a campaign that is sick but not closed. Without `via`, `rollback` uses the plans
+that installed the values.
+
+#### Failures that follow a value
+
+A failure set whose `match` reads a field that the campaigns set follows the value: `match: {attrs.version: 42}` fails
+elements only while they have version 42. Its item in `outages` says when:
+
+| Written | An element with the value fails |
+| --- | --- |
+| `while: matches` | from the installation until the value changes |
+| `while: matches, after: {mean: 3600}` | that long after the installation, until the value changes |
+| `after: {mean: 3600}, time_to_repair: {mean: 600}` | that long after the installation, for the time of the repair |
+| `while: matches, start: 7200` | from this instant, or from the installation if that is later, until the value changes |
+| `start: 7200, end: 9000` | in this interval if it has the value at the start |
+
+`after` and `time_to_repair` are laws as for [random failures](#faults-and-random-draws). A repaired element does not fail again until
+a value is installed on it again. Each installation of a value that matches starts `after` anew, also on an element
+under repair. If this time runs out during the repair, no separate failure follows, since the element is down already.
+
+Whether a mode of a policy applies is drawn once in each run for each value. Which elements it takes and how long `after`
+lasts are drawn for each element and value too. The draws do not depend on the plan or on other elements, so two plans
+with the same seed face the same bad releases. A failure belongs to the element and the value, not to an
+attempt: an element that a version kills is killed again when the version is installed again.
+
+Here a release comes every week. It starts with one random leaf in each hall. One release in twenty is bad, and then it
+kills four leaves in ten:
+
+```yaml
+# releases.yaml
+units: {time: s, resolution: 1}
+network:
+  nodes:
+    leaf:
+      nodes:
+        a1: {attrs: {hall: a}}
+        a2: {attrs: {hall: a}}
+        a3: {attrs: {hall: a}}
+        b1: {attrs: {hall: b}}
+        b2: {attrs: {hall: b}}
+    spine: {}
+  links:
+    up: {ends: ['leaf/*', spine], capacity: 10}
+rules:
+  - {nodes: '**', set: {detection_time: 1, fib_update_time: 0}}
+  - {nodes: 'leaf/*', set: {attrs.version: 40}}
+domains:
+  net:
+    nodes: '**'
+    forwarding: {routing: shortest_paths, admission: none}
+    spf_delay: 0
+    drain: {soft: {metric: 100}}
+  leaves: {nodes: 'leaf/*', max_unavailable: {nodes: 1}}
+health:
+  leaf: {nodes: 'leaf/*', require: {min_up: 100%}, counts: [failures]}
+campaigns:
+  sw:
+    expand: {mode: zip, vars: [{v: [41, 42]}, {at: [0, 604800]}]}
+    select: {nodes: 'leaf/*'}
+    set: {attrs.version: $v}
+    start: $at
+    stages:
+      - {any: 1, per: attrs.hall, hold: 259200}
+      - {first: 60%, order: [name]}
+      - {first: 100%, order: [name]}
+    healthy: [leaf]
+    hold: 86400
+    via: [reload]
+    rollback: {after: 3600, via: [urgent]}
+maintenance:
+  reload:
+    duration: 3600
+    phases: [{drain: soft}, {after: 600, effect: down}, {after: 2400, drain: soft}]
+    require: {min_up: 100%}
+    windows: [{start: 0, end: 14400, period: 86400}]
+  urgent: {duration: 3600, phases: [{drain: soft}, {after: 600, effect: down}], max_parallel: 5}
+failures:
+  bad:
+    expand: {vars: [{v: [41, 42]}]}
+    modes:
+      - {weight: 95, failures: []}
+      - {weight: 5, failures: [{nodes: 'leaf/*', match: {attrs.version: $v}, probability: 0.4}]}
+demands:
+  d: {source: leaf/a1, destination: leaf/b1, rate: 8}
+questions:
+  risk: {type: loss_over_time, demands: d, horizon: 1209600, iterations: 100, seed: 7, campaigns: [sw],
+         outages: [{failures: bad, while: matches, after: {mean: 3600}}]}
+```
+
+```python
+from netlab_model import ask, read_model
+
+request = ask(read_model("releases.yaml"), "risk")
+time = request.time
+assert time is not None
+print(time.fields[0].name, time.fields[0].values)
+for campaign, stages in zip(time.campaigns, request.run_stages(0, 1)):
+    print(campaign.start, [[time.targets[i].name for i in stage] for stage in stages])
+bad = {run: request.run_value_faults(0, run) for run in range(1, 101)}
+print("bad in runs", [run for run, faults in bad.items() if faults])
+for fault in bad[18]:
+    print(time.targets[fault.target].name, "after", round(float(fault.after)))
+```
+
+```text
+attrs.version (40, 41, 42)
+0 [['leaf/b2', 'leaf/a2'], ['leaf/b2', 'leaf/a2', 'leaf/a1'], ['leaf/b2', 'leaf/a2', 'leaf/a1', 'leaf/a3', 'leaf/b1']]
+604800 [['leaf/a2', 'leaf/b1'], ['leaf/a2', 'leaf/b1', 'leaf/a1'], ['leaf/a2', 'leaf/b1', 'leaf/a1', 'leaf/a3', 'leaf/b2']]
+bad in runs [15, 18, 64, 78, 93]
+leaf/a2 after 281
+leaf/a3 after 1487
+leaf/b2 after 2087
+```
+
+In run 1 each week starts in one leaf of each hall, `first: 60%` adds one to make three of five, and the last stage takes
+the rest. The leaves of the first stage are done one after another by 7,200 and stay healthy for three days, so the second stage
+begins at 266,400.
+
+In run 18 version 41 is bad for `a2`, `a3` and `b2`. A leaf dies this many seconds after it gets the version, and stays dead
+until another version is installed. The second stage gives it to `a2` at 270,000. `a2` dies at 270,281, and an hour later
+the campaign is closed and `urgent` takes version 40 back to the leaves that had 41.
+
+**What campaigns do not say.** An installation does not break an element by itself: a failure belongs to the element and
+the version. Two versions side by side do no harm. The order in which layers of a network must be upgraded follows only from stages with
+`select`, or from `start`, and the model does not show the harm of a wrong order. "One whole random hall" cannot be written in one
+line, so name the hall and vary it as an axis. Damage that only a growing share of new versions does cannot be written.
+A release that takes down a whole domain is a failure set of its own.
 
 ### A constant failure process
 

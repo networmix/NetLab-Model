@@ -1883,7 +1883,8 @@ def test_generic_records_read_count_blueprint_overlay_and_free_tags() -> None:
         }
     )
     tables = model.tables()
-    assert len(tables.pop("maintenance")) == len(tables.pop("health")) == 0
+    for name in ("maintenance", "campaigns", "health"):
+        assert len(tables.pop(name)) == 0
     for table in tables.values():
         base = "z"
         rows = table.rows([base])

@@ -33,6 +33,7 @@ from ._columns import (
 from ._domains import DomainMembership
 from ._equipment_tables import with_equipment_places
 from ._field_rules import (
+    ConditionPath,
     Receiver,
     condition_path,
     equipment_fields,
@@ -123,6 +124,7 @@ _GENERIC = (
     "domains",
     "failures",
     "maintenance",
+    "campaigns",
     "health",
     "components",
     "results",
@@ -261,7 +263,7 @@ def generic_tables(
                     or position.get("distinct") is True
                     or position.get("use") == "Studies"
                     or (kind == "domains" and name in {"forwarding", "meshes", "drain", "max_unavailable"})
-                    or kind in ("health", "maintenance")
+                    or kind in ("health", "maintenance", "campaigns")
                     or name in equipment_fields(kind)
                     or (kind == "results" and name in {"model", "case", "forwarding", "offers"}),
                 )
@@ -1098,7 +1100,9 @@ def member_relations(
                         membership.record(name, sources, targets, statement.place)
             else:
                 rows = agree_resolved(entry, resolve_selection, equal_rows, name)
-                if receiver.empty == "failure_pick":
+                if receiver.empty == "failure_pick" and not reads_changing(
+                    group.body, receiver.target, changing_fields(tables)
+                ):
                     role = record_role(kind, group.body, any(child.size for child in group.children.values()))
                     if "one_pick_or_singleton" in schema_names(role["requires"]):
                         counts = (rows >= 0).reshape((1, -1) if rows.ndim == 1 else rows.shape).sum(axis=1)
@@ -1145,7 +1149,9 @@ def member_selection(
     receiver = require_receiver(kind, name)
     value = selection_with_options(entry, body, receiver.target, field_spec(kind, name))
     selected = _reference_block(group, receiver, value, tables, fills, layouts, local_rows=local_rows)
-    if not (selected >= 0).any(axis=-1).all():
+    if not (selected >= 0).any(axis=-1).all() and not (
+        kind == "failures" and reads_changing(body, receiver.target, changing_fields(tables))
+    ):
         elements = ()
         if group is not None:
             elements = (
@@ -1161,6 +1167,50 @@ def member_selection(
         )
     contexts = (1 if group is None else group.size) if local_rows is None else len(local_rows)
     return union_blocks((selected,), contexts)
+
+
+ChangingFields = frozenset[tuple[str, str]]
+
+
+def changing_fields(tables: Mapping[str, Table]) -> ChangingFields:
+    """The fields that campaigns of the model change, each with the kind of its elements."""
+    campaigns = tables["campaigns"]
+    if not len(campaigns):
+        return frozenset()
+    select, values = campaigns.get_column("select"), campaigns.get_column("set")
+    if select is None or values is None:
+        return frozenset()
+    stated = ((select.state == State.STATED) & (values.state == State.STATED)).nonzero()[0]
+    return frozenset(
+        (kind, path)
+        for row in map(int, stated)
+        for kind in cast(Mapping[str, object], select.value_at(row))
+        for path in cast(Mapping[str, object], values.value_at(row))
+    )
+
+
+def reads_changing(body: Mapping[str, Entry], kind: str, changing: ChangingFields) -> bool:
+    """Whether a selection reads such a field, so that it can select other elements later in a run."""
+    if not changing or (condition := body.get("match")) is None:
+        return False
+    return any(changed_by(read, changing) for read in condition_reads(condition, kind))
+
+
+def condition_reads(condition: Entry, kind: str) -> tuple[ConditionPath, ...]:
+    """What each leaf of a condition on elements of `kind` reads."""
+    return tuple(condition_path(kind, path) for path, _ in match_leaves(condition, kind=kind))
+
+
+def changed_by(read: ConditionPath, changing: ChangingFields) -> frozenset[str]:
+    """The fields that change what is read: the same field, a part of it, or one that holds it."""
+    return frozenset(
+        path
+        for kind, path in changing
+        if kind == read.kind
+        and (path + ".").startswith(read.field + ".")
+        or kind == read.kind
+        and (read.field + ".").startswith(path + ".")
+    )
 
 
 def check_failure_pick(body: Mapping[str, Entry], entry: Entry, size: int, address: str) -> None:

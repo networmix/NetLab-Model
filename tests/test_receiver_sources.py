@@ -66,7 +66,7 @@ def test_written_and_substituted_receivers_use_the_same_address_grammar(
     owner, field = receiver
     key = field
     value: object = form
-    if field in {"segments", "excluded_nodes", "excluded_links"}:
+    if field in {"segments", "excluded_nodes", "excluded_links", "campaigns"}:
         value = [form]
     elif field == "ends":
         value = [form, "z"]

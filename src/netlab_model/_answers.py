@@ -36,6 +36,7 @@ from ._answers_schema import (
     check_time_reason,
     time_series,
 )
+from ._campaigns import campaign_outcomes, stated_fields
 from ._columns import Absent
 from ._consequences import CaseRows, Consequences, Picked
 from ._delay_bounds import DelayWithin
@@ -81,6 +82,7 @@ from ._result_outputs import (
     whole_count,
 )
 from ._table_studies import case_rows
+from ._time import TimeRequest
 from ._time_cases import TimedRun
 from ._time_results import TimeRunResult, TimeStudy, group_intervals, task_course
 from ._version import __version__
@@ -835,6 +837,8 @@ class _Projector:
             if request.demands.drawn_scales:
                 names = self.model.demands.address(request.demands.rows)
                 result["drawn_scales"] = _drawn_scales(request, names)
+            if request.time is not None and request.time.campaigns:
+                result.update(_stated_campaigns(request.time))
             if request.time is not None and request.time.finish_by is not None:
                 result["finish_by"] = request.time.finish_by
                 for row, finish in zip(rows, answer.maintenance_finish(), strict=True):
@@ -1355,6 +1359,27 @@ def _bound_reason(projector: _Projector, request: Request, body: Object, path: P
         if all(limit != (row.domain, row.kind, row.count) for row in request.time.limits):
             with answer_field(path):
                 raise ValueError("no domain of this request states this max_unavailable")
+    elif kind == "campaign":
+        if all(body.get("campaign") != campaign.name for campaign in request.time.campaigns):
+            with answer_field((*path, "campaign")):
+                raise ValueError(f"the question has no campaign {body.get('campaign')!r}")
+    elif kind == "parallel":
+        if all(
+            (body.get("plan"), body.get("limit")) != (p.name, p.max_parallel)
+            for p in request.time.maintenance
+        ):
+            with answer_field(path):
+                raise ValueError("no plan of this request states this max_parallel")
+    elif kind == "require":
+        stated = {
+            (bound.name, bound.index, bound.limit)
+            for plan in request.time.maintenance
+            for task in plan.tasks
+            for bound in task.bounds
+        }
+        if (body.get("bound"), body.get("index"), body.get("limit")) not in stated:
+            with answer_field(path):
+                raise ValueError("no plan of this request states this bound in require")
     elif kind == "health" and "group" in body:
         with answer_field((*path, "group")):
             body["group"] = _group(projector, request, body["group"])
@@ -1434,6 +1459,13 @@ def _event_element(projector: _Projector, request: Request, raw: object, here: P
     if "tunnel" in record:
         _members(record, {"tunnel"}, "element")
         return {"tunnel": _tunnel(projector, record["tunnel"])}
+    if "campaign" in record:
+        _members(record, {"campaign"}, "element")
+        assert request.time is not None
+        if all(record["campaign"] != campaign.name for campaign in request.time.campaigns):
+            with answer_field((*here, "campaign")):
+                raise ValueError(f"the question has no campaign {record['campaign']!r}")
+        return record
     for name, read in (("group", _group), ("task", _bound_task)):
         if name in record:
             _members(record, {name}, "element")
@@ -1583,20 +1615,20 @@ def _time_run(
             for i, event in enumerate(run.events)
         ],
     }
-    outcomes: tuple[list[Object], list[Object]] = [], []
+    outcomes: tuple[list[Object], ...] = [], [], [], []
     if run.run.get("status") != "incomplete_baseline":
         with answer_field((*here, "events")):
             outcomes = _run_outcomes(request, projected["events"], run.covered[1], context.get("task"))
-    for field in ("campaigns", "values"):
-        if getattr(run, field):
-            with answer_field((*here, field)):
-                raise ValueError("the question has no campaigns")
-    supplied = [_object(row) for row in run.health], [_object(row) for row in run.tasks]
+    supplied = tuple(
+        [_object(row) for row in rows] for rows in (run.health, run.tasks, run.campaigns, run.values)
+    )
     for i, row in enumerate(supplied[0]):
         if "group" in row:
             with answer_field((*here, "health", i, "group")):
                 row["group"] = _group(projector, request, row["group"])
-    for field, rows, expected in zip(("health", "tasks"), supplied, outcomes, strict=True):
+    for field, rows, expected in zip(
+        ("health", "tasks", "campaigns", "values"), supplied, outcomes, strict=True
+    ):
         if (given := _encode(rows)) != (derived := _encode(expected)):
             with answer_field((*here, field)):
                 raise ValueError(f"recorded {given!r}, but the run's events give {derived!r}")
@@ -1639,10 +1671,36 @@ def _time_run(
     return projected
 
 
+def _stated_campaigns(time: TimeRequest) -> Object:
+    """What the campaigns of a question were to do, and the values their targets had at zero."""
+    return {
+        "campaigns": [
+            {
+                "campaign": campaign.name,
+                "start": exact_number(Fraction(campaign.start)),
+                "stages": len(campaign.stages),
+                "targets": len(campaign.targets),
+                "plans": [time.maintenance[plan].name for plan in campaign.plans],
+            }
+            for campaign in time.campaigns
+        ],
+        "fields": [
+            {
+                "field": name,
+                "initial": [
+                    {**form, "targets": [[target.kind, target.name] for target in targets]}
+                    for form, targets in groups
+                ],
+            }
+            for name, groups in stated_fields(time).items()
+        ],
+    }
+
+
 def _run_outcomes(
     request: Request, events: Sequence[Object], end: Fraction | int, alone: object
-) -> tuple[list[Object], list[Object]]:
-    """Derive every group's intervals and every plan's totals from the events and the reports at the end.
+) -> tuple[list[Object], ...]:
+    """Derive the rows of groups, plans, campaigns and fields from the events and the reports at the end.
 
     A task whose duration ends exactly with the coverage is done, although no event can say so. A task still
     running there needs its report.
@@ -1659,8 +1717,12 @@ def _run_outcomes(
     for group in request.time.groups:
         broken, drained = group_intervals(histories.get((True, value_key(group.identity)), ()), end)
         health.append({"group": list(group.identity), "broken": broken, "drained": drained})
+    campaigns, values, work = campaign_outcomes(request.time, events, end)
     tasks: list[Object] = []
     for plan in request.time.maintenance:
+        if plan.campaign:
+            tasks.append(work[plan.name])
+            continue
         counts = {"done": 0, "not_started": 0, "not_finished": 0}
         last: Fraction | int = 0
         for task in plan.tasks:
@@ -1695,7 +1757,7 @@ def _run_outcomes(
         if any(counts.values()):
             complete = counts["not_started"] == counts["not_finished"] == 0
             tasks.append({"plan": plan.name, **counts, "end": last if complete else None})
-    return health, tasks
+    return health, tasks, list(campaigns), list(values)
 
 
 def _project_loss(row: LoadLoss) -> Object:

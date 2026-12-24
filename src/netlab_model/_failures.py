@@ -15,13 +15,20 @@ from ._columns import Ints, NumberPath, NumericColumn, Relation, State, ValueCol
 from ._field_rules import address_position, condition_path, require_receiver
 from ._layout import Layout, Population, RowsFill
 from ._link_directions import DirectedFailure, SelectedDirections, pair
-from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, refuse
+from ._projections import placed_value
+from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, model_value_key, refuse
 from ._resolution import IncompleteFamily
 from ._schema import relation_fields
-from ._sections import _reference_block, check_failure_pick, member_selection  # pyright: ignore[reportPrivateUsage]
+from ._sections import (
+    _reference_block,  # pyright: ignore[reportPrivateUsage]
+    changing_fields,
+    check_failure_pick,
+    member_selection,
+    reads_changing,
+)
 from ._size import admit
 from ._tables import LinkTable, Table
-from ._time_facts import check_drawn_together, steady_state
+from ._time_facts import Places, check_drawn_together, element_name, steady_state
 
 _PICKS = ("any", "probability")
 _SELECTORS = relation_fields("failures")
@@ -42,6 +49,8 @@ class FailureSet:
     effect: FailureEffect | None = None
     # Each element's own chance, when the pick reads it from the element.
     chances: tuple[int | Fraction, ...] | None = None
+    # The written selection, if it reads a field that a campaign changes. The pool is then that of the start.
+    written: Entry | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -63,6 +72,7 @@ class NamedFailureSets:
     weights: Mapping[int, tuple[Number, ...]]
     directions: Mapping[int, Mapping[int, DirectedFailure]]
     chances: Mapping[int, tuple[int | Fraction, ...]]
+    written: Mapping[int, Entry]
 
     def __getitem__(self, row: int) -> FailureSet:
         if not 0 <= row < len(self.table) or self.table.column("failure_kind").value_at(row) != "set":
@@ -84,9 +94,17 @@ class NamedFailureSets:
                     self.directions.get(row),
                     effect,
                     self.chances.get(row),
+                    self.written.get(row),
                 )
         return FailureSet(
-            pool.target_kind, pool.targets_at(row), None, None, None, self.directions.get(row), effect
+            pool.target_kind,
+            pool.targets_at(row),
+            None,
+            None,
+            None,
+            self.directions.get(row),
+            effect,
+            written=self.written.get(row),
         )
 
 
@@ -95,6 +113,90 @@ class FailureRecords:
     sets: NamedFailureSets
     policies: Mapping[int, FailurePolicy]
     studies: Mapping[str, Relation]
+
+
+def pool_weights(
+    places: Places,
+    table: Table,
+    pool: Ints,
+    field: str,
+    entry: Entry,
+    address: str,
+    directed: Mapping[int, DirectedFailure] | None,
+    directions: SelectedDirections | None,
+) -> tuple[Number, ...]:
+    """The number under `field` on each element of the pool, which a weighted pick reads."""
+    position = condition_path(table.kind, field)
+    if position.relations:
+        raise refuse(
+            "unknown-key",
+            f"weight_by {field!r} crosses a reference. Name a numeric field on the selected elements",
+            entry.place,
+        )
+    if table.get_relation(field) is not None or any(address_position(cell) for cell in position.alternatives):
+        raise refuse(
+            "type",
+            f"weight_by {field!r} refers to other records. Name a numeric field on the selected elements",
+            entry.place,
+        )
+    if not position.alternatives:
+        raise refuse(
+            "unknown-key",
+            f"{table.kind} has no field {field!r}. For a tag, write attrs.{field}",
+            entry.place,
+        )
+    # A fully stated, nonnegative numeric block needs no per-row
+    # provenance lookup. Mixed and exact values keep their original types.
+    effect = table.get_effective(field)
+    column = effect.value if effect is not None else table.get_column(field)
+    if isinstance(column, NumericColumn) and directed is None and (column.state[pool] == State.STATED).all():
+        paths = column.path[pool]
+        if (paths == NumberPath.INT64).all():
+            integers = column.ints[pool]
+            if (integers >= 0).all():
+                return tuple(integers.tolist())
+        elif (paths == NumberPath.BINARY64).all():
+            binary = column.floats[pool]
+            if (binary >= 0).all():
+                return tuple(binary.tolist())
+    weights: list[Number] = []
+    missing: list[str] = []
+    for row in map(int, pool):
+        read = table.effective_at(field, row)
+        if read is None:
+            missing.append(element_name(table, row))
+            continue
+        value, marks = read
+        if directed is not None and field in {"capacity", "metric"}:
+            assert directions is not None
+            sender = directed[row].selected.from_
+            value = pair(value, directions.topology.names(row))[directions.topology.rows(row).index(sender)]
+        if isinstance(value, bool) or not isinstance(value, (int, float, Fraction)):
+            element = element_name(table, row)
+            raise refuse(
+                "type",
+                f"{field!r} on {element!r} is not a number. Name a numeric field in weight_by",
+                entry.place,
+                elements=(element,),
+            )
+        if value < 0:
+            element = element_name(table, row)
+            raise refuse(
+                "range",
+                f"write a nonnegative value for {field!r} on {element!r}",
+                *(tuple(places.place(mark) for mark in marks) or (entry.place,)),
+                elements=(element,),
+            )
+        weights.append(value)
+    if missing:
+        raise refuse(
+            "missing-fact",
+            f"failure set {address!r} needs {field!r} on {', '.join(missing)}. "
+            "Write a weight (0 to exclude an element), or select only elements with a weight",
+            entry.place,
+            elements=tuple(missing),
+        )
+    return tuple(weights)
 
 
 class FailureReader:
@@ -117,12 +219,15 @@ class FailureReader:
         self.group_sets: dict[int, tuple[int, ...]] = {}
         self.policy_members = 0
         self.link_directions: SelectedDirections | None = None
+        self.changing = changing_fields(tables)
+        self.selected: dict[str, ValueColumn] = {}
 
     def read(self) -> FailureRecords:
         weights: dict[int, tuple[Number, ...]] = {}
         chances: dict[int, tuple[int | Fraction, ...]] = {}
         policies: dict[int, FailurePolicy] = {}
         directions: dict[int, Mapping[int, DirectedFailure]] = {}
+        written: dict[int, Entry] = {}
         expand_groups = self.failures.column("expand_groups")
         for row in (expand_groups.state == State.STATED).nonzero()[0].tolist():
             if self.roles.value_at(row) != "policy":
@@ -139,7 +244,9 @@ class FailureReader:
             rows = self.layouts["failures"].rank[group.rows]
             role = self.roles.value_at(int(rows[0]))
             if role == "group" or (
-                role == "set" and not any(name in group.body for name in (*_PICKS, "from"))
+                role == "set"
+                and not self.changing
+                and not any(name in group.body for name in (*_PICKS, "from"))
             ):
                 continue
             for local, rank in enumerate(rows):
@@ -153,6 +260,8 @@ class FailureReader:
                             directions[row] = resolved.directed
                         if resolved.chances is not None:
                             chances[row] = resolved.chances
+                        if resolved.written is not None:
+                            written[row] = resolved.written
                     else:
                         policies[row] = self.policy(group, local, row)
                 except Refused as error:
@@ -162,7 +271,11 @@ class FailureReader:
         named = self.studies("questions")
         studies = {} if named is None else {"questions": named}
         sets = NamedFailureSets(
-            self.failures, MappingProxyType(weights), MappingProxyType(directions), MappingProxyType(chances)
+            self.failures,
+            MappingProxyType(weights),
+            MappingProxyType(directions),
+            MappingProxyType(chances),
+            MappingProxyType(written),
         )
         return FailureRecords(sets, MappingProxyType(policies), MappingProxyType(studies))
 
@@ -171,10 +284,21 @@ class FailureReader:
         resolved = self.failures.relation(key)
         values = {
             name: self.failures.column(name).value_at(row)
-            for name in (*_PICKS, "weight_by", "from")
+            for name in (*_PICKS, "weight_by", "from", "match")
             if name in group.body
         }
+        if reads_changing(group.body, resolved.target_kind, self.changing):
+            values[key] = self._selected(key).value_at(row)
         return self.failure_set(group.body, key, resolved.targets_at(row), values, self.addresses[row])
+
+    def _selected(self, key: str) -> ValueColumn:
+        """What named sets wrote under `key`, with the variables of each member."""
+        if key not in self.selected:
+            fill = self.fills["failures"]
+            self.selected[key] = fill.value(
+                key, fill.sizes(), self.layouts["failures"].order, identity=model_value_key
+            )
+        return self.selected[key]
 
     def failure_set(
         self,
@@ -187,10 +311,21 @@ class FailureReader:
         pick = next((name for name in _PICKS if name in values), None)
         amount = cast(Number | str | None, None if pick is None else values[pick])
         entry = body[key]
+        kind = require_receiver("failures", key).target
+        written = None
+        if reads_changing(body, kind, self.changing):
+            written = Entry(
+                {
+                    name: placed_value(body[name], cast(RecordValue, values[name]))
+                    for name in (key, "match", "from", "weight_by")
+                    if name in body
+                },
+                entry.place,
+            )
         if pick == "any" and body["any"].value != amount:
             body = {**body, "any": replace(body["any"], value=cast(int | str, amount))}
-        check_failure_pick(body, entry, len(pool), address)
-        kind = require_receiver("failures", key).target
+        if written is None or pick is None:
+            check_failure_pick(body, entry, len(pool), address)
         directed = None
         if "from" in body:
             if self.link_directions is None:
@@ -200,11 +335,18 @@ class FailureReader:
             directed = self.link_directions.resolve(pool, body["from"], values["from"])
         weights = None
         if weight := body.get("weight_by"):
-            weights = self.weights(
-                self.tables[kind], pool, cast(str, values["weight_by"]), weight, address, directed
+            weights = pool_weights(
+                self.places,
+                self.tables[kind],
+                pool,
+                cast(str, values["weight_by"]),
+                weight,
+                address,
+                directed,
+                self.link_directions,
             )
             positive = sum(value > 0 for value in weights)
-            if cast(int, amount) > positive:
+            if written is None and cast(int, amount) > positive:
                 raise refuse(
                     "rule-refused",
                     f"failure set {address!r} can pick only {positive} positive-weight elements",
@@ -232,100 +374,8 @@ class FailureReader:
             directed,
             cast(FailureEffect | None, values.get("effect")),
             chances,
+            written,
         )
-
-    def weights(
-        self,
-        table: Table,
-        pool: Ints,
-        field: str,
-        entry: Entry,
-        address: str,
-        directed: Mapping[int, DirectedFailure] | None,
-    ) -> tuple[Number, ...]:
-        position = condition_path(table.kind, field)
-        if position.relations:
-            raise refuse(
-                "unknown-key",
-                f"weight_by {field!r} crosses a reference. Name a numeric field on the selected elements",
-                entry.place,
-            )
-        if table.get_relation(field) is not None or any(
-            address_position(cell) for cell in position.alternatives
-        ):
-            raise refuse(
-                "type",
-                f"weight_by {field!r} refers to other records. Name a numeric field on the selected elements",
-                entry.place,
-            )
-        if not position.alternatives:
-            raise refuse(
-                "unknown-key",
-                f"{table.kind} has no field {field!r}. For a tag, write attrs.{field}",
-                entry.place,
-            )
-        # A fully stated, nonnegative numeric block needs no per-row
-        # provenance lookup. Mixed and exact values keep their original types.
-        effect = table.get_effective(field)
-        column = effect.value if effect is not None else table.get_column(field)
-        if (
-            isinstance(column, NumericColumn)
-            and directed is None
-            and (column.state[pool] == State.STATED).all()
-        ):
-            paths = column.path[pool]
-            if (paths == NumberPath.INT64).all():
-                integers = column.ints[pool]
-                if (integers >= 0).all():
-                    return tuple(integers.tolist())
-            elif (paths == NumberPath.BINARY64).all():
-                binary = column.floats[pool]
-                if (binary >= 0).all():
-                    return tuple(binary.tolist())
-        weights: list[Number] = []
-        missing: list[str] = []
-        for row in map(int, pool):
-            read = table.effective_at(field, row)
-            if read is None:
-                missing.append(self.element(table, row))
-                continue
-            value, marks = read
-            if directed is not None and field in {"capacity", "metric"}:
-                assert self.link_directions is not None
-                sender = directed[row].selected.from_
-                value = pair(value, self.link_directions.topology.names(row))[
-                    self.link_directions.topology.rows(row).index(sender)
-                ]
-            if isinstance(value, bool) or not isinstance(value, (int, float, Fraction)):
-                element = self.element(table, row)
-                raise refuse(
-                    "type",
-                    f"{field!r} on {element!r} is not a number. Name a numeric field in weight_by",
-                    entry.place,
-                    elements=(element,),
-                )
-            if value < 0:
-                element = self.element(table, row)
-                raise refuse(
-                    "range",
-                    f"write a nonnegative value for {field!r} on {element!r}",
-                    *(tuple(self.places.place(mark) for mark in marks) or (entry.place,)),
-                    elements=(element,),
-                )
-            weights.append(value)
-        if missing:
-            raise refuse(
-                "missing-fact",
-                f"failure set {address!r} needs {field!r} on {', '.join(missing)}. "
-                "Write a weight (0 to exclude an element), or select only elements with a weight",
-                entry.place,
-                elements=tuple(missing),
-            )
-        return tuple(weights)
-
-    @staticmethod
-    def element(table: Table, row: int) -> str:
-        return table.identity(row) if isinstance(table, LinkTable) else table.addresses[row]
 
     def reference(self, kind: str, field: str, group: Population, item: Entry, rows: Ints) -> Ints:
         receiver = require_receiver(kind, field)

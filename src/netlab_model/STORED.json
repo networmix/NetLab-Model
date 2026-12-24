@@ -290,6 +290,9 @@
         },
         "chances": {
           "home": "value"
+        },
+        "written": {
+          "home": "value"
         }
       }
     },
@@ -507,6 +510,9 @@
         "maintenance": {
           "home": "value"
         },
+        "campaigns": {
+          "home": "value"
+        },
         "health": {
           "home": "value"
         },
@@ -528,6 +534,9 @@
           "home": "value"
         },
         "chances": {
+          "home": "value"
+        },
+        "written": {
           "home": "value"
         }
       }

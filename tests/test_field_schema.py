@@ -226,6 +226,19 @@ def test_kept_root_position_agrees_on_parsed_steps(
                 "x": {"count": 2, "ends": ["P", "Q"]},
             }
             doc["network"]["nodes"] = {"a": {"location": "P"}, "b": {"location": "Q"}}
+    if (position.section, position.path[0]) == ("questions", "campaigns"):
+        campaign = {
+            "select": {"nodes": "a"},
+            "set": {"attrs.version": 2},
+            "start": 0,
+            "stages": [{"any": "100%", "via": ["work"]}],
+        }
+        for doc, record in ((left, a), (right, b)):
+            doc["maintenance"] = {"work": {"duration": 1, "phases": [{"effect": "down"}]}}
+            doc["campaigns"] = {"p": campaign, "x": {"count": 2, **campaign}}
+            doc["domains"] = {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths"}}}
+            doc["demands"] = {"d": {"source": "a", "destination": "b", "rate": 1}}
+            record.update(type="loss_over_time", demands="d", horizon=10)
     _insert(a, position.path, short)
     _insert(b, position.path, full)
     if position.section == "questions" and position.path[0] == "exclude":

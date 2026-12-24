@@ -407,7 +407,7 @@ def test_respected_limits_are_positions_among_all_limits() -> None:
             "presence",
             ("respect_limits",),
         ),
-        ("maintenance", {"select": {"nodes": "p"}, "phases": []}, "presence", ("phases",)),
+        ("maintenance", {"select": {"nodes": "p"}, "duration": 100}, "presence", ()),
         (
             "maintenance",
             maintenance({"nodes": "p"}, [{"drain": "soft", "effect": "down"}]),

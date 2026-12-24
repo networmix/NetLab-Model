@@ -25,7 +25,7 @@ from ._consequences import (
 )
 from ._failures import FailureEffect, FailureRecords, FailureSet
 from ._integer_text import decimal_text, model_number
-from ._random import Seed, seeded_stream
+from ._random import Seed, log_weight, seeded_stream
 from ._records import Number, Place, refuse
 from ._schema import ASK, mapping
 from ._tables import Table
@@ -57,36 +57,58 @@ def plans(failures: Table, records: FailureRecords, owner: str, row: int) -> tup
     studies = records.studies.get(owner)
     if studies is None or studies.state[row] != State.STATED:
         return ()
-    declared = failures.addresses
     sets: dict[int, StudySet] = {}
+    result = tuple(study_plan(failures, records, int(target), sets) for target in studies.targets_at(row))
+    for study in result:
+        for mode in study.modes:
+            for item in mode.sets:
+                _check_pool(item)
+    return result
+
+
+def study_plan(
+    failures: Table, records: FailureRecords, row: int, sets: dict[int, StudySet] | None = None
+) -> StudyPlan:
+    """The modes of a failure policy, or of a set that is drawn by itself."""
+    declared = failures.addresses
+    known: dict[int, StudySet] = {} if sets is None else sets
 
     def named(row: int) -> StudySet:
-        if row not in sets:
-            sets[row] = StudySet(declared[row], records.sets[row])
-        return sets[row]
+        if row not in known:
+            known[row] = StudySet(declared[row], records.sets[row])
+        return known[row]
 
-    result: list[StudyPlan] = []
-    for row in map(int, studies.targets_at(row)):
-        name = declared[row]
-        policy = records.policies.get(row)
-        if policy is None:
-            result.append(StudyPlan(name, (StudyMode(1, (named(row),)),), False))
-            continue
-        modes = tuple(
-            StudyMode(
-                mode.weight,
-                tuple(
-                    named(item)
-                    if isinstance(item, int)
-                    else StudySet(f"{name}/modes/[{i}]/failures/[{j}]", item)
-                    for j, item in enumerate(mode.failures)
-                ),
-                mode.effect,
-            )
-            for i, mode in enumerate(policy.modes)
+    name = declared[row]
+    policy = records.policies.get(row)
+    if policy is None:
+        return StudyPlan(name, (StudyMode(1, (named(row),)),), False)
+    modes = tuple(
+        StudyMode(
+            mode.weight,
+            tuple(
+                named(item) if isinstance(item, int) else StudySet(f"{name}/modes/[{i}]/failures/[{j}]", item)
+                for j, item in enumerate(mode.failures)
+            ),
+            mode.effect,
         )
-        result.append(StudyPlan(name, modes, policy.expand_groups))
-    return tuple(result)
+        for i, mode in enumerate(policy.modes)
+    )
+    return StudyPlan(name, modes, policy.expand_groups)
+
+
+def _check_pool(item: StudySet) -> None:
+    """Refuse to pick more elements than now have the values that a campaign changes later."""
+    pick = item.pick
+    if pick.written is None or pick.pick != "any" or not isinstance(pick.amount, int):
+        return
+    size = len(pick.pool) if pick.weights is None else sum(weight > 0 for weight in pick.weights)
+    if pick.amount > size:
+        raise refuse(
+            "range",
+            f"Failure set {item.name!r} picks {pick.amount} elements, but only {size} match at the start",
+            pick.written.place,
+            elements=(item.name,),
+        )
 
 
 def _count(pick: FailureSet) -> int:
@@ -286,15 +308,6 @@ class _CauseWeights:
         return tuple(causes), tuple(weights)
 
 
-def _log_weight(weight: Number) -> float:
-    try:
-        return log(weight)
-    except (OverflowError, ValueError):
-        # A positive exact fraction may be outside the float range.
-        ratio = Fraction(model_number(weight))
-        return log(ratio.numerator) - log(ratio.denominator)
-
-
 @dataclass(frozen=True, slots=True)
 class _DrawRule:
     pool: range
@@ -315,7 +328,7 @@ class _DrawRule:
         count = pick.amount
         if pick.weights is None:
             return cls(pool, count)
-        positive = tuple((index, _log_weight(weight)) for index, weight in enumerate(pick.weights) if weight)
+        positive = tuple((index, log_weight(weight)) for index, weight in enumerate(pick.weights) if weight)
         return cls(pool, count, positive=positive)
 
     def select(self, rng: Random) -> tuple[int, ...]:

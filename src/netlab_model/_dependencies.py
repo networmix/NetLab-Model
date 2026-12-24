@@ -143,6 +143,7 @@ def declaration_sections(document: Entry) -> Iterator[tuple[str, tuple[str, ...]
         "demands",
         "failures",
         "maintenance",
+        "campaigns",
         "health",
         "questions",
         "components",

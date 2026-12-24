@@ -366,6 +366,9 @@ pairs each task under way with the position of its phase, `drains` each drained 
 | `usage(active, tasks, drains)` | for each of `time.limits`, how many elements use it |
 | `touched(task, active, tasks)` | positions of the groups with a member that the task takes and that neither the active faults nor the other `tasks` under way have taken |
 
+| `failed(task, active)` | whether failures already take down or drop all that the task works on, so that a gate is not asked about it |
+| `unmet(task, active, tasks, replacing=)` | the `Breach` records of the plan's own `require` if the task started now. `min_up` leaves out the faults in `replacing`, those of a value that waiting work replaces |
+
 A task or a drained group takes all that would be down if its element were, whatever the phase.
 Each `TimedTask` and `TimedFault` the module produces carries in `model` the identity of the model it came from,
 the digest that model equality uses. `resolve` refuses, with a `ValueError` naming its position, a task, active
@@ -809,6 +812,25 @@ with a `ValueError` that names the question, the study and the first case that d
 | `OutputRow` | `position` names a demand or pair position and `expansion` its sub-demand, if present. `value` holds the reading or `OutputUnavailable(reason)`. |
 | `MinCut`, `DirectedEdge`, `PoolIngress` | A cut lists its edges in order. A physical edge carries the model link row `link` and sender row `from_`; a pool ingress carries the pool's model-node rows and the model-node row it reaches. |
 | `TunnelPlan`, `TunnelFlow`, `TunnelSource` | `plan` gives the mesh plan; `by_tunnel` and `by_source` give tuples of tunnels and source accounts for each row. Traffic amounts are in q units. A `TunnelHead` identifies either a model node row or the node rows of a pool. `drops_by_edge` gives (edge, dropped units) pairs. |
+
+### Campaigns of a time request
+
+A time request with [campaigns](language.md#campaigns) names each element and value once and refers to them by
+position:
+
+| Name | Holds |
+| --- | --- |
+| `time.targets` | a `TimedTarget(kind, name)` for each element that the campaigns or the failures by value can take |
+| `time.fields` | a `TimedField` for each field the campaigns set: `values`, all it can have, `initial`, the position of the value of each target at zero, and `forms`, each value as events write it. A `None` in `values` is a field that is not written |
+| `time.campaigns` | a `TimedCampaign` for each campaign, by `start`: its `targets`, `set`, pairs of a field and a value, `judges`, the positions in `time.groups` of the groups that judge each target, and `stages` |
+| `CampaignStage` | `done`, `hold`, `plans`, the plan for each target of the campaign, `rollback`, a `Rollback(after, plans)` or `None`, and `ordered`, whether work takes the targets in the order of the stage |
+| `time.maintenance` | the plans that the campaigns use too, with `campaign` true. Each `TimedTask` of such a plan has its `target` |
+
+`request.run_stages(study, run)` gives the targets of each stage of each campaign in a run, the earlier ones first, and
+`request.run_value_faults(study, run)` a `ValueFault` for each failure by value: its `target`, its `carriers`, the
+values at which it holds, and its `start`, `after` and `lasts`, drawn already. `fault.at(start, end)` gives the
+`TimedFault` for the resolver. A simulator records the [events](#campaigns-in-a-time-answer) and the `tasks`. `attach`
+derives `campaigns` and `values` from them if they are left out, and refuses rows that differ.
 
 ### Demand timelines
 
@@ -1352,6 +1374,7 @@ below are the records the calls above take or return.
 | `ResultEdge`, `EdgeDrops`, `OutputPosition` | a `DirectedEdge` or `PoolIngress`; drops by edge; a (demand or pair position, expansion) key of an optional output |
 | `TimeRequest`, `TimedRun`, `TimedFault`, `TimedTask`, `TimedPlan`, `FailureProcess`, `Duration` | a [time request](#asking-a-question) and its runs, faults, tasks, plans, failure processes and their duration laws |
 | `MaintenanceFinish` | the share of runs whose maintenance met its deadline, and the runs left unfinished |
+| `TimedCampaign`, `CampaignStage`, `Rollback`, `TimedTarget`, `TimedField`, `ValueFault` | the [campaigns of a time request](#campaigns-of-a-time-request): their stages and way back, the elements and fields they change, and the failures that follow a value |
 | `Phase`, `Window` | what a task or a policy does from `after` on: `drain` or `down`; when tasks may run |
 | `HealthPolicy`, `HealthGroup`, `Breach`, `Limit` | a health policy; one element it selects; one broken bound of a group; one limit of a domain, as a whole number |
 | `StaticEvidence`, `UnitsReport`, `InputBound`, `SplitBound`, `RangeConstraint`, `RangeRefusal`, `WeightApproximation`, `QuestionReference`, `RosterReference` | a static solver's question-wide evidence: how it chose `q` and what bounded it |
