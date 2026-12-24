@@ -62,8 +62,10 @@ from ._placement import (
     check_time_input,
     check_time_producers,
     gate_coordinates,
+    loss_limits,
     time_peak_rows,
 )
+from ._question_reading import LimitName
 from ._records import Index, KeyPath, Number, Place, RecordValue, Refused, value_key
 from ._replay import demand_leaves
 from ._result_outputs import (
@@ -100,7 +102,7 @@ class _GateCase(TypedDict):
 
 
 class _GateViolation(_GateCase):
-    bound: Literal["max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay"]
+    bound: LimitName
     value: int | str
     limit: int | str
     key: NotRequired[int]
@@ -883,12 +885,8 @@ class _Projector:
                 "limit": bound.limit,
                 "demands": [names[i] for i in bound.positions],
             }
-            for field, bounds in (
-                ("max_loss", request.max_loss),
-                ("max_loss_ratio", request.max_loss_ratio),
-                ("max_excused", request.max_excused),
-            )
-            for bound in bounds or ()
+            for field, bounds in loss_limits(request)
+            for bound in bounds
         ]
         if losses:
             result["loss_bounds"] = losses

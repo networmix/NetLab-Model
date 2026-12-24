@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache
-from typing import cast
+from typing import Literal, TypeAlias, cast, get_args
 
 import numpy as np
 from numpy.typing import NDArray
@@ -268,9 +268,11 @@ def reference_place(questions: Table, row: int, field: str, place: Place) -> Pla
     return _nested_place({}, place, (field, "from")) if field == "forwarding" else place
 
 
-DEMAND_BOUNDS = ("max_loss", "max_loss_ratio", "max_excused", "max_delay")
-QUESTION_LIMITS = ("max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay")
+LimitName: TypeAlias = Literal["max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay"]
+QUESTION_LIMITS: tuple[LimitName, ...] = get_args(LimitName)
 """The fields of a question that state a limit, in the order in which an answer lists the broken ones."""
+DEMAND_BOUNDS: tuple[LimitName, ...] = tuple(name for name in QUESTION_LIMITS if name != "max_utilization")
+LOSS_BOUNDS: tuple[LimitName, ...] = tuple(name for name in DEMAND_BOUNDS if name != "max_delay")
 
 
 @dataclass(frozen=True, slots=True)

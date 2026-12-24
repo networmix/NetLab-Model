@@ -22,6 +22,7 @@ from ._delay_bounds import delay_counts, late_share
 from ._grammar import AddressOrder, address_order
 from ._integer_text import decimal_integer
 from ._model import Results, build_results
+from ._question_reading import LOSS_BOUNDS, QUESTION_LIMITS
 from ._records import Index, Place, Refused
 from ._result_outputs import ForwardingFailure, check_owning_pool, check_pool_ends, pool_sources
 from ._scale_proof import NoLimit, SearchRefusal, check_search, least_scale
@@ -1558,7 +1559,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     loss_bounds: list[Object] = result.get("loss_bounds", [])
     if loss_bounds and not verdict:
         raise _Invalid(here, "loss bounds need a verdict")
-    for name in ("max_loss", "max_loss_ratio", "max_excused"):
+    for name in LOSS_BOUNDS:
         chosen = [(i, bound) for i, bound in enumerate(loss_bounds) if bound["bound"] == name]
         _bound_groups(chosen, roster, (*here, "result", "loss_bounds"))
     utilization = amount(result["max_utilization"]) if "max_utilization" in result else None
@@ -1737,7 +1738,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     violations: list[Object] = answer.get("violations", [])
     if "verdict" in answer and bool(violations) != (answer["verdict"] == "violated"):
         raise _Invalid((*here, "violations"), "breaks must agree with the verdict")
-    previous = (-1, -1)
+    previous = (-1, -1, -1)
     used: set[object] = set()
     stated_delay: list[tuple[object, object, Fraction, Fraction]] = []
     stated_loss: list[tuple[object, ...]] = []
@@ -1753,15 +1754,15 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         if case_index != 0 and not amount(measured.get("chance", measured.get("occurrences", 0))):
             raise _Invalid(at, "violation must name an eligible case")
         limits = amount(witness["value"]), amount(witness["limit"])
-        if witness["bound"] in ("max_loss", "max_loss_ratio", "max_excused"):
+        if witness["bound"] in LOSS_BOUNDS:
             stated_loss.append((key, witness["bound"], witness.get("key"), *limits))
         elif witness["bound"] == "max_delay":
             stated_delay.append((key, witness.get("key"), *limits))
         else:
             stated_fill.append((key, _direction(witness["edge"]), *limits))
-        order = match[0], case_index
+        order = match[0], case_index, QUESTION_LIMITS.index(witness["bound"])
         if order < previous:
-            raise _Invalid(at, "violations are not in study and case order")
+            raise _Invalid(at, "violations are not in the order of studies, cases and limits")
         witness_key = _violation(witness, at)
         if witness_key in used:
             raise _Invalid(at, "duplicate violation")

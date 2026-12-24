@@ -157,3 +157,20 @@ def test_reading_refuses_a_violation_that_the_measurements_do_not_give(what: str
     _change(document["answers"][0], what)
     with pytest.raises(ValueError, match="answers /answers/0/"):
         n.build_answers(document)
+
+
+def test_violations_of_a_case_stand_in_the_order_of_the_limits() -> None:
+    document = _network(10, 15, 1)
+    document["questions"]["replay"] |= {"max_utilization": 0.5, "max_loss": 1}
+    _snapshot(document)
+    _seal(document)
+    model = n.build_model(document)
+    answer = n.attach(model, request := n.ask(model, "replay"), netgraph_replay(request))
+    versions = {"ngraph": "fixture", "netgraph-core": "fixture"}
+    projected = n.project_answers(model, [answer], versions=versions)
+    violations = projected["answers"][0]["violations"]
+    assert [(row["bound"], row["value"]) for row in violations] == [("max_loss", 5), ("max_utilization", 1)]
+    n.build_answers(projected)
+    violations.reverse()
+    with pytest.raises(ValueError, match="order of studies, cases and limits"):
+        n.build_answers(projected)

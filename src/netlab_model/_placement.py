@@ -86,7 +86,9 @@ from ._model import Model, Results, Stated
 from ._projections import placed_entry
 from ._question_reading import (
     DEMAND_BOUNDS,
+    LOSS_BOUNDS,
     QUESTION_LIMITS,
+    LimitName,
     QuestionLimit,
     question_reference,
     reference_place,
@@ -1170,7 +1172,7 @@ class Violation:
     state: tuple[StateTask, ...]
     study: str | None
     case: int
-    bound: Literal["max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay"]
+    bound: LimitName
     key: int | None
     edge: tuple[int, int] | None
     value: Exact
@@ -3004,6 +3006,13 @@ def _demand_bounds(model: Model, row: int, rows: _Units, field: str) -> tuple[De
     )
 
 
+def loss_limits(request: Request) -> tuple[tuple[LimitName, tuple[DemandBound, ...]], ...]:
+    """The limits on lost and excused traffic by field, in the order of `QUESTION_LIMITS`."""
+    return tuple(
+        (name, cast("tuple[DemandBound, ...] | None", getattr(request, name)) or ()) for name in LOSS_BOUNDS
+    )
+
+
 def _bound_verdict(
     request: Request,
     result: Result[ResultStudy],
@@ -3011,13 +3020,7 @@ def _bound_verdict(
 ) -> tuple[Literal["held", "violated"] | None, tuple[Violation, ...]]:
     utilization = request.max_utilization
     percentile = request.delay_percentile
-    loss_bounds: tuple[
-        tuple[Literal["max_loss", "max_loss_ratio", "max_excused"], tuple[DemandBound, ...]], ...
-    ] = (
-        ("max_loss", request.max_loss or ()),
-        ("max_loss_ratio", request.max_loss_ratio or ()),
-        ("max_excused", request.max_excused or ()),
-    )
+    loss_bounds = loss_limits(request)
     if not any(bounds for _, bounds in loss_bounds) and utilization is None and percentile is None:
         return None, ()
     violations: list[Violation] = []
