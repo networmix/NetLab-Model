@@ -2574,7 +2574,7 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `iterations`, `seed` | positive whole count and nonnegative whole seed | an exact study | all | write both for a drawn study with `failures`, `random_failures` or [drawn demand](#uncertain-demand) |
 | `horizon` | finite positive time | refused | `loss_over_time` | exclusive end of the run |
 | `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
-| `finish_by` | finite time above 0, up to `horizon` | no deadline | `loss_over_time` with `maintenance` | when every task must be over: the answer gives the share of runs that met it ([maintenance in time](#maintenance-in-time)) |
+| `finish_by` | finite time above 0, up to `horizon` | no deadline | `loss_over_time` with `maintenance` or `campaigns` | when all work must be over, every task and every campaign: the answer gives the share of runs that met it ([maintenance in time](#maintenance-in-time)) |
 | `controller_phase` | `worst`, `mean`, or a finite positive time of at most the controller's period | `worst` | `loss_over_time` | from time zero to the controller's first read: a whole period, half a period or the time written ([tunnels in time](#tunnels-in-time)) |
 | `outages` | list of `{failures, start, end, notice}`, where `notice` is [how long ahead the outage is announced](#announced-outages); for [failures by value](#failures-that-follow-a-value) also `while`, `after` and `time_to_repair` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19), except by value |
 | `random_failures` | element selection | no failure processes | `loss_over_time` | requires `iterations` and `seed` |
@@ -3649,7 +3649,7 @@ example, a link `l3` rides one segment with two rails, and
 state where rail 2 is already down, the member has three cases: 0 (the state, chance 0), 1 (rail 1, chance
 1/2, `l3` down) and 2 (rail 2, chance 1/2, `l3` up).
 
-Give an `order` such as `[attrs.rank]` where tasks compete. Two tasks, or a task and a group of a health policy,
+Give an `order` such as `[attrs.rank]` or `[name]`, by address, where tasks compete. Two tasks, or a task and a group of a health policy,
 compete when both are ready at the same instant and only one may start. Their ranks must then be present, distinct
 and comparable, and are tried in rising order. The model does not check ranks beforehand: `rank` holds `None` for a
 field an element does not state, and a run in which nothing decides between two of them stops as disputed. A plan's
@@ -3733,7 +3733,8 @@ static: [('R1', 'soft'), ('R1', 'down'), ('R2', 'soft'), ('R2', 'down')]
 The first night has room for one router: 2,100 s of work do not fit into the 1,500 s that remain. The second starts at
 86,400 and is over at 88,500, before the deadline. `finish_by` does not change what a run does. It asks the answer in
 what share of runs every task was over by then, and in how many a task was not over at the horizon
-([reading](results.md#time-answers)). It must not exceed the horizon.
+([reading](results.md#time-answers)). It must not exceed the horizon. A question that has only `campaigns` takes it
+too: each campaign must then have finished by the deadline, or be displaced at the end.
 
 Use `maintenance: {upgrade: {any: 1}}` to ask about each task alone. It starts at zero and stops at its duration,
 without reading its record's order, windows or gate, and without limits. Other values of `any` are refused.
@@ -3819,7 +3820,7 @@ it is not. Every time question reads all policies of the model.
 | `hold` | time a group stays healthy before its drain ends | 0 |
 | `counts` | a list of `failures` and `maintenance`: whose work breaks the bounds | both |
 | `respect_limits` | domains whose `max_unavailable` a drain waits for | waits for none |
-| `order` | a list of field paths, as for maintenance | groups that compete stop the run as disputed |
+| `order` | a list of field paths, or `name`, as for maintenance | groups that compete stop the run as disputed |
 
 `min_up` counts elements that are not down. `min_passing` counts those that are neither down nor drop traffic, as a
 perfect probe between the ends would see. Consequences count: a cut cable takes down the links it carries. A drain
@@ -3915,7 +3916,7 @@ questions read only what an element has now.
 | Field of a stage | Value | Unwritten |
 | --- | --- | --- |
 | `select`, `first` or `any` | write one: named elements, the first ones by `order`, or random ones. `first` and `any` take a number or a share, rounded up | refused |
-| `order` | with `first`: a list of field paths that tell all elements apart, or `name` | refused with `first` |
+| `order` | with `first`: a list of field paths, or `name` for the address, that tell all elements apart | refused with `first` |
 | `per` | with `first` or `any`: a field. Each group of equal values gets the number or the share | all elements are one group |
 | `weight_by` | with `any`: a field with a number of 0 or more. An element of weight 0 is not picked | equal weights |
 | `done`, `hold`, `via`, `rollback` | as for the campaign | those of the campaign |

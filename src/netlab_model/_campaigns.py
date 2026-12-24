@@ -12,7 +12,7 @@ from random import Random
 from typing import TYPE_CHECKING, Any, cast
 
 from ._columns import State
-from ._grammar import address_order, share
+from ._grammar import share
 from ._health import StateReader, written_statement
 from ._integer_text import exact_number, model_number
 from ._maintenance import DrainActions, Target, WireIdentity, named_rows, plan_rows
@@ -24,7 +24,16 @@ from ._tables import Table
 from ._time_facts import element_name, fact_place, link_capacity, required_fact
 from ._time_results import CampaignWork, Exact, campaign_course, campaign_totals, campaign_work, field_values
 from ._traffic import group_label_reader
-from ._values import exact_value, form_key, rank_value, value_form, value_rank, value_text, written_key
+from ._values import (
+    exact_value,
+    form_key,
+    name_rank,
+    rank_value,
+    value_form,
+    value_rank,
+    value_text,
+    written_key,
+)
 
 if TYPE_CHECKING:
     from ._model import Model
@@ -683,7 +692,7 @@ class CampaignReader:
     ) -> list[RecordValue]:
         """The value under a path on each element. Every element needs one."""
         path = cast(str, entry.value)
-        read = group_label_reader(self.tables, path, entry.place, kind, allow_absent=True)
+        read = group_label_reader(self.tables, path, entry.place, kind, option=field, allow_absent=True)
         values = [read(row) for row in rows]
         missing = [element_name(self.tables[kind], row) for row, value in zip(rows, values) if value is None]
         if missing:
@@ -723,7 +732,7 @@ class CampaignReader:
         for item in cast(tuple[Entry, ...], entry.value):
             if item.value == "name":
                 for rank, row in zip(ranks, rows, strict=True):
-                    rank.append((address_order(table.addresses[row]), element_name(table, row)))
+                    rank.append(value_rank(name_rank(table.addresses[row], element_name(table, row))))
                 continue
             for rank, value in zip(ranks, self._read(name, kind, rows, item, "order"), strict=True):
                 if rank_value(value) is None:

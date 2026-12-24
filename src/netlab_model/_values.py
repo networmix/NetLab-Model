@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from typing import cast
 
+from ._grammar import address_order
 from ._integer_text import decimal_text, model_number
 from ._records import Number, RecordValue
 
@@ -62,6 +63,21 @@ def value_rank(value: RecordValue) -> tuple[int, object]:
     if rank is None:
         return 3, written_key(value)
     return 0 if isinstance(rank, bool) else 2 if isinstance(rank, str) else 1, rank
+
+
+def name_rank(address: str, identity: str) -> str:
+    """Text that sorts by address, with numeric indices as numbers, and then by identity."""
+
+    def index_text(kind: int, index: int | str) -> str:
+        digits = str(index) if kind else decimal_text(cast(int, index))
+        return f"1{digits}" if kind else f"0{len(digits):09d}{digits}"
+
+    # No name holds control characters. An address sorts before a further step, and that before an index.
+    steps = (
+        "\2".join((name, *(index_text(*index) for index in indices)))
+        for name, indices in address_order(address)
+    )
+    return "\1".join(steps) + "\0" + identity
 
 
 def value_text(value: RecordValue | None) -> str:

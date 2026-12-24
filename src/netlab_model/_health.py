@@ -25,12 +25,12 @@ from ._integer_text import model_number
 from ._maintenance import DrainActions, Phase, Target, TaskIdentity, read_phases
 from ._projections import placed_entry
 from ._question_reading import written_field
-from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, refuse
+from ._records import Entry, Index, Number, Place, RecordValue, Refusal, Refused, refuse
 from ._selection import select_entry
 from ._tables import Table
-from ._time_facts import fact_place, stated_entry
+from ._time_facts import element_name, fact_place, stated_entry
 from ._traffic import group_label_reader
-from ._values import RankValue, rank_value
+from ._values import RankValue, name_rank, rank_value
 
 if TYPE_CHECKING:
     from ._model import Model
@@ -91,10 +91,17 @@ class Breach:
 def rank_reader(
     model: Model, table: Table, row: int, kind: str
 ) -> tuple[Callable[[int], RecordValue | None], ...]:
-    """Readers of the fields that `order` names, on elements of `kind`."""
+    """Readers of what `order` names on elements of `kind`: a field, or `name` for the address."""
     paths = cast(tuple[str, ...], written_field(table, row, "order") or ())
-    site = fact_place(model, table, row, "order")
-    return tuple(group_label_reader(model.tables(), path, site, kind, allow_absent=True) for path in paths)
+    elements = model.tables()[kind]
+
+    def reader(index: int, path: str) -> Callable[[int], RecordValue | None]:
+        if path == "name":
+            return lambda element: name_rank(elements.addresses[element], element_name(elements, element))
+        site = fact_place(model, table, row, "order", (Index(index),))
+        return group_label_reader(model.tables(), path, site, kind, option="order", allow_absent=True)
+
+    return tuple(reader(index, path) for index, path in enumerate(paths))
 
 
 class BoundReader:

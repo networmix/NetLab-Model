@@ -762,11 +762,18 @@ def _option_values(value: RecordValue) -> Iterator[RecordValue]:
 
 
 def group_label_reader(
-    tables: Mapping[str, Table], path: str, place: Place, kind: str = "nodes", *, allow_absent: bool = False
+    tables: Mapping[str, Table],
+    path: str,
+    place: Place,
+    kind: str = "nodes",
+    *,
+    option: str = "group_by",
+    allow_absent: bool = False,
 ) -> Callable[[int], RecordValue | None]:
+    """Read the field at `path` of an element of `kind`. `option` is where the model names the path."""
     field = condition_path(kind, path)
     if not field.alternatives:
-        raise refuse("invalid-condition", f"write a readable node field for group_by, got {path!r}", place)
+        raise refuse("invalid-condition", f"{option} reads a field of {kind}, and {path!r} is none", place)
     table = tables[kind]
     references: list[ReferenceColumn] = []
     for name, destination in field.relations:
@@ -774,7 +781,9 @@ def group_label_reader(
         column = table.get_column(name) if effective is None else effective.value
         if not isinstance(column, ReferenceColumn):
             raise refuse(
-                "invalid-condition", "write a scalar group label on each leaf instead of a plural path", place
+                "invalid-condition",
+                f"{option} reads one value of each element, and {path!r} has several",
+                place,
             )
         references.append(column)
         table = tables[destination.target]
@@ -788,7 +797,9 @@ def group_label_reader(
     if value is None:
         if allow_absent:
             return lambda _: None
-        raise refuse("invalid-condition", f"write a readable group_by field, got {path!r}", place)
+        raise refuse(
+            "invalid-condition", f"{option} reads a field of {kind}, and none states {path!r}", place
+        )
 
     def read(row: int) -> RecordValue | None:
         for link in references:
