@@ -857,7 +857,9 @@ resolver = TimeCaseResolver(model)
 work = (time.maintenance[0].tasks[0], 0)
 for start, failures, tasks in ((1, time.outages, ()), (4, time.outages, (work,)), (6, (), (work,))):
     state = resolver.resolve(failures, tasks=tasks).failures
-    broken = [group.identity[0] for group, bounds in zip(time.groups, resolver.broken(failures, tasks)) if bounds]
+    broken = [
+        group.identity[0] for group, bounds in zip(time.groups, resolver.broken(failures, tasks)) if bounds
+    ]
     print(start, model.nodes.address(state.nodes), model.links.address(state.links), broken)
 ```
 
