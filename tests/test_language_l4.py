@@ -331,7 +331,7 @@ def test_refuse_an_unbounded_plan(tmp_path: Path) -> None:
     _both_refuse(
         doc,
         tmp_path,
-        "release-1",
+        "not-implemented",
         "Question 'plan-worst' takes more than one million maintenance states. "
         "Write a lower max_unavailable on a domain or select each task alone with {plan: {any: 1}}",
         question="plan-worst",
@@ -378,7 +378,7 @@ def test_partial_circuit_drop_refused_while_down_reduces_capacity(tmp_path: Path
     _both_refuse(
         doc,
         tmp_path,
-        "release-1",
+        "not-implemented",
         "Dropping P would drop only some circuits of ac (a, c); this release has no partial loss. "
         "Write the circuits as member links of ac, or effect: down if routing sees the loss",
         elements=("cut", "P", "ac (a, c)"),
@@ -848,7 +848,7 @@ def test_states_times_exact_cases_ceiling_does_not_limit_drawn_cases() -> None:
     with pytest.raises(n.Refused) as caught:
         n.ask(n.build_model(doc), "fit")
     (issue,) = caught.value.refusals
-    assert issue.rule == "release-1"
+    assert issue.rule == "not-implemented"
     assert issue.message == (
         "Question 'fit' takes more than one million maintenance states times exact failure cases. "
         "Write a lower max_unavailable on a domain, select each task alone with {plan: {any: 1}}, "

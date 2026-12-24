@@ -479,7 +479,7 @@ def _check_gates(model: Model, question: int, plan_numbers: Iterable[int], bound
                 if found:
                     condition, read = found[0]
                     raise refuse(
-                        "release-1",
+                        "not-implemented",
                         f"Gate {name!r}: {member!r} selects by {'.'.join(read.steps)!r}, which campaigns "
                         "of the run change. The gate asks about the network of the moment, and of what "
                         "campaigns set it knows only the capacities that failure sets match. Select by name "
@@ -892,7 +892,7 @@ def check_drop_target(model: Model, pick: Picked, site: Place) -> None:
             elements = (*elements, concrete)
             break
     raise refuse(
-        "release-1",
+        "not-implemented",
         f"Time failure {failure!r} cannot drop domain {domain!r}. {hint}",
         site,
         elements=elements,
@@ -914,7 +914,7 @@ def check_time_routing(model: Model, policy: ForwardingModel) -> None:
         name = f"{name}/{policy.mesh}"
         scope = "a mesh"
     raise refuse(
-        "release-1",
+        "not-implemented",
         f"{name}: NetLab-Sim does not implement {policy.routing} for {scope}",
         policy.place(("routing",)),
         elements=(name,),

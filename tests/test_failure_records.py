@@ -36,7 +36,7 @@ def test_exact_ceiling_counts_certain_picks_once(
     if chances is None:
         with pytest.raises(Refused) as error:
             ask(model, "q")
-        assert error.value.refusals[0].rule == "release-1"
+        assert error.value.refusals[0].rule == "not-implemented"
         assert error.value.refusals[0].message == (
             "study 'pool' has 1048576 exact outcomes. Write iterations and seed for a drawn study"
         )

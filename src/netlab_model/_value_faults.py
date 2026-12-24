@@ -499,7 +499,7 @@ class ValueReader:
                 changed_by(read, frozenset({(read.kind, field.name)})) for field in self.bound.fields
             ):
                 raise refuse(
-                    "release-1",
+                    "not-implemented",
                     f"Failure set {item.name!r} matches {'.'.join(read.steps)!r} of another element, and a "
                     "campaign changes it. Match a field of the failing element itself",
                     condition.place,
@@ -515,7 +515,7 @@ class ValueReader:
         if found := [row for row in bundles if ever[row] and not always[row]]:
             bundle = links.identity(min(found))
             raise refuse(
-                "release-1",
+                "not-implemented",
                 f"Failure set {item.name!r} matches the capacity of {bundle!r}, the sum of links that a "
                 f"campaign changes. Select those links, for example {links.addresses[min(found)] + '/**'!r}",
                 next(

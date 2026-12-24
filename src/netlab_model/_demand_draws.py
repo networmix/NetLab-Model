@@ -304,7 +304,7 @@ def check_drawn_forwarding(models: Iterable[tuple[ForwardingModel, DrawnScale]])
         elif (field := _follows_offer(model)) is not None:
             value = model.routing if field == "routing" else model.options[field]
             raise _refusal(
-                "release-1",
+                "not-implemented",
                 f"Demand {scale.address!r} has a drawn scale, and {field}: {value} chooses paths by the "
                 "offered traffic. Use centralized_te with traffic_matrix, or paths that do not depend on it",
                 model,

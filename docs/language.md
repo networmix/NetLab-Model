@@ -1092,7 +1092,7 @@ traverses a barred router is refused at that operand, naming the route and domai
 left by transit, failures and drains. Shortest paths and TE choose among the remaining paths. With
 destination-based forwarding, this assumes the restricted class is steered into its own forwarding
 context, such as a separate topology or VRF. The model describes the resulting paths, not the steering.
-A computed `wcmp_controller` cannot carry a restricted demand (`release-1`).
+A computed `wcmp_controller` cannot carry a restricted demand (`not-implemented`).
 
 A computed question checks every written hop of a carrying pinned route or support, including hops it
 gets from another route, before applying a case's failures. A hop through an excluded element is refused
@@ -1143,7 +1143,7 @@ is closed to it. It takes `ab`, which admits 4 of its 10; 6 are `lost_capacity`.
 | `routing` | `shortest_paths`, `open_r`, `bgp`, `centralized_te`, `pinned` or `wcmp_controller` | refused | shortest paths by metric; BGP between autonomous systems (below); a controller that places the traffic on any paths; routes the model writes; a controller that sets the weights of shortest-path groups |
 | `admission` | `controlled` or `none` | `controlled` | `controlled` admits the largest amount whose split fits on every link (admission control, RFC 2753); `none` sends the whole offer and drops what a link cannot take |
 | `allocation` | `equal`, `weighted` or `optimized` | `equal` | `shortest_paths`, `pinned`: how a router splits over its next hops; `weighted` follows the vector `edge_weights` names (**Weight vectors** below), or the capacities where it names none; `optimized` under `shortest_paths` only |
-| `source_allocation` | `equal` or `optimized` | `shortest_paths`: `optimized` with `allocation: optimized`, otherwise `equal`; `centralized_te`: `optimized` | `shortest_paths`, `centralized_te`: how the sources of one flow share its rate; `optimized` lets the controller choose, one synthetic head only for a counted optimized mesh. Uncounted TE optimizes over the physical sources. With equal or weighted next-hop splits the sources must split equally. Optimized next-hop routing also permits an explicit equal source split. `weighted` is refused (`release-1`) because the model has no field for source weights. |
+| `source_allocation` | `equal` or `optimized` | `shortest_paths`: `optimized` with `allocation: optimized`, otherwise `equal`; `centralized_te`: `optimized` | `shortest_paths`, `centralized_te`: how the sources of one flow share its rate; `optimized` lets the controller choose, one synthetic head only for a counted optimized mesh. Uncounted TE optimizes over the physical sources. With equal or weighted next-hop splits the sources must split equally. Optimized next-hop routing also permits an explicit equal source split. `weighted` is refused (`not-implemented`) because the model has no field for source weights. |
 | `edge_weights` | the name of a vector under `weights` | none | with `allocation: weighted` |
 | `tie_break` | `fewer_hops`, `higher_capacity`, `higher_available_capacity` or `higher_headroom` | `fewer_hops` | `shortest_paths`: among paths of equal metric |
 | `multipath`, `parallel_edges` | flag | `true` | `shortest_paths`: every equal path, or one; parallel links as several next hops, or one. `bgp` reads `multipath` alone: every equal BGP path, or one; equal IGP paths to its next hop all stay in use |
@@ -1271,9 +1271,9 @@ E2 R iBGP
 IGP on R-E1 R-E2
 ```
 
-Only a `loss_over_time` question computes BGP. A static question that would compute it is refused (`release-1`). A
+Only a `loss_over_time` question computes BGP. A static question that would compute it is refused (`not-implemented`). A
 recorded table under `domain: wan` and a `max_flow` question need no BGP computation. Use one routing domain
-covering every leaf node (`release-1`). A message crosses each link in the link's `delay`, so every link needs one
+covering every leaf node (`not-implemented`). A message crosses each link in the link's `delay`, so every link needs one
 above zero in both directions.
 
 These are defaults of this release, not properties of BGP. A real network can differ in each:
@@ -1552,7 +1552,7 @@ paths turn out to share no link, because the question is checked before any path
 `admission` still decides what happens to demand that does not fit on those paths. `shortest_paths` with equal or
 written weights, `pinned`, `bgp` and `open_r` do not read the volume and need no field. `distributed_te`,
 `wcmp_controller`, `allocation: optimized` and a `tie_break` by free capacity do, and are refused in the same
-places (`release-1`). `headroom` above 1 needs one forwarding or one mesh to carry all the domain's demand in the question.
+places (`not-implemented`). `headroom` above 1 needs one forwarding or one mesh to carry all the domain's demand in the question.
 
 **The questions.** Case 0 is the healthy network with the mean demand. Each draw is one more case. A placement
 that selects drawn demand requires `iterations`. `max_scale` searches the mean demand and says so in its answer; with `iterations`
@@ -1564,7 +1564,7 @@ zero to the horizon, through all failures, health reactions and maintenance. Run
 demand, and each draw is a run of its own, with `Request.run_amounts(study, run)` for its opening offer. Draw 5 has the
 same factor as draw 5 of a placement with the same seed. A `centralized_te` mesh needs `traffic_matrix: measured` with
 drawn demand or a demand profile, because its controller lays paths for the traffic it reads during the run (`forecast`
-is refused, `release-1`). A gate question draws its own demand, if it draws any: an operator who approves the work does
+is refused, `not-implemented`). A gate question draws its own demand, if it draws any: an operator who approves the work does
 not know the actual traffic of the run, even if both questions write the same seed.
 
 ```yaml
@@ -2108,7 +2108,7 @@ wins over drop on the same element. Only a down end excuses a demand's traffic. 
 
 A dropped place drops the nodes standing at it, and a dropped carrier drops each link that runs over it. Count
 only live circuits when applying a drop. If only some of a link's live circuits would drop, the case is refused
-(`release-1`), naming the failure record, carrier and link. Write the circuits as member links, or use `effect: down`
+(`not-implemented`), naming the failure record, carrier and link. Write the circuits as member links, or use `effect: down`
 if routing sees the loss. Case 0 is the starting condition. In an ordinary static study it has no failures of its own.
 The maintenance state's drains still apply. A [replay](#15-recorded-forwarding-tables) or a
 [gate](#maintenance-in-time) can start with failures already in force.
@@ -2116,7 +2116,7 @@ The maintenance state's drains still apply. A [replay](#15-recorded-forwarding-t
 **Exact and drawn studies.** Without `iterations`, a study is exact: every case of every mode of weight above zero,
 each with its exact chance (the mode's weight over the sum, times its sets').
 In a static study without a base, cases with the same consequences are combined. A study
-past one million outcomes is refused (`release-1`). With `iterations` and `seed`, `ask` draws the study's cases.
+past one million outcomes is refused (`not-implemented`). With `iterations` and `seed`, `ask` draws the study's cases.
 
 Draw `i`, indexed from zero, seeds Python's `Random` with `[seed, i]` encoded as compact UTF-8 JSON, the same
 encoding used for time process streams, whose key also names the element and `time_to_failure` or
@@ -2649,7 +2649,7 @@ A state carries no chance: no reading averages over states, and every state coun
 chances are those of its failures within its state. A drawn question takes every state too: `iterations` and `seed`
 draw the failures, the same draws in each state, so its verdict is about every state and the failure cases drawn.
 Where the states pass one million, or the states times the cases of an exact study do, the question is refused,
-naming it (`release-1`): write `{upgrade: {any: 1}}`, tighter `limits`, or `iterations` and `seed` for the cases.
+naming it (`not-implemented`): write `{upgrade: {any: 1}}`, tighter `limits`, or `iterations` and `seed` for the cases.
 For all verdicts and scale aggregates, an eligible failure case means positive exact chance in an exact study,
 or positive occurrence count in a drawn study. The base control is always included.
 
@@ -3325,7 +3325,7 @@ reading a model or asking a question.
 | `does-not-verify`, `no-router`, `no-pair`, `no-local-hop`, `closure` | a recorded table: a model digest that differs; a row at a device where its domain has no router; a wire with no routing pair; a block member with no wire; a hole or a loop in the walk; `duplicate-key`: two rows with one `(node, domain, destination)` | a table recorded on this model, whose rows follow its routers and pairs |
 
 **Answers this release does not give** are refused by `ask`. The rule is `missing-rule` when the language
-gives no rule for the answer, or `release-1` when the answer is not implemented.
+gives no rule for the answer, or `not-implemented` when the answer is not implemented.
 [Known modelling limits](limits.md) lists what to write instead.
 
 A field the language does not declare is refused at its place, whatever another tool calls it:
@@ -3367,7 +3367,7 @@ converge under `quiet_time: 11`. The module binds the question
 and its causes for NetLab-Sim and reads recorded [time tables](results.md#time-answers). The simulator
 can return typed time tables through the
 `Result(request.token, q, (TimeStudy(runs, records=captures),))` and `attach(model, request, result)` calls.
-Time questions refuse demands with an exclusion (`release-1`).
+Time questions refuse demands with an exclusion (`not-implemented`).
 Supply one `TimeStudy` per request study and one `TimeRunResult` per expected run, identified by its context.
 The module writes each run's case, its causes, consequences and chance or count, from the planned run.
 A run's `initial` fault holds only its picks. The simulator reports a fixed outage at zero as an event. The

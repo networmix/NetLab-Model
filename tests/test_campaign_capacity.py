@@ -216,7 +216,7 @@ def test_a_failure_cannot_follow_the_sum_of_a_bundle() -> None:
     with pytest.raises(n.Refused) as error:
         timed(doc)
     (issue,) = error.value.refusals
-    assert (issue.rule, issue.elements) == ("release-1", ("bad", "bun (a, b)"))
+    assert (issue.rule, issue.elements) == ("not-implemented", ("bad", "bun (a, b)"))
     assert issue.places[0].key_path == ("failures", "bad", "match")
     doc["failures"]["bad"]["links"] = "bun/*"
     assert timed(doc)[1].run_value_faults(0, 0)

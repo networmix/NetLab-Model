@@ -60,7 +60,7 @@ def refuse_computed(model: Model, policy: ForwardingModel) -> NoReturn:
     assert policy.domain is not None
     name = model.domains.addresses[policy.domain]
     raise refuse(
-        "release-1",
+        "not-implemented",
         f"{name}: a static question does not compute {policy.routing}. Ask a loss_over_time question",
         policy.place(("routing",)),
         elements=(name,),
@@ -77,7 +77,7 @@ def check_protocol_domain(
     if len(network.routing_domains) != 1:
         names = tuple(model.domains.address(routing_mask(model.domains).nonzero()[0]))
         raise refuse(
-            "release-1",
+            "not-implemented",
             f"{policy.routing} needs one routing domain. Found {', '.join(names)}",
             routing,
             elements=names,
@@ -86,7 +86,7 @@ def check_protocol_domain(
     if outside := set(routers).difference(map(int, model.domains.relation("routers").targets_at(domain))):
         names = tuple(nodes.address(sorted(outside)))
         raise refuse(
-            "release-1",
+            "not-implemented",
             f"{name}: {policy.routing} needs one routing domain that holds every node. "
             f"Outside it: {', '.join(names)}",
             routing,

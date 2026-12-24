@@ -2246,7 +2246,7 @@ cases:
     questions: {q: {type: placement, demands: d, failures: each}}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - ask: {question: q, not_specified: {reason: release-1, elements: [each]}}
+  - ask: {question: q, not_specified: {reason: not-implemented, elements: [each]}}
 - id: F08-twin-circuits-partly-down-under-stale-not-in-release-one
   use: corner
   rules: [s8-045, s9-035]

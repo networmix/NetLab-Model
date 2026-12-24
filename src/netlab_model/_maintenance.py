@@ -201,7 +201,7 @@ def _plan_selection(group: Population) -> tuple[Target, dict[str, Entry]]:
 
 def _ceiling(question: str, place: Place) -> Refused:
     return refuse(
-        "release-1",
+        "not-implemented",
         f"Question {question!r} takes more than one million maintenance states. "
         "Write a lower max_unavailable on a domain or select each task alone with {plan: {any: 1}}",
         place,

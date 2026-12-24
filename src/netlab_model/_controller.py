@@ -101,7 +101,7 @@ def tunnel_controller(
     names = tuple(domains.address(rows))
     if len(rows) > 1:
         raise refuse(
-            "release-1",
+            "not-implemented",
             f"Time questions use the meshes of one domain. Found {', '.join(names)}",
             *(policy.place() for policy in meshes),
             elements=names,

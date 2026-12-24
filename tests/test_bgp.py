@@ -326,7 +326,7 @@ _REFUSED: dict[str, tuple[str, dict[str, str], str, str, str]] = {
     "node-outside": (
         FABRIC,
         {"    nodes: '**'\n    decision": "    nodes: [leaf, 'spine[1]']\n    decision"},
-        "release-1",
+        "not-implemented",
         "dc: bgp needs one routing domain that holds every node. Outside it: spine[2]",
         "domains/dc/forwarding/routing",
     ),
@@ -516,7 +516,7 @@ def test_a_static_question_does_not_compute_bgp() -> None:
         n.ask(model, "still")
     (issue,) = error.value.refusals
     assert (issue.rule, issue.message, issue.places[0].key_path) == (
-        "release-1",
+        "not-implemented",
         "dc: a static question does not compute bgp. Ask a loss_over_time question",
         ("domains", "dc", "forwarding", "routing"),
     )
@@ -538,7 +538,7 @@ def test_ask_refuses_two_routing_domains_under_bgp() -> None:
         n.ask(model, "time")
     (issue,) = error.value.refusals
     assert (issue.rule, issue.elements, issue.places[0].key_path) == (
-        "release-1",
+        "not-implemented",
         ("dc", "other"),
         ("domains", "dc", "forwarding", "routing"),
     )

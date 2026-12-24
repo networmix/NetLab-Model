@@ -90,7 +90,7 @@ def test_exact_pick_still_refuses_a_million_outcomes(tmp_path: Path) -> None:
     for model in both(pool([1] * 23, {"any": 11, "weight_by": "attrs.risk"}), tmp_path):
         with pytest.raises(n.Refused, match="1352078.*iterations and seed") as error:
             n.ask(model, "q")
-        assert error.value.refusals[0].rule == "release-1"
+        assert error.value.refusals[0].rule == "not-implemented"
 
 
 def test_exact_ceiling_accepts_one_million_but_not_one_more() -> None:
@@ -101,7 +101,7 @@ def test_exact_ceiling_accepts_one_million_but_not_one_more() -> None:
     with pytest.raises(n.Refused, match="1000001 exact outcomes") as error:
         check_ceiling((StudyPlan("boundary", (million, StudyMode(1, ())), False),))
     (issue,) = error.value.refusals
-    assert issue.rule == "release-1"
+    assert issue.rule == "not-implemented"
     assert issue.elements == ("boundary",)
 
 

@@ -158,7 +158,7 @@ def check_ceiling(
         total = _outcome_count(study)
         if total > _EXACT_CEILING:
             raise refuse(
-                "release-1",
+                "not-implemented",
                 f"study {study.name!r} has {decimal_text(total)} exact outcomes. "
                 "Write iterations and seed for a drawn study",
                 *(places(study) if places is not None else ()),

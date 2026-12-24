@@ -509,7 +509,7 @@ class Consequences:
                 failures = self.model.failures
                 places = failures.column("address").place
                 raise refuse(
-                    "release-1",
+                    "not-implemented",
                     f"Dropping {', '.join(carriers)} would drop only some circuits of {wire}; "
                     f"this release has no partial loss. Write the circuits as member links of {link}, "
                     "or effect: down if routing sees the loss",

@@ -490,7 +490,7 @@ class CampaignReader:
             steps = path.split(".")
             if path != "capacity" and (steps[0] != "attrs" or not all(steps[1:]) or len(steps) < 2):
                 raise refuse(
-                    "release-1",
+                    "not-implemented",
                     f"Campaign {name!r} sets {path!r}. Only attributes, such as attrs.version, and the "
                     "capacity of links can be set",
                     entry.place,

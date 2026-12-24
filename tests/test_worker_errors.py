@@ -17,7 +17,7 @@ _REFUSALS = (
         "switchover",
     ),
     Refusal(
-        "release-1",
+        "not-implemented",
         "Sharing needs NetGraph replay",
         (Place("<records#1>", key_path=("results", "cut", "forwarding", Index(2))),),
         ("cut", "a", "b"),

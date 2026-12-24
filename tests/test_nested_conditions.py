@@ -106,7 +106,7 @@ def test_only_a_bundle_that_a_condition_on_its_capacity_reads_is_refused() -> No
     with pytest.raises(n.Refused) as error:
         timed(doc)
     (issue,) = error.value.refusals
-    assert (issue.rule, issue.elements) == ("release-1", ("bad", "bun (a, b)"))
+    assert (issue.rule, issue.elements) == ("not-implemented", ("bad", "bun (a, b)"))
     assert issue.places[0].key_path == ("failures", "bad", "links", n.Index(0), "match")
     failure["links"] = [{"links": "bun/*", "match": FAST}]
     _, request, time = timed(doc)
@@ -189,7 +189,7 @@ def test_the_links_of_a_bundle_can_be_matched_where_another_condition_leaves_it_
     tagged["attrs.tag"] = "group"
     with pytest.raises(n.Refused) as error:
         timed(doc)
-    assert [issue.rule for issue in error.value.refusals] == ["release-1"]
+    assert [issue.rule for issue in error.value.refusals] == ["not-implemented"]
 
 
 def test_a_campaign_on_a_bundle_gives_the_values_to_its_links() -> None:

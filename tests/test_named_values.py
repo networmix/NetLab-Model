@@ -640,7 +640,7 @@ questions:
     with pytest.raises(Refused) as caught:
         ask(load_model(path), "q")
     (issue,) = caught.value.refusals
-    assert issue.rule == "release-1" and "$k (10 from vars)" in issue.message
+    assert issue.rule == "not-implemented" and "$k (10 from vars)" in issue.message
     assert issue.places[0].key_path == ("failures", "f", "any")
     assert not issue.message.startswith("with_vars")
     with pytest.raises(Refused) as new:

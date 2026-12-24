@@ -373,7 +373,7 @@ def test_referenced_scale_for_pooled_traffic_without_admission_is_refused(tmp_pa
             n.ask(model, "scaled", answers=answers)
         (issue,) = exc.value.refusals
         assert (issue.rule, issue.message, issue.elements) == (
-            "release-1",
+            "not-implemented",
             "Pooled demand 'pooled' uses admission: none on 'net' and scale from 'most'. "
             "Write a literal scale or use controlled admission",
             ("pooled", "net", "most"),

@@ -6447,7 +6447,7 @@ cases:
       - rule: presence
         at:
         - 1:questions/study/forwarding/table
-- id: F01-the-model-s-own-tables-are-not-in-release-1
+- id: F01-the-model-s-own-tables-are-not-implemented
   use: ordinary
   rules:
   - s6-213

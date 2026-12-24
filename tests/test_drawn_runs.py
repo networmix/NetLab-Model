@@ -157,7 +157,7 @@ def test_drawn_runs_need_their_number_and_a_controller_that_reads_the_traffic() 
     assert ask_timed(deepcopy(doc)).rule == "missing-rule"
     domain["meshes"]["te"]["traffic_matrix"] = "forecast"
     refused = ask_timed(deepcopy(doc))
-    assert refused.rule == "release-1" and "traffic_matrix: measured" in refused.message
+    assert refused.rule == "not-implemented" and "traffic_matrix: measured" in refused.message
     domain["meshes"]["te"]["traffic_matrix"] = "measured"
     assert n.ask(n.build_model(doc), "t").controller is not None
 

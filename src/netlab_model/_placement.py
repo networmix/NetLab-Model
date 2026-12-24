@@ -1609,14 +1609,14 @@ def _check_exclusion_forwarding(
         name = model.demands.addresses[int(demand)]
         if question_type == "loss_over_time":
             raise refuse(
-                "release-1",
+                "not-implemented",
                 f"Time questions cannot use exclude on demand {name!r}",
                 _record_place(model, model.demands, int(demand)),
                 elements=(name,),
             )
         if computes and models[index].wcmp_controller is not None:
             raise refuse(
-                "release-1",
+                "not-implemented",
                 f"Computed wcmp_controller cannot use exclude on demand {name!r}",
                 models[index].place(("routing",)),
                 elements=(name,),
@@ -1683,7 +1683,7 @@ def _check_drawn_question(
         # It searches the mean demand, so it has nothing to draw except failures.
         if iterations is not None:
             raise refuse(
-                "release-1",
+                "not-implemented",
                 f"{selects}, and max_scale searches the mean demand. Remove iterations and seed",
                 model.place(int(questions.column("iterations").place[row])),
                 elements=elements,
@@ -1693,7 +1693,7 @@ def _check_drawn_question(
         raise refuse("presence", f"{selects}. Write iterations and seed", place, elements=elements)
     if written_field(questions, row, "forwarding") is not None:
         raise refuse(
-            "release-1",
+            "not-implemented",
             f"{selects}, and forwarding takes the recorded paths of one demand. Remove forwarding",
             model.place(int(questions.column("forwarding").place[row])),
             elements=elements,
@@ -1708,7 +1708,7 @@ def _check_drawn_question(
     for policy, scale in forwardings:
         if policy.options.get("traffic_matrix") == "forecast":
             raise refuse(
-                "release-1",
+                "not-implemented",
                 f"Demand {scale.address!r} has a drawn scale, and in a time question the controller lays "
                 "paths for the traffic of the run. Write traffic_matrix: measured",
                 policy.place(("traffic_matrix",)),
@@ -1729,7 +1729,7 @@ def _check_headroom(
         place = policy.place(("headroom",))
         if questions.column("type").value_at(row) == "loss_over_time" or installed_before:
             raise refuse(
-                "release-1",
+                "not-implemented",
                 f"Question {questions.addresses[row]!r} cannot read headroom of {domain!r}: only a placement "
                 "that computes its paths in each failure state does",
                 place,
@@ -1737,7 +1737,7 @@ def _check_headroom(
             )
         if other := next((m for m in models if m is not policy and m.domain == policy.domain), None):
             raise refuse(
-                "release-1",
+                "not-implemented",
                 f"Domain {domain!r} carries the demands of question {questions.addresses[row]!r} on several "
                 "forwardings, and headroom does not say which of them takes the spare capacity first. "
                 "Carry them on one forwarding or one mesh, or remove headroom",
@@ -2448,7 +2448,7 @@ def _question_request(
                 if policy.routing == "centralized_te" and policy.options.get("traffic_matrix") != "measured":
                     address = profiles.means[index][0]
                     raise refuse(
-                        "release-1",
+                        "not-implemented",
                         f"Demand {address!r} changes over time. Write traffic_matrix: measured",
                         policy.place(("traffic_matrix",)),
                         elements=(question, address),
@@ -2518,7 +2518,7 @@ def _question_request(
         if protocol is not None and timing is None:
             if protocol.routing == "open_r":
                 raise refuse(
-                    "release-1",
+                    "not-implemented",
                     "Ask for open_r and mesh forwarding in separate questions",
                     protocol.place(("routing",)),
                     mesh.place(),
@@ -2538,7 +2538,7 @@ def _question_request(
         and any(len(bases) * len(study.cases.causes) > 1_000_000 for study in studies)
     ):
         raise refuse(
-            "release-1",
+            "not-implemented",
             f"Question {question!r} takes more than one million maintenance states times "
             "exact failure cases. Write a lower max_unavailable on a domain, "
             "select each task alone with {plan: {any: 1}}, "
@@ -2899,7 +2899,7 @@ def _check_pooled_scale(request: Request, row: int, scale_question: str) -> None
             demand = model.demands.addresses[int(request.demands.rows[leaf.demand])]
             _, name = _scope_keys(request)[scope]
             raise refuse(
-                "release-1",
+                "not-implemented",
                 f"Pooled demand {demand!r} uses admission: none on {name!r} "
                 f"and scale from {scale_question!r}. Write a literal scale or use controlled admission",
                 model.place(int(model.questions.column("scale").place[row])),
@@ -4312,7 +4312,7 @@ def forwarding_records(
         for i, table in enumerate(study._result.tables)  # pyright: ignore[reportPrivateUsage]
     ]
     if not snapshots:
-        raise refuse("release-1", "Use a replay answer to record forwarding snapshots")
+        raise refuse("not-implemented", "Use a replay answer to record forwarding snapshots")
     missing = tuple(f"{study}/{case}" for (study, case), _ in snapshots if (study, case) not in names)
     if missing:
         raise MissingInput(missing)

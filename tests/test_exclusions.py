@@ -644,7 +644,7 @@ def test_exclude_with_computed_wcmp_is_refused(question: str) -> None:
     with pytest.raises(n.Refused) as error:
         n.ask(n.build_model(doc), question)
     (issue,) = error.value.refusals
-    assert (issue.rule, issue.elements) == ("release-1", ("d",))
+    assert (issue.rule, issue.elements) == ("not-implemented", ("d",))
     assert "wcmp_controller" in issue.message
 
 
@@ -678,5 +678,5 @@ def test_time_refusal_is_specific_to_selected_demands() -> None:
     with pytest.raises(n.Refused) as error:
         n.ask(n.build_model(doc), "time")
     (issue,) = error.value.refusals
-    assert (issue.rule, issue.elements) == ("release-1", ("d",))
+    assert (issue.rule, issue.elements) == ("not-implemented", ("d",))
     assert "Time questions cannot use exclude" in issue.message

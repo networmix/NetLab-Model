@@ -49,7 +49,7 @@ def test_a_gate_question_that_fails_elements_by_a_changing_attribute_is_refused(
     doc = gated(failure)
     doc["domains"]["last"] = {"nodes": "leaf/b2", "failure": {}}
     issue = refusal(doc)
-    assert (issue.rule, issue.elements) == ("release-1", ("safe", "safe/fit"))
+    assert (issue.rule, issue.elements) == ("not-implemented", ("safe", "safe/fit"))
     assert "attrs.version" in issue.message
     assert [place.key_path for place in issue.places] == [
         ("failures", "bad", *at),
@@ -80,7 +80,7 @@ def test_a_gate_question_that_selects_traffic_by_a_changing_attribute_is_refused
     for link in doc["network"]["links"].values():
         link["delay"] = 1
     issue = refusal(doc)
-    assert issue.rule == "release-1"
+    assert issue.rule == "not-implemented"
     (at,) = (place.key_path for place in issue.places if "match" in place.key_path)
     assert at[:5] == ("questions", "safe", "questions", "fit", next(reversed(question)))
 
@@ -129,7 +129,7 @@ def test_a_gate_question_can_match_a_domain_whose_elements_stay(chosen: Any) -> 
 @pytest.mark.parametrize("chosen", ["moves", ["stays", "moves"], "**"])
 def test_a_gate_question_cannot_match_a_domain_with_a_changing_element(chosen: Any) -> None:
     issue = refusal(tagged(chosen, stays=STAYS, moves=MOVES))
-    assert issue.rule == "release-1" and "nodes.attrs.version" in issue.message
+    assert issue.rule == "not-implemented" and "nodes.attrs.version" in issue.message
 
 
 def test_a_selection_that_can_grow_in_the_run_is_checked_with_all_it_can_have() -> None:
@@ -164,7 +164,7 @@ def test_a_gate_question_can_select_traffic_by_an_end_that_stays() -> None:
     doc["demands"]["e"] = {"source": "leaf/b2", "destination": "spine", "rate": 1}
     n.ask(n.build_model(doc), "q")
     doc["demands"]["e"]["source"] = "leaf/a1"
-    assert refusal(doc).rule == "release-1"
+    assert refusal(doc).rule == "not-implemented"
 
 
 def test_a_gate_question_can_match_a_field_that_the_campaigns_of_its_run_leave_alone() -> None:

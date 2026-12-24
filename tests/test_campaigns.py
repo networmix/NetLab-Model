@@ -453,7 +453,7 @@ def test_a_count_picks_among_all_that_can_get_the_value() -> None:
         ({"via": ["spine"]}, "rule-refused", ("via",)),
         ({"rollback": {"after": 5}}, "presence", ("rollback",)),
         ({"healthy": ["spine"]}, "rule-refused", ("healthy",)),
-        ({"set": {"metric": 5}}, "release-1", ("set", "metric")),
+        ({"set": {"metric": 5}}, "not-implemented", ("set", "metric")),
         ({"set": {}}, "presence", ("set",)),
         ({"stages": []}, "presence", ("stages",)),
         ({"stages": [{"first": 1}]}, "presence", ("stages", n.Index(0), "first")),

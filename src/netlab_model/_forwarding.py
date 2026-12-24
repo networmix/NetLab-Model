@@ -224,7 +224,7 @@ class ForwardingReader:
             fail(
                 ("source_allocation",),
                 "Weighted source allocation needs source weights. Write equal or optimized",
-                "release-1",
+                "not-implemented",
             )
         for key in raw:
             if key not in allowed | mesh_fields | {"routing", "admission"}:

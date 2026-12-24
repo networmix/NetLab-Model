@@ -111,7 +111,7 @@ model is covered: the BGP sessions a question derives, since a full mesh of n ro
 - **Grouped ends.** A retained leaf must have the grouping label. Use a mode when either end has several
   leaves. One grouped end makes a branch per group. Only two grouped ends take `group_mode`.
 - **A searched scale on pooled uncontrolled traffic.** If a `combine` branch still has several leaves at one
-  end after grouping and uses `admission: none`, its placement cannot read a `max_scale` answer. It gives `Refused` (`release-1`).
+  end after grouping and uses `admission: none`, its placement cannot read a `max_scale` answer. It gives `Refused` (`not-implemented`).
   Write a literal scale or use controlled admission.
 - **Overlapping pooled ends.** A leaf to itself is discarded. Use disjoint ends for a pooled branch.
 - **Split order.** NetGraph follows the order of the model's demand tree.
@@ -133,7 +133,7 @@ model is covered: the BGP sessions a question derives, since a full mesh of n ro
   `resolution` to judge closer to the declared capacity.
 - **Size of exact failure studies.** `ask` counts a study's outcomes before
   building its cases. Above one million outcomes it reports
-  `Refused` (`release-1`). Write `iterations` and `seed` for a drawn
+  `Refused` (`not-implemented`). Write `iterations` and `seed` for a drawn
   study and inspect its cases in `ask(model, question).studies`. A set certain to
   fail all of its pool or none of it counts as one outcome.
 - **Cost of placing failures.** NetGraph prepares the network once per

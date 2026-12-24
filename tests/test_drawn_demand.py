@@ -153,8 +153,8 @@ FORECAST = {**TE, "traffic_matrix": "forecast"}
         ({**TE, "traffic_matrix": "measured", "headroom": 2}, "rule-refused", "headroom"),
         ({**FORECAST, "headroom": 0.9}, "range", "headroom"),
         ({"routing": "shortest_paths", "traffic_matrix": "forecast"}, "unknown-key", "traffic_matrix"),
-        ({"routing": "shortest_paths", "allocation": "optimized"}, "release-1", "allocation"),
-        ({"routing": "shortest_paths", "tie_break": "higher_headroom"}, "release-1", "tie_break"),
+        ({"routing": "shortest_paths", "allocation": "optimized"}, "not-implemented", "allocation"),
+        ({"routing": "shortest_paths", "tie_break": "higher_headroom"}, "not-implemented", "tie_break"),
     ],
 )
 def test_forwarding_that_needs_or_cannot_take_the_traffic_matrix(
@@ -173,7 +173,7 @@ def test_the_model_hands_the_traffic_matrix_and_headroom_to_the_solver() -> None
     assert (policy.options["traffic_matrix"], policy.headroom) == ("forecast", F(9, 5))
     mesh = {"demands": "m/ab", "count": 2, **TE}
     doc["domains"]["net"]["meshes"] = {"t": {**mesh, "traffic_matrix": "measured"}}
-    assert refusal(doc).rule == "release-1"  # Who takes the spare capacity first is not stated.
+    assert refusal(doc).rule == "not-implemented"  # Who takes the spare capacity first is not stated.
     doc["domains"]["net"]["forwarding"]["headroom"] = 1
     assert sorted(str(p.options["traffic_matrix"]) for p in ask(doc).forwarding_models) == [
         "forecast",
@@ -187,7 +187,7 @@ def test_the_model_hands_the_traffic_matrix_and_headroom_to_the_solver() -> None
     ("change", "rule", "field"),
     [
         ({"iterations": None, "seed": None}, "presence", "q"),
-        ({"type": "max_scale", "resolution": 1}, "release-1", "iterations"),
+        ({"type": "max_scale", "resolution": 1}, "not-implemented", "iterations"),
         ({"type": "loss_over_time", "horizon": 1, "iterations": None, "seed": None}, "presence", "q"),
     ],
 )
