@@ -830,7 +830,9 @@ coordinates name one planned run, and the module writes its case from the reques
 | `convergence` | — | `start` of the final stable interval, if certified, separate from `last_fib_update`. An unestablished reading may carry its `reason` |
 | `events` | `instant`, `position`, `element` or task identity | The event `kind`, its cause and the change to the effective case. Waits record what held the task and any violating cases. Tunnels have two kinds, below |
 | `health` | `group` | One row per group of the [health policies](language.md#health-policies): the intervals `broken`, when a bound did not hold, and `drained`, as `[start, end, phase]`, when a phase was in force |
-| `tasks` | `plan` | One row per plan: the numbers of tasks `done`, `not_started` and `not_finished`, and `end`, when the last task ended, or `null` until all are done |
+| `tasks` | `plan` | One row per plan: the numbers of tasks `done`, `not_started` and `not_finished`, and `end`, when the last task ended, or `null` until all are done. For a plan that a campaign uses they count jobs, see [campaigns](#campaigns-in-a-time-answer) |
+| `campaigns` | `campaign` | One row per campaign: its `stages`, when it was `sick` and `displaced`, and how it stood at the end |
+| `values` | `field` | One row per field that campaigns set: how many targets held each value over time |
 | `tables_at` | `instant` | Optional `table` naming a recorded forwarding snapshot under `results`, or its unavailability `reason` |
 
 `tunnel_down` is recorded when a link that a tunnel uses goes down. Its element is `{tunnel: {mesh, head, tail, links,
@@ -994,6 +996,65 @@ early, for example as disputed, is unfinished if a task was not over by then. Wi
 that ends before then needs its `task_end` at its start plus its `duration`. A task whose time is up exactly at that
 end is done, though no event can say so. It is the only started task with neither an end nor a report. A run without a baseline has neither table, and all other runs of a study keep
 the same groups and plans. Reading an answers document checks both tables against its events again.
+
+### Campaigns in a time answer
+
+A campaign changes the value of a field on its targets, one stage after another. A value changes when a job ends.
+These events have the element `{campaign: sw}`:
+
+| Event | When | Fields |
+| --- | --- | --- |
+| `campaign_stage` | a stage begins, the first at the start of the campaign | `stage` from 0 |
+| `campaign_sick` | the campaign becomes unhealthy, or the number of unhealthy targets changes | `ill`, `of` |
+| `campaign_well` | it is healthy again | |
+| `campaign_displaced`, `campaign_restored` | later campaigns take all its targets, or give some back | |
+| `campaign_closed` | it was sick for as long as its `rollback` allows, and its targets go back | `stage` |
+| `campaign_finished` | its last stage is done, again after `campaign_restored` | `stage` |
+
+A job is a task of a plan that the campaign uses. Its `task_start` and `task_end` carry `set`, the values it installs,
+for example `{"attrs.version": {"value": 41}}`. `task_interrupt` says that a failure of the target ended the job without
+installing them. The same target can start another job after an end or an interruption. A `task_wait` of a job has
+these further reasons:
+
+| Reason | What holds the job |
+| --- | --- |
+| `{kind: parallel, plan, limit}` | the plan has `max_parallel` jobs under way |
+| `{kind: require, bound, index, value, limit}` | the plan's own `require` would not hold |
+| `{kind: busy}` | another job is under way on the target |
+| `{kind: campaign, campaign}` | that campaign is sick, so no new job starts for it |
+
+A value of a field has one of three forms: `{value: 41}` for text, a whole number, a flag, a list or a map,
+`{number: 41/10}` for the decimal 4.1, and `{absent: true}` for a field that is not written. The text `"41/10"`, the
+flag `true` and the number `1` are thus all different values.
+
+A row of `campaigns` holds:
+
+| Key | Value |
+| --- | --- |
+| `stages` | `{stage, start}` for each stage that began |
+| `sick` | intervals `[start, end, ill, of]`: `ill` of the `of` targets were unhealthy |
+| `displaced` | intervals `[start, end]` |
+| `finished` | when it first finished, or `null` |
+| `outcome` | how it stood at the end of coverage: `not_started`, `running`, `finished`, `displaced` or `closed` |
+| `end` | when that `outcome` began, or `null` for `not_started` and `running` |
+
+A row of `values` has `steps`, each `{start, stop, counts}` with the number of targets at each value, for example
+`[{value: 40, count: 30}, {value: 41, count: 2}]`. Values stand in the order in which they first occur. `most` is the
+largest number of different values at once, and `most_time` for how long there were so many.
+
+A plan that campaigns use counts jobs in `tasks`: `done` have ended, `not_finished` are under way at the end, and
+`not_started` are the targets that still wait for one there, each with its `task_never_started`. An interrupted job
+counts in none of them.
+
+`maintenance_finish` counts a run as in time only if each campaign had also finished by the deadline, or was displaced
+at the end. A campaign that was closed did not meet it.
+
+The answers document states each campaign beside `studies`, with its `start`, its number of `stages` and its `plans`,
+and in `fields` the value of each target at zero. With them the reader derives `campaigns`, `values` and `tasks` from
+the events and refuses rows that differ.
+
+### Targets and changes in events
+
 A task on one expanded wire can name `{link: fan, ends: [A, B]}` as its target. A task on just
 the sending direction uses `{link: fan, from: A, to: B}`.
 A hard drain of B writes `change: {drained: {hard: {nodes: [B]}}}`. A soft drain records its
@@ -1233,7 +1294,7 @@ The version names the newest kind of reading in the document. The first row that
 
 | `schema` | The document has |
 | --- | --- |
-| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, `traffic_matrix` in a scale search, `health` or `tasks` of a time run, a state that names the effect of a task, or work on a physical element |
+| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, `traffic_matrix` in a scale search, `health`, `tasks` or `campaigns` of a time run, a state that names the effect of a task, or work on a physical element |
 | `netlab-answers/6` | a static case with `cause_weights` or `selected_loads` |
 | `netlab-answers/5` | a time run with `run.controller` |
 | `netlab-answers/4` | a load series with recorded `loss`, an empty array included |

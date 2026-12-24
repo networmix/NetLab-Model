@@ -1175,7 +1175,11 @@ class Answer(Generic[_StudyT]):
         return tuple(
             maintenance_finish(
                 (
-                    (cast(Exact, timed.count if timed.chance is None else timed.chance), run.tasks)
+                    (
+                        cast(Exact, timed.count if timed.chance is None else timed.chance),
+                        run.tasks,
+                        run.campaigns,
+                    )
                     for timed, run in zip(planned.time_runs, cast(TimeStudy, study).runs, strict=True)
                     if not timed.control
                 ),

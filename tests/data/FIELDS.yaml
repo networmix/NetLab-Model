@@ -259,6 +259,10 @@ types:
               added: {con: Opaque}
               phase: {use: TimeIndex}
               breaches: {con: Opaque}
+              stage: {use: TimeIndex}
+              ill: {use: TimeIndex}
+              of: {use: TimeIndex}
+              set: {con: Opaque}
         health:
           con: Seq
           order: kept
@@ -279,6 +283,54 @@ types:
               not_started: {use: TimeIndex, required: true}
               not_finished: {use: TimeIndex, required: true}
               end: {use: TimeAmount}
+        campaigns:
+          con: Seq
+          order: kept
+          item:
+            con: Record
+            fields:
+              campaign: {con: Scalar, type: text, required: true}
+              stages:
+                con: Seq
+                order: kept
+                required: true
+                item:
+                  con: Record
+                  fields:
+                    stage: {use: TimeIndex, required: true}
+                    start: {use: TimeAmount, required: true}
+              sick:
+                con: Seq
+                order: kept
+                required: true
+                item: {con: Seq, order: kept, length: 4, item: {use: TimeAmount}}
+              displaced: {con: Seq, order: kept, required: true, item: {use: TimePeriod}}
+              finished: {use: TimeAmount}
+              outcome:
+                con: Scalar
+                type: enum
+                allowed: [not_started, running, finished, displaced, closed]
+                required: true
+              end: {use: TimeAmount}
+        values:
+          con: Seq
+          order: kept
+          item:
+            con: Record
+            fields:
+              field: {con: Scalar, type: text, required: true}
+              steps:
+                con: Seq
+                order: kept
+                required: true
+                item:
+                  con: Record
+                  fields:
+                    start: {use: TimeAmount, required: true}
+                    stop: {use: TimeAmount, required: true}
+                    counts: {con: Opaque, required: true}
+              most: {use: TimeIndex, required: true}
+              most_time: {use: TimeAmount, required: true}
         tables_at:
           con: Seq
           order: kept

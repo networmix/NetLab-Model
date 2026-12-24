@@ -90,6 +90,9 @@ class TimeRunResult:
     # One row per group of the health policies, then one per plan. Both are empty without a baseline.
     health: tuple[Row, ...] = ()
     tasks: tuple[Row, ...] = ()
+    # One row per campaign, then one per field that campaigns set. The module derives both from the events.
+    campaigns: tuple[Row, ...] = ()
+    values: tuple[Row, ...] = ()
 
     def record(self) -> dict[str, RecordValue]:
         """Return a document row, encoding exact amounts as fraction text.
@@ -115,6 +118,12 @@ class TimeRunResult:
                 {key: value for key, value in row.items() if key != "end" or cast(object, value) is not None}
                 for row in self.tasks
             )
+        if self.campaigns:
+            record["campaigns"] = tuple(
+                {key: value for key, value in row.items() if cast(object, value) is not None}
+                for row in self.campaigns
+            )
+            record["values"] = self.values
         return {key: _write_exact(value) for key, value in record.items()}
 
     @property
@@ -191,7 +200,7 @@ class MaintenanceFinish:
 
     `in_time` is the share of runs in which every task was over by `finish_by`, or `None` without a deadline.
     `unfinished` is the number of draws, or the chance of the cases of an exact study, in which a task was not
-    over when coverage ended.
+    over when coverage ended. A campaign must also be finished by the deadline, or displaced by a later one.
     """
 
     in_time: Fraction | None
@@ -250,19 +259,274 @@ def task_course(
     return start, ended, reported
 
 
+@dataclass(frozen=True, slots=True)
+class CampaignWork:
+    """What campaigns did to one target through one plan, and what is left at the end.
+
+    Each job has its start, its end or `None`, and the values it sets. A job is `running` at the end of
+    coverage if a report there says so. `waiting` says that the target still needs work then.
+    """
+
+    jobs: tuple[tuple[Exact, Exact | None, Mapping[str, Any]], ...]
+    interrupted: tuple[tuple[Exact, Exact], ...]
+    running: bool
+    waiting: bool
+
+
+def campaign_work(events: Iterable[Mapping[str, Any]], end: Exact) -> CampaignWork:
+    """Follow the work of one task for campaigns. It can start again after an end or an interruption."""
+    jobs: list[tuple[Exact, Exact | None, Mapping[str, Any]]] = []
+    interrupted: list[tuple[Exact, Exact]] = []
+    active: tuple[Exact, Mapping[str, Any]] | None = None
+    report: str | None = None
+    for event in events:
+        kind, instant = event["kind"], event["instant"]
+        if kind == "task_start":
+            follows = active is None
+        elif kind in ("task_phase", "task_return", "task_end", "task_interrupt"):
+            follows = active is not None
+        elif kind in ("task_still_running", "task_never_started"):
+            follows = instant == end and (active is not None) == (kind == "task_still_running")
+        else:
+            continue
+        if not follows or report is not None:
+            raise ValueError(f"{kind} at {instant} does not follow from the task's earlier events")
+        if kind in ("task_start", "task_end") and not event.get("set"):
+            raise ValueError(f"{kind} at {instant} needs the values that the work sets")
+        if kind == "task_start":
+            active = instant, event["set"]
+        elif kind in ("task_still_running", "task_never_started"):
+            report = kind
+        elif active is not None and kind != "task_phase":
+            if kind == "task_end":
+                if value_key(event["set"]) != value_key(cast(RecordValue, active[1])):
+                    raise ValueError(f"task_end at {instant} sets other values than its task_start")
+                jobs.append((active[0], instant, active[1]))
+            else:
+                interrupted.append((active[0], instant))
+            active = None
+    if active is not None:
+        jobs.append((active[0], None, active[1]))
+    return CampaignWork(
+        tuple(jobs), tuple(interrupted), report == "task_still_running", report == "task_never_started"
+    )
+
+
+def campaign_totals(works: Iterable[CampaignWork], end: Exact) -> dict[str, Any]:
+    """The totals of a plan that campaigns use. The targets that wait at the end count as not started."""
+    done = running = waiting = 0
+    last: Exact = 0
+    for work in works:
+        waiting += work.waiting
+        running += work.running
+        for _, ended, _ in work.jobs[: len(work.jobs) - work.running]:
+            done += 1
+            last = max(last, end if ended is None else ended)
+    return {
+        "done": done,
+        "not_started": waiting,
+        "not_finished": running,
+        "end": None if waiting or running else last,
+    }
+
+
+def _spans(marks: Iterable[tuple[Exact, tuple[object, ...] | None]], end: Exact) -> list[list[object]]:
+    """Intervals of positive length, each from a mark with a value to the next mark or the end."""
+    found: list[list[object]] = []
+    opened: tuple[Exact, tuple[object, ...]] | None = None
+    for instant, value in (*marks, (end, None)):
+        if opened is not None and opened[0] < instant:
+            found.append([opened[0], instant, *opened[1]])
+        opened = None if value is None else (instant, value)
+    return found
+
+
+def campaign_course(
+    name: str, start: Exact, stages: int, events: Iterable[Mapping[str, Any]], end: Exact
+) -> dict[str, Any]:
+    """The row of one campaign: its stages, when it was sick or displaced, and how it stood at the end."""
+    opened: list[dict[str, Any]] = []
+    sick: list[tuple[Exact, tuple[object, ...] | None]] = []
+    displaced: list[tuple[Exact, tuple[object, ...] | None]] = []
+    ill = gone = False
+    finished: Exact | None = None
+    outcome, since = "not_started", None
+    for event in events:
+        kind, instant = event["kind"], event["instant"]
+        position = len(opened) - 1
+        follows = position >= 0 and outcome != "closed"
+        if kind == "campaign_stage":
+            follows = (
+                event["stage"] == position + 1 < stages
+                and not ill
+                and not gone
+                and outcome in ("not_started", "running")
+                and (position >= 0 or instant == start)
+            )
+        elif kind == "campaign_finished":
+            follows = outcome == "running" and event["stage"] == position == stages - 1 and not ill
+        elif kind == "campaign_closed":
+            follows &= ill and event["stage"] == position
+        elif kind == "campaign_well":
+            follows &= ill
+        elif kind in ("campaign_displaced", "campaign_restored"):
+            follows &= gone == (kind == "campaign_restored")
+        elif kind == "campaign_sick":
+            follows &= 0 < event["ill"] <= event["of"]
+        if not follows:
+            raise ValueError(f"{kind} at {instant} does not follow from the campaign's earlier events")
+        if kind == "campaign_stage":
+            opened.append({"stage": event["stage"], "start": instant})
+            outcome, since = "running", None
+        elif kind == "campaign_finished":
+            finished = instant if finished is None else finished
+            outcome, since = "finished", instant
+        elif kind == "campaign_closed":
+            sick.append((instant, None))
+            displaced.append((instant, None))
+            outcome, since = "closed", instant
+        elif kind == "campaign_displaced":
+            displaced.append((instant, ()))
+            gone, outcome, since = True, "displaced", instant
+        elif kind == "campaign_restored":
+            displaced.append((instant, None))
+            gone, outcome, since = False, "running", None
+        else:
+            ill = kind == "campaign_sick"
+            sick.append((instant, (event["ill"], event["of"]) if ill else None))
+    if not opened and start < end:
+        raise ValueError(f"campaign {name!r} needs its campaign_stage at {start}")
+    return {
+        "campaign": name,
+        "stages": opened,
+        "sick": _spans(sick, end),
+        "displaced": _spans(displaced, end),
+        "finished": finished,
+        "outcome": outcome,
+        "end": since,
+    }
+
+
+def value_steps(
+    field: str,
+    initial: Iterable[tuple[Mapping[str, Any], int]],
+    changes: Iterable[tuple[Exact, Mapping[str, Any], Mapping[str, Any]]],
+    end: Exact,
+) -> dict[str, Any]:
+    """How many targets hold each value of a field over time, and the most different values at once.
+
+    `initial` counts the targets of each value at zero. A change gives its instant, the value a target had
+    and the one it takes, in order of time. A step holds from its start until the next one.
+    """
+    forms: dict[object, Mapping[str, Any]] = {}
+    counts: dict[object, int] = {}
+
+    def add(form: Mapping[str, Any], count: int) -> None:
+        key = value_key(cast(RecordValue, form))
+        forms.setdefault(key, form)
+        counts[key] = counts.get(key, 0) + count
+
+    for form, count in initial:
+        add(form, count)
+    steps: list[dict[str, Any]] = []
+
+    def step(start: Exact, stop: Exact) -> None:
+        held = [{**forms[key], "count": count} for key, count in counts.items() if count]
+        if start == stop:
+            return
+        if steps and steps[-1]["counts"] == held:
+            steps[-1]["stop"] = stop
+        else:
+            steps.append({"start": start, "stop": stop, "counts": held})
+
+    now: Exact = 0
+    for instant, before, after in changes:
+        step(now, instant)
+        now = instant
+        add(before, -1)
+        add(after, 1)
+    step(now, end)
+    most = max((len(row["counts"]) for row in steps), default=0)
+    return {
+        "field": field,
+        "steps": steps,
+        "most": most,
+        "most_time": sum(
+            (row["stop"] - row["start"] for row in steps if len(row["counts"]) == most), start=Fraction(0)
+        ),
+    }
+
+
+def field_values(
+    initial: Mapping[str, Sequence[tuple[Mapping[str, Any], Sequence[object]]]],
+    works: Iterable[tuple[object, CampaignWork]],
+    end: Exact,
+) -> list[dict[str, Any]]:
+    """The row of each field, from the value of each target at zero and the work done on it.
+
+    A target is a hashable key. One target takes one job at a time, whatever the plan.
+    """
+    held = {
+        name: {target: form for form, targets in groups for target in targets}
+        for name, groups in initial.items()
+    }
+    jobs: dict[object, list[tuple[Exact, Exact | None, Mapping[str, Any]]]] = {}
+    busy: dict[object, list[tuple[Exact, Exact]]] = {}
+    for target, work in works:
+        jobs.setdefault(target, []).extend(work.jobs)
+        busy.setdefault(target, []).extend(work.interrupted)
+    changes: dict[str, list[tuple[Exact, Mapping[str, Any], Mapping[str, Any]]]] = {
+        name: [] for name in initial
+    }
+    for target, done in jobs.items():
+        spans = [*busy[target], *((start, end if stop is None else stop) for start, stop, _ in done)]
+        spans.sort()
+        if any(stop > start for (_, stop), (start, _) in zip(spans, spans[1:])):
+            raise ValueError(f"campaign work on {target!r} overlaps")
+        for _, stop, values in sorted(done, key=lambda job: job[0]):
+            for name, form in values.items():
+                if target not in held.get(name, {}):
+                    raise ValueError(f"no campaign sets {name!r} on {target!r}")
+                if stop is not None:
+                    changes[name].append((stop, held[name][target], form))
+                    held[name][target] = form
+    return [
+        value_steps(
+            name,
+            [(form, len(targets)) for form, targets in groups],
+            sorted(changes[name], key=lambda change: change[0]),
+            end,
+        )
+        for name, groups in initial.items()
+    ]
+
+
 def maintenance_finish(
-    runs: Iterable[tuple[Fraction | int, Sequence[Mapping[str, object]]]], deadline: Fraction | int | None
+    runs: Iterable[tuple[Fraction | int, Sequence[Mapping[str, object]], Sequence[Mapping[str, object]]]],
+    deadline: Fraction | int | None,
 ) -> MaintenanceFinish:
-    """Weigh the plans of each run. A run without rows measured nothing, so it finished nothing."""
+    """Weigh the plans and campaigns of each run. A run without rows measured nothing, so it finished nothing.
+
+    A campaign that was closed is over, but it did not meet the deadline.
+    """
     total: Fraction | int = 0
     in_time: Fraction | int = 0
     unfinished: Fraction | int = 0
-    for weight, plans in runs:
+    for weight, plans, campaigns in runs:
         ends = [cast(Exact | None, plan["end"]) for plan in plans]
         total += weight
-        if not ends or None in ends:
+        if not ends or None in ends or any(row["outcome"] in ("not_started", "running") for row in campaigns):
             unfinished += weight
-        elif deadline is not None and max(cast(list[Exact], ends)) <= deadline:
+        elif (
+            deadline is not None
+            and max(cast(list[Exact], ends)) <= deadline
+            and all(
+                row["outcome"] == "displaced"
+                or row["outcome"] == "finished"
+                and cast(Exact, row["finished"]) <= deadline
+                for row in campaigns
+            )
+        ):
             in_time += weight
     share = None if deadline is None or not total else Fraction(in_time) / total
     return MaintenanceFinish(share, exact_number(Fraction(unfinished)))
@@ -354,11 +618,9 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
         bad("Coverage must start at zero and end at or before the horizon", "run", "covered")
     if result.run["status"] in {"gate_refused", "disputed"} and "reason" not in result.run:
         bad("A refused gate or a disputed order must record its reason", "run", "reason")
-    if result.run["status"] == "incomplete_baseline" and (result.health or result.tasks):
-        bad(
-            "A run without a baseline measures neither health nor tasks",
-            "health" if result.health else "tasks",
-        )
+    for name in ("health", "tasks", "campaigns", "values"):
+        if result.run["status"] == "incomplete_baseline" and getattr(result, name):
+            bad(f"A run without a baseline measures no {name}", name)
     if (
         result.run["status"] in {"converged", "deadline_exceeded"}
         and covered[1] != horizon
@@ -474,6 +736,13 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
         "task_wait",
         "tunnel_down",
         "tunnels_installed",
+        "campaign_stage",
+        "campaign_sick",
+        "campaign_well",
+        "campaign_displaced",
+        "campaign_restored",
+        "campaign_closed",
+        "campaign_finished",
     } | terminal
     for i, event in enumerate(result.events):
         key = cast(Exact, event["instant"]), cast(int, event["position"])
@@ -606,6 +875,11 @@ def read_time_rows(entry: Entry, snapshots: Table) -> tuple[TimeRunResult, ...]:
                 cast(Row, owned_value(cast(RecordValue, {"end": None, **row})))
                 for row in cast(tuple[Row, ...], raw.get("tasks", ()))
             ),
+            campaigns=tuple(
+                cast(Row, owned_value(cast(RecordValue, {"finished": None, "end": None, **row})))
+                for row in cast(tuple[Row, ...], raw.get("campaigns", ()))
+            ),
+            values=cast(tuple[Row, ...], raw.get("values", ())),
         )
         result = _check_run(result, item, snapshots)
         if not key[-1]:

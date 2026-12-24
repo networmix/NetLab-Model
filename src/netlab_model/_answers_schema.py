@@ -6,7 +6,7 @@ import json
 import re
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -25,7 +25,16 @@ from ._model import Results, build_results
 from ._records import Index, Place, Refused
 from ._result_outputs import ForwardingFailure, check_owning_pool, check_pool_ends, pool_sources
 from ._scale_proof import NoLimit, SearchRefusal, check_search, least_scale
-from ._time_results import group_intervals, maintenance_finish, task_course
+from ._time_results import (
+    CampaignWork,
+    campaign_course,
+    campaign_totals,
+    campaign_work,
+    field_values,
+    group_intervals,
+    maintenance_finish,
+    task_course,
+)
 
 Object: TypeAlias = dict[str, Any]
 PathKey: TypeAlias = tuple[str | int, ...]
@@ -114,7 +123,7 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
             if declared is not None:
                 definition = _schema()["$defs"][declared]
         members = _validate(cast(object, value), definition, path)
-        if name in {"Rational", "NonnegativeAmount", "PositiveAmount"} and isinstance(value, str):
+        if name in {"Rational", "NonnegativeAmount", "PositiveAmount", "Decimal"} and isinstance(value, str):
             n, d = map(decimal_integer, value.split("/"))
             if d == 1 or gcd(n, d) != 1:
                 raise _Invalid(path, "write a whole integer or reduced fraction")
@@ -584,12 +593,93 @@ def _load_losses(
                 instant, delta = next(events, (last, 0))
 
 
+class _Campaigns:
+    """The campaigns and fields of a time answer, as its result states them."""
+
+    def __init__(self, result: Object, here: PathKey) -> None:
+        self.rows: list[Object] = result.get("campaigns", [])
+        self.fields: dict[str, list[tuple[Object, list[object]]]] = {}
+        self.plans = {plan for row in self.rows for plan in cast(list[str], row["plans"])}
+        if len({row["campaign"] for row in self.rows}) != len(self.rows):
+            raise _Invalid((*here, "campaigns"), "duplicate campaign")
+        for i, row in enumerate(cast(list[Object], result.get("fields", []))):
+            at = (*here, "fields", i)
+            if row["field"] in self.fields:
+                raise _Invalid((*at, "field"), "duplicate field")
+            groups = [
+                (
+                    {key: value for key, value in group.items() if key != "targets"},
+                    [_freeze(target) for target in group["targets"]],
+                )
+                for group in row["initial"]
+            ]
+            targets = [target for _, group in groups for target in group]
+            if len(set(targets)) != len(targets) or len({_json(form) for form, _ in groups}) != len(groups):
+                raise _Invalid((*at, "initial"), "each target has one initial value, and each value one row")
+            self.fields[row["field"]] = groups
+
+    def check(
+        self, run: Object, histories: Mapping[object, list[Object]], end: Fraction, at: PathKey
+    ) -> None:
+        """Check the campaigns and values of a run against its events."""
+        named = {row["campaign"] for row in self.rows}
+        if any(
+            key[0] == "campaign" and key[1] not in named
+            for key in cast(Iterable[tuple[str, object]], histories)
+        ):
+            raise _Invalid((*at, "events"), "an event names a campaign that the result does not state")
+        with answer_field((*at, "campaigns")):
+            derived = [
+                campaign_course(
+                    row["campaign"],
+                    amount(row["start"]),
+                    row["stages"],
+                    histories.get(("campaign", row["campaign"]), ()),
+                    end,
+                )
+                for row in self.rows
+            ]
+        if _exact_rows(run["campaigns"]) != _exact_rows(derived):
+            raise _Invalid((*at, "campaigns"), "the campaigns disagree with the run's events")
+        with answer_field((*at, "values")):
+            values = field_values(self.fields, self._works(histories, end), end)
+        if _exact_rows(run["values"]) != _exact_rows(values):
+            raise _Invalid((*at, "values"), "the values disagree with the initial ones and the run's events")
+
+    def _works(
+        self, histories: Mapping[object, list[Object]], end: Fraction
+    ) -> Iterator[tuple[object, CampaignWork]]:
+        for key, history in histories.items():
+            name, identity = cast(tuple[str, tuple[object, ...]], key)
+            if name == "task" and identity[0] in self.plans:
+                yield identity[1:], campaign_work(history, end)
+
+
+def _json(value: object) -> str:
+    """A key that tells true from 1, which are equal in Python."""
+    return json.dumps(value, sort_keys=True)
+
+
+def _exact_rows(value: object, key: str = "") -> object:
+    """Compare rows by exact amounts. The written values of a field are compared as they are."""
+    if key == "counts":
+        return _json(value)
+    if isinstance(value, list):
+        return [_exact_rows(item, key) for item in cast(list[object], value)]
+    if isinstance(value, dict):
+        return {name: _exact_rows(item, name) for name, item in cast(Object, value).items()}
+    if key in {"start", "stop", "finished", "end", "most_time", "sick", "displaced"} and value is not None:
+        return value if isinstance(value, Fraction) else amount(cast(int | str, value))
+    return value
+
+
 def _time(
     study: Object,
     answer: Object,
     digest: str,
     here: PathKey,
     metadata: dict[str, object],
+    campaigns: _Campaigns,
 ) -> tuple[str, object, object]:
     drawn_scales = {scale["address"] for scale in answer["result"].get("drawn_scales", ())}
     records: Object = study["records"]
@@ -657,6 +747,10 @@ def _time(
         if "tasks" in row:
             # A result row leaves out the end of an unfinished plan.
             row["tasks"] = [{k: v for k, v in entry.items() if v is not None} for entry in row["tasks"]]
+        if "campaigns" in row:
+            row["campaigns"] = [
+                {k: v for k, v in entry.items() if v is not None} for entry in row["campaigns"]
+            ]
         if convergence["start"] is None:
             if "reason" not in convergence:
                 raise _Invalid((*at, "convergence", "reason"), "unestablished convergence needs a reason")
@@ -699,7 +793,7 @@ def _time(
     if not drawn and sum(weights) != 1:
         raise _Invalid((*here, "runs"), "exact run probabilities must total one")
     contexts = [row["context"] for row in runs]
-    _outcomes(study, here)
+    _outcomes(study, campaigns, here)
     _finish(study, answer["result"].get("finish_by"), weights, here)
     if any("occurrence" in ctx for ctx in contexts):
         if not contexts[0].get("control") or contexts[0]["case"] != 0:
@@ -711,10 +805,12 @@ def _time(
     return next(iter(context_keys))
 
 
-def _outcomes(study: Object, here: PathKey) -> None:
+def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
     """Check what automation and work did against the events of each run. No run leaves out a plan."""
     rosters: dict[str, object] = {}
     kept = {field for field in ("health", "tasks") for run in study["runs"] if field in run}
+    if campaigns.rows:
+        kept.add("tasks")
     for i, run in enumerate(study["runs"]):
         at = (*here, "runs", i)
         if run["run"]["status"] == "incomplete_baseline":
@@ -724,7 +820,10 @@ def _outcomes(study: Object, here: PathKey) -> None:
             roster = [
                 row["group"]
                 if field == "health"
+                # The work of campaigns depends on the run.
                 else (row["plan"], row["done"] + row["not_started"] + row["not_finished"])
+                if row["plan"] not in campaigns.plans
+                else row["plan"]
                 for row in rows
             ]
             if rosters.setdefault(field, roster) != roster:
@@ -733,14 +832,18 @@ def _outcomes(study: Object, here: PathKey) -> None:
         histories: dict[object, list[Object]] = {}
         for event in run["events"]:
             element: Object = event["element"]
-            for name in ("group", "task"):
+            for name in ("group", "task", "campaign"):
                 if name in element:
                     key = name, _freeze(element[name])
                     histories.setdefault(key, []).append({**event, "instant": amount(event["instant"])})
         if "health" in kept:
             _health_rows(run["health"], histories, end, (*at, "health"))
         if "tasks" in kept:
-            _task_rows(run["tasks"], histories, end, (*at, "tasks"))
+            _task_rows(run.get("tasks", []), histories, end, (*at, "tasks"), campaigns.plans)
+        if ("campaigns" in run) != bool(campaigns.rows):
+            raise _Invalid((*at, "campaigns"), "a run has campaigns exactly when its result states them")
+        if campaigns.rows:
+            campaigns.check(run, histories, end, at)
 
 
 def _health_rows(
@@ -757,11 +860,18 @@ def _health_rows(
 
 
 def _task_rows(
-    rows: list[Object], histories: Mapping[object, list[Object]], end: Fraction, at: PathKey
+    rows: list[Object],
+    histories: Mapping[object, list[Object]],
+    end: Fraction,
+    at: PathKey,
+    shared: set[str],
 ) -> None:
-    """Check the totals of each plan against the course of each of its tasks."""
+    """Check the totals of each plan against the course of each of its tasks. Campaigns use `shared` plans."""
     counts = {row["plan"]: {"done": 0, "not_started": 0, "not_finished": 0} for row in rows}
+    if not shared <= counts.keys():
+        raise _Invalid(at, "a plan of a campaign has no row")
     ends: dict[str, Fraction] = {}
+    works: dict[str, list[CampaignWork]] = {plan: [] for plan in shared}
     for key, history in histories.items():
         name, _ = cast(tuple[str, object], key)
         if name != "task":
@@ -771,6 +881,11 @@ def _task_rows(
         if plan not in counts:
             raise _Invalid(at, "an event names a plan without a row")
         try:
+            if plan in shared:
+                works[plan].append(campaign_work(history, end))
+                continue
+            if any("set" in event or event["kind"] == "task_interrupt" for event in history):
+                raise ValueError("only the work of a campaign sets values or is interrupted")
             start, ended, reported = task_course(history, end)
         except ValueError as error:
             raise _Invalid(at, f"task {identity!r}: {error}") from error
@@ -778,6 +893,13 @@ def _task_rows(
         ends[plan] = max(ends.get(plan, Fraction(0)), end if ended is None else Fraction(ended))
     for j, row in enumerate(rows):
         plan = row["plan"]
+        stated = None if row.get("end") is None else amount(row["end"])
+        if plan in shared:
+            if {**row, "end": stated} != {"plan": plan, **campaign_totals(works[plan], end)}:
+                raise _Invalid(
+                    (*at, j), "the totals of a plan disagree with the events and reports of the run"
+                )
+            continue
         # A task that never started may have no event at all.
         known = counts[plan]
         if (row["done"], row["not_finished"]) != (known["done"], known["not_finished"]) or (
@@ -785,7 +907,7 @@ def _task_rows(
         ):
             raise _Invalid((*at, j), "the totals of a plan disagree with the events and reports of the run")
         complete = row["not_started"] == row["not_finished"] == 0
-        if (None if row.get("end") is None else amount(row["end"])) != (ends.get(plan) if complete else None):
+        if stated != (ends.get(plan) if complete else None):
             raise _Invalid(
                 (*at, j, "end"), "a plan ends with its last task, and has no end while one is not done"
             )
@@ -801,6 +923,10 @@ def _finish(study: Object, deadline: int | str | None, weights: Sequence[Fractio
         (
             weight,
             [{"end": None if row.get("end") is None else amount(row["end"])} for row in run.get("tasks", ())],
+            [
+                {**row, "finished": None if row["finished"] is None else amount(row["finished"])}
+                for row in run.get("campaigns", ())
+            ],
         )
         for weight, run in zip(weights, study["runs"], strict=True)
         if run["context"].get("control") is not True
@@ -829,9 +955,10 @@ def _time_answer(answer: Object, digest: str, here: PathKey, document_digest: st
     studies: set[tuple[object, object]] = set()
     metadata: dict[str, object] = {}
     _distinct_scales(answer["result"].get("drawn_scales", []), (*here, "result"))
+    campaigns = _Campaigns(answer["result"], (*here, "result"))
     for j, study in enumerate(answer["result"]["studies"]):
         path = (*here, "result", "studies", j)
-        doc, name, task = _time(study, answer, digest, path, metadata)
+        doc, name, task = _time(study, answer, digest, path, metadata, campaigns)
         if (name, task) in studies:
             raise _Invalid(path, "duplicate time study and task")
         studies.add((name, task))
@@ -1494,7 +1621,7 @@ def answers_version(answers: Sequence[Object]) -> str:
             ):
                 version = max(version, 6)
             continue
-        if "drawn_scales" in answer["result"]:
+        if answer["result"].keys() & {"drawn_scales", "campaigns"}:
             version = 7
         for study in answer["result"]["studies"]:
             for run in study["runs"]:

@@ -1582,6 +1582,10 @@ def _time_run(
     if run.run.get("status") != "incomplete_baseline":
         with answer_field((*here, "events")):
             outcomes = _run_outcomes(request, projected["events"], run.covered[1], context.get("task"))
+    for field in ("campaigns", "values"):
+        if getattr(run, field):
+            with answer_field((*here, field)):
+                raise ValueError("the question has no campaigns")
     supplied = [_object(row) for row in run.health], [_object(row) for row in run.tasks]
     for i, row in enumerate(supplied[0]):
         if "group" in row:
