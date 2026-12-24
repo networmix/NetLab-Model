@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://netgraph.dev/schemas/netlab-answers/7",
   "title": "NetLab answers versions 2 through 7",
-  "description": "The version names the newest kind of reading in the document: 7 for drawn demand, loss_bounds, a bound's place in its list, or the traffic matrix of a scale search, 6 for cause_weights or selected_loads of a static case, 5 for the tunnel controller of a time run, 4 for a load series with recorded loss, 3 for a load series without it, and 2 for none of these. Versions 4 through 7 need loss on every load series, null where it was not recorded. Version 3 omits the field. build_answers and read_answers also check that the version matches the fields.",
+  "description": "The version names the newest kind of reading in the document: 7 for drawn demand, loss_bounds, a bound's place in its list, the traffic matrix of a scale search, or the health and tasks of a time run, 6 for cause_weights or selected_loads of a static case, 5 for the tunnel controller of a time run, 4 for a load series with recorded loss, 3 for a load series without it, and 2 for none of these. Versions 4 through 7 need loss on every load series, null where it was not recorded. Version 3 omits the field. build_answers and read_answers also check that the version matches the fields.",
   "type": "object",
   "properties": {
     "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4", "netlab-answers/5", "netlab-answers/6", "netlab-answers/7"]},
@@ -1471,6 +1471,71 @@
         }
       ]
     },
+    "Group": {
+      "anyOf": [
+        {
+          "type": "array",
+          "prefixItems": [{"$ref": "#/$defs/Address"}, {"enum": ["nodes", "domains"]}, {"$ref": "#/$defs/Address"}],
+          "minItems": 3,
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "prefixItems": [
+            {"$ref": "#/$defs/Address"},
+            {"const": "links"},
+            {"anyOf": [{"$ref": "#/$defs/Address"}, {"$ref": "#/$defs/Link"}]}
+          ],
+          "minItems": 3,
+          "maxItems": 3
+        }
+      ]
+    },
+    "Breach": {
+      "type": "object",
+      "properties": {
+        "bound": {"enum": ["min_up", "min_passing"]},
+        "index": {"type": "integer", "minimum": 0},
+        "value": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 1}
+      },
+      "required": ["bound", "index", "value", "limit"],
+      "additionalProperties": false
+    },
+    "TimeHealth": {
+      "type": "object",
+      "properties": {
+        "group": {"$ref": "#/$defs/Group"},
+        "broken": {"type": "array", "items": {"$ref": "#/$defs/TimePeriod"}},
+        "drained": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {"$ref": "#/$defs/Rational"},
+              {"$ref": "#/$defs/Rational"},
+              {"type": "integer", "minimum": 0}
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      },
+      "required": ["group", "broken", "drained"],
+      "additionalProperties": false
+    },
+    "TimeTasks": {
+      "type": "object",
+      "properties": {
+        "plan": {"$ref": "#/$defs/Address"},
+        "done": {"type": "integer", "minimum": 0},
+        "not_started": {"type": "integer", "minimum": 0},
+        "not_finished": {"type": "integer", "minimum": 0},
+        "end": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]}
+      },
+      "required": ["plan", "done", "not_started", "not_finished", "end"],
+      "additionalProperties": false
+    },
     "EventElement": {
       "anyOf": [
         {"$ref": "#/$defs/Element"},
@@ -1478,6 +1543,12 @@
           "type": "object",
           "properties": {"task": {"$ref": "#/$defs/Task"}},
           "required": ["task"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"group": {"$ref": "#/$defs/Group"}},
+          "required": ["group"],
           "additionalProperties": false
         }
       ]
@@ -1564,9 +1635,10 @@
           "type": "object",
           "properties": {
             "question": {"$ref": "#/$defs/Address"},
+            "at": {"$ref": "#/$defs/Rational"},
             "violations": {"type": "array", "items": {"$ref": "#/$defs/GateViolation"}, "minItems": 1}
           },
-          "required": ["question", "violations"],
+          "required": ["question", "at", "violations"],
           "additionalProperties": false
         },
         {
@@ -1574,11 +1646,12 @@
           "properties": {
             "kind": {"const": "gate_refused"},
             "question": {"$ref": "#/$defs/Address"},
+            "at": {"$ref": "#/$defs/Rational"},
             "q": {"$ref": "#/$defs/PositiveAmount"},
             "message": {"type": "string", "minLength": 1},
             "cases": {"type": "array", "items": {"$ref": "#/$defs/TimeDiagnosticCase"}}
           },
-          "required": ["kind", "question", "q", "message", "cases"],
+          "required": ["kind", "question", "at", "q", "message", "cases"],
           "additionalProperties": false
         },
         {
@@ -1586,6 +1659,7 @@
           "properties": {
             "kind": {"const": "gate_refused"},
             "question": {"$ref": "#/$defs/Address"},
+            "at": {"$ref": "#/$defs/Rational"},
             "message": {"type": "string", "minLength": 1},
             "places": {
               "type": "array",
@@ -1596,7 +1670,7 @@
               }
             }
           },
-          "required": ["kind", "question", "message", "places"],
+          "required": ["kind", "question", "at", "message", "places"],
           "additionalProperties": false
         }
       ]
@@ -1606,8 +1680,20 @@
         {"type": "string"},
         {
           "type": "object",
-          "properties": {"kind": {"enum": ["limits", "windows"]}},
+          "properties": {"kind": {"const": "windows"}},
           "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "limits"},
+            "domain": {"$ref": "#/$defs/Address"},
+            "of": {"enum": ["nodes", "links", "domains"]},
+            "limit": {"type": "integer", "minimum": 0},
+            "usage": {"type": "integer", "minimum": 0}
+          },
+          "required": ["kind", "domain", "of", "limit", "usage"],
           "additionalProperties": false
         },
         {
@@ -1618,6 +1704,38 @@
           },
           "required": ["kind", "checks"],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "health"},
+            "policy": {"$ref": "#/$defs/Address"},
+            "group": {"$ref": "#/$defs/Group"},
+            "bound": {"enum": ["min_up", "min_passing"]},
+            "index": {"type": "integer", "minimum": 0},
+            "value": {"type": "integer", "minimum": 0},
+            "limit": {"type": "integer", "minimum": 1},
+            "at": {"$ref": "#/$defs/Rational"}
+          },
+          "required": ["kind", "policy", "group", "bound", "index", "value", "limit", "at"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"kind": {"const": "horizon"}, "at": {"$ref": "#/$defs/Rational"}},
+          "required": ["kind", "at"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "order"},
+            "at": {"$ref": "#/$defs/Rational"},
+            "instant": {"$ref": "#/$defs/Rational"},
+            "members": {"type": "array", "items": {"$ref": "#/$defs/Task"}, "minItems": 2}
+          },
+          "required": ["kind", "members"],
+          "additionalProperties": false
         }
       ]
     },
@@ -1625,7 +1743,14 @@
       "type": "object",
       "properties": {
         "status": {
-          "enum": ["converged", "deadline_exceeded", "budget_exceeded", "incomplete_baseline", "gate_refused"]
+          "enum": [
+            "converged",
+            "deadline_exceeded",
+            "budget_exceeded",
+            "incomplete_baseline",
+            "gate_refused",
+            "disputed"
+          ]
         },
         "horizon": {"$ref": "#/$defs/Rational"},
         "covered": {"$ref": "#/$defs/TimePeriod"},
@@ -1743,8 +1868,6 @@
               "enum": [
                 "failed",
                 "repaired",
-                "mitigation_start",
-                "mitigation_end",
                 "task_start",
                 "task_end",
                 "task_wait",
@@ -1798,6 +1921,138 @@
             "added": {"type": "array", "items": {"$ref": "#/$defs/TimeTunnel"}}
           },
           "required": ["instant", "position", "element", "kind", "cycle", "read", "removed", "added"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"group": {"$ref": "#/$defs/Group"}},
+              "required": ["group"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["health_broken"]},
+            "cause": {"$ref": "#/$defs/Address"},
+            "breaches": {"type": "array", "items": {"$ref": "#/$defs/Breach"}, "minItems": 1}
+          },
+          "required": ["instant", "position", "element", "kind", "cause", "breaches"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"group": {"$ref": "#/$defs/Group"}},
+              "required": ["group"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["health_restored"]},
+            "cause": {"$ref": "#/$defs/Address"}
+          },
+          "required": ["instant", "position", "element", "kind", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"group": {"$ref": "#/$defs/Group"}},
+              "required": ["group"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["health_wait"]},
+            "cause": {"$ref": "#/$defs/Address"},
+            "reason": {"$ref": "#/$defs/TimeReason"}
+          },
+          "required": ["instant", "position", "element", "kind", "cause", "reason"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"group": {"$ref": "#/$defs/Group"}},
+              "required": ["group"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["health_phase"]},
+            "cause": {"$ref": "#/$defs/Address"},
+            "phase": {"type": "integer", "minimum": 0},
+            "change": {"$ref": "#/$defs/TimeChange"},
+            "batch": {"type": "integer", "minimum": 0}
+          },
+          "required": ["instant", "position", "element", "kind", "cause", "phase"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"group": {"$ref": "#/$defs/Group"}},
+              "required": ["group"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["health_end"]},
+            "cause": {"$ref": "#/$defs/Address"},
+            "change": {"$ref": "#/$defs/TimeChange"},
+            "batch": {"type": "integer", "minimum": 0}
+          },
+          "required": ["instant", "position", "element", "kind", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"task": {"$ref": "#/$defs/Task"}},
+              "required": ["task"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["task_phase"]},
+            "cause": {"$ref": "#/$defs/Address"},
+            "phase": {"type": "integer", "minimum": 1},
+            "change": {"$ref": "#/$defs/TimeChange"},
+            "batch": {"type": "integer", "minimum": 0}
+          },
+          "required": ["instant", "position", "element", "kind", "cause", "phase"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"task": {"$ref": "#/$defs/Task"}},
+              "required": ["task"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["task_return"]},
+            "cause": {"$ref": "#/$defs/Address"},
+            "reason": {"$ref": "#/$defs/TimeReason"},
+            "change": {"$ref": "#/$defs/TimeChange"},
+            "batch": {"type": "integer", "minimum": 0}
+          },
+          "required": ["instant", "position", "element", "kind", "cause", "reason"],
           "additionalProperties": false
         }
       ]
@@ -2074,6 +2329,8 @@
         "peak": {"$ref": "#/$defs/TimePeak"},
         "delivery": {"type": "array", "items": {"$ref": "#/$defs/TimeDelivery"}},
         "tables_at": {"type": "array", "items": {"$ref": "#/$defs/TimeCapture"}},
+        "health": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/TimeHealth"}},
+        "tasks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/TimeTasks"}},
         "loads": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/$defs/LoadSeries"}}
       },
       "required": ["context", "case", "run", "loss", "downtime", "convergence", "events"],

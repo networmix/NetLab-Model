@@ -1065,12 +1065,13 @@ def test_combined_row_keeps_ingress_to_two_pools_separate(tmp_path: Path) -> Non
 def test_gate_callback_gets_typed_violations_in_original_units() -> None:
     model, request, supplied = static(base=True)
     answer = n.attach(model, request, supplied)
-    checks: n.GateResult = (n.gate_violations(answer),)
+    checks: n.GateResult = ({**n.gate_violations(answer), "at": Fraction(1, 3)},)
     assert n.gate_reason(checks) == {
         "kind": "gate",
         "checks": (
             {
                 "question": "survives",
+                "at": Fraction(1, 3),
                 "violations": [
                     {
                         "state": [],

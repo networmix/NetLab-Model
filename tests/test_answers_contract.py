@@ -278,7 +278,7 @@ def test_refused_gate_exports_its_failed_case(name: str | None) -> None:
     with pytest.raises(n.BoundRefused) as refused:
         n.attach(model, request, n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1))))
     assert refused.value.cases == ((0, 0),)
-    reason = n.gate_reason((n.gate_refusal_reason(request.question, refused.value),))
+    reason = n.gate_reason(({**n.gate_refusal_reason(request.question, refused.value), "at": 0},))
     time = n.ask(model, "q")
     row = healthy_result(time)
     row.update(loss=[], downtime=[], peak=None, convergence={"reason": reason}, events=[])

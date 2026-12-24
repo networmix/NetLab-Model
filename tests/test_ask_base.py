@@ -171,7 +171,7 @@ def test_e10_gate_asks_on_the_drained_state(nodes: tuple[str, ...], broken: list
     assert answer.verdict == ("violated" if broken else "held")
     assert sorted(cause_names(study)[v.case] for v in answer.violating) == broken
     if broken:
-        checks: Any = n.gate_reason((n.gate_violations(answer),))["checks"]
+        checks: Any = n.gate_reason(({**n.gate_violations(answer), "at": 0},))["checks"]
         (check,) = checks
         assert check["question"] == GATE
         assert {
@@ -828,26 +828,31 @@ def test_pre_case_refusal_keeps_where_it_is_in_the_model(tmp_path: Path) -> None
     # Two checkouts and a built model write the same evidence: no path or line depends on the caller.
     plain = [yaml.safe_load(yaml.safe_dump(dict(reason))) for reason in reasons]
     assert plain == [PRE_CASE] * 3
-    assert n.gate_reason((reasons[0],)) == {"kind": "gate", "checks": (reasons[0],)}
+    asked: n.GateRefusal = {**reasons[0], "at": 5}
+    assert n.gate_reason((asked,)) == {"kind": "gate", "checks": (asked,)}
+    with pytest.raises(ValueError, match="/reason/checks/0/at: required field is missing"):
+        n.gate_reason((reasons[0],))
 
 
 def test_refusal_forms_do_not_mix() -> None:
     measured: dict[str, Any] = {
         "kind": "gate_refused",
         "question": GATE,
+        "at": 0,
         "q": 1,
         "message": "no placement",
         "cases": [{"state": [], "study": "cut", "case": 0}],
     }
     n.gate_reason((measured,))  # pyright: ignore[reportArgumentType]
-    n.gate_reason((PRE_CASE,))  # pyright: ignore[reportArgumentType]
+    before = {**PRE_CASE, "at": 0}
+    n.gate_reason((before,))  # pyright: ignore[reportArgumentType]
     forms: list[dict[str, Any]] = [
-        {**PRE_CASE, "q": 1},
-        {**PRE_CASE, "cases": []},
+        {**before, "q": 1},
+        {**before, "cases": []},
         {key: value for key, value in measured.items() if key != "cases"},
-        {**PRE_CASE, "places": [[]]},
-        {**PRE_CASE, "places": [["questions", -1]]},
-        {**PRE_CASE, "places": [["questions"], ["questions"]]},
+        {**before, "places": [[]]},
+        {**before, "places": [["questions", -1]]},
+        {**before, "places": [["questions"], ["questions"]]},
     ]
     for mixed in forms:
         with pytest.raises(ValueError):
@@ -993,7 +998,9 @@ def test_gate_evidence_from_two_directories_is_byte_equal(tmp_path: Path, embedd
         # A person's terminal text keeps the files; the evidence does not.
         assert str(results_path) in str(refused.value)
         reason = n.gate_refusal_reason(GATE, refused.value)
-        evidence.append(json.dumps(n.gate_reason((reason,)), default=list, sort_keys=True).encode())
+        evidence.append(
+            json.dumps(n.gate_reason(({**reason, "at": 0},)), default=list, sort_keys=True).encode()
+        )
         assert str(tmp_path).encode() not in evidence[-1]
     assert evidence[0] == evidence[1]
     (check,) = json.loads(evidence[0])["checks"]
@@ -1193,6 +1200,7 @@ def test_stopped_run_keeps_a_gate_that_stopped_at_case_generation() -> None:
         n.ask(model, "operating/g", base=n.TimeCaseResolver(model).resolve(()))
     check = n.gate_refusal_reason("operating/g", refused.value)
     assert "1048576 exact outcomes" in check["message"]
+    check["at"] = 0
     reason = n.gate_reason((check,))
     row = healthy_result(time)
     row.update(loss=[], downtime=[], peak=None, convergence={"reason": reason}, events=[])

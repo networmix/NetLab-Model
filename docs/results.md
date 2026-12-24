@@ -828,6 +828,8 @@ coordinates name one planned run, and the module writes its case from the reques
 | `peak` | — | Exact `utilization`, first attaining offset `start` and all tied `directions` there, in typed address order. A direction is `{link, from}`, with `to` when needed to identify one wire |
 | `convergence` | — | `start` of the final stable interval, if certified, separate from `last_fib_update`. An unestablished reading may carry its `reason` |
 | `events` | `instant`, `position`, `element` or task identity | The event `kind`, its cause and the change to the effective case. Waits record what held the task and any violating cases. Tunnels have two kinds, below |
+| `health` | `group` | One row per group of the [health policies](language.md#health-policies): the intervals `broken`, when a bound did not hold, and `drained`, as `[start, end, phase]`, when a phase was in force |
+| `tasks` | `plan` | One row per plan: the numbers of tasks `done`, `not_started` and `not_finished`, and `end`, when the last task ended, or `null` until all are done |
 | `tables_at` | `instant` | Optional `table` naming a recorded forwarding snapshot under `results`, or its unavailability `reason` |
 
 `tunnel_down` is recorded when a link that a tunnel uses goes down. Its element is `{tunnel: {mesh, head, tail, links,
@@ -931,7 +933,9 @@ declaration with `count: 2` states `cap[1]` and `cap[2]` under one key; the plac
 `[results, "cap[2]", model, digest]`. Attaching a time answer checks a refusal of this kind for its form and
 gate question only: it names no case, so no case is enumerated again.
 
-For a blocked wait or a stopped run, `gate_reason(checks)` writes `{kind: gate, checks: [...]}`.
+The scheduler asks a gate for each state its forecast goes through, from now to the end of the work. Add to each entry
+`at`, the exact instant of the state that the question refused or found violated. For a blocked wait or a stopped run,
+`gate_reason(checks)` then writes `{kind: gate, checks: [...]}`. It refuses an entry without `at`.
 Write one entry per blocking question, never a group-level reason or a label such as `case-1` in place
 of a coordinate. A stopped run with `status: gate_refused` needs at least one refused question in its
 reason. An unavailable capture outside coverage preserves the run's reason.
@@ -939,8 +943,38 @@ reason. An unavailable capture outside coverage preserves the run's reason.
 A physical transition records its `change` or names the position of that change at the same instant under
 `batch`. The record with the change can appear before or after a reference to it. Only terminal reports
 (`task_never_started`, `task_still_running` or `stop`) may appear at the covered interval's end.
-Use `outage_start` and `outage_end` for an outage, and `mitigation_start` and `mitigation_end`
-for applying and releasing its mitigation drain. Write a task element as `{task: [upgrade, nodes, B]}`.
+Use `outage_start` and `outage_end` for an outage. Write a task element as `{task: [upgrade, nodes, B]}`
+and a health group as `{group: [plane, domains, planes/one]}`, with the plan or policy as the `cause`:
+
+| Event | When | Fields |
+| --- | --- | --- |
+| `health_broken` | a group stops meeting its policy | `breaches`, each `{bound, index, value, limit}` as `TimeCaseResolver.broken` gives them |
+| `health_restored` | the group meets it again | |
+| `health_wait` | the policy is due to drain the group, and a limit holds it | `reason` |
+| `health_phase` | a phase of the policy begins | `phase` from 0, and the change |
+| `health_end` | the policy releases the group | the change |
+| `task_start`, `task_end` | the first phase begins; the work is done | the change |
+| `task_phase` | a later phase begins | `phase` from 1, and the change |
+| `task_wait` | the task is due, and something holds it | `reason` |
+| `task_return` | started work is withdrawn before anything went down, and waits again | `reason` and the change |
+
+A `reason` to wait or return has one of these forms. `at` is the instant in the forecast, never before the event:
+
+| Reason | What holds the task or the policy |
+| --- | --- |
+| `{kind: windows}` | no window of the plan holds the whole task now |
+| `{kind: limits, domain, of, limit, usage}` | `max_unavailable` of `domain` for its `of` (`nodes`, `links` or `domains`), with `usage` already out of service. The only reason of `health_wait` |
+| `{kind: health, policy, group, bound, index, value, limit, at}` | a policy of the plan's gate would be broken |
+| `{kind: gate, checks}` | questions of the gate, each entry with its `at` |
+| `{kind: horizon, at}` | the work would end at `at`, after the horizon |
+| `{kind: order, at, members}` | the forecast meets `members`, tasks or groups that compete and that `order` does not rank |
+
+If such members compete in the run itself, nothing says which goes first. The run stops with `status: disputed` and
+`reason: {kind: order, instant, members}`, where `instant` is the end of its coverage. It keeps its readings up to there
+and its place among the runs.
+
+`attach` derives `health` and `tasks` from the events before the end of coverage and refuses rows that differ. A task whose
+time is up exactly at that end is done, though no event can say so. A run without a baseline has neither table.
 A task on one expanded wire can name `{link: fan, ends: [A, B]}` as its target. A task on just
 the sending direction uses `{link: fan, from: A, to: B}`.
 A hard drain of B writes `change: {drained: {hard: {nodes: [B]}}}`. A soft drain records its
@@ -968,7 +1002,7 @@ or `None`. Supply `occurrence=1`, for example, if the case number alone is ambig
 `converged` records a final stable interval of positive duration that meets the question's `quiet_time`;
 attaching refuses a run that states another one. A complete window
 without such a certificate is `deadline_exceeded` and still has its loss. An earlier stop, such as a
-`budget_exceeded` or `gate_refused`, keeps its status and only the covered period. A metric that needs the
+`budget_exceeded`, `gate_refused` or `disputed`, keeps its status and only the covered period. A metric that needs the
 complete window cannot use it as if it were complete. An empty covered interval has no peak.
 `incomplete_baseline` establishes no interval reading.
 
@@ -1180,7 +1214,7 @@ The version names the newest kind of reading in the document. The first row that
 
 | `schema` | The document has |
 | --- | --- |
-| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, or `traffic_matrix` in a scale search |
+| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, `traffic_matrix` in a scale search, or `health` or `tasks` of a time run |
 | `netlab-answers/6` | a static case with `cause_weights` or `selected_loads` |
 | `netlab-answers/5` | a time run with `run.controller` |
 | `netlab-answers/4` | a load series with recorded `loss`, an empty array included |
@@ -1191,7 +1225,8 @@ NetLab-Model 0.4.1 and earlier refuse a document with `"loss": null`.
 
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references.
-Neither needs a model or engine. They read versions 2 through 7, where a document before version 7 names the demand address of a limit instead of its place. They refuse a version that disagrees with the
+Neither needs a model or engine. They read versions 2 through 7, where a document before version 7 names the demand address of a limit instead of its place. A gate entry needs its `at` and a wait for `limits` its fields in every version, so a document
+of 0.4.1 with such a wait does not read. They refuse a version that disagrees with the
 fields present, missing or unexpected fields, and floating-point values. `read_answers` refuses a JSON object that repeats a member name at that
 member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 
@@ -1218,5 +1253,5 @@ below are the records the calls above take or return.
 | `ScaleSearch`, `ScaleProbe`, `ProbeRows` | how a solver reached a case's factor on the question's grid: its stop reason, bound, probes and retained probe rows |
 | `ControllerTable`, `ProgrammedRouter`, `MemberWeight`, `SourceWeight` | a WCMP controller's programmed weights by destination, router and member, and its source weights |
 | `DeliveredByPathCost`, `PathCostBin`, `MarginalCurve`, `MarginalCostBin` | optional distributions of delivered units by path cost and by marginal cost |
-| `GateRefusal`, `GateViolations` | the typed evidence of one refused or violated gate question |
+| `GateRefusal`, `GateViolations` | the typed evidence of one refused or violated gate question, to which the scheduler adds `at` |
 

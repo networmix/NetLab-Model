@@ -87,6 +87,9 @@ class TimeRunResult:
     delivery: tuple[Row, ...] | None = None
     tables_at: tuple[Row, ...] | None = None
     loads: tuple[LoadSeries, ...] | None = None
+    # One row per group of the health policies, then one per plan. Both are empty without a baseline.
+    health: tuple[Row, ...] = ()
+    tasks: tuple[Row, ...] = ()
 
     def record(self) -> dict[str, RecordValue]:
         """Return a document row, encoding exact amounts as fraction text.
@@ -104,6 +107,14 @@ class TimeRunResult:
         for name, value in (("peak", self.peak), ("delivery", self.delivery), ("tables_at", self.tables_at)):
             if value is not None:
                 record[name] = value
+        if self.health:
+            record["health"] = self.health
+        if self.tasks:
+            # A document row leaves out the end of an unfinished plan.
+            record["tasks"] = tuple(
+                {key: value for key, value in row.items() if key != "end" or cast(object, value) is not None}
+                for row in self.tasks
+            )
         return {key: _write_exact(value) for key, value in record.items()}
 
     @property
@@ -258,8 +269,13 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
     horizon = cast(Exact, result.run["horizon"])
     if covered[0] != 0 or covered[1] > horizon:
         bad("Coverage must start at zero and end at or before the horizon", "run", "covered")
-    if result.run["status"] == "gate_refused" and "reason" not in result.run:
-        bad("A refused gate must record its reason", "run", "reason")
+    if result.run["status"] in {"gate_refused", "disputed"} and "reason" not in result.run:
+        bad("A refused gate or a disputed order must record its reason", "run", "reason")
+    if result.run["status"] == "incomplete_baseline" and (result.health or result.tasks):
+        bad(
+            "A run without a baseline measures neither health nor tasks",
+            "health" if result.health else "tasks",
+        )
     if (
         result.run["status"] in {"converged", "deadline_exceeded"}
         and covered[1] != horizon
@@ -368,7 +384,14 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
     changes: set[tuple[Exact, int]] = set()
     references: list[tuple[int, tuple[Exact, int]]] = []
     terminal = {"task_never_started", "task_still_running", "stop"}
-    observation = {"task_wait", "tunnel_down", "tunnels_installed"} | terminal
+    observation = {
+        "health_broken",
+        "health_restored",
+        "health_wait",
+        "task_wait",
+        "tunnel_down",
+        "tunnels_installed",
+    } | terminal
     for i, event in enumerate(result.events):
         key = cast(Exact, event["instant"]), cast(int, event["position"])
         kind = cast(str, event["kind"])
@@ -495,6 +518,11 @@ def read_time_rows(entry: Entry, snapshots: Table) -> tuple[TimeRunResult, ...]:
             cast(tuple[Row, ...], raw["events"]),
             cast(tuple[Row, ...] | None, raw.get("delivery")),
             cast(tuple[Row, ...] | None, raw.get("tables_at")),
+            health=cast(tuple[Row, ...], raw.get("health", ())),
+            tasks=tuple(
+                cast(Row, owned_value(cast(RecordValue, {"end": None, **row})))
+                for row in cast(tuple[Row, ...], raw.get("tasks", ()))
+            ),
         )
         result = _check_run(result, item, snapshots)
         if not key[-1]:

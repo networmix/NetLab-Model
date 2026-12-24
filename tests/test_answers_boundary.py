@@ -113,6 +113,7 @@ def _gated_request() -> n.Request:
                 "checks": [
                     {
                         "kind": "gate_refused",
+                        "at": 0,
                         "q": 1,
                         "message": "forwarding failed",
                         "cases": cast(list[object], []),
@@ -129,6 +130,7 @@ def _gated_request() -> n.Request:
                     {
                         "kind": "gate_refused",
                         "question": "gate/check",
+                        "at": 0,
                         "q": 1,
                         "message": "forwarding failed",
                         "cases": ["case-1"],
@@ -158,6 +160,7 @@ def test_attachment_and_projection_report_the_same_time_field(slot: str, bad: An
                     {
                         "kind": "gate_refused",
                         "question": "operating/load",
+                        "at": 0,
                         "message": "forwarding failed",
                         "q": 1,
                         "cases": cast(list[object], []),
@@ -196,7 +199,7 @@ def test_attachment_and_projection_report_the_same_time_field(slot: str, bad: An
     assert str(exported.value) == str(attached.value)
 
 
-def test_outage_and_mitigation_vocabulary_preserves_events_and_measurements(tmp_path: Path) -> None:
+def test_outage_and_health_vocabulary_preserves_events_and_measurements(tmp_path: Path) -> None:
     doc, _, _ = diamond()
     doc["units"]["time"] = "ms"
     doc["questions"]["q"].update(horizon=100, outages=[{"failures": "cut", "start": 20, "end": 90}])
@@ -243,7 +246,7 @@ def test_outage_and_mitigation_vocabulary_preserves_events_and_measurements(tmp_
     assert got["loss"] == row["loss"] and got["downtime"] == row["downtime"]
     assert got["peak"] == row["peak"] and got["convergence"] == row["convergence"]
 
-    # A monitored drop stays in the case after mitigation starts. Only its hard drain is lifted on release.
+    # A watched drop stays in the case after the policy drains the link. The release lifts only the drain.
     doc["failures"]["cut"]["effect"] = "drop"
     cause["effect"] = "drop"
     doc["health"] = {
@@ -257,36 +260,58 @@ def test_outage_and_mitigation_vocabulary_preserves_events_and_measurements(tmp_
     doc["domains"]["net"]["drain"] = {"hard": "exclude"}
     request = n.ask(n.build_model(doc), "q")
     row["context"] = healthy_result(request)["context"]
+    group = {"group": ["watch", "links", "B-D"]}
+    row["health"] = [{"group": group["group"], "broken": [[20, 90]], "drained": [[70, 90, 0]]}]
     row["events"][0]["change"] = {"drop": {"links": ["B-D"]}}
     del row["events"][1]["change"]
-    row["events"][1]["position"] = 2
-    row["events"][1]["batch"] = 1
-    row["events"][1:1] = [
+    row["events"][1]["position"] = 3
+    row["events"][1]["batch"] = 2
+    events: list[dict[str, Any]] = [
+        {
+            "instant": 20,
+            "position": 2,
+            "element": group,
+            "kind": "health_broken",
+            "cause": "watch",
+            "breaches": [{"bound": "min_passing", "index": 0, "value": 0, "limit": 1}],
+        },
         {
             "instant": 70,
             "position": 1,
-            "element": element,
-            "kind": "mitigation_start",
-            "cause": "cut",
+            "element": group,
+            "kind": "health_phase",
+            "cause": "watch",
+            "phase": 0,
             "change": {"drained": {"hard": {"links": ["B-D"]}}},
         },
         {
             "instant": 90,
             "position": 1,
-            "element": element,
-            "kind": "mitigation_end",
-            "cause": "cut",
+            "element": group,
+            "kind": "health_restored",
+            "cause": "watch",
+        },
+        {
+            "instant": 90,
+            "position": 2,
+            "element": group,
+            "kind": "health_end",
+            "cause": "watch",
             "change": {"drop": {}, "drained": {"hard": {}}},
         },
     ]
-    got = _read(request, row, tmp_path / "mitigation.json")
+    row["events"][1:1] = events
+    got = _read(request, row, tmp_path / "health.json")
     assert got["loss"] == row["loss"] and got["downtime"] == row["downtime"]
     empty: dict[str, list[str]] = {"nodes": [], "links": [], "edges": []}
     assert got["events"][1:] == [
-        {**row["events"][1], "change": {"drained": {"hard": {"nodes": [], "links": [element], "edges": []}}}},
-        {**row["events"][2], "change": {"drop": empty, "drained": {"hard": empty}}},
+        row["events"][1],
+        {**row["events"][2], "change": {"drained": {"hard": {"nodes": [], "links": [element], "edges": []}}}},
         row["events"][3],
+        {**row["events"][4], "change": {"drop": empty, "drained": {"hard": empty}}},
+        row["events"][5],
     ]
+    assert got["health"] == row["health"]
 
 
 @pytest.mark.parametrize("mode", ["hard", "soft"])
@@ -323,6 +348,7 @@ def test_tagged_task_and_effective_drain(mode: str, tmp_path: Path) -> None:
         }
         for instant, kind in ((0, "task_start"), (60, "task_end"))
     ]
+    row["tasks"] = [{"plan": "upgrade", "done": 1, "not_started": 0, "not_finished": 0, "end": 60}]
     got = _read(request, row, tmp_path / "drain.json")
     empty: dict[str, list[str]] = {"nodes": [], "links": [], "edges": []}
     assert got["events"] == [
@@ -352,6 +378,7 @@ def test_each_blocking_gate_question_keeps_its_typed_evidence(stop: bool, tmp_pa
     checks: n.GateResult = (
         {
             "question": "operating/loss",
+            "at": 0,
             "violations": [
                 {
                     "state": [],
@@ -366,6 +393,7 @@ def test_each_blocking_gate_question_keeps_its_typed_evidence(stop: bool, tmp_pa
         {
             "kind": "gate_refused",
             "question": "operating/load",
+            "at": 0,
             "q": "1/2",
             "message": "forwarding failed",
             "cases": [{"state": [], "study": "cuts", "case": 1}],
@@ -442,6 +470,7 @@ def test_expanded_task_target_keeps_the_wire_and_optional_direction(tmp_path: Pa
             }
             for instant, event, targets in ((0, "task_start", [target]), (30, "task_end", []))
         ]
+        row["tasks"] = [{"plan": plan, "done": 1, "not_started": 0, "not_finished": 0, "end": 30}]
         studies.append(n.TimeStudy((n.TimeRunResult(**row),)))
     result = n.Result(request.token, Fraction(1), tuple(studies))
     whole_index = next(
@@ -531,7 +560,7 @@ def test_wait_refuses_missing_or_impossible_cause(problem: str, where: str) -> N
         "value": 2,
         "limit": 0,
     }
-    check: dict[str, Any] = {"question": "operating/loss", "violations": [violation]}
+    check: dict[str, Any] = {"question": "operating/loss", "at": 0, "violations": [violation]}
     event: dict[str, Any] = {
         "instant": 0,
         "position": 2,
@@ -615,7 +644,7 @@ def test_gate_entry_matches_the_question_and_bound_coordinates(problem: str, fie
         "value": 2,
         "limit": 0,
     }
-    check = {"question": "operating/loss", "violations": [violation]}
+    check = {"question": "operating/loss", "at": 0, "violations": [violation]}
     row["events"].append(
         {
             "instant": 0,

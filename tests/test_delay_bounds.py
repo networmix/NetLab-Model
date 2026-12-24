@@ -520,6 +520,7 @@ def test_delay_gate_rejects_counts_inconsistent_with_its_share_key_and_percentil
         }
     ]
     row = scheduled_row(time, 5)
+    check["at"] = 0
     row["events"][-1]["reason"] = n.gate_reason((check,))
     saved = run(time_document(time, row))
     assert saved["events"][-1]["reason"]["checks"] == [check]

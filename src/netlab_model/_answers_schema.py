@@ -319,10 +319,26 @@ def _violation(witness: Object, path: PathKey) -> object:
     )
 
 
-def _reason(reason: object, path: PathKey) -> None:
+def _reason(reason: object, path: PathKey, since: object = None) -> None:
+    """Check a reason. `since` is the instant of the event that gives it, None for a reason to stop."""
     if not isinstance(reason, dict):
         return
     record = cast(Object, reason)
+    if record.get("kind") == "order":
+        stated, other = ("instant", "at") if since is None else ("at", "instant")
+        if stated not in record or other in record:
+            raise _Invalid(
+                (*path, stated),
+                "a stop records the `instant` of a disputed order, and a wait records it as `at`",
+            )
+    if since is not None:
+        forecasts = [((*path, "at"), record["at"])] if "at" in record else []
+        forecasts += [
+            ((*path, "checks", i, "at"), check["at"]) for i, check in enumerate(record.get("checks", ()))
+        ]
+        for at, instant in forecasts:
+            if amount(instant) < amount(cast(int | str, since)):
+                raise _Invalid(at, "a forecast cannot precede the event that records it")
     if record.get("kind") != "gate":
         return
     questions: set[str] = set()
@@ -368,7 +384,8 @@ def check_gate_entry(value: object) -> None:
     """Check one produced callback entry before returning it to the caller."""
     path = ("gate",)
     data = cast(Object, _plain(value, path))
-    _validate(data, _schema()["$defs"]["GateCheck"], path)
+    # The scheduler adds the instant of the state it asked about.
+    _validate({"at": 0, **data}, _schema()["$defs"]["GateCheck"], path)
     _gate_check(data, path)
 
 
@@ -619,11 +636,24 @@ def _time(
                 check.get("kind") == "gate_refused" for check in stopped["checks"]
             ):
                 raise _Invalid((*at, "run", "reason"), "a refused gate needs an identified refused question")
+        if meta["status"] == "disputed":
+            stopped = cast(Object, meta["reason"]) if isinstance(meta.get("reason"), dict) else {}
+            if stopped.get("kind") != "order" or amount(stopped["instant"]) != amount(meta["covered"][1]):
+                raise _Invalid(
+                    (*at, "run", "reason"),
+                    "a disputed run needs the order that stopped it at the end of coverage",
+                )
         for j, event in enumerate(row["events"]):
             point = (*at, "events", j, "reason")
-            if event["kind"] == "task_wait" and not isinstance(event.get("reason"), dict):
-                raise _Invalid(point, "a task wait needs a limits, windows or gate reason")
-            _reason(event.get("reason"), point)
+            reason = cast(object, event.get("reason"))
+            if event["kind"] in {"task_wait", "task_return", "health_wait"} and not isinstance(reason, dict):
+                raise _Invalid(point, "a wait or a return needs its typed reason")
+            if event["kind"] == "health_wait" and cast(Object, reason)["kind"] != "limits":
+                raise _Invalid(point, "a health policy waits only for limits")
+            _reason(cast(object, reason), point, event["instant"])
+        if "tasks" in row:
+            # A result row leaves out the end of an unfinished plan.
+            row["tasks"] = [{k: v for k, v in entry.items() if v is not None} for entry in row["tasks"]]
         if convergence["start"] is None:
             if "reason" not in convergence:
                 raise _Invalid((*at, "convergence", "reason"), "unestablished convergence needs a reason")
@@ -1329,6 +1359,8 @@ def answers_version(answers: Sequence[Object]) -> str:
             for run in study["runs"]:
                 if "controller" in run["run"]:
                     version = max(version, 5)
+                if "health" in run or "tasks" in run:
+                    version = 7
                 if any(
                     _bound_places(check.get("violations", ()))
                     for record in (

@@ -3293,7 +3293,7 @@ for its times to failure and another for its times to repair. Adding another sel
 existing element's draws. Another repair law keeps the same draws of the time to failure: an element works as long
 before its n-th failure, and only the repairs in between differ. Repeated initial cases still get separate runs. An undrawn healthy control has no process faults and counts zero.
 Without processes, cases retain their exact chance or draw count. Time studies do not combine cases merely
-because their initial effective rows match. Different authored causes can have different monitor times.
+because their initial effective rows match. Different authored causes keep their own events.
 Fixed outages and the plan apply in every run.
 
 ### Maintenance in time
@@ -3389,7 +3389,9 @@ print(time.limits, plan.windows, plan.gate_policies)
 first, second = plan.tasks
 for number, phase in enumerate(first.phases):
     state = resolver.resolve((), tasks=[(first, number)])
-    print(phase.after, model.nodes.address(state.failures.nodes), model.nodes.address(state.drains.soft.nodes))
+    print(
+        phase.after, model.nodes.address(state.failures.nodes), model.nodes.address(state.drains.soft.nodes)
+    )
 print("two at once:", resolver.usage((), [(first, 0), (second, 0)]))
 print("R2 is down:", resolver.broken(time.outages, [(first, 1)]))
 ```

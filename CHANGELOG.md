@@ -14,8 +14,9 @@ This project follows Keep a Changelog and Semantic Versioning.
 - **Health policies** — a new section `health` says what must be up (`min_up`) or pass traffic (`min_passing`) in each selected node, link or domain, and which drains automation applies when it is not: `for`, `phases`, `hold`, `counts`, `respect_limits` and `order`. Time questions read all policies. See [health policies](docs/language.md#health-policies).
 - **Limits on unavailable elements** — `max_unavailable: {nodes, links, domains, counts}` on a domain, as a number or a share. It limits the sets of tasks of static questions, and gives time questions one limit for all plans, failures and automation. See [limits](docs/language.md#limits-on-unavailable-elements).
 - **Phases of maintenance** — `phases` of a plan is a list of `{after, drain}` or `{after, effect: down}`, so work can drain an element, take it down and drain it again. `windows` take a `period`.
+- **What automation and work did in each run** — `TimeRunResult.health` gives the intervals in which each group was broken and drained, and `TimeRunResult.tasks` counts the tasks of each plan that were done, not started and not finished, with the end of the last. `attach` checks both against the events. New events: `health_broken`, `health_restored`, `health_wait`, `health_phase`, `health_end`, `task_phase` and `task_return`. New status `disputed` for a run stopped by competing work that `order` does not rank. See [time answers](docs/results.md#time-answers).
 - `TimeCaseResolver.broken`, `usage` and `touched` give a runner the broken bounds of each group, the use of each limit and the groups a task takes members of. New public records: `HealthPolicy`, `HealthGroup`, `Breach`, `Limit`, `Phase` and `Window`.
-- `netlab-answers/7` keeps `drawn_scales`, each case's `demand_factors`, and `loss_bounds`. Only answers with one of the new readings use it; versions 2 to 6 remain readable.
+- `netlab-answers/7` keeps `drawn_scales`, each case's `demand_factors`, `loss_bounds`, and the `health` and `tasks` of a time run. Only answers with one of the new readings use it. Versions 2 to 6 remain readable, except time answers with the waits and events changed below.
 
 ### Changed
 
@@ -26,6 +27,8 @@ This project follows Keep a Changelog and Semantic Versioning.
 - **BREAKING: `mitigation_time` is gone.** Write a health policy: `{nodes: '**', require: {min_passing: 100%}, for: 300, phases: [{drain: hard}]}` for `mitigation_time: 300`. It drains whatever stops passing traffic, down or dropping.
 
 - **BREAKING: time requests** — `TimeRequest` has `health`, `groups` and `limits`, `TimedTask` has `phases` instead of `drain` and `actions`, `TimedPlan` has `gate_policies` and no `limits`, and its windows are `Window` records. `TimeCaseResolver.resolve` takes tasks and drained groups in pairs with the position of their phase; `mitigations` and `mitigation_time` are gone. `TimedTask.rank` holds `None` where an element does not state a field, and equal or missing ranks are no longer refused before the run.
+
+- **BREAKING: waits and events of time answers** — a wait for `limits` names the domain, the kind, the limit and the use. Each entry of a gate reason needs `at`, the instant of the state that was asked, and `gate_reason` refuses one without it. The events `mitigation_start` and `mitigation_end` are gone: use `health_phase` and `health_end`. A time answer to a question with maintenance needs its `tasks`, and one with health policies its `health`. Saved answers with the earlier waits or events do not read.
 
 - In saved models only these places differ: the new `health` table, the column `max_unavailable` of domains, `phases` in place of `drain` and `limits` of plans, and the removed `mitigation_time`.
 

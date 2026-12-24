@@ -521,5 +521,6 @@ def test_a_gate_can_judge_drawn_demand_by_class() -> None:
     assert [(v["case"], v["bound"], v.get("key"), v["value"]) for v in check["violations"]] == [
         (3, "max_loss_ratio", 0, "4/9")
     ]
+    check["at"] = 0
     assert n.gate_reason((check,))["kind"] == "gate"
     assert time.type == "loss_over_time"

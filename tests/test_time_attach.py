@@ -10,7 +10,7 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-from test_time_results import answer_document
+from test_time_results import answer_document, not_started
 
 import netlab_model as n
 
@@ -72,7 +72,9 @@ def e1_rows(request: n.Request, row: dict[str, Any] | None = None) -> tuple[n.Ti
             context["occurrence"] = planned.occurrence
         if request.states[0].tasks:
             context["task"] = request.states[0].tasks[0]
-        row = {**supplied, "context": context}
+        # A result file leaves out the end of an unfinished plan.
+        tasks = [{k: v for k, v in entry.items() if v is not None} for entry in not_started(request)]
+        row = {**supplied, "context": context, "tasks": tasks}
         if planned.control:
             row.update(
                 events=[],

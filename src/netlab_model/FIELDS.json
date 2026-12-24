@@ -2207,7 +2207,8 @@
                   "deadline_exceeded",
                   "budget_exceeded",
                   "incomplete_baseline",
-                  "gate_refused"
+                  "gate_refused",
+                  "disputed"
                 ],
                 "required": true
               },
@@ -2470,6 +2471,12 @@
                 },
                 "added": {
                   "con": "Opaque"
+                },
+                "phase": {
+                  "use": "TimeIndex"
+                },
+                "breaches": {
+                  "con": "Opaque"
                 }
               }
             }
@@ -2490,6 +2497,69 @@
                 },
                 "reason": {
                   "con": "Opaque"
+                }
+              }
+            }
+          },
+          "health": {
+            "con": "Seq",
+            "order": "kept",
+            "item": {
+              "con": "Record",
+              "fields": {
+                "group": {
+                  "con": "Opaque",
+                  "required": true
+                },
+                "broken": {
+                  "con": "Seq",
+                  "order": "kept",
+                  "required": true,
+                  "item": {
+                    "use": "TimePeriod"
+                  }
+                },
+                "drained": {
+                  "con": "Seq",
+                  "order": "kept",
+                  "required": true,
+                  "item": {
+                    "con": "Seq",
+                    "order": "kept",
+                    "length": 3,
+                    "item": {
+                      "use": "TimeAmount"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tasks": {
+            "con": "Seq",
+            "order": "kept",
+            "item": {
+              "con": "Record",
+              "fields": {
+                "plan": {
+                  "con": "Scalar",
+                  "type": "text",
+                  "required": true
+                },
+                "done": {
+                  "use": "TimeIndex",
+                  "required": true
+                },
+                "not_started": {
+                  "use": "TimeIndex",
+                  "required": true
+                },
+                "not_finished": {
+                  "use": "TimeIndex",
+                  "required": true
+                },
+                "end": {
+                  "use": "TimeAmount"
                 }
               }
             }

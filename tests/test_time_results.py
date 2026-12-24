@@ -10,6 +10,15 @@ import pytest
 import netlab_model as n
 
 
+def not_started(request: n.Request) -> list[dict[str, Any]]:
+    """The plan totals of a run whose events start no task."""
+    assert request.time is not None
+    return [
+        {"plan": plan.name, "done": 0, "not_started": len(plan.tasks), "not_finished": 0, "end": None}
+        for plan in request.time.maintenance
+    ]
+
+
 def answer_document(
     time_unit: str, *, written_horizon: str | None = None, written_precision: str | None = None
 ) -> dict[str, Any]:

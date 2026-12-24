@@ -167,7 +167,7 @@ def test_refused_scheduled_gate_keeps_its_quantum_and_reads_through_both_doors(t
         with pytest.raises(n.BoundRefused) as refused:
             n.attach(model, gate, n.Result(gate.token, q, (gate_study,)))
         assert refused.value.cases == ((0, 0),)
-        reason = n.gate_reason((n.gate_refusal_reason(gate.question, refused.value),))
+        reason = n.gate_reason(({**n.gate_refusal_reason(gate.question, refused.value), "at": 0},))
         row = healthy_result(time)
         row.update(loss=[], downtime=[], peak=None, convergence={"reason": reason}, events=[])
         del row["delivery"]
@@ -200,6 +200,7 @@ def scheduled_row(time: n.Request, value: object, limit: int = 0) -> dict[str, A
                 "checks": [
                     {
                         "question": "operating/g",
+                        "at": 0,
                         "violations": [
                             {
                                 "state": [],

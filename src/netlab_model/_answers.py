@@ -63,7 +63,7 @@ from ._placement import (
     gate_coordinates,
     time_peak_rows,
 )
-from ._records import Index, KeyPath, Place, RecordValue, Refused, value_key
+from ._records import Index, KeyPath, Number, Place, RecordValue, Refused, value_key
 from ._replay import demand_leaves
 from ._result_outputs import (
     OUTPUT_NAMES,
@@ -109,9 +109,10 @@ class _GateViolation(_GateCase):
 
 
 class GateViolations(TypedDict):
-    """The measured breaks of one gate question."""
+    """The measured breaks of one gate question. The scheduler adds `at`, the instant of the state."""
 
     question: str
+    at: NotRequired[Number]
     violations: Sequence[_GateViolation]
 
 
@@ -119,11 +120,13 @@ class GateRefusal(TypedDict):
     """The diagnostic of one refused gate question.
 
     A refusal of measured cases has `q` and `cases`. A refusal before any case was measured has `places`
-    instead: each a key path to the refused statement in the model, list positions as integers.
+    instead: each a key path to the refused statement in the model, list positions as integers. The scheduler
+    adds `at`, the instant of the state it asked.
     """
 
     kind: Literal["gate_refused"]
     question: str
+    at: NotRequired[Number]
     message: str
     q: NotRequired[int | str]
     cases: NotRequired[Sequence[_GateCase]]
@@ -1029,11 +1032,14 @@ def _nested_wire(wire: Object) -> tuple[object, object, object]:
     return wire["link"], wire["from"], wire["to"]
 
 
-def _task(projector: _Projector, value: TaskIdentity | Sequence[Any]) -> list[object]:
+def _task(
+    projector: _Projector, value: TaskIdentity | Sequence[Any], owner: str = "maintenance"
+) -> list[object]:
+    """Write a task's identity, or that of a health group, whose first item names its policy."""
     plan, kind, item = value
     address: object = item
-    if not isinstance(plan, str) or plan not in projector.model.maintenance.addresses:
-        raise ValueError(f"answers: unknown maintenance plan {plan!r}")
+    if not isinstance(plan, str) or plan not in projector.model.tables()[owner].addresses:
+        raise ValueError(f"answers: unknown {owner} {'policy' if owner == 'health' else 'plan'} {plan!r}")
     if isinstance(address, str) and kind in ("links", "nodes", "domains"):
         if address not in projector.model.tables()[kind].addresses:
             raise ValueError(f"answers: unknown {kind} task target {address!r}")
@@ -1313,6 +1319,55 @@ def _gate_evidence(
             _wire(projector, edge["link"], edge["from"], edge.get("to"), forwarding_only=True)
 
 
+def _group(projector: _Projector, request: Request, raw: object) -> list[object]:
+    group = _task(projector, _sequence(raw), "health")
+    assert request.time is not None
+    if all(value_key(cast(RecordValue, group)) != value_key(row.identity) for row in request.time.groups):
+        raise ValueError("the group does not identify a health group of this request")
+    return group
+
+
+def _bound_task(projector: _Projector, request: Request, raw: object) -> list[object]:
+    task = _task(projector, _sequence(raw))
+    assert request.time is not None
+    if all(
+        value_key(cast(RecordValue, task)) != value_key(bound.identity)
+        for plan in request.time.maintenance
+        if plan.name == task[0]
+        for bound in plan.tasks
+    ):
+        raise ValueError("the task does not identify a bound task of this run")
+    return task
+
+
+def _bound_reason(projector: _Projector, request: Request, body: Object, path: PathKey) -> None:
+    """Check the names that a wait or a stop takes from the request."""
+    assert request.time is not None
+    kind = body.get("kind")
+    if kind == "limits":
+        limit = body.get("domain"), body.get("of"), body.get("limit")
+        if all(limit != (row.domain, row.kind, row.count) for row in request.time.limits):
+            with answer_field(path):
+                raise ValueError("no domain of this request states this max_unavailable")
+    elif kind == "health" and "group" in body:
+        with answer_field((*path, "group")):
+            body["group"] = _group(projector, request, body["group"])
+        if body.get("policy") != body["group"][0]:
+            with answer_field((*path, "policy")):
+                raise ValueError("the group belongs to another policy")
+    elif kind == "order" and "members" in body:
+        policies = {policy.name for policy in request.time.health}
+        plans = {plan.name for plan in request.time.maintenance}
+        groups = {value_key(group.identity) for group in request.time.groups}
+        members: list[object] = []
+        for i, raw in enumerate(_sequence(body["members"])):
+            with answer_field((*path, "members", i)):
+                name = _sequence(raw)[0]
+                health = value_key(raw) in groups if name in plans else name in policies
+                members.append((_group if health else _bound_task)(projector, request, raw))
+        body["members"] = members
+
+
 def _bound_gate_reason(
     projector: _Projector,
     request: Request,
@@ -1325,9 +1380,10 @@ def _bound_gate_reason(
     if not isinstance(reason, dict):
         return record
     body = cast(Object, reason)
-    if body.get("kind") != "gate":
-        return record
     path = (*here, "reason")
+    if body.get("kind") != "gate":
+        _bound_reason(projector, request, body, path)
+        return record
     check_time_reason(_encode(body), path)
     assert request.time is not None
     questions = {
@@ -1372,18 +1428,12 @@ def _event_element(projector: _Projector, request: Request, raw: object, here: P
     if "tunnel" in record:
         _members(record, {"tunnel"}, "element")
         return {"tunnel": _tunnel(projector, record["tunnel"])}
-    if "task" not in record:
-        return _element(projector, record)
-    _members(record, {"task"}, "element")
-    with answer_field((*here, "task")):
-        task = _task(projector, _sequence(record["task"]))
-        assert request.time is not None
-        for plan in request.time.maintenance:
-            if plan.name == task[0]:
-                for bound in plan.tasks:
-                    if value_key(cast(RecordValue, task)) == value_key(bound.identity):
-                        return {"task": task}
-        raise ValueError("the task does not identify a bound task of this run")
+    for name, read in (("group", _group), ("task", _bound_task)):
+        if name in record:
+            _members(record, {name}, "element")
+            with answer_field((*here, name)):
+                return {name: read(projector, request, record[name])}
+    return _element(projector, record)
 
 
 def _time_event(
@@ -1410,12 +1460,16 @@ def _time_event(
         with answer_field((*here, "cause")):
             event["cause"] = _element(projector, event["cause"])
         return event
-    if (
-        kind in {"task_start", "task_end", "task_wait", "task_never_started", "task_still_running"}
-        and task is None
-    ):
-        with answer_field((*here, "element", "task")):
-            raise ValueError("a task event needs its bound task")
+    group = event.get("element", {}).get("group")
+    for prefix, name, owner in (("task_", "task", task), ("health_", "group", group)):
+        if not isinstance(kind, str) or not kind.startswith(prefix):
+            continue
+        if owner is None:
+            with answer_field((*here, "element", name)):
+                raise ValueError(f"a {name} event needs its bound {name}")
+        if isinstance(event.get("cause"), str) and event["cause"] != owner[0]:
+            with answer_field((*here, "cause")):
+                raise ValueError("the event's cause is the policy or plan of its element")
     if (
         task is not None
         and expected_task is not None
@@ -1424,9 +1478,11 @@ def _time_event(
         with answer_field((*here, "element", "task")):
             raise ValueError("the task does not match the study's task")
     active = None
-    if kind == "task_wait":
+    if kind in {"task_wait", "task_return"}:
         assert task is not None
         active = {task[0], *running.values()}
+        if kind == "task_return":
+            running.pop(value_key(cast(RecordValue, task)), None)
     elif task is not None:
         identity = value_key(cast(RecordValue, task))
         if kind == "task_start":
@@ -1499,6 +1555,20 @@ def _time_run(
             for i, event in enumerate(run.events)
         ],
     }
+    outcomes: tuple[list[Object], list[Object]] = [], []
+    if run.run.get("status") != "incomplete_baseline":
+        outcomes = _run_outcomes(request, projected["events"], run.covered[1], context.get("task"))
+    supplied = [_object(row) for row in run.health], [_object(row) for row in run.tasks]
+    for i, row in enumerate(supplied[0]):
+        if "group" in row:
+            with answer_field((*here, "health", i, "group")):
+                row["group"] = _group(projector, request, row["group"])
+    for field, rows, expected in zip(("health", "tasks"), supplied, outcomes, strict=True):
+        if (given := _encode(rows)) != (derived := _encode(expected)):
+            with answer_field((*here, field)):
+                raise ValueError(f"recorded {given!r}, but the run's events give {derived!r}")
+        if rows:
+            projected[field] = rows
     if run.peak is not None:
         with answer_field((*here, "peak", "directions")):
             directions = [projector.direction(*wire) for wire in time_peak_rows(request, run.peak)]
@@ -1534,6 +1604,67 @@ def _time_run(
             for series in run.loads
         ]
     return projected
+
+
+def _run_outcomes(
+    request: Request, events: Sequence[Object], end: Fraction | int, alone: object
+) -> tuple[list[Object], list[Object]]:
+    """Derive every group's intervals and every plan's totals from the events before the end of coverage.
+
+    A task whose duration ends exactly there is done, although no event can say so.
+    """
+    assert request.time is not None
+    histories: dict[object, list[Object]] = {}
+    for event in events:
+        element = event.get("element", {})
+        if (owner := element.get("group", element.get("task"))) is not None and event["instant"] < end:
+            key = "group" in element, value_key(cast(RecordValue, owner))
+            histories.setdefault(key, []).append(event)
+
+    def intervals(history: Sequence[Object], begin: str, finish: str) -> list[list[object]]:
+        found: list[list[object]] = []
+        opened: Object | None = None
+        for event in (*(row for row in history if row["kind"] in (begin, finish)), {"instant": end}):
+            if opened is not None and opened["instant"] < event["instant"]:
+                phase = [opened["phase"]] if "phase" in opened else []
+                found.append([opened["instant"], event["instant"], *phase])
+            opened = event if event.get("kind") == begin else None
+        return found
+
+    health: list[Object] = []
+    for group in request.time.groups:
+        history = histories.get((True, value_key(group.identity)), [])
+        health.append(
+            {
+                "group": list(group.identity),
+                "broken": intervals(history, "health_broken", "health_restored"),
+                "drained": intervals(history, "health_phase", "health_end"),
+            }
+        )
+    tasks: list[Object] = []
+    for plan in request.time.maintenance:
+        counts = {"done": 0, "not_started": 0, "not_finished": 0}
+        last: Fraction | int = 0
+        for task in plan.tasks:
+            if alone is not None and value_key(cast(RecordValue, alone)) != value_key(task.identity):
+                continue
+            start: Fraction | int | None = None
+            for event in histories.get((False, value_key(task.identity)), ()):
+                if event["kind"] == "task_start":
+                    start = event["instant"]
+                elif event["kind"] == "task_return":
+                    start = None
+            if start is None:
+                counts["not_started"] += 1
+            elif start + Fraction(task.duration) > end:
+                counts["not_finished"] += 1
+            else:
+                counts["done"] += 1
+                last = max(last, start + Fraction(task.duration))
+        if any(counts.values()):
+            complete = counts["not_started"] == counts["not_finished"] == 0
+            tasks.append({"plan": plan.name, **counts, "end": last if complete else None})
+    return health, tasks
 
 
 def _project_loss(row: LoadLoss) -> Object:
@@ -1703,9 +1834,9 @@ def _group_counts(group: DelayWithin) -> dict[str, int]:
 
 
 def gate_reason(checks: GateResult) -> Mapping[str, RecordValue]:
-    """Record the blocking questions in a scheduler wait or stop."""
+    """Record the blocking questions in a scheduler wait or stop, each with the instant `at` of its state."""
     reason = {"kind": "gate", "checks": checks}
-    check_time_reason(reason)
+    check_time_reason(_encode(reason))
     return cast(Mapping[str, RecordValue], reason)
 
 

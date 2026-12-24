@@ -11,7 +11,7 @@ import pytest
 import yaml
 from _netgraph import netgraph_replay
 from test_time_questions import time_document
-from test_time_results import answer_document
+from test_time_results import answer_document, not_started
 
 import netlab_model as n
 
@@ -41,6 +41,7 @@ def healthy_result(request: n.Request) -> dict[str, Any]:
         "case": 0,
     }
     row["events"][0].update(kind="outage_start", cause=outage_cause())
+    row["tasks"] = not_started(request)
     return row
 
 

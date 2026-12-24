@@ -892,8 +892,8 @@ def test_an_outage_event_needs_its_wrapped_cause(kind: str, sent: Any, message: 
         outage_document(sent, kind)
 
 
-@pytest.mark.parametrize("kind", ["mitigation_start", "mitigation_end"])
-def test_a_mitigation_of_an_outage_may_name_the_outage_cause(kind: str) -> None:
+@pytest.mark.parametrize("kind", ["failed", "repaired"])
+def test_a_failure_event_may_name_the_outage_cause(kind: str) -> None:
     record = cause("cutbd", "down", link="B-D")
     (run,) = outage_document(wrapped(record), kind)["answers"][0]["result"]["studies"][0]["runs"]
     assert run["events"][0]["cause"] == wrapped(record)
