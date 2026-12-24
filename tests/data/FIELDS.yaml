@@ -302,6 +302,8 @@ types:
               affected: {use: TimeIndex}
               targets: {con: Opaque}
               set: {con: Opaque}
+              start: {use: TimeAmount}
+              end: {use: TimeAmount}
         health:
           con: Seq
           order: kept
@@ -1354,6 +1356,7 @@ kinds:
             failures: {con: Scalar, type: text, required: true, unwritten: refused}
             start: {use: Timer, absent: refused without while or after}
             end: {use: PositiveTime, absent: ends at the horizon}
+            notice: {use: Timer, absent: 'the outage is seen only when it starts, and its end never in advance'}
             while: {con: Scalar, type: enum, allowed: [matches], absent: the end does not depend on the elements}
             after: {use: TimeToRepair, absent: at once}
             time_to_repair: {use: TimeToRepair, absent: refused with after but without while}

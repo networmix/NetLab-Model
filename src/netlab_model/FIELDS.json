@@ -2589,6 +2589,12 @@
                 },
                 "set": {
                   "con": "Opaque"
+                },
+                "start": {
+                  "use": "TimeAmount"
+                },
+                "end": {
+                  "use": "TimeAmount"
                 }
               }
             }
@@ -5285,6 +5291,10 @@
               "end": {
                 "use": "PositiveTime",
                 "absent": "ends at the horizon"
+              },
+              "notice": {
+                "use": "Timer",
+                "absent": "the outage is seen only when it starts, and its end never in advance"
               },
               "while": {
                 "con": "Scalar",

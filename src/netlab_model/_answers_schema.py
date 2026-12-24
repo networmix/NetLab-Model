@@ -872,6 +872,28 @@ def _time(
     return next(iter(context_keys))
 
 
+def _notices(run: Object, here: PathKey) -> None:
+    """Check that a notice comes before the start it names, and promises only a repair the run can reach."""
+    horizon = amount(run["run"]["horizon"])
+    begun: set[object] = set()
+    for j, event in enumerate(run["events"]):
+        at = (*here, j)
+        if event["kind"] == "outage_start":
+            cause = event["cause"]
+            begun.add((_freeze(cause["cause"]), amount(cause["interval"][0])))
+        elif event["kind"] == "outage_notice":
+            start = amount(event["start"])
+            key = _freeze(event["cause"]), start
+            if event["element"] != event["cause"]["element"]:
+                raise _Invalid((*at, "element"), "a notice is about the element of its cause")
+            if amount(event["instant"]) > start or key in begun:
+                raise _Invalid(at, "an outage's notice comes before its start")
+            if "end" in event and amount(event["end"]) <= start:
+                raise _Invalid((*at, "end"), "an outage ends after its start")
+            if "end" in event and amount(event["end"]) >= horizon:
+                raise _Invalid((*at, "end"), "a notice names no repair at the horizon or later")
+
+
 def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
     """Check what automation and work did against the events of each run. No run leaves out a plan."""
     rosters: dict[str, object] = {}
@@ -895,6 +917,7 @@ def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
             ]
             if rosters.setdefault(field, roster) != roster:
                 raise _Invalid((*at, field), "the measured runs of a study keep the same groups and plans")
+        _notices(run, (*at, "events"))
         end = amount(run["run"]["covered"][1])
         histories: dict[object, list[Object]] = {}
         for event in run["events"]:
@@ -1697,6 +1720,8 @@ def answers_version(answers: Sequence[Object]) -> str:
             for run in study["runs"]:
                 if "controller" in run["run"]:
                     version = max(version, 5)
+                if any(event["kind"] == "outage_notice" for event in run["events"]):
+                    version = 7
                 if "health" in run or "tasks" in run or run["context"].get("task", ("", ""))[1] == "physical":
                     version = 7
                 if any(

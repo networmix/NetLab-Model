@@ -1531,7 +1531,10 @@ def _time_event(
     if isinstance(event.get("cause"), Mapping):
         cause = _object(event["cause"])
         at = (*here, "cause")
-        if "cause" in cause or kind in {"outage_start", "outage_end"}:
+        if kind == "outage_notice":
+            with answer_field(at):
+                event["cause"] = _cause(projector, cause)
+        elif "cause" in cause or kind in {"outage_start", "outage_end"}:
             # An outage's cause with its interval. The document contract diagnoses a missing part.
             if "cause" in cause:
                 with answer_field((*at, "cause")):
@@ -1615,6 +1618,18 @@ def _time_run(
             for i, event in enumerate(run.events)
         ],
     }
+    assert request.time is not None
+    announced = Counter(
+        value_key(cast(RecordValue, (at, projector.cause(pick), start, end)))
+        for at, pick, start, end in request.time.notices(run.covered[1])
+    )
+    if announced != Counter(
+        value_key((event["instant"], event.get("cause"), event.get("start"), event.get("end")))
+        for event in projected["events"]
+        if event.get("kind") == "outage_notice"
+    ):
+        with answer_field((*here, "events")):
+            raise ValueError("each element of an announced outage needs its own outage_notice")
     outcomes: tuple[list[Object], ...] = [], [], [], []
     if run.run.get("status") != "incomplete_baseline":
         with answer_field((*here, "events")):

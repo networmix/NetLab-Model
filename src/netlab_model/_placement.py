@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import operator
 from bisect import bisect_left
+from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -3604,6 +3605,9 @@ def check_time_input(
         for run, supplied in zip(checked.time_runs, study.runs, strict=True)
     )
     runs = bind_time_runs(request, planned, runs, here, view, document)
+    for i, run in enumerate(runs):
+        with answer_field((*here, "runs", i, "events")):
+            _check_notices(request, run)
     if request.demands.profiles is not None:
         study_index = next(i for i, study in enumerate(request.studies) if study is planned)
         for i, run in enumerate(runs):
@@ -3620,6 +3624,26 @@ def check_time_input(
             with answer_field((*here, "runs", i, "events")):
                 _check_demand_events(None, run)
     return checked, runs
+
+
+def _check_notices(request: Request, run: TimeRunResult) -> None:
+    """Bind the notices of outages to those the question announces while the run lasts."""
+    assert request.time is not None
+    missing: Counter[tuple[object, ...]] = Counter(
+        (at, failure, effect, start, end)
+        for at, (effect, (failure, _, _)), start, end in request.time.notices(run.covered[1])
+    )
+    for event in run.events:
+        if event["kind"] == "outage_notice":
+            if not isinstance(cause := event.get("cause"), Mapping):
+                raise ValueError("an outage_notice needs its cause")
+            at, failure = event["instant"], cause.get("failure")
+            key = at, failure, cause.get("effect"), event.get("start"), event.get("end")
+            if not missing[key]:
+                raise ValueError(f"unexpected outage_notice of {failure!r} at {at}")
+            missing[key] -= 1
+    for at, failure, *_ in missing.elements():
+        raise ValueError(f"missing outage_notice of {failure!r} at {at}")
 
 
 def _check_demand_events(timeline: DemandTimeline | None, run: TimeRunResult) -> None:

@@ -161,6 +161,17 @@ class TimeRequest:
             or any(source.drawn for source in self.value_sources)
         )
 
+    def notices(self, covered: Number) -> Iterator[tuple[Number, Picked, Number, Number | None]]:
+        """What a run learns of its outages before `covered`: when, the cause, its start and its end.
+
+        A repair at the horizon or later has no end here, since the run does not reach it.
+        """
+        for fault in self.outages:
+            if fault.known_from is None or fault.start >= self.horizon or fault.known_from >= covered:
+                continue
+            for cause in fault.causes:
+                yield fault.known_from, cause, fault.start, fault.end if fault.end < self.horizon else None
+
     def detection_time(self, model: Model, node: int) -> Number:
         """Read the live router's timer when observing a lost adjacency."""
         check_producer(self.model, model, "detection_time: the time request")
@@ -570,7 +581,11 @@ def _outages(
             )
         for cause in chosen:
             check_drop_target(model, cause, site)
-        result.append(TimedFault(start, end, chosen, model=identity))
+        known = None
+        if "notice" in item.body:
+            notice = model_number(cast(Number, item.body["notice"]))
+            known = model_number(max(Fraction(0), Fraction(start) - Fraction(notice)))
+        result.append(TimedFault(start, end, chosen, model=identity, known_from=known))
     return tuple(result)
 
 
@@ -673,6 +688,7 @@ def _outage_form(model: Model, row: int, item: _Outage, horizon: Number) -> Outa
                 "rule-refused", f"Outage {item.name!r}: {why}", item.place(field), elements=(item.name,)
             )
 
+    no("notice", "only an outage at a fixed time can be announced, not a failure by value. Leave out notice")
     if "while" in body:
         no("end", "with while: matches the failure ends when the value changes, so leave out end")
         no("time_to_repair", "write either while: matches or time_to_repair, not both")

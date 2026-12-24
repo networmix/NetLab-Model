@@ -2573,7 +2573,7 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
 | `finish_by` | finite time above 0, up to `horizon` | no deadline | `loss_over_time` with `maintenance` | when every task must be over: the answer gives the share of runs that met it ([maintenance in time](#maintenance-in-time)) |
 | `controller_phase` | `worst`, `mean`, or a finite positive time of at most the controller's period | `worst` | `loss_over_time` | from time zero to the controller's first read: a whole period, half a period or the time written ([tunnels in time](#tunnels-in-time)) |
-| `outages` | list of `{failures, start, end}`; for [failures by value](#failures-that-follow-a-value) also `while`, `after` and `time_to_repair` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19), except by value |
+| `outages` | list of `{failures, start, end, notice}`, where `notice` is [how long ahead the outage is announced](#announced-outages); for [failures by value](#failures-that-follow-a-value) also `while`, `after` and `time_to_repair` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19), except by value |
 | `random_failures` | element selection | no failure processes | `loss_over_time` | requires `iterations` and `seed` |
 | `campaigns` | a list of names of campaigns | none | `loss_over_time` | which [campaigns](#campaigns) run |
 | `maintenance` | a list of maintenance names, or a map from a name to `{any: 1}` | none | all | plan states for a static question, timed tasks for a time question (part 19) |
@@ -3565,6 +3565,8 @@ separate study. An `outages` row names one failure set under `failures`, with `s
 qualify on a pool of two elements. The outage has the set's effect and requires `0 <= start < end`.
 To drop elements in a time question, name the concrete nodes, links or physical records instead of a failure domain.
 
+`notice` says that people [know of the outage beforehand](#announced-outages).
+
 `random_failures` selects whole elements by kind, for example `{links: '**', match: {attrs.kind: long}}`. Each
 selected element runs its own process. It starts healthy, alternates time to failure and repair, and fails
 `down`. Other active causes do not move its clock. A physical fault removes only circuits that use the
@@ -3733,6 +3735,73 @@ what share of runs every task was over by then, and in how many a task was not o
 Use `maintenance: {upgrade: {any: 1}}` to ask about each task alone. It starts at zero and stops at its duration,
 without reading its record's order, windows or gate, and without limits. Other values of `any` are refused.
 
+### Announced outages
+
+A provider writes that it will cut a link from 5 to 9. `notice: 3` on the outage says that its start and its end are known
+3 before the start, here from 2 on, or from 0 if the start is nearer than that. A gate then sees the outage coming:
+
+| Written | What a gate knows |
+| --- | --- |
+| no `notice` | the outage once it has started, as any failure, and never when it ends |
+| `notice: 0` | both times, from the start of the outage |
+| `notice: 3` | both times, from 3 before the start |
+| `notice` without `end`, or with an `end` at the horizon or later | the start as above, and no repair within the run |
+
+Before a task takes anything down, the gate is asked about every state from now until the work and what follows from it are
+over, with the announced starts and ends in their places. It is asked only about states that the work changes. While the element
+would be down without the work too, there is no question. Once an announced end would bring the element up and the work
+still keeps it down, there is one. A notice does not take the outage back, does not move it, and does not make a task
+return that is being drained already.
+
+`notice` belongs to outages at fixed times. An outage whose elements [follow a value](#failures-that-follow-a-value) refuses
+it, and random failures come unannounced.
+
+Here link `x` needs 7 s of work, and its neighbour `y` will be cut on [5, 9). From 7 on the demand is 9:
+
+```yaml
+# notice.yaml
+units: {time: s, resolution: 1}
+vars: {lead: 3}
+network:
+  nodes: {S: {detection_time: 0, fib_update_time: 0}, T: {detection_time: 0, fib_update_time: 0}}
+  links:
+    x: {ends: [S, T], capacity: 10, metric: 1}
+    y: {ends: [S, T], capacity: 10, metric: 2}
+    z: {ends: [S, T], capacity: 6, metric: 3}
+domains:
+  net: {nodes: '**', spf_delay: 0, forwarding: {routing: shortest_paths, admission: none}}
+maintenance:
+  service: {select: {links: x}, duration: 7, windows: [{start: 3, end: 17}], phases: [{effect: down}], gate: [safe]}
+failures:
+  cut: {links: y}
+demands:
+  d: {source: S, destination: T, rate: 1, scale: {values: [6, 9, 9], every: 7}}
+questions:
+  safe: {questions: {capacity: {type: placement, demands: d, max_loss: 0}}}
+  q: {type: loss_over_time, demands: d, horizon: 17, maintenance: [service],
+      outages: [{failures: cut, start: 5, end: 9, notice: $lead}]}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("notice.yaml")
+for lead in (3, 0, 10):
+    time = ask(model.with_vars({"lead": lead}), "q").time
+    assert time is not None
+    (cut,) = time.outages
+    print(lead, cut.start, cut.end, cut.known_from)
+```
+
+```text
+3 5 9 2
+0 5 9 5
+10 5 9 0
+```
+
+Work from 3 to 10 would leave only `z` with its 6 from 7 to 9. With `notice: 3` the gate sees this at 3 and holds the
+work until `y` is back. With `notice: 0` nobody knows of the cut at 3. The work starts, and (9 − 6) × 2 = 6 are lost.
+
 ### Health policies
 
 A policy under `health` says what must be up or pass traffic in each group it selects, and what automation does when
@@ -3868,7 +3937,7 @@ if the campaigns name the same plan for it. Without an `order` that says otherwi
 
 **Work.** What a job installs is fixed when it starts, and it is finished even if the campaign becomes sick. A failure of the
 element ends the job, the old value stays and the element waits again. An element that is down already takes no second
-place in `max_unavailable`, and a `gate` is not asked about work on an element that is down or drops traffic. In a
+place in `max_unavailable`, and a `gate` is not asked about work on an element while failures keep it down or dropping traffic. In a
 gate and in `require`, `min_up` does not count a [failure by value](#failures-that-follow-a-value) if a job that
 replaces the value waits and its campaign may start it.
 

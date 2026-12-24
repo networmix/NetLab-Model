@@ -39,13 +39,18 @@ Values = tuple[int, ...]
 
 @dataclass(frozen=True, slots=True)
 class TimedFault:
-    """A fault active from `start` to `end`. `model` identifies the model that produced it."""
+    """A fault active from `start` to `end`. `model` identifies the model that produced it.
+
+    From `known_from` on both times are known. Without it the fault is seen only once it starts, and its end
+    only when it comes.
+    """
 
     start: Number
     end: Number
     causes: tuple[Picked, ...]
     expand_groups: bool = False
     model: str | None = dataclass_field(default=None, compare=False, repr=False)
+    known_from: Number | None = None
 
 
 @dataclass(frozen=True, slots=True)

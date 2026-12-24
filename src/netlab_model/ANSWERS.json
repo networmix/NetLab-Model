@@ -2103,6 +2103,20 @@
             "instant": {"$ref": "#/$defs/Rational"},
             "position": {"type": "integer", "minimum": 0},
             "element": {"$ref": "#/$defs/EventElement"},
+            "kind": {"enum": ["outage_notice"]},
+            "cause": {"$ref": "#/$defs/Cause"},
+            "start": {"$ref": "#/$defs/Rational"},
+            "end": {"$ref": "#/$defs/Rational"}
+          },
+          "required": ["instant", "position", "element", "kind", "cause", "start"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {"$ref": "#/$defs/EventElement"},
             "kind": {"enum": ["outage_start", "outage_end"]},
             "cause": {"$ref": "#/$defs/OutageCause"},
             "change": {"$ref": "#/$defs/TimeChange"},
