@@ -70,7 +70,7 @@ def test_static_breaks_match_eligible_loss() -> None:
     with pytest.raises(ValueError, match="measured loss"):
         n.build_answers(bad)
     bad = deepcopy(valid)
-    case(bad, 1)["rows"][0]["result"]["delivered_units"] = 0
+    case(bad, 1)["demands"][0]["delivered_units"] = 0
     with pytest.raises(ValueError, match="delivered units disagree with the leaves"):
         n.build_answers(bad)
 
@@ -340,7 +340,10 @@ def test_search_checks_probe_outcome_and_repeated_best_rows() -> None:
     doc = project(request, supplied)
     row = case(doc)
     row["stop_reason"] = "resolution"
-    row["history"][1].update(outcome="infeasible", totals={**row["totals"], "feasible": False}, failure=None)
+    units = row["totals"]["reference_request_units"]
+    short = {"delivered_units": 0, "source_drop_units": units, "reference_shortfall_units": units}
+    lost = {**row["totals"], **short, "delivery_ratio": 0, "feasible": False}
+    row["history"][1].update(outcome="infeasible", totals=lost, failure=None)
     row["probe_rows"] = [{"index": 0, "rows": deepcopy(row["rows"])}]
     assert n.build_answers(doc) == doc
     bad = deepcopy(doc)

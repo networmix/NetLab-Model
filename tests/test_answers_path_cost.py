@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import replace
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -27,15 +28,23 @@ def placement() -> dict[str, Any]:
 
 
 def delivering(units: int, reading: dict[str, Any]) -> dict[str, Any]:
-    """The healthy diamond case without a limit, its one row, demand and total set to deliver `units`."""
+    """The healthy diamond case alone and without a limit, where one demand asks and gets `units`."""
     document = placement()
     answer = document["answers"][0]
     del answer["verdict"], answer["violations"], answer["result"]["loss_bounds"]
     first = case(document)
-    first["rows"][0]["result"]["delivered_units"] = units
-    first["demands"][0]["delivered_units"] = units
-    first["totals"]["delivered_units"] = units
-    first["rows"][0]["cost_distribution"] = reading
+    first.update(chance=1, cause_weights=[{"causes": [], "weight": "1/1"}])
+    answer["result"]["studies"][0]["cases"] = [first]
+    (row,), (demand,), (scope,) = first["rows"], first["demands"], first["scopes"]
+    row["result"].update(requested_units=units, admitted_units=units, delivered_units=units)
+    row["reference_request_units"] = units
+    for counts in (demand, scope):
+        counts.update(offered_units=units, delivered_units=units)
+    first["totals"].update(reference_request_units=units, delivered_units=units)
+    rate = units * Fraction(answer["q"])
+    rate = int(rate) if rate.denominator == 1 else str(rate)
+    answer["result"]["accounting"][0].update(declared=rate, resolved=rate)
+    row["cost_distribution"] = reading
     return document
 
 

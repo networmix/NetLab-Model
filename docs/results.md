@@ -1398,7 +1398,11 @@ Every document has the version `netlab-answers/7`, whatever readings it holds. R
 it: compute the answers again.
 
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
-`read_answers` and `build_answers` also check relationships such as case indices and capture references.
+`read_answers` and `build_answers` also check relationships such as case indices and capture references. The counts of
+a static answer must add up: a request is what was admitted and refused, an offer what was delivered and lost, and
+totals, demands and scopes are the sums of their rows, as is the traffic on each direction. Both check time
+answers less closely, since a simulator can write rounded numbers: a volume or a downtime that disagrees with the
+recorded delivery is not refused.
 Neither needs a model or engine. They refuse missing or unexpected fields and floating-point values. `read_answers`
 refuses a JSON object that repeats a member name at that member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 
