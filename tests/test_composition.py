@@ -1517,7 +1517,7 @@ def test_address_conditions_on_links_are_at_or_inside_and_unordered() -> None:
     assert old.value.refusals[0].rule == "unknown-key"
 
 
-def test_selector_rejects_legacy_patterns_and_malformed_conditions() -> None:
+def test_selector_rejects_unknown_keys_and_malformed_conditions() -> None:
     model = build_model({"physical": {"r": {"attrs.kind": "room", "length": 3}}})
     good = {"physical": "**", "match": {"attrs.kind": "room"}}
     assert model.physical.address(select(model, good).rows) == ["r"]

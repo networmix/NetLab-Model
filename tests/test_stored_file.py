@@ -56,14 +56,14 @@ def test_stored_units_must_be_resolved(tmp_path: Path, monkeypatch: pytest.Monke
     source.unlink()
     assert load_model(good).units.length == Stated("m", Place(str(source), 2, 17, ("units", "length")))
 
-    # Build the unresolved unit that an older producer could write.
-    def legacy_unit_refusals(_: object) -> list[Refusal]:
+    # Write a unit that a build would refuse.
+    def no_refusals(_: object) -> list[Refusal]:
         return []
 
-    with monkeypatch.context() as legacy:
-        legacy.setattr(_model, "unit_refusals", legacy_unit_refusals)
+    with monkeypatch.context() as unchecked:
+        unchecked.setattr(_model, "unit_refusals", no_refusals)
         invalid = build_model({"units": {"length": "$u"}})
-    bad = tmp_path / "old.stored"
+    bad = tmp_path / "model.stored"
     save_model(invalid, bad)
 
     with pytest.raises(Refused) as caught:
@@ -81,7 +81,7 @@ def test_stored_units_must_be_resolved(tmp_path: Path, monkeypatch: pytest.Monke
 
 
 @pytest.mark.parametrize("field", ["pool", "authored", "data"])
-def test_old_archive_refuses_surrogate_model_text(
+def test_an_archive_with_surrogate_text_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, field: str
 ) -> None:
     def document(text: str) -> dict[str, object]:
@@ -91,7 +91,7 @@ def test_old_archive_refuses_surrogate_model_text(
             return {"vars": {"note": text}, "network": {"nodes": {"n": {"attrs.note": "$note"}}}}
         return {"network": {"nodes": {"n": {"attrs": {"note": text}}}}}
 
-    path = tmp_path / "old.stored"
+    path = tmp_path / "model.stored"
     valid = build_model(document("iface-🌐"))
     if field == "data":
         valid = valid.with_vars({"note": "green"})
@@ -104,13 +104,12 @@ def test_old_archive_refuses_surrogate_model_text(
         replayed = restored.with_vars({"note": "new"})
         assert replayed.nodes.column("attrs.note").decode([0]) == ["new"]
 
-    # Older producers accepted surrogate code points. Use the same archive
-    # writer to reproduce those bytes without weakening today's reader.
-    def legacy_text(text: str, _: Place) -> str:
+    # Write surrogate code points, which a build refuses, with the ordinary archive writer.
+    def any_text(text: str, _: Place) -> str:
         return text
 
-    with monkeypatch.context() as legacy:
-        legacy.setattr(_records, "_producer_text", legacy_text)
+    with monkeypatch.context() as unchecked:
+        unchecked.setattr(_records, "_producer_text", any_text)
         invalid = build_model(document("iface-\udcff"))
         if field == "data":
             invalid = invalid.with_vars({"note": "green"})

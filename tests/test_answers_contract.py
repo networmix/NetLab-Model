@@ -1,4 +1,4 @@
-"""Regressions for the answers document's typed and detached boundaries."""
+"""Answers documents keep their types and are detached from the answers they came from."""
 
 import re
 from collections.abc import Callable
@@ -22,7 +22,7 @@ from test_answers_document import (
     units,
 )
 from test_time_attach import e1_model, e1_rows
-from test_time_fix2 import diamond, healthy_result, replay_time_capture, two_demand_capture
+from test_timed_capture import diamond, healthy_result, replay_time_capture, two_demand_capture
 
 import netlab_model as n
 

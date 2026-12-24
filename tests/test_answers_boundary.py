@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from test_time_fix2 import diamond, healthy_result
+from test_timed_capture import diamond, healthy_result
 
 import netlab_model as n
 

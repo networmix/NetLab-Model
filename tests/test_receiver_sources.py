@@ -107,8 +107,14 @@ def test_written_and_substituted_receivers_use_the_same_address_grammar(
         direct_record = fields(direct_record["routing"], "routing")
     written = fields(fields(direct_record[owner], owner)["w"], "w")[key]
     supplied = substituted_field(owner, key, written, "w")
-    assert plain_value(supplied) == plain_value(direct_field)
-    assert supplied.address == direct_field.address
+    if form == "/a" and receiver in {("physical", "ends"), ("domains", "domains")}:
+        # These look in the holder first, so only a record in the root section can do without the slash.
+        # Where a supplied value will stand is not known yet.
+        assert plain_value(direct_field) == (["a", "z"] if field == "ends" else "a")
+        assert plain_value(supplied) == value
+    else:
+        assert plain_value(supplied) == plain_value(direct_field)
+        assert supplied.address == direct_field.address
     assert supplied.agreement == direct_field.agreement
 
     if owner == "peers" and field == "domains":

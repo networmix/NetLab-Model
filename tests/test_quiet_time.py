@@ -4,7 +4,7 @@ from fractions import Fraction
 from typing import Any
 
 import pytest
-from test_time_fix2 import attach_time, diamond, healthy_result
+from test_timed_capture import attach_time, diamond, healthy_result
 
 import netlab_model as n
 

@@ -1,4 +1,4 @@
-"""Regressions in composed blueprint declarations and family-wide writes."""
+"""Composed blueprint declarations and writes to a whole family."""
 
 from dataclasses import replace
 from typing import cast

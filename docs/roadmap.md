@@ -41,7 +41,7 @@ available until its row says so.
 | M-1 | Publish engine-independent requests, results and question dependencies. Carry plan states and bounds on the request, inherit the quantum of a scale answer, and keep optional outputs by case. | – | ready ([results](results.md#asking-a-question)) | implemented | [Study outputs](results.md#a-study), [result and dependency tests](../tests/test_result_outputs.py) |
 | M-2 | Multiply the rate, demand scale and question scale exactly in recorded-table replays and round their product up once to whole units. Document the arithmetic. | NetGraph:NG-3, NetGraph:NG-4 (paired) | ready ([Units](language.md#16-units)) | implemented | [Replay tests](../tests/test_replay_pairs.py) |
 | M-3 | Share a demand tree between replay and request construction. Represent group splitting and flow endpoints in the request. | M-2, NetGraph:NG-6, NetGraph:NG-7 (paired) | ready ([Request records](results.md#asking-a-question)) | implemented | [Replay and tree tests](../tests/test_replay_pairs.py) |
-| M-4 | Resolve routes, supports, weights, forwarding groups and the routing domain into request records, with effective metrics for the chosen forwarding. | M-3, NetGraph:NG-8 (paired) | ready ([Forwarding syntax](language.md#8-domains-and-routing)) | implemented | [Forwarding request tests](../tests/test_language_l3.py) |
+| M-4 | Resolve routes, supports, weights, forwarding groups and the routing domain into request records, with effective metrics for the chosen forwarding. | M-3, NetGraph:NG-8 (paired) | ready ([Forwarding syntax](language.md#8-domains-and-routing)) | implemented | [Forwarding request tests](../tests/test_forwarding_requests.py) |
 | M-5 | Accept a literal question scale, multiplied by the demand scale. Allow `group_by` on `max_flow` ends to answer a matrix of group pairs. | NetGraph:NG-9 | ready ([question syntax](language.md#11-questions)) | implemented | [Scale and grouped request tests](../tests/test_placement_requests.py). |
 | M-6 | Draw and resolve study cases in `ask` with exact thresholds and a stream keyed by seed and draw index, retaining counts and first traces. Keep partial-circuit changes on the cases after drawing. | M-1 | not needed | implemented | [Failure studies](language.md#10-failures-and-maintenance), [sampler tests](../tests/test_failure_consequences.py), [seed tests](../tests/test_time_cases.py) |
 | M-7 | Install and develop the module without engine dependencies. Run model questions with NetGraph. Read optional outputs by case with `Study.output(name, case)`. | NetGraph:NG-13 | not needed | implemented | [Installation and first model](../README.md), [study outputs](results.md#a-study), [engine-free import test](../tests/test_model.py), [replay tests](../tests/test_replay_capacity.py) |
@@ -140,10 +140,9 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
 - **Carriage by successive routing domains.** A cross-domain demand uses its source domain’s policy end to end.
   To apply different forwarding along segments, the language first needs a rule for where a demand changes
   carrier, including at a router shared by more than one domain.
-- **One home for rules the module keeps twice.** Each pair agrees today and would part only through a change to one
-  side: the order of indices (`_grammar.address_order` and `_members.coordinate_key`); dependency special cases by
-  field name beside the registry (`Dependencies._read` and `Dependencies._read_ends` in `_dependencies.py`). Worth
-  doing when one side next changes.
+- **One home for what a field depends on.** `Dependencies._read` and `Dependencies._read_ends` in `_dependencies.py`
+  have special cases by field name beside the registry of `FIELDS.json`. They agree today and would part only through
+  a change to one side. Worth doing when one side next changes.
 - **A producer's exact numbers.** `build_model` refuses a `Fraction`, which the module itself returns for amounts
   that are no binary64 (a capacity from circuits). A producer writes the decimal instead. Worth doing when producers
   hand back the module's own values.

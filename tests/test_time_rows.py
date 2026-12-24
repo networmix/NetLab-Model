@@ -1,4 +1,4 @@
-"""Regressions for keyed time tables and the attached demand axis."""
+"""Rows of a time result: their keys, their coverage and the demand they belong to."""
 
 from copy import deepcopy
 from fractions import Fraction

@@ -110,9 +110,9 @@ def test_typed_outputs_keep_their_coordinates_and_availability() -> None:
         assert outputs.read(name, 1) is None
         assert outputs.read(name, 2) == failure
         assert CaseOutputs(3, failures={2: failure}).read(name, 2) is None
-    for retired in ("details", "tunnel_plans"):
-        with pytest.raises(ValueError, match=f"no output {retired!r}"):
-            outputs.read(retired, 0)
+    for unknown in ("details", "tunnel_plans"):
+        with pytest.raises(ValueError, match=f"no output {unknown!r}"):
+            outputs.read(unknown, 0)
 
 
 def test_immutable_snapshots_a_read_only_view_of_writable_data() -> None:

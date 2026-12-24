@@ -1,4 +1,4 @@
-"""Structural regression coverage for loading populations from a few records."""
+"""Populations made by a few records are read as blocks."""
 
 from __future__ import annotations
 

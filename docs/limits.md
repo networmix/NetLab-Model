@@ -152,7 +152,7 @@ model is covered: the BGP sessions a question derives, since a full mesh of n ro
   group takes the sending end from its walk or router. Display text and position-based NetGraph
   labels are not link addresses. See [naming a link](language.md#4-nodes-and-links).
 - **Loss bounds over several demands.** Two demands losing 3 each exceed a scalar bound of 5.
-  Give a map of demand addresses to bound them separately without changing their placement.
+  Write a list of `{demands, limit}` to bound them separately without changing their placement.
 
 - **Failure records with other input faults.** The reader checks study and
   mode references after the model's other declarations resolve. Fix the

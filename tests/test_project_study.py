@@ -11,7 +11,7 @@ from _netgraph import netgraph_replay
 from test_answers_causes import diamond, healthy_runs
 from test_answers_contract import capacity, scale_result
 from test_answers_document import VERSIONS
-from test_time_fix2 import two_demand_capture
+from test_timed_capture import two_demand_capture
 
 import netlab_model as n
 from netlab_model._studies import _DrawRule  # pyright: ignore[reportPrivateUsage]

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from test_answers_contract import capacity, case, project, run, time_document, with_first
 from test_answers_document import VERSIONS, placement_row, static, totals, units
-from test_time_fix2 import two_demand_capture
+from test_timed_capture import two_demand_capture
 
 import netlab_model as n
 

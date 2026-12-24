@@ -12,8 +12,8 @@ from typing import Any, cast
 import numpy as np
 import pytest
 from _netgraph import netgraph_replay
-from test_time_fix2 import diamond, healthy_result
 from test_time_results import answer_document
+from test_timed_capture import diamond, healthy_result
 
 import netlab_model as n
 

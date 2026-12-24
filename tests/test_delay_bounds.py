@@ -484,7 +484,7 @@ def test_recorded_table_answers_keep_counts_and_optional_bins() -> None:
 
 
 def test_delay_gate_rejects_counts_inconsistent_with_its_share_key_and_percentile() -> None:
-    from test_answers_confirmation import scheduled_row
+    from test_answers_accounting import scheduled_row
     from test_answers_contract import time_document
 
     def delays(doc: dict[str, Any]) -> None:

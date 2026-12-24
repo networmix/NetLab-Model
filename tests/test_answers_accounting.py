@@ -24,7 +24,7 @@ from test_answers_contract import (
 )
 from test_answers_document import VERSIONS, _time, static  # pyright: ignore[reportPrivateUsage]
 from test_time_attach import e1_model, e1_rows
-from test_time_fix2 import diamond, healthy_result, two_demand_capture
+from test_timed_capture import diamond, healthy_result, two_demand_capture
 
 import netlab_model as n
 

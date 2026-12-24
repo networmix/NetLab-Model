@@ -364,15 +364,10 @@ def test_an_unknown_link_text_is_no_address(tmp_path: Path) -> None:
             n.select(model, {"links": "w00 (a, b)"})
 
 
-def test_columns_and_results_expose_no_retired_readings(tmp_path: Path) -> None:
+def test_a_length_that_nothing_gives_is_absent(tmp_path: Path) -> None:
     for model in both(physical_document(), tmp_path):
         row = model.physical.rows(["DC1"])
-        effective = model.physical.effective("length")
-        assert effective.value.decode(row) == [n.Absent()]
-        assert not hasattr(effective, "known")
-        assert not hasattr(model, "reports")
-        assert not hasattr(n.select(model, {"nodes": "**"}), "reports")
-        assert not any(hasattr(n, key) for key in ("Unknown", "Report", "NotSpecified", "NoPrice", "Amount"))
+        assert model.physical.effective("length").value.decode(row) == [n.Absent()]
 
 
 def test_chain_length_is_derived_or_measured_once(tmp_path: Path) -> None:

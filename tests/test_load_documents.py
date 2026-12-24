@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from _netgraph import netgraph_replay
 from test_time_attach import e1_model, e1_rows
-from test_time_fix2 import two_demand_capture
+from test_timed_capture import two_demand_capture
 
 import netlab_model as n
 

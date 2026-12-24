@@ -37,7 +37,7 @@ _LADDER_FILES = {"ladder.yaml", "ladder-library.yaml"}
 class Case(TypedDict):
     inputs: list[str]
     rows: dict[str, list[str]] | None
-    retired: NotRequired[bool]
+    refused: NotRequired[bool]
     refusals: list[tuple[str, str, str, str, str | None, list[tuple[str, int, int]]]]
 
 
@@ -264,13 +264,13 @@ def test_separate_file_overlay_keeps_member_bindings_and_places() -> None:
 
 @pytest.mark.parametrize(
     "case",
-    [case for case in _CASES if case["rows"] is not None or case.get("retired")],
-    ids=["+".join(case["inputs"]) for case in _CASES if case["rows"] is not None or case.get("retired")],
+    [case for case in _CASES if case["rows"] is not None or case.get("refused")],
+    ids=["+".join(case["inputs"]) for case in _CASES if case["rows"] is not None or case.get("refused")],
 )
 def test_same_statement_model_from_documents_and_written_text(tmp_path: Path, case: Case) -> None:
     paths = [_ROOT / name for name in case["inputs"]]
     documents = [cast(Mapping[str, object], yaml.safe_load(path.read_text())) for path in paths]
-    if case.get("retired"):
+    if case.get("refused"):
         with pytest.raises(Refused) as files:
             compose_files(paths)
         with pytest.raises(Refused) as records:

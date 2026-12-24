@@ -17,11 +17,11 @@ import numpy as np
 import pytest
 import yaml
 from _netgraph import netgraph_replay
-from test_answers_confirmation import scheduled_row
+from test_answers_accounting import scheduled_row
 from test_answers_contract import run
 from test_answers_contract import time_document as contract_time
 from test_answers_document import VERSIONS, placement_row, totals, units
-from test_time_fix2 import diamond, healthy_result
+from test_timed_capture import diamond, healthy_result
 
 import netlab_model as n
 from netlab_model._placement import gate_coordinates

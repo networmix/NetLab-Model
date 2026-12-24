@@ -1,4 +1,4 @@
-"""Regression checks for scope, stated facets, and independent domain faults."""
+"""Scope, stated facets and independent faults of domains."""
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
