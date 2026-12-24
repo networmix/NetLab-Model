@@ -180,7 +180,6 @@ from ._stored import save_model as save_model
 from ._tables import LinkTable as LinkTable
 from ._tables import Rows as Rows
 from ._tables import Table as Table
-from ._time import Duration as Duration
 from ._time import FailureProcess as FailureProcess
 from ._time import TimedFault as TimedFault
 from ._time import TimedPlan as TimedPlan
@@ -189,6 +188,7 @@ from ._time import TimeRequest as TimeRequest
 from ._time_cases import EffectiveTimeCase as EffectiveTimeCase
 from ._time_cases import TimeCaseResolver as TimeCaseResolver
 from ._time_cases import TimedRun as TimedRun
+from ._time_facts import Duration as Duration
 from ._time_results import TimeRunResult as TimeRunResult
 from ._time_results import TimeStudy as TimeStudy
 from ._view import view_digest as view_digest

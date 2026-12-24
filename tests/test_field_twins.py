@@ -50,6 +50,8 @@ def _supplied_scalars() -> list[Any]:
             or p.row.get("binding") == []
             or name in {"count", "expand", "params", "attrs"}
             or any(slot.form == "key" or slot.parent.get("role") == "set" for slot in p.path)
+            # Only a physical element has the length that a rate counts along.
+            or (p.kind != "physical" and any(slot.name == "rate" for slot in p.path[1:-1]))
             or any(
                 slot.parent.get("read_as") in {"generic", "own", "refused"}
                 or slot.parent.get("con") in {"Ref", "Sel"}

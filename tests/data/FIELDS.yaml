@@ -77,7 +77,14 @@ types:
     con: Record
     override: whole
     fields:
-      mean: {use: PositiveTime, required: true, unwritten: refused}
+      mean: {use: PositiveTime, absent: write mean or rate}
+      rate:
+        absent: write mean or rate
+        con: Record
+        fields:
+          events: {use: Number, range: {min: 0}, required: true, unwritten: refused}
+          length: {use: PositiveTime, required: true, unwritten: refused}
+          duration: {use: PositiveTime, required: true, unwritten: refused}
       distribution: {con: Scalar, type: enum, allowed: [exponential, constant, lognormal, weibull], default: exponential}
       sigma: {use: PositiveTime, absent: required only for lognormal}
       shape: {use: PositiveTime, absent: required only for weibull}
@@ -855,7 +862,13 @@ kinds:
         alternatives:
           - {shape: number, type: {con: Scalar, type: integer, range: {min: 1}}}
           - {shape: string, type: {con: Scalar, type: enum, allowed: [all]}}
-      probability: {con: Scalar, type: number, range: {min: 0, max: 1}, defining: true, absent: "no such pick"}
+      probability:
+        absent: "no such pick"
+        con: OneOf
+        defining: true
+        alternatives:
+          - {shape: number, type: {con: Scalar, type: number, range: {min: 0, max: 1}}}
+          - {shape: string, type: {con: Scalar, type: enum, allowed: [steady_state]}}
       weight_by: {use: Path, defining: true, absent: "equal weights"}
       expand_groups: {use: Flag, default: false}
       modes:

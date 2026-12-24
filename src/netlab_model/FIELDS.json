@@ -2011,8 +2011,31 @@
       "fields": {
         "mean": {
           "use": "PositiveTime",
-          "required": true,
-          "unwritten": "refused"
+          "absent": "write mean or rate"
+        },
+        "rate": {
+          "con": "Record",
+          "absent": "write mean or rate",
+          "fields": {
+            "events": {
+              "use": "Number",
+              "range": {
+                "min": 0
+              },
+              "required": true,
+              "unwritten": "refused"
+            },
+            "length": {
+              "use": "PositiveTime",
+              "required": true,
+              "unwritten": "refused"
+            },
+            "duration": {
+              "use": "PositiveTime",
+              "required": true,
+              "unwritten": "refused"
+            }
+          }
         },
         "distribution": {
           "con": "Scalar",
@@ -3772,14 +3795,32 @@
           ]
         },
         "probability": {
-          "con": "Scalar",
-          "type": "number",
-          "range": {
-            "min": 0,
-            "max": 1
-          },
+          "absent": "no such pick",
+          "con": "OneOf",
           "defining": true,
-          "absent": "no such pick"
+          "alternatives": [
+            {
+              "shape": "number",
+              "type": {
+                "con": "Scalar",
+                "type": "number",
+                "range": {
+                  "min": 0,
+                  "max": 1
+                }
+              }
+            },
+            {
+              "shape": "string",
+              "type": {
+                "con": "Scalar",
+                "type": "enum",
+                "allowed": [
+                  "steady_state"
+                ]
+              }
+            }
+          ]
         },
         "weight_by": {
           "use": "Path",

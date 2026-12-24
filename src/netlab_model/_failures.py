@@ -21,6 +21,7 @@ from ._schema import relation_fields
 from ._sections import _reference_block, check_failure_pick, member_selection  # pyright: ignore[reportPrivateUsage]
 from ._size import admit
 from ._tables import LinkTable, Table
+from ._time_facts import steady_state
 
 _PICKS = ("any", "probability")
 _SELECTORS = relation_fields("failures")
@@ -39,6 +40,8 @@ class FailureSet:
     weights: tuple[Number, ...] | None
     directed: Mapping[int, DirectedFailure] | None = None
     effect: FailureEffect | None = None
+    # Each element's own chance, when the pick reads it from the element.
+    chances: tuple[int | Fraction, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -59,6 +62,7 @@ class NamedFailureSets:
     table: Table
     weights: Mapping[int, tuple[Number, ...]]
     directions: Mapping[int, Mapping[int, DirectedFailure]]
+    chances: Mapping[int, tuple[int | Fraction, ...]]
 
     def __getitem__(self, row: int) -> FailureSet:
         if not 0 <= row < len(self.table) or self.table.column("failure_kind").value_at(row) != "set":
@@ -79,6 +83,7 @@ class NamedFailureSets:
                     self.weights.get(row),
                     self.directions.get(row),
                     effect,
+                    self.chances.get(row),
                 )
         return FailureSet(
             pool.target_kind, pool.targets_at(row), None, None, None, self.directions.get(row), effect
@@ -115,6 +120,7 @@ class FailureReader:
 
     def read(self) -> FailureRecords:
         weights: dict[int, tuple[Number, ...]] = {}
+        chances: dict[int, tuple[int | Fraction, ...]] = {}
         policies: dict[int, FailurePolicy] = {}
         directions: dict[int, Mapping[int, DirectedFailure]] = {}
         expand_groups = self.failures.column("expand_groups")
@@ -145,6 +151,8 @@ class FailureReader:
                             weights[row] = resolved.weights
                         if resolved.directed is not None:
                             directions[row] = resolved.directed
+                        if resolved.chances is not None:
+                            chances[row] = resolved.chances
                     else:
                         policies[row] = self.policy(group, local, row)
                 except Refused as error:
@@ -153,7 +161,9 @@ class FailureReader:
                     continue
         named = self.studies("questions")
         studies = {} if named is None else {"questions": named}
-        sets = NamedFailureSets(self.failures, MappingProxyType(weights), MappingProxyType(directions))
+        sets = NamedFailureSets(
+            self.failures, MappingProxyType(weights), MappingProxyType(directions), MappingProxyType(chances)
+        )
         return FailureRecords(sets, MappingProxyType(policies), MappingProxyType(studies))
 
     def named_set(self, group: Population, row: int) -> FailureSet:
@@ -202,8 +212,26 @@ class FailureReader:
                     weight.place,
                     elements=(address,),
                 )
+        chances = None
+        if amount == "steady_state":
+            if kind == "domains" or directed is not None:
+                raise refuse(
+                    "rule-refused",
+                    f"failure set {address!r}: steady_state reads the time_to_failure and time_to_repair "
+                    "of a whole node, link or physical element. Select those, or write a number",
+                    body["probability"].place,
+                    elements=(address,),
+                )
+            chances = steady_state(self.places, self.tables[kind], map(int, pool))
         return FailureSet(
-            kind, pool, pick, amount, weights, directed, cast(FailureEffect | None, values.get("effect"))
+            kind,
+            pool,
+            pick,
+            amount,
+            weights,
+            directed,
+            cast(FailureEffect | None, values.get("effect")),
+            chances,
         )
 
     def weights(

@@ -1907,7 +1907,7 @@ its own study: the cases it can produce, each with its chance. Maintenance says 
 | `match` | condition | none | **defining**; selects from the stated pool |
 | `from` | address of a sending node | the whole link | with `links` only; selects the direction from this end of each link left after `match` |
 | `any` | whole number of 1 or more, or `all` | refused where the pool has several elements | **defining**; every combination of k, or all at once; k past the pool is refused |
-| `probability` | number from 0 to 1 | none | **defining**; each element fails on its own with this chance |
+| `probability` | number from 0 to 1, or `steady_state` | none | **defining**; each element fails on its own with this chance, or with [the share of time it spends in repair](#failure-rates-and-availability) |
 | `weight_by` | a field's path | none | **defining**; beside a numeric `any`, picks in proportion to the field's value |
 | `effect` | `down` or `drop` | the mode's effect, otherwise `down` | what the selected elements do |
 
@@ -2190,6 +2190,79 @@ plan-worst [(), ('B',), ('C',), ('E',), ('B', 'E'), ('C', 'E')]
 
 B and C cannot be drained together. Without the site limit, the plan also takes B with C and the set of all
 three tasks.
+
+### Failure rates and availability
+
+Cable cuts are usually counted per length and time, for example one cut per 1000 km per year. Write that count as
+a `rate` in `time_to_failure` of a physical element, instead of `mean`:
+
+| Field of `rate` | Value | Notes |
+| --- | --- | --- |
+| `events` | number of 0 or more | failures counted |
+| `length` | positive number | along this length, in `units.length` |
+| `duration` | positive number | over this time, in `units.time` |
+
+All three are required, and no rate is assumed when none is written. An element of its own `length` L gets the mean
+time to failure `duration × length / (events × L)`. A chain has the summed length of its segments. Failures at a
+rate are independent of the past, so the distribution is `exponential` and no other can be written. An element of
+length zero, or a rate of zero events, never fails. An element without a length is refused, and so are a chain and
+one of its segments selected together, whose shared length would fail twice. Nodes and links have no length of their
+own: put the rate on the physical element they use.
+
+`probability: steady_state` turns the same two facts into the chance that an element is in repair at a moment chosen
+at random long after the start: `R / (M + R)`, with M the mean time to failure and R the mean time to repair. Only
+the means count, whatever the distributions are. It works on nodes, links and physical elements, and refuses one
+without `time_to_failure` or `time_to_repair`. Elements fail independently of each other, so state a cause shared by
+several, such as a common duct, as a physical element of its own. An exact study of more than 19 elements that can
+fail passes the limit of one million outcomes: write `iterations` and `seed`.
+
+Two routes, 100 km and 250 km, cut once per 1000 km per year and repaired in 9 hours:
+
+```yaml
+# cuts.yaml
+units: {length: km, time: s}
+physical:
+  west: {}
+  east: {}
+  short: {ends: [west, east], length: 100, attrs: {kind: cable}}
+  long: {ends: [west, east], length: 250, attrs: {kind: cable}}
+network:
+  nodes: {a: {location: west}, b: {location: east}}
+  links:
+    direct: {ends: [a, b], capacity: 10, via: short}
+    detour: {ends: [a, b], capacity: 10, via: long}
+rules:
+  - physical: '**'
+    match: {attrs.kind: cable}
+    set:
+      time_to_failure: {rate: {events: 1, length: 1000, duration: 31536000}}
+      time_to_repair: {mean: 32400, distribution: constant}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+demands: {d: {source: a, destination: b, rate: 15}}
+failures:
+  cuts: {physical: '**', match: {attrs.kind: cable}, probability: steady_state}
+questions:
+  fit: {type: placement, demands: d, failures: cuts}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("cuts.yaml")
+(study,) = ask(model, "fit").studies
+for case, chance in enumerate(study.cases.chances):
+    print(model.links.address(study.cases.links.targets_at(case)), f"{float(chance):.4g}")
+```
+
+```text
+[] 0.9996
+['detour'] 0.0002568
+['detour', 'direct'] 2.638e-08
+['direct'] 0.0001027
+```
+
+The short cable fails once in 31536000 × 1000 / 100 = 315360000 s, ten years, and is in repair for
+32400 / (315360000 + 32400) = 0.0001027 of the time.
 
 ## 11. Questions
 
@@ -3164,7 +3237,8 @@ failed carrier. At each change, combine the active causes before resolving their
 precedence over drop, and hard drain over soft drain.
 
 Write each process time as `{mean: T}` with an optional `distribution`. The mean is arithmetic. It is
-positive for time to failure and nonnegative for time to repair.
+positive for time to failure and nonnegative for time to repair. On a physical element the time to failure can be
+[a rate](#failure-rates-and-availability) instead. An element whose rate gives no failures has no process.
 
 | Distribution | Parameter | Reading |
 | --- | --- | --- |

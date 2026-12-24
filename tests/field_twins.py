@@ -158,7 +158,11 @@ def _base() -> Ref:
     demands = {k: {**v, "source": "a", "destination": "b", "rate": 1} for k, v in names.items()}
     return {
         "network": {
-            "nodes": {**copy.deepcopy(names), "a": {"attrs.group": "g"}, "b": {"attrs.group": "g"}},
+            "nodes": {
+                **copy.deepcopy(names),
+                "a": {"attrs.group": "g", "time_to_failure": {"mean": 2}, "time_to_repair": {"mean": 2}},
+                "b": {"attrs.group": "g"},
+            },
             "links": {
                 "p": {"ends": ["a", "b"], "capacity": 10},
                 "z": {"ends": ["a", "b"], "capacity": 10},
@@ -288,6 +292,8 @@ def wrap(slots: tuple[Slot, ...], value: Any, companion: Any = None) -> Any:
                     distribution = {"sigma": "lognormal", "shape": "weibull"}.get(slot.name)
                     if distribution is not None:
                         value["distribution"] = distribution
+                    if slot.name not in {"mean", "rate"}:
+                        value["mean"] = sample({"use": "PositiveTime"})
         elif slot.form == "item":
             tail = [sample(slot.parent["item"], alternate=True)] * (slot.parent.get("length", 1) - 1)
             if slot.parent.get("column", {}).get("name") == "modes":

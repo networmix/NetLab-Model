@@ -91,6 +91,8 @@ def plans(failures: Table, records: FailureRecords, owner: str, row: int) -> tup
 
 def _count(pick: FailureSet) -> int:
     size = len(pick.pool)
+    if pick.chances is not None:
+        return 1 << sum(0 < chance < 1 for chance in pick.chances)
     if pick.pick == "probability":
         return 1 if pick.amount in (0, 1) else 1 << size
     if not isinstance(pick.amount, int):
@@ -146,6 +148,16 @@ def _weighted(weights: tuple[Number, ...], count: int) -> Iterator[tuple[tuple[i
 
 def _outcomes(pick: FailureSet) -> Iterator[tuple[tuple[int, ...], Fraction]]:
     size = len(pick.pool)
+    if pick.chances is not None:
+        certain = {i for i, chance in enumerate(pick.chances) if chance == 1}
+        open_ = {i: Fraction(chance) for i, chance in enumerate(pick.chances) if 0 < chance < 1}
+        for count in range(len(open_) + 1):
+            for part in combinations(open_, count):
+                yield (
+                    tuple(sorted(certain.union(part))),
+                    prod((p if i in part else 1 - p for i, p in open_.items()), start=Fraction(1)),
+                )
+        return
     if _count(pick) == 1:
         if pick.pick == "probability" and pick.amount == 0:
             yield (), Fraction(1)
@@ -288,11 +300,14 @@ class _DrawRule:
     pool: range
     count: int | None = None
     probability: Fraction | None = None
+    chances: tuple[Fraction, ...] | None = None
     positive: tuple[tuple[int, float], ...] | None = None
 
     @classmethod
     def from_pick(cls, pick: FailureSet) -> "_DrawRule":
         pool = range(len(pick.pool))
+        if pick.chances is not None:
+            return cls(pool, chances=tuple(map(Fraction, pick.chances)))
         if pick.pick == "probability":
             return cls(pool, probability=Fraction(model_number(cast(Number, pick.amount))))
         if not isinstance(pick.amount, int):
@@ -306,6 +321,8 @@ class _DrawRule:
     def select(self, rng: Random) -> tuple[int, ...]:
         if self.probability is not None:
             return tuple(index for index in self.pool if rng.random() < self.probability)
+        if self.chances is not None:
+            return tuple(index for index, chance in enumerate(self.chances) if rng.random() < chance)
         if self.count is None:
             return tuple(self.pool)
         if self.positive is None:

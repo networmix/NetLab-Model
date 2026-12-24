@@ -97,7 +97,7 @@ def test_a_variable_in_place_of_any_value_gives_the_same_reading(name: str) -> N
         assert changed != expected, path
 
 
-def test_the_guide_covers_drawn_demand_and_limits_by_class() -> None:
+def test_the_guide_covers_the_newer_fields() -> None:
     keys = {
         key
         for document in _DOCUMENTS.values()
@@ -106,3 +106,4 @@ def test_the_guide_covers_drawn_demand_and_limits_by_class() -> None:
         if isinstance(key, str)
     }
     assert keys >= {"sigma", "mean", "traffic_matrix", "headroom", "max_loss_ratio", "limit", "max_loss"}
+    assert keys >= {"rate", "events", "duration", "time_to_failure", "time_to_repair", "probability"}

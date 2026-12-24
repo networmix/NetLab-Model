@@ -10,8 +10,10 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from ._forwarding import ForwardingReader
 from ._integer_text import model_number
+from ._question_reading import written_field
 from ._records import Number, RecordValue, refuse
-from ._time import check_time_routing, fact_place, required_fact, written_field
+from ._time import check_time_routing
+from ._time_facts import fact_place, required_fact
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

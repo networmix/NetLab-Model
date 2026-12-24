@@ -12,7 +12,7 @@ from hashlib import sha256
 from itertools import combinations
 from typing import TYPE_CHECKING, Literal, cast
 
-from ._columns import NumericColumn, State, ValueColumn
+from ._columns import State, ValueColumn
 from ._consequences import Picked
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure
@@ -25,9 +25,7 @@ from ._question_reading import (
     written_field,
 )
 from ._records import (
-    Entry,
     Index,
-    KeyPath,
     Number,
     Place,
     RecordValue,
@@ -38,25 +36,25 @@ from ._records import (
 )
 from ._selection import select_typed
 from ._studies import StudyPlan, StudySet, unique_pick
-from ._tables import LinkTable, Table
+from ._time_facts import (
+    Duration,
+    ElementKind,
+    durations,
+    element_name,
+    fact_place,
+    required_fact,
+    stated_entry,
+    written_duration,
+)
 from ._traffic import group_label_reader
 
 if TYPE_CHECKING:
     from ._forwarding import ForwardingModel
     from ._model import Model
 
-ElementKind = Literal["nodes", "links", "physical"]
-Distribution = Literal["exponential", "constant", "lognormal", "weibull"]
 RankValue = str | Number | bool
 _RANK_TYPES = (str, int, float, Fraction, bool)
 _TARGETS = ("nodes", "links", "physical")
-
-
-@dataclass(frozen=True, slots=True)
-class Duration:
-    mean: Number
-    distribution: Distribution
-    parameter: Number | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,72 +145,6 @@ class TimeRequest:
         """Read the domain's timer when routing changes."""
         check_producer(self.model, model, "spf_delay: the time request")
         return model_number(cast(Number, required_fact(model, model.domains, domain, "spf_delay")))
-
-
-def _entry(table: Table, row: int, field: str) -> Entry | None:
-    column = table.get_column(field)
-    if isinstance(column, ValueColumn) and column.entries is not None:
-        codes, entries = column.entries
-        if (code := int(codes[row])) >= 0:
-            return entries[code]
-    return None
-
-
-def fact_place(model: Model, table: Table, row: int, field: str = "", path: KeyPath = ()) -> Place:
-    entry = _entry(table, row, field)
-    if entry is not None:
-        for step in path:
-            if isinstance(step, Index) and isinstance(entry.value, tuple):
-                entry = entry.value[step.position]
-            elif isinstance(step, str) and isinstance(entry.value, dict) and step in entry.value:
-                entry = entry.value[step]
-            else:
-                break
-        else:
-            return entry.place
-    column = table.get_column(field) if field and written_field(table, row, field) is not None else None
-    site = cast(NumericColumn, table.column("place")).ints[row] if column is None else column.place[row]
-    base = model.place(int(site))
-    suffix = (field,) if field and column is None else ()
-    return replace(base, key_path=(*base.key_path, *suffix, *path))
-
-
-def _identity(table: Table, row: int) -> str:
-    return table.identity(row) if isinstance(table, LinkTable) else table.addresses[row]
-
-
-def required_fact(model: Model, table: Table, row: int, field: str) -> RecordValue:
-    if (value := written_field(table, row, field)) is not None:
-        return value
-    name = _identity(table, row)
-    raise refuse(
-        "missing-fact", f"Write {field} on {name!r}", fact_place(model, table, row, field), elements=(name,)
-    )
-
-
-def _duration(model: Model, table: Table, row: int, field: str, raw: RecordValue) -> Duration:
-    value = cast(Mapping[str, RecordValue], raw)
-    family = cast(Distribution, value.get("distribution", "exponential"))
-    name = _identity(table, row)
-    parameter = None
-    for key, distribution in (("shape", "weibull"), ("sigma", "lognormal")):
-        if family == distribution:
-            if key not in value:
-                raise refuse(
-                    "missing-fact",
-                    f"{field} on {name!r}: write {key} for {family}",
-                    fact_place(model, table, row, field, (key,)),
-                    elements=(name,),
-                )
-            parameter = model_number(cast(Number, value[key]))
-        elif key in value:
-            raise refuse(
-                "rule-refused",
-                f"{field} on {name!r}: {key} is only for {distribution}, not {family}",
-                fact_place(model, table, row, field, (key,)),
-                elements=(name,),
-            )
-    return Duration(model_number(cast(Number, value["mean"])), family, parameter)
 
 
 def _windows(model: Model, row: int) -> tuple[tuple[Number, Number], ...] | None:
@@ -324,7 +256,7 @@ def _bind_plans(model: Model, question: int, raw: RecordValue) -> tuple[_Plan, .
         if not lone:
             for i, target in enumerate(plan.targets):
                 record = target.selected.link if isinstance(target, DirectedFailure) else target
-                name = _identity(tables[plan.kind], record)
+                name = element_name(tables[plan.kind], record)
                 if isinstance(target, DirectedFailure):
                     name += f" from {model.nodes.addresses[target.selected.from_]}"
                 tasks.append((len(plans), i, name))
@@ -391,7 +323,7 @@ def time_model_refusals(model: Model) -> list[Refusal]:
                 continue
             for row in map(int, (column.state == State.STATED).nonzero()[0]):
                 try:
-                    _duration(model, table, row, field, cast(RecordValue, column.value_at(row)))
+                    written_duration(model, table, row, field)
                 except Refused as error:
                     issues.extend(error.refusals)
     if (windows := model.maintenance.get_column("windows")) is not None:
@@ -412,7 +344,7 @@ def time_model_refusals(model: Model) -> list[Refusal]:
             horizon = required_fact(model, questions, row, "horizon")
             quiet = written_field(questions, row, "quiet_time")
             if quiet is not None and model_number(cast(Number, quiet)) >= model_number(cast(Number, horizon)):
-                name = _identity(questions, row)
+                name = element_name(questions, row)
                 raise refuse(
                     "range",
                     f"question {name!r}: quiet_time {quiet} must be less than the horizon {horizon}; "
@@ -504,7 +436,7 @@ def _processes(model: Model, row: int) -> tuple[FailureProcess, ...]:
     if raw is None:
         return ()
     place = fact_place(model, table, row, "random_failures")
-    entry = _entry(table, row, "random_failures")
+    entry = stated_entry(table, row, "random_failures")
     if entry is None:
         issues: list[Refusal] = []
         entry = producer_entry(raw, place, issues)
@@ -515,26 +447,14 @@ def _processes(model: Model, row: int) -> tuple[FailureProcess, ...]:
         raise refuse("selection-finds-nothing", "random_failures finds no elements", place)
     kind = cast(ElementKind, selected.kind)
     elements = model.tables()[kind]
+    rows = tuple(map(int, selected.rows))
+    uptimes = durations(model, elements, rows, "time_to_failure")
+    repairs = durations(model, elements, rows, "time_to_repair")
+    # An element whose rate is zero never fails, so it has no process to run.
     return tuple(
-        FailureProcess(
-            kind,
-            target,
-            _duration(
-                model,
-                elements,
-                target,
-                "time_to_failure",
-                required_fact(model, elements, target, "time_to_failure"),
-            ),
-            _duration(
-                model,
-                elements,
-                target,
-                "time_to_repair",
-                required_fact(model, elements, target, "time_to_repair"),
-            ),
-        )
-        for target in map(int, selected.rows)
+        FailureProcess(kind, row, uptime, repair)
+        for row in rows
+        if (uptime := uptimes[row]) is not None and (repair := repairs[row]) is not None
     )
 
 

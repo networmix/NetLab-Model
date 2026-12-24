@@ -400,7 +400,7 @@ class DrainActions:
         return policy.get("routing") == "open_r" or policy.get("igp") == "open_r"
 
     def _between_ases(self, link: int) -> bool:
-        from ._time import required_fact
+        from ._time_facts import required_fact
 
         a, b = (required_fact(self.model, self.model.nodes, row, "asn") for row in self.topology.rows(link))
         return a != b

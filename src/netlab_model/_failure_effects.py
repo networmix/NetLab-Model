@@ -215,7 +215,7 @@ class FailureEffects:
         for item, effect in _rules(plan):
             if not include_zero and item.pick.amount == 0:
                 continue
-            weights = None if include_zero else item.pick.weights
+            weights = None if include_zero else item.pick.weights or item.pick.chances
             if match and (match.cause["failure"] != item.name or match.action.effect != effect):
                 continue
             for action, positions in self._population(item, effect, plan.expand_groups):

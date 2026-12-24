@@ -23,17 +23,15 @@ from ._random_stream import seeded_stream
 from ._records import Number, refuse
 from ._studies import StudyPlan, draw_picks, exact_picks
 from ._time import (
-    Duration,
     FailureProcess,
     TimedFault,
     TimedTask,
     TimeRequest,
     check_drop_target,
     check_producer,
-    fact_place,
     model_identity,
-    required_fact,
 )
+from ._time_facts import Duration, fact_place, required_fact
 
 _NORMAL = NormalDist()
 

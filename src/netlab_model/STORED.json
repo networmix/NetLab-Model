@@ -287,6 +287,9 @@
         },
         "effect": {
           "home": "value"
+        },
+        "chances": {
+          "home": "value"
         }
       }
     },
@@ -519,6 +522,9 @@
           "home": "value"
         },
         "directions": {
+          "home": "value"
+        },
+        "chances": {
           "home": "value"
         }
       }

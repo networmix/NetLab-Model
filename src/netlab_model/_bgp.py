@@ -15,10 +15,11 @@ from ._integer_text import model_number
 from ._layout import concat
 from ._link_directions import LinkDirections
 from ._members import IntArray
+from ._question_reading import written_field
 from ._records import Number, Place, RecordValue, Refusal, Refused, refuse
 from ._routing import drain_domains, routing_mask
 from ._size import TooLarge, admit, row_limit
-from ._time import fact_place, required_fact, written_field
+from ._time_facts import fact_place, required_fact
 
 if TYPE_CHECKING:
     from ._forwarding import ForwardingModel

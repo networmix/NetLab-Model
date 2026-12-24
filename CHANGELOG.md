@@ -9,11 +9,15 @@ This project follows Keep a Changelog and Semantic Versioning.
 - **Uncertain demand** — a demand's `scale` can be `{mean, distribution: lognormal, sigma}`. A placement with `iterations` and `seed` draws it once for each record that states it, together with the failures, and each draw is a case. `Request.case_amounts` gives the offers of a case. See [uncertain demand](docs/language.md#uncertain-demand).
 - **The demand the paths were laid for** — `traffic_matrix: forecast` or `measured`, and `headroom` with `forecast`, on a `centralized_te` forwarding or mesh. Drawn demand over `centralized_te` needs the first.
 - **`max_loss_ratio`** bounds the lost share of the offered traffic in each case. There is no default limit.
+- **Failure rate per length** — `time_to_failure: {rate: {events, length, duration}}` on a physical element, instead of `mean`. The element's own length gives its mean time to failure. See [failure rates and availability](docs/language.md#failure-rates-and-availability).
+- **`probability: steady_state`** in a failure set gives each element the share of time it spends in repair, from its mean time to failure and mean time to repair. `failure_policy` reports the values in `PolicySet.chances`.
 - `netlab-answers/7` keeps `drawn_scales`, each case's `demand_factors`, and `loss_bounds`. Only answers with one of the new readings use it; versions 2 to 6 remain readable.
 
 ### Changed
 
 - **Limits by class** — `max_loss`, `max_loss_ratio` and `max_delay` take a number or a list of `{demands, limit}`, where `demands` is any selection. The map from an address is gone: write `max_loss: [{demands: gold, limit: 0}]` for `max_loss: {gold: 0}`. `Request.max_loss` and `Request.delay_bounds` hold `DemandBound` records, which replace `DelayBound`, and `Violation.key` is the place of the limit in the list, which replaces `Violation.demands`.
+
+- `model.failures.column("probability")` is a `ValueColumn`, as `any` already was, since the field also takes a word. In saved models only this column and the new `chances` of failure sets differ.
 
 - **Random failures in time draw other histories for the same seed**, once. Times to failure and times to repair now have separate random streams, so changing the repair law of an element no longer moves its later failures. The cases drawn from `failures` and the demand draws are unchanged.
 
