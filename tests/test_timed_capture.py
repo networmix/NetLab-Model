@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import yaml
+from _case_labels import case_labels
 from _netgraph import netgraph_replay
 from test_time_questions import time_document
 from test_time_results import answer_document, not_started
@@ -212,7 +213,7 @@ def test_domain_drop_remedy_covers_expanded_links_and_ignores_unreachable_drops(
     unreachable = n.ask(n.build_model(doc), "q").studies[0]
     doc["failures"]["mix"]["modes"] = [reachable]
     without = n.ask(n.build_model(doc), "q").studies[0]
-    assert unreachable.cases.causes == without.cases.causes
+    assert case_labels(request.model, unreachable.cases) == case_labels(request.model, without.cases)
     assert unreachable.cases.chances == without.cases.chances == (0, 1)
     doc["failures"]["dark"]["probability"] = 0
     doc["questions"]["q"]["failures"] = ["dark"]

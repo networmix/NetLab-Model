@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import yaml
 from _answer_inputs import zero_deliveries
+from _case_labels import case_labels
 
 import netlab_model as n
 
@@ -181,7 +182,7 @@ def test_failure_from_only_cuts_one_end_and_round_trips(tmp_path: Path) -> None:
             (a,) = map(int, restored.nodes.rows(["a"]))
             assert study.cases.edges == ((), ((wire, a),))
             assert study.cases.links.targets_at(1).tolist() == []
-            assert study.cases.causes[1] == (("send-a", "ab (a, b) from a"),)
+            assert case_labels(request.model, study.cases)[1] == (("send-a", "ab (a, b) from a"),)
             assert request == n.ask(model, "fit")
     doc["failures"]["send-a"]["from"] = "x"
     _refusal(doc, tmp_path, ("failures", "send-a", "from"), "not-its-end", "x", "ab (a, b)")

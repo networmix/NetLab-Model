@@ -169,13 +169,13 @@ def test_failure_policy_gives_arrays_the_model_does_not_share() -> None:
     doc["questions"] = {"fit": {"type": "placement", "demands": "d", "failures": ["works"]}}
     model = n.build_model(doc)
     # Healthy; ab and bc dropped; ab, ac or bc down, the inline sets on ab and ac meeting any-link: 5 cases.
-    assert len(n.ask(model, "fit").studies[0].cases.cause_rows) == 5
+    assert len(n.ask(model, "fit").studies[0].cases.causes) == 5
     rows = n.failure_policy(model, "works")[2].failures[0].members.rows
     assert not rows.flags.writeable and rows.tolist() == sorted(model.links.rows(("ab", "bc")).tolist())
     # Each read gives its own array: reshaping one in place cannot reach the model's pool or a later read.
     again = n.failure_policy(model, "works")[2].failures[0].members.rows
     assert not np.shares_memory(again, rows)
-    assert len(n.ask(model, "fit").studies[0].cases.cause_rows) == 5
+    assert len(n.ask(model, "fit").studies[0].cases.causes) == 5
 
 
 def test_failure_policy_refuses_a_name_that_is_no_policy() -> None:

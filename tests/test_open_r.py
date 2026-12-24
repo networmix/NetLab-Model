@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from _case_labels import case_labels
 
 import netlab_model as n
 
@@ -118,10 +119,11 @@ def test_adjacency_requires_both_directions(
     doc["domains"]["d"]["forwarding"]["routing"] = routing
     doc["failures"] = {"cut": {"links": "ab", "from": "B", "effect": effect}}
     doc["questions"]["q"] = {"type": "placement", "demands": "d", "failures": ["cut"]}
-    (study,) = n.ask(n.build_model(doc), "q").studies
+    model = n.build_model(doc)
+    (study,) = n.ask(model, "q").studies
     assert study.cases.edges == ((), edges)
     assert study.cases.drop_edges == ((), drops)
-    assert study.cases.causes[1] == (("cut", "ab (A, B) from B"),)
+    assert case_labels(model, study.cases)[1] == (("cut", "ab (A, B) from B"),)
 
 
 def test_table_installed_before_outage_keeps_the_working_direction() -> None:

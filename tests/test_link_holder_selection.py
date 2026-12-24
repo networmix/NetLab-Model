@@ -4,6 +4,7 @@ from fractions import Fraction
 from typing import Any
 
 import pytest
+from _case_labels import case_labels
 from _composition_inputs import compose_records
 
 from netlab_model import Absent, ActionTargets, Index, Refused, State, ask, build_model
@@ -91,7 +92,7 @@ def test_site_link_fails_as_one_element_before_its_wires_are_taken_down(
     studies = {study.name: study for study in ask(model, "q").studies}
     for name, cause in (("site", "A-B"), ("carrier", "ab")):
         cases = studies[name].cases
-        assert cases.causes == ((), ((name, cause),))
+        assert case_labels(model, cases) == ((), ((name, cause),))
         assert cases.chances == (0, 1)
         assert cases.links.targets_at(0).tolist() == []
         assert tuple(model.links.identity(int(row)) for row in cases.links.targets_at(1)) == (HOLDER, *WIRES)
@@ -109,7 +110,7 @@ def test_recursive_failure_pool_picks_forwarding_wires_not_the_holder(
     (study,) = ask(model, "q").studies
     expected = (*WIRES, "local (A/r[1], A/r[2])") if selection == "**" else WIRES
     names = (*WIRES, "local") if selection == "**" else WIRES
-    assert study.cases.causes == ((), *((("cut", name),) for name in names))
+    assert case_labels(model, study.cases) == ((), *((("cut", name),) for name in names))
     assert study.cases.chances == (0, *((Fraction(1, len(expected)),) * len(expected)))
     assert [
         tuple(model.links.identity(int(row)) for row in study.cases.links.targets_at(case))
@@ -161,7 +162,7 @@ def test_rule_and_failure_can_match_the_nonforwarding_holder(sites: dict[str, An
 
     (study,) = ask(model, "q").studies
     cases = study.cases
-    assert cases.causes == ((), (("cut", "A-B"),))
+    assert case_labels(model, cases) == ((), (("cut", "A-B"),))
     assert cases.chances == (0, 1)
     assert cases.links.targets_at(0).tolist() == []
     assert tuple(model.links.identity(int(row)) for row in cases.links.targets_at(1)) == (HOLDER, *WIRES)
@@ -294,7 +295,7 @@ def test_shared_variable_holder_ends_keep_matching_site_indices_together() -> No
     (study,) = ask(model, "q").studies
     cases = study.cases
     assert cases.chances == (0, Fraction(1, 2), Fraction(1, 2))
-    assert cases.causes == ((), (("cut", "AB (A[1], B[1])"),), (("cut", "AB (A[2], B[2])"),))
+    assert case_labels(model, cases) == ((), (("cut", "AB (A[1], B[1])"),), (("cut", "AB (A[2], B[2])"),))
     assert cases.links.targets_at(0).tolist() == []
     for i in (1, 2):
         rows = cases.links.targets_at(i)
@@ -331,15 +332,15 @@ def test_nested_holder_with_conditional_ends(nested: dict[str, Any], cut: str) -
     cases = study.cases
     assert cases.nodes.targets.size == 0
     if cut == "none":
-        assert cases.causes == ((),)
+        assert case_labels(model, cases) == ((),)
         assert cases.links.targets.size == 0 and cases.edges == ((),)
     elif cut == "whole":
-        assert cases.causes == ((), (("cut", "outer/middle"),))
+        assert case_labels(model, cases) == ((), (("cut", "outer/middle"),))
         assert cases.links.targets_at(0).tolist() == []
         assert tuple(links.identity(int(row)) for row in cases.links.targets_at(1)) == expected[1:]
         assert cases.edges == ((), ())
     else:
-        assert cases.causes == ((), (("cut", "outer/middle (A/pop, B/pop) from A/pop"),))
+        assert case_labels(model, cases) == ((), (("cut", "outer/middle (A/pop, B/pop) from A/pop"),))
         assert cases.links.targets.size == 0 and cases.edges[0] == ()
         assert tuple(
             (links.identity(row), model.nodes.addresses[sender]) for row, sender in cases.edges[1]

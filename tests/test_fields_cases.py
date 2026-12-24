@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 import yaml
+from _case_labels import case_labels, trace_labels
 from _unwritten_states import check_unwritten_states
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
@@ -336,9 +337,9 @@ def _assert_studies(model: Model, studies: Sequence[Any], expected: Sequence[dic
             if "occurrences" in wanted:
                 assert cases.occurrences[row] == wanted["occurrences"]
             if "causes" in wanted:
-                assert _typed(cases.causes[row]) == _typed(wanted["causes"])
+                assert _typed(case_labels(model, cases)[row]) == _typed(wanted["causes"])
             if "trace" in wanted:
-                assert _typed(cases.traces[row]) == _typed(wanted["trace"])
+                assert _typed(trace_labels(model, cases)[row]) == _typed(wanted["trace"])
 
 
 def _assert_table(model: Model, table: BoundTable, spec: dict[str, Any], texts: _Texts, route: str) -> None:

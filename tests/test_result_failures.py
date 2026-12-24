@@ -51,7 +51,7 @@ def test_an_attached_study_reads_the_request_cases() -> None:
     answer = _attach(model, request, study)
     assert answer.verdict == "held"
     assert answer.studies[0].cases is request.studies[0].cases
-    assert answer.studies[0].cases.cause_rows == ((), (("down", ("cut", "links", 0)),))
+    assert answer.studies[0].cases.causes == ((), (("down", ("cut", "links", 0)),))
 
 
 def test_a_failed_case_reports_its_typed_diagnostic() -> None:

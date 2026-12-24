@@ -15,8 +15,7 @@ from ._consequences import (
     HEALTHY,
     CaseRows,
     Cases,
-    CaseTraceRows,
-    Cause,
+    CaseTrace,
     CauseWeights,
     Consequences,
     Picked,
@@ -293,15 +292,10 @@ def exact_cases(study: StudyPlan, consequences: Consequences) -> Cases:
     causes, cause_weights = weights.indexed(order)
     return pack_cases(
         order,
-        [_display(consequences, picks) for picks in causes],
+        causes,
         chances=tuple(chances[case] for case in order),
-        cause_rows=causes,
         cause_weights=cause_weights,
     )
-
-
-def _display(consequences: Consequences, picks: Iterable[Picked]) -> tuple[Cause, ...]:
-    return consequences.causes({cause for _, cause in picks})
 
 
 class _CauseWeights:
@@ -405,7 +399,7 @@ def draw_cases(study: StudyPlan, consequences: Consequences, *, iterations: int,
     """Sample a study and combine draws with the same resolved consequences."""
     counts = {HEALTHY: 0}
     weights = _CauseWeights()
-    traces: dict[CaseRows, CaseTraceRows] = {}
+    traces: dict[CaseRows, CaseTrace] = {}
     for draw_index, (mode_index, chosen) in enumerate(draw_picks(study, iterations=iterations, seed=seed)):
         case = consequences.resolve(chosen, study.expand_groups)
         counts[case] = counts.get(case, 0) + 1
@@ -414,19 +408,11 @@ def draw_cases(study: StudyPlan, consequences: Consequences, *, iterations: int,
             traces[case] = draw_index, mode_index, chosen
     order = tuple(counts)
     causes, cause_weights = weights.indexed(order)
-    trace_rows = tuple(traces.get(case) for case in order)
     return pack_cases(
         order,
-        [_display(consequences, picks) for picks in causes],
+        causes,
         occurrences=tuple(counts.values()),
-        traces=tuple(
-            None
-            if trace is None
-            else (trace[0], trace[1], tuple(consequences.cause(cause) for _, cause in trace[2]))
-            for trace in trace_rows
-        ),
-        cause_rows=causes,
-        trace_rows=trace_rows,
+        traces=tuple(traces.get(case) for case in order),
         cause_weights=cause_weights,
     )
 
@@ -453,7 +439,7 @@ def draw_cases_apart(
 
     cases = [rows(())]
     causes: list[tuple[Picked, ...]] = [()]
-    traces: list[tuple[int, int, tuple[Picked, ...]] | None] = [None]
+    traces: list[CaseTrace | None] = [None]
     for draw, (mode, chosen) in enumerate(draws):
         key = tuple(sorted(set(chosen), key=pick_order))
         cases.append(rows(key))
@@ -461,15 +447,8 @@ def draw_cases_apart(
         traces.append((draw, mode, chosen))
     return pack_cases(
         cases,
-        [consequences.causes({cause for _, cause in picks}) for picks in causes],
+        causes,
         occurrences=(0, *(1,) * iterations),
-        traces=tuple(
-            None
-            if trace is None
-            else (trace[0], trace[1], tuple(consequences.cause(cause) for _, cause in trace[2]))
-            for trace in traces
-        ),
-        cause_rows=tuple(causes),
-        trace_rows=tuple(traces),
+        traces=tuple(traces),
         cause_weights=((), *(((tuple(range(len(picks))), 1),) for picks in causes[1:])),
     )

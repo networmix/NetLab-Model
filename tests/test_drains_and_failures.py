@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 import yaml
 from _answer_inputs import zero_deliveries
+from _case_labels import case_labels, trace_labels
 
 import netlab_model as n
 from netlab_model._maintenance import BASE, plan_states
@@ -115,7 +116,7 @@ def test_mode_effect_precedence_and_down_wins(tmp_path: Path) -> None:
         assert cases.edges == ((), ((1, 0),))
         assert cases.drop_edges == ((), ((1, 2),))
         assert cases.chances == (0, 1)
-        assert cases.causes[1] == (
+        assert case_labels(model, cases)[1] == (
             ("named-default", "bc"),
             ("named-down", "ab"),
             ("p/modes/[0]/failures/[2]", "ab"),
@@ -305,7 +306,10 @@ def test_plan_limits_and_work_with_draws_and_stored_models(tmp_path: Path) -> No
         assert [model.nodes.address(s.exclude.nodes) for s in request.states] == [list(t) for t in expected]
         assert [s.state for s in request.studies] == list(range(6))
         assert all(s.cases.occurrences == (0, 2) for s in request.studies)
-        assert all(s.cases.traces == (None, (0, 0, (("picked", "ab"),))) for s in request.studies)
+        assert all(
+            trace_labels(request.model, s.cases) == (None, (0, 0, (("picked", "ab"),)))
+            for s in request.studies
+        )
         stored = tmp_path / "plan.nm"
         n.save_model(model, stored)
         assert n.ask(n.load_model(stored), "plan-worst").states == request.states
@@ -599,7 +603,7 @@ def test_a_failed_place_applies_its_effect_to_nodes_standing_at_it(tmp_path: Pat
         assert not drop.cases.nodes.targets.size and not drop.cases.links.targets.size
         assert model.nodes.address(drop.cases.drop_nodes.targets_at(1)) == ["b"]
         assert not drop.cases.drop_links.targets.size
-        assert drop.cases.causes == ((), (("drop", "S"),))
+        assert case_labels(model, drop.cases) == ((), (("drop", "S"),))
 
 
 def _sites() -> dict[str, Any]:
@@ -641,11 +645,16 @@ def test_dropped_sites_and_their_span_have_distinct_cases(tmp_path: Path) -> Non
             ["main"],
             ["main"],
         ]
-        assert cases.causes == ((), (("drop-any", "path-a"),), (("drop-any", "DC1"),), (("drop-any", "DC2"),))
+        assert case_labels(model, cases) == (
+            (),
+            (("drop-any", "path-a"),),
+            (("drop-any", "DC1"),),
+            (("drop-any", "DC2"),),
+        )
         assert site.cases.chances == (0, 1)
         assert model.nodes.address(site.cases.drop_nodes.targets_at(1)) == ["r1"]
         assert model.links.address(site.cases.drop_links.targets_at(1)) == ["main"]
-        assert site.cases.causes == ((), (("site-drop", "DC1"),))
+        assert case_labels(model, site.cases) == ((), (("site-drop", "DC1"),))
 
 
 @pytest.mark.parametrize("include_router", [False, True])

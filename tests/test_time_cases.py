@@ -15,6 +15,7 @@ from statistics import NormalDist
 from typing import Any, TypeVar
 
 import pytest
+from _case_labels import case_labels
 from test_time_questions import time_document
 
 import netlab_model as n
@@ -89,7 +90,7 @@ def _drawn_nodes(model: n.Model) -> list[str]:
     control, *runs = study.time_runs
     assert control.control and control.occurrence is None
     assert [run.occurrence for run in runs] == list(range(999))
-    return [study.cases.causes[run.case][0][1] for run in runs]
+    return [case_labels(model, study.cases)[run.case][0][1] for run in runs]
 
 
 def test_adjacent_study_seeds_draw_independent_modes(tmp_path: Path) -> None:
@@ -121,8 +122,10 @@ import sys
 import netlab_model as n
 
 assert n.__file__ == sys.argv[2]
-study, = n.ask(n.read_model(sys.argv[1]), "q").studies
-print(json.dumps([study.cases.causes[run.case][0][1] for run in study.time_runs if not run.control]))
+model = n.read_model(sys.argv[1])
+study, = n.ask(model, "q").studies
+labels = [n.cause_labels(model, causes) for causes in study.cases.causes]
+print(json.dumps([labels[run.case][0][1] for run in study.time_runs if not run.control]))
 """
     assert n.__file__ is not None
     for hash_seed in ("1", "2"):
@@ -514,7 +517,7 @@ def test_equal_effective_drops_retain_separate_initial_causes() -> None:
     request = n.ask(n.build_model(doc), "q")
     (study,) = request.studies
     assert study.cases.chances == (0, Fraction(3, 4), Fraction(1, 4))
-    assert study.cases.causes == ((), (("one", "ab"),), (("two", "ab"),))
+    assert case_labels(request.model, study.cases) == ((), (("one", "ab"),), (("two", "ab"),))
     control, one, two = study.time_runs
     assert control.control and control.chance == 0
     assert not one.control and not two.control

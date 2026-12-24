@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from _case_labels import trace_labels
 from _model_yaml import model_yaml
 from _netgraph import netgraph_replay
 
@@ -229,7 +230,7 @@ def test_flat_expansion_has_five_leaf_deliveries_before_and_after_cut(tmp_path: 
     for model in _doors(doc, tmp_path):
         study = _answer(model).studies[0]
         assert study.kind == "drawn" and study.occurrences == (0, 2)
-        assert study.cases.traces == (None, (0, 0, (("cut", "trunk"),)))
+        assert trace_labels(model, study.cases) == (None, (0, 0, (("cut", "trunk"),)))
         assert study.leaf_value("delivered", 1) == [0, 0, 0, 3, 0]
 
 

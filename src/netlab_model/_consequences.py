@@ -36,8 +36,7 @@ CauseRow = tuple[str, str, int | DirectedFailure]
 Picked = tuple[FailureEffect, CauseRow]
 CauseWeights = tuple[tuple[tuple[int, ...], Fraction | int], ...]
 DirectedRow = tuple[int, int]
-CaseTrace = tuple[int, int, tuple[Cause, ...]]
-CaseTraceRows = tuple[int, int, tuple[Picked, ...]]
+CaseTrace = tuple[int, int, tuple[Picked, ...]]
 _Circuit = tuple[int, int, int]
 _Incidence = dict[int, list[int]]
 
@@ -60,8 +59,9 @@ HEALTHY = CaseRows()
 class Cases:
     """Consequences and their causes in case order.
 
-    An inline set's cause uses its path through the policy's modes and failures.
-    Wires sharing an address are distinguished by their two ends.
+    A cause is an effect with a failure address, an element kind and an element row, or a direction in place
+    of the row. A set written in a mode has its path through the policy's modes and failures. `cause_labels`
+    gives the names to show.
     """
 
     nodes: Relation
@@ -69,15 +69,13 @@ class Cases:
     drop_nodes: Relation
     drop_links: Relation
     circuits: tuple[tuple[_Circuit, ...], ...]
-    causes: tuple[tuple[Cause, ...], ...]
+    causes: tuple[tuple[Picked, ...], ...]
     cause_weights: tuple[CauseWeights, ...]
     chances: tuple[Fraction, ...] | None = None
     occurrences: tuple[int, ...] | None = None
     traces: tuple[CaseTrace | None, ...] | None = None
     edges: tuple[tuple[DirectedRow, ...], ...] = ()
     drop_edges: tuple[tuple[DirectedRow, ...], ...] = ()
-    cause_rows: tuple[tuple[Picked, ...], ...] = ()
-    trace_rows: tuple[CaseTraceRows | None, ...] = ()
 
 
 def pick_order(pick: Picked) -> tuple[object, ...]:
@@ -93,16 +91,34 @@ def pick_order(pick: Picked) -> tuple[object, ...]:
     )
 
 
+def cause_labels(model: Model, causes: Iterable[Picked]) -> tuple[Cause, ...]:
+    """Name each cause of a case, or of its trace, by its failure and element, in the order given.
+
+    A wire is named with its ends if its record makes several, and a direction with its ends and its sender.
+    """
+
+    def label(cause: CauseRow) -> Cause:
+        name, kind, row = cause
+        if isinstance(row, DirectedFailure):
+            edge = row.selected
+            return name, f"{model.links.identity(edge.link)} from {model.nodes.addresses[edge.from_]}"
+        if kind == "links":
+            members = _references(model.links, "member")
+            if (members == members[row]).sum() > 1:
+                return name, model.links.identity(row)
+        return name, model.tables()[kind].addresses[row]
+
+    return tuple(label(cause) for _, cause in causes)
+
+
 def pack_cases(
     rows: Sequence[CaseRows],
-    causes: Sequence[tuple[Cause, ...]],
+    causes: Sequence[tuple[Picked, ...]],
     *,
     cause_weights: tuple[CauseWeights, ...],
     chances: tuple[Fraction, ...] | None = None,
     occurrences: tuple[int, ...] | None = None,
     traces: tuple[CaseTrace | None, ...] | None = None,
-    cause_rows: tuple[tuple[Picked, ...], ...] = (),
-    trace_rows: tuple[CaseTraceRows | None, ...] = (),
 ) -> Cases:
     places: list[tuple[int, ...]] = [()] * len(rows)
     return Cases(
@@ -118,8 +134,6 @@ def pack_cases(
         traces,
         tuple(case.edges for case in rows),
         tuple(case.drop_edges for case in rows),
-        cause_rows,
-        trace_rows,
     )
 
 
@@ -326,8 +340,6 @@ class Consequences:
         self.held_links = _inverse(cast(NumericColumn, links.column("held_by")).ints)
         self.forwards = cast(FlagColumn, links.column("forwards")).values
         self.wire_members = _references(links, "member")
-        sizes = np.bincount(self.wire_members, minlength=len(model.link_members))  # pyright: ignore[reportUnknownMemberType]
-        self.multiple_wires = sizes > 1
         self.node_links: defaultdict[int, list[int]] = defaultdict(list)
         node_holders = _references(model.link_members, "node_holder")
         left, right = (_references(links, end) for end in ("end_a", "end_b"))
@@ -378,29 +390,6 @@ class Consequences:
         links = set(rows)
         _descend(links, self.held_links)
         return {row for row in links if self.forwards[row]}
-
-    def cause(self, picked: CauseRow) -> Cause:
-        name, kind, row = picked
-        if isinstance(row, DirectedFailure):
-            edge = row.selected
-            wire = self.model.links.identity(edge.link)
-            sender = self.model.nodes.addresses[edge.from_]
-            return name, f"{wire} from {sender}"
-        if kind == "links" and self.multiple_wires[self.wire_members[row]]:
-            return name, self.model.links.identity(row)
-        return name, self.tables[kind].addresses[row]
-
-    def ordered_causes(self, picked: Iterable[CauseRow]) -> tuple[CauseRow, ...]:
-        def key(item: CauseRow) -> tuple[object, int, int]:
-            name, _, row = item
-            if isinstance(row, DirectedFailure):
-                return address_order(name), row.selected.link, row.selected.from_
-            return address_order(name), row, -1
-
-        return tuple(sorted(picked, key=key))
-
-    def causes(self, picked: Iterable[CauseRow]) -> tuple[Cause, ...]:
-        return tuple(map(self.cause, self.ordered_causes(picked)))
 
     def _expand(
         self,

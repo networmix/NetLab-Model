@@ -16,6 +16,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 import yaml
+from _case_labels import case_labels
 from _netgraph import netgraph_replay
 from test_answers_accounting import scheduled_row
 from test_answers_contract import run
@@ -143,8 +144,8 @@ def result(
     return n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
 
 
-def cause_names(study: n.RequestStudy) -> list[str]:
-    return ["+".join(name for _, name in causes) for causes in study.cases.causes]
+def cause_names(model: n.Model, study: n.RequestStudy) -> list[str]:
+    return ["+".join(name for _, name in causes) for causes in case_labels(model, study.cases)]
 
 
 @pytest.mark.parametrize(
@@ -165,14 +166,14 @@ def test_e10_gate_asks_on_the_drained_state(nodes: tuple[str, ...], broken: list
     assert model.nodes.address(state.exclude.nodes) == list(nodes)
     (study,) = request.studies
     # Case 0 is the run's state with no added cause; one case per cut follows.
-    assert cause_names(study) == ["", *CUTS]
+    assert cause_names(model, study) == ["", *CUTS]
     assert study.cases.chances == (0, *[Fraction(1, 6)] * 6)
     # Hand reading: gold keeps 8 while one undrained path survives the cut.
     live = [path for node, path in PATHS.items() if node not in nodes]
     delivered = [8 if any(cut not in path for path in live) else 0 for cut in ("", *CUTS)]
     answer = n.attach(model, request, result(request, delivered))
     assert answer.verdict == ("violated" if broken else "held")
-    assert sorted(cause_names(study)[v.case] for v in answer.violating) == broken
+    assert sorted(cause_names(model, study)[v.case] for v in answer.violating) == broken
     if broken:
         checks: Any = n.gate_reason(({**n.gate_violations(answer), "at": 0},))["checks"]
         (check,) = checks
@@ -208,13 +209,13 @@ def test_inert_base_reads_the_intact_rows() -> None:
     rows = {
         name: tuple(model.links.address(study.cases.links.targets_at(i)))
         for study in based.studies
-        for i, name in enumerate(cause_names(study))
+        for i, name in enumerate(cause_names(model, study))
     }
     assert rows == {"": (), **{cut: (cut,) for cut in CUTS}}
     intact_rows = {
         name: tuple(model.links.address(study.cases.links.targets_at(i)))
         for study in intact.studies
-        for i, name in enumerate(cause_names(study))
+        for i, name in enumerate(cause_names(model, study))
     }
     assert {name: rows[name] for name in intact_rows} == intact_rows
 
@@ -287,7 +288,7 @@ def test_based_cases_are_keyed_by_causes_not_merged_by_effect() -> None:
     assert first == second and first.causes != second.causes
     request = n.ask(model, "q", base=second)
     (study,) = request.studies
-    assert cause_names(study) == ["", "path-a/rail[1]", "path-a/rail[2]"]
+    assert cause_names(model, study) == ["", "path-a/rail[1]", "path-a/rail[2]"]
     assert study.cases.chances == (0, Fraction(1, 2), Fraction(1, 2))
     assert [tuple(model.links.address(study.cases.links.targets_at(i))) for i in range(3)] == [
         (),
@@ -329,7 +330,7 @@ def run_base(model: n.Model) -> n.EffectiveTimeCase:
 def added_rows(model: n.Model, cause: str) -> n.CaseRows:
     request = n.ask(model, "q", base=run_base(model))
     (study,) = request.studies
-    assert cause_names(study) == ["", cause]
+    assert cause_names(model, study) == ["", cause]
     cases = study.cases
     return n.CaseRows(
         nodes=tuple(map(int, cases.nodes.targets_at(1))),
@@ -925,7 +926,7 @@ def test_drawn_gate_on_a_base_numbers_draws_by_cause() -> None:
         stream.random()
         picks.append(CUTS[stream.sample(range(6), 1)[0]])
     order = list(dict.fromkeys(picks))
-    assert cause_names(study) == ["", *order]
+    assert cause_names(model, study) == ["", *order]
     assert study.cases.occurrences == (0, *(picks.count(cut) for cut in order))
     assert study.seed == 1 and study.iterations == 4
 
@@ -969,7 +970,7 @@ def test_recorded_table_replays_on_the_base_as_on_drained_rows() -> None:
         (study,) = request.studies
         (computed,) = netgraph_replay(request, 1).studies
         by_cause[request.question] = {
-            name: computed.delivered[i].tolist() for i, name in enumerate(cause_names(study)) if name
+            name: computed.delivered[i].tolist() for i, name in enumerate(cause_names(model, study)) if name
         }
     assert by_cause[GATE] == by_cause["twin"]
     # A drops its drained member and splits over C and E; a cut behind C or E loses that half.
@@ -1072,9 +1073,10 @@ def test_a_based_ask_draws_with_the_seed_of_its_model() -> None:
     doc["questions"]["operating"]["questions"]["one-more"].update(seed=4, iterations=1)
     model = n.build_model(doc)
     # One draw each: seed 4 cuts C-D, seed 3 cuts B-D.
-    assert cause_names(n.ask(model, GATE, base=drained(model, "B", "C")).studies[0]) == ["", "C-D"]
+    assert cause_names(model, n.ask(model, GATE, base=drained(model, "B", "C")).studies[0]) == ["", "C-D"]
     reseeded = model.with_seed(GATE, 3)
-    assert cause_names(n.ask(reseeded, GATE, base=drained(reseeded, "B", "C")).studies[0]) == ["", "B-D"]
+    again = n.ask(reseeded, GATE, base=drained(reseeded, "B", "C"))
+    assert cause_names(reseeded, again.studies[0]) == ["", "B-D"]
     with pytest.raises(n.Refused, match="the base was not resolved on this model"):
         n.ask(reseeded, GATE, base=drained(model, "B", "C"))
 
@@ -1270,7 +1272,7 @@ def test_a_gate_draws_apart_from_the_run_it_admits() -> None:
     def found(study: n.RequestStudy) -> tuple[list[float], list[set[str]]]:
         assert study.seed == seed and study.demand_factors[0] == (1,)
         factors = [float(factor) for (factor,) in study.demand_factors[1:]]
-        return factors, [{link for _, link in causes} for causes in study.cases.causes[1:]]
+        return factors, [{link for _, link in causes} for causes in case_labels(model, study.cases)[1:]]
 
     ours, admission = expected(str(seed)), expected(f'["gate",{seed}]')
     assert found(alone) == (pytest.approx(ours[0], rel=1e-12), ours[1])

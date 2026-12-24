@@ -16,8 +16,6 @@ from ._consequences import (
     CaseRows,
     Cases,
     CaseTrace,
-    CaseTraceRows,
-    Cause,
     CauseRow,
     CauseWeights,
     Consequences,
@@ -495,17 +493,14 @@ class KeyedCases:
     Cases are not combined because their effects match: added causes can resolve them differently.
     """
 
-    def __init__(self, consequences: Consequences, resolve: Callable[[tuple[Picked, ...]], CaseRows]) -> None:
-        self._consequences = consequences
+    def __init__(self, resolve: Callable[[tuple[Picked, ...]], CaseRows]) -> None:
         self._resolve = resolve
         self.keys: dict[tuple[Picked, ...], int] = {}
         self.order: list[tuple[Picked, ...]] = []
         self.rows: list[CaseRows] = []
-        self.causes: list[tuple[Cause, ...]] = []
         self.chances: list[Fraction] = []
         self.counts: list[int] = []
         self.traces: list[CaseTrace | None] = []
-        self.trace_rows: list[CaseTraceRows | None] = []
         self.store(())
 
     def store(self, picks: tuple[Picked, ...]) -> int:
@@ -517,11 +512,9 @@ class KeyedCases:
         self.keys[key] = index
         self.order.append(key)
         self.rows.append(self._resolve(key))
-        self.causes.append(self._consequences.causes(cause for _, cause in key))
         self.chances.append(Fraction(0))
         self.counts.append(0)
         self.traces.append(None)
-        self.trace_rows.append(None)
         return index
 
     def _weights(self, values: Sequence[Fraction | int]) -> tuple[CauseWeights, ...]:
@@ -537,9 +530,8 @@ class KeyedCases:
             self.chances[self.store(picked)] += chance
         return pack_cases(
             self.rows,
-            self.causes,
+            self.order,
             chances=tuple(self.chances),
-            cause_rows=tuple(self.order),
             cause_weights=self._weights(self.chances),
         )
 
@@ -554,23 +546,16 @@ class KeyedCases:
             index = self.store(picked)
             self.counts[index] += 1
             if self.traces[index] is None:
-                self.traces[index] = (
-                    occurrence,
-                    mode,
-                    tuple(self._consequences.cause(cause) for _, cause in picked),
-                )
-                self.trace_rows[index] = occurrence, mode, picked
+                self.traces[index] = occurrence, mode, picked
             yield index
 
     def drawn(self) -> Cases:
         """Pack the drawn cases with their counts and first traces."""
         return pack_cases(
             self.rows,
-            self.causes,
+            self.order,
             occurrences=tuple(self.counts),
             traces=tuple(self.traces),
-            cause_rows=tuple(self.order),
-            trace_rows=tuple(self.trace_rows),
             cause_weights=self._weights(self.counts),
         )
 
@@ -604,7 +589,7 @@ def time_cases(
         sources[key] = SourceCase(tuple(dict.fromkeys(sorted((*key, *at_zero), key=pick_order))), rows)
         return rows
 
-    keyed = KeyedCases(resolver._consequences, plan)  # pyright: ignore[reportPrivateUsage]
+    keyed = KeyedCases(plan)
 
     def timed(
         case: int,

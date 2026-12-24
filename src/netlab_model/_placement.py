@@ -444,8 +444,6 @@ class Request:
             chances=chosen(cases.chances) if cases.chances is not None else None,
             occurrences=chosen(cases.occurrences) if cases.occurrences is not None else None,
             traces=chosen(cases.traces) if cases.traces is not None else None,
-            cause_rows=chosen(cases.cause_rows),
-            trace_rows=chosen(cases.trace_rows),
             cause_weights=chosen(cases.cause_weights),
         )
         replays = (chosen(self.replays[study_index]),) if self.replays else ()
@@ -2786,7 +2784,7 @@ def _keyed_studies(
         if scales:
             studies.append(_drawn_study(model, plan, consequences, resolve, iterations, seed, scales, gated))
             continue
-        keyed = KeyedCases(consequences, resolve)
+        keyed = KeyedCases(resolve)
         name = None if plan is None else plan.name
         if iterations is None:
             studies.append(RequestStudy(name, "exact", None, None, keyed.exact(plan)))
@@ -2819,10 +2817,9 @@ def _case_counts(
     """
     if iterations is None:
         check_ceiling(planned, lambda study: _study_places(model, study))
-    consequences = Consequences(model)
     counts: dict[str | None, int] = {}
     for plan in planned:
-        keyed = KeyedCases(consequences, lambda _: CaseRows())
+        keyed = KeyedCases(lambda _: CaseRows())
         if iterations is None:
             keyed.exact(plan)
         else:

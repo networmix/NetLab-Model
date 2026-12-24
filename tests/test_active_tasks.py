@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from _case_labels import case_labels
 from test_time_questions import time_document
 
 import netlab_model as n
@@ -48,7 +49,7 @@ def test_policies_and_initial_cases_resolve_the_real_carrier_batch() -> None:
     assert case.failures.drop_links == (0,)
     assert case.drains.exclude.links == (0,)
     assert n.case_capacities(request.model, request.network, case.failures.circuits) == {0: 50}
-    assert request.studies[0].cases.causes == ((), (("p", "P"),))
+    assert case_labels(request.model, request.studies[0].cases) == ((), (("p", "P"),))
     assert request.studies[0].cases.circuits == (case.failures.circuits, case.failures.circuits)
     assert resolve((control.initial, cut)) == resolve((cut,))
     assert resolve((cut,)).failures.drop_links == ()

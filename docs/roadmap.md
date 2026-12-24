@@ -94,10 +94,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   `main` down. A static mode `[leftCut, rightCut]` takes `ab` and `main` down without expansion and `ab`, `bc`,
   `extra` and `main` with it; both list the same two causes. Worth doing when readers join mixed-expansion time
   runs to static cases; the language must first say how a static policy states a rule per pick.
-- **Typed causes in `Cases.causes`.** The Python `Cases.causes` gives `(failure, text)` pairs such as
-  `("cut", "up (m[1], s) from s")`, without the effect or the element's kind; `Cases.cause_rows` keeps both.
-  NetLab and this module's tests read the pairs, so aligning them with the document's cause record changes
-  NetLab too. Worth doing when a Python reader needs the effect of a merged case's causes.
 
 - **Task subjects in detached time answers.** Check that every task event names a task, and that it names
   the run's task when the context takes a task alone. The model-backed writer checks both already. A hand-edited

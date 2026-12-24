@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _case_labels import case_labels
 from test_delay_bounds import snapshot
 
 import netlab_model as n
@@ -78,7 +79,7 @@ def test_failures_come_on_top_of_a_router_that_is_down() -> None:
     study = request.studies[2]
     assert request.states[study.state].tasks == (("os", "nodes", "R1", "down"),)
     # a1 is down with its router already. Its case still counts apart from case 0, with its own chance.
-    assert study.cases.causes == ((), (("cut", "a1"),), (("cut", "a2"),))
+    assert case_labels(request.model, study.cases) == ((), (("cut", "a1"),), (("cut", "a2"),))
     assert study.cases.chances == (0, Fraction(1, 2), Fraction(1, 2))
     assert [model.links.address(study.cases.links.targets_at(case)) for case in range(3)] == [
         ["a1", "b1"],
@@ -88,7 +89,8 @@ def test_failures_come_on_top_of_a_router_that_is_down() -> None:
     # The same draws meet every state.
     drawn = n.ask(n.build_model(pair(failures="cut", iterations=20, seed=3)), "q")
     counts = [
-        dict(zip(study.cases.causes, study.cases.occurrences or (), strict=True)) for study in drawn.studies
+        dict(zip(case_labels(request.model, study.cases), study.cases.occurrences or (), strict=True))
+        for study in drawn.studies
     ]
     assert all(count == counts[0] for count in counts) and sum(counts[0].values()) == 20
 
@@ -146,7 +148,9 @@ def test_an_answer_names_the_effect_of_each_task(tmp_path: Path, drawn: dict[str
         # Everything arrives, except with R1 down and a2 cut: then the path over R2 is lost too.
         sent = [
             0 if state == (("os", "nodes", "R1", "down"),) and causes == (("cut", "a2"),) else 8
-            for state, causes in ((request.states[study.state].tasks, c) for c in study.cases.causes)
+            for state, causes in (
+                (request.states[study.state].tasks, c) for c in case_labels(request.model, study.cases)
+            )
         ]
         one = snapshot(replace(request, studies=(study,)), [(8,)] * len(sent), [(s,) for s in sent], None)
         studies.extend(one.studies)
@@ -155,7 +159,7 @@ def test_an_answer_names_the_effect_of_each_task(tmp_path: Path, drawn: dict[str
     assert answer.verdict == "violated"
     (broken,) = answer.violating
     assert broken.state == (("os", "nodes", "R1", "down"),)
-    assert request.studies[2].cases.causes[broken.case] == (("cut", "a2"),)
+    assert case_labels(request.model, request.studies[2].cases)[broken.case] == (("cut", "a2"),)
     document = n.project_answers(model, [answer], versions={"ngraph": "0", "netgraph-core": "0"})
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")

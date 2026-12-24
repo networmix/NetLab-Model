@@ -64,6 +64,7 @@ from ._columns import ValueColumn as ValueColumn
 from ._consequences import CaseRows as CaseRows
 from ._consequences import Cases as Cases
 from ._consequences import SharedFailure as SharedFailure
+from ._consequences import cause_labels as cause_labels
 from ._controller import TopologyEdge as TopologyEdge
 from ._controller import Tunnel as Tunnel
 from ._controller import TunnelController as TunnelController
@@ -405,6 +406,7 @@ __all__ = [
     "build_session",
     "build_results",
     "case_capacities",
+    "cause_labels",
     "failure_policy",
     "failure_pool",
     "forwarding_records",

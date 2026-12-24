@@ -3,6 +3,7 @@
 from fractions import Fraction
 
 import pytest
+from _case_labels import case_labels, trace_labels
 
 from netlab_model import Refused, ask, build_model
 
@@ -36,7 +37,7 @@ def test_inline_causes_distinguish_the_sets_and_the_wires_they_pick() -> None:
     request = ask(model, "certain")
     (study,) = request.studies
     assert study.cases is not None
-    assert study.cases.causes == (
+    assert case_labels(request.model, study.cases) == (
         (),
         (
             ("p/modes/[0]/failures/[0]", "a"),
@@ -77,8 +78,8 @@ def test_draw_keeps_the_earliest_trace_when_a_pick_merges_into_the_healthy_case(
     assert drawn.kind == "drawn"
     assert drawn.cases.chances is None
     assert drawn.cases.occurrences == (2,)
-    assert drawn.cases.causes == ((("pick", "empty"),),)
-    assert drawn.cases.traces == ((0, 1, ()),)
+    assert case_labels(model, drawn.cases) == ((("pick", "empty"),),)
+    assert trace_labels(model, drawn.cases) == ((0, 1, ()),)
 
 
 def test_counted_policy_names_each_members_own_inline_set() -> None:
@@ -113,7 +114,7 @@ def test_counted_policy_names_each_members_own_inline_set() -> None:
         assert cases is not None
         wire = f"wire[{index}]"
         assert model.links.address(cases.links.targets_at(1)) == [wire]
-        assert cases.causes == ((), ((f"p[{index}]/modes/[0]/failures/[0]", wire),))
+        assert case_labels(model, cases) == ((), ((f"p[{index}]/modes/[0]/failures/[0]", wire),))
 
 
 def test_draw_follows_numeric_address_order_in_a_twelve_member_pool() -> None:
@@ -141,7 +142,7 @@ def test_draw_follows_numeric_address_order_in_a_twelve_member_pool() -> None:
     cases = study.cases
     assert cases is not None
     assert cases.occurrences == (0, 2, 2, 1, 1, 1, 1)
-    assert cases.traces == (
+    assert trace_labels(model, cases) == (
         None,
         (0, 0, (("cut", "wire[12]"),)),
         (1, 0, (("cut", "wire[1]"),)),
@@ -190,8 +191,8 @@ def test_draw_compares_binary_uniform_to_decimal_probability() -> None:
     assert cases.occurrences == (0, 1)
     assert model.nodes.address(cases.nodes.targets_at(0)) == []
     assert model.nodes.address(cases.nodes.targets_at(1)) == ["a"]
-    assert cases.causes == ((), (("threshold", "a"),))
-    assert cases.traces == (None, (0, 0, (("threshold", "a"),)))
+    assert case_labels(model, cases) == ((), (("threshold", "a"),))
+    assert trace_labels(model, cases) == (None, (0, 0, (("threshold", "a"),)))
 
 
 @pytest.mark.parametrize(("offset", "mode", "node"), [(0, 2, "b"), (1, 0, "a")])
@@ -225,7 +226,7 @@ def test_draw_uses_exact_mode_intervals(offset: int, mode: int, node: str) -> No
     cases = ask(model, "q").studies[0].cases
     assert cases.occurrences == (0, 1)
     assert model.nodes.address(cases.nodes.targets_at(1)) == [node]
-    assert cases.traces == (None, (0, mode, ((f"policy/modes/[{mode}]/failures/[0]", node),)))
+    assert trace_labels(model, cases) == (None, (0, mode, ((f"policy/modes/[{mode}]/failures/[0]", node),)))
 
 
 @pytest.mark.parametrize("probability", [0, 1])
@@ -255,7 +256,7 @@ def test_certain_probability_still_consumes_a_uniform(probability: int) -> None:
     assert cases.occurrences == (0, 1)
     assert model.nodes.address(cases.nodes.targets_at(1)) == (["a", "b"] if probability else ["b"])
     picks = (("certain", "a"), ("half", "b")) if probability else (("half", "b"),)
-    assert cases.traces == (None, (0, 0, picks))
+    assert trace_labels(model, cases) == (None, (0, 0, picks))
 
 
 @pytest.mark.parametrize(("seed", "rule"), [(1.5, "type"), (-1, "range")])

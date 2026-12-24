@@ -7,6 +7,7 @@ from copy import deepcopy
 from typing import Any
 
 import pytest
+from _case_labels import case_labels
 from test_campaign_capacity import bundled, row, timed
 from test_campaign_capacity_questions import bounds, failing, third
 from test_campaigns import bad, carried
@@ -137,7 +138,7 @@ def test_other_selections_keep_the_elements_that_match_at_the_start() -> None:
     assert [target.row for target in time.targets] == [x]
     assert [group.identity for group in time.groups] == [("quick", "links", "y"), ("whole", "domains", "all")]
     assert [(process.kind, process.row) for process in time.processes] == [("links", y)]
-    assert request.studies[0].cases.causes == ((), (("bad", "y"),))
+    assert case_labels(request.model, request.studies[0].cases) == ((), (("bad", "y"),))
     resolver = n.TimeCaseResolver(model)
     broken = [[bool(found) for found in resolver.broken((outage,))] for outage in time.outages]
     assert broken == [[False, False], [True, True]]

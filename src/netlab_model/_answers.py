@@ -508,15 +508,12 @@ class _Projector:
         """Write a static study's plan state and cases as the request planned them, without readings."""
         sources = study.cases
         planned = study._planned  # pyright: ignore[reportPrivateUsage]
-        if any(sources.causes) and not sources.cause_rows:
-            raise ValueError("answers: missing typed case causes")
         cases: list[Object] = []
         for case in range(len(sources.causes)):
-            picks = sources.cause_rows[case] if sources.cause_rows else ()
             info: Object = {
                 "index": case,
                 **self.case_consequences(case_rows(sources, case)),
-                "causes": [self.cause(pick) for pick in picks],
+                "causes": [self.cause(pick) for pick in sources.causes[case]],
             }
             if sources.chances is not None:
                 info["chance"] = sources.chances[case]
@@ -526,7 +523,7 @@ class _Projector:
             ]
             if sources.occurrences is not None:
                 info["occurrences"] = sources.occurrences[case]
-                if sources.trace_rows and (trace := sources.trace_rows[case]) is not None:
+                if sources.traces is not None and (trace := sources.traces[case]) is not None:
                     draw, mode, first = trace
                     info["trace"] = {"draw": draw, "mode": mode, "causes": [self.cause(row) for row in first]}
             if planned.demand_factors:

@@ -5,6 +5,8 @@ from __future__ import annotations
 from fractions import Fraction
 from typing import Any
 
+from _case_labels import case_labels
+
 import netlab_model as n
 
 
@@ -134,7 +136,7 @@ def test_a_gate_question_adds_its_failures_to_the_power_and_the_capacity_of_the_
     assert run.capacities(request) == {"ax": 20, "xb": 10, "ab": 4}
     found: dict[str, tuple[list[str], dict[int, Any]]] = {}
     for study in request.studies:
-        for case, causes in enumerate(study.cases.causes):
+        for case, causes in enumerate(case_labels(request.model, study.cases)):
             if causes:
                 circuits = study.cases.circuits[case]
                 nodes = run.model.nodes.address(study.cases.nodes.targets_at(case))

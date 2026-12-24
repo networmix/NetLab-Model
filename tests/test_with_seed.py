@@ -96,7 +96,7 @@ def test_with_seed_replaces_the_written_seed_before_the_initial_cases_draw() -> 
         (study,) = n.ask(model.with_seed("time", seed), "time").studies
         picks = drawn_cuts(seed, 4)
         order = list(dict.fromkeys(picks))
-        assert cause_names(study) == ["", *order]
+        assert cause_names(model, study) == ["", *order]
         assert [run.count for run in study.time_runs] == [0, *(picks.count(cut) for cut in order)]
     assert drawn_cuts(3, 4) != drawn_cuts(4, 4)
 
@@ -113,7 +113,7 @@ def test_static_answer_states_the_seed_it_drew_with() -> None:
     for _ in range(2):
         request = n.ask(model, GATE)
         (study,) = request.studies
-        assert cause_names(study)[1:] == list(dict.fromkeys(drawn_cuts(4, 4)))
+        assert cause_names(model, study)[1:] == list(dict.fromkeys(drawn_cuts(4, 4)))
         answer = n.attach(model, request, result(request, [8] * len(study.cases.causes)))
         documents.append(n.project_answers(model, [answer], versions=VERSIONS))
     assert documents[0] == documents[1]

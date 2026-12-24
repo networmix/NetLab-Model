@@ -261,7 +261,7 @@ def test_declared_pool_includes_a_zero_probability_rule_and_zero_weight_siblings
     matches = effects.choices("q", "policy", like=cause, include_zero=True)
     assert {c.cause["element"]["link"] for c in matches} == {"ab", "other"}
     assert not list(effects.choices("q", "policy", like=never))
-    assert ask(model, "q").studies[0].cases.causes == ((), (("pick", "ab"),))
+    assert ask(model, "q").studies[0].cases.causes == ((), (("down", ("pick", "links", 0)),))
 
 
 @pytest.mark.parametrize("failing", [False, True], ids=["plain", "failure domain"])
