@@ -242,12 +242,21 @@ class TimeCaseResolver:
             *_causes(active), _targets(task for task, _ in tasks), _targets(group for group, _ in drains)
         )
 
-    def touched(self, task: TimedTask, active: Iterable[TimedFault] = ()) -> tuple[int, ...]:
-        """The groups with a member that the task takes and the active failures have not taken."""
-        active = tuple(active)
-        self._check_events(active, ((task, 0),))
+    def touched(
+        self,
+        task: TimedTask,
+        active: Iterable[TimedFault] = (),
+        tasks: Iterable[tuple[TimedTask, int]] = (),
+    ) -> tuple[int, ...]:
+        """The groups with a member that the task takes and nothing else has taken.
+
+        The active failures take members, and so do the `tasks` under way, whatever their phase.
+        """
+        active, tasks = tuple(active), tuple(tasks)
+        self._check_events(active, (*tasks, (task, 0)))
         (target,) = _targets((task,))
-        return self._reader.touched(*_causes(active), target)
+        faults, grouped = _causes(active)
+        return self._reader.touched((*faults, *_targets(other for other, _ in tasks)), grouped, target)
 
     def _effect(
         self,

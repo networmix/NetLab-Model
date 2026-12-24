@@ -265,3 +265,62 @@ def test_the_policy_reports_the_resolved_chances() -> None:
         0,
         Fraction(32_400, 10 * YEAR + 32_400),
     )
+
+
+def chain(*sets: Any) -> dict[str, Any]:
+    """A cable of two spliced pieces, 30 and 20 long, that fails once per 50 of length and unit of time."""
+    doc = document(west=None)
+    doc["physical"].update(
+        M={},
+        one={"ends": ["X", "M"], "length": 30, "attrs": {"kind": "cable"}},
+        two={"ends": ["M", "Y"], "length": 20, "attrs": {"kind": "cable"}},
+    )
+    doc["physical"]["west"]["segments"] = ["one", "two"]
+    doc["rules"][0]["set"] = {
+        "time_to_failure": {"rate": {"events": 1, "length": 50, "duration": 1}},
+        "time_to_repair": {"mean": 1},
+    }
+    sources: dict[str, Any] = {
+        name: {"physical": name, "probability": "steady_state"} for name in ("one", "two", "west")
+    }
+    sources["both"] = {"modes": [{"weight": 1, "failures": list(sets)}]}
+    doc["failures"] = sources
+    doc["questions"] = {"moment": {"type": "placement", "demands": "d", "failures": "both"}}
+    return doc
+
+
+def out(doc: dict[str, Any]) -> Fraction:
+    """The chance that the link is down."""
+    cases = n.ask(n.build_model(doc), "moment").studies[0].cases
+    assert cases.chances is not None
+    return sum(
+        (Fraction(p) for i, p in enumerate(cases.chances) if len(cases.links.targets_at(i))), Fraction(0)
+    )
+
+
+def test_sets_drawn_together_count_each_failure_once() -> None:
+    # The whole cable fails once per unit of time and is under repair for one: half of the time.
+    assert out(chain("west")) == Fraction(1, 2)
+    # The pieces fail 3/5 and 2/5 times per unit: up 5/8 and 5/7 of the time, both up 25/56.
+    assert out(chain("one", "two")) == Fraction(31, 56)
+    inline = {"physical": "one", "probability": "steady_state"}
+    for sets in (("one", "west"), ("west", "one"), (inline, "west")):
+        issue = refusal(chain(*sets))
+        assert (issue.rule, set(issue.elements)) == ("rule-refused", {"one", "west"}), sets
+        assert "count twice" in issue.message
+
+
+@pytest.mark.parametrize("uptime", [{"rate": {"events": 1, "length": 50, "duration": 1}}, {"mean": 1}])
+def test_one_element_is_not_drawn_by_two_sets_of_a_mode(uptime: dict[str, Any]) -> None:
+    inline = {"physical": "west", "probability": "steady_state"}
+    doc = chain("west", inline)
+    doc["rules"][0]["set"]["time_to_failure"] = uptime
+    issue = refusal(doc)
+    assert (issue.rule, issue.elements) == ("rule-refused", ("west",))
+    # Modes exclude each other, and a number is the author's own chance.
+    doc["failures"]["both"]["modes"] = [{"weight": 1, "failures": [item]} for item in ("west", inline)]
+    assert out(doc) == Fraction(1, 2)
+    doc["failures"]["both"]["modes"] = [
+        {"weight": 1, "failures": ["west", {"physical": "west", "probability": 0.5}]}
+    ]
+    assert out(doc) == Fraction(3, 4)

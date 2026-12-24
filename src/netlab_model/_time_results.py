@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import TYPE_CHECKING, Literal, SupportsIndex, cast
+from typing import TYPE_CHECKING, Any, Literal, SupportsIndex, cast
 
 from ._columns import State
 from ._grammar import address_order, supplied_value
@@ -196,6 +196,25 @@ class MaintenanceFinish:
 
     in_time: Fraction | None
     unfinished: Fraction | int
+
+
+def group_intervals(
+    events: Iterable[Mapping[str, Any]], end: Fraction | int
+) -> tuple[list[list[object]], list[list[object]]]:
+    """The intervals before `end` in which a group was broken, and in which each phase drained it."""
+
+    def intervals(begin: str, finish: str) -> list[list[object]]:
+        found: list[list[object]] = []
+        opened: Mapping[str, Any] | None = None
+        for event in (*(row for row in events if row["kind"] in (begin, finish)), {"instant": end}):
+            if opened is not None and opened["instant"] < event["instant"]:
+                phase = [opened["phase"]] if "phase" in opened else []
+                found.append([opened["instant"], event["instant"], *phase])
+            opened = event if event.get("kind") == begin else None
+        return found
+
+    events = tuple(events)
+    return intervals("health_broken", "health_restored"), intervals("health_phase", "health_end")
 
 
 def maintenance_finish(

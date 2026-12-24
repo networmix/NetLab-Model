@@ -1131,6 +1131,7 @@ class Answer(Generic[_StudyT]):
             request.model.tables(), field, Place("lost_by"), "demands", allow_absent=True
         )
         labels: dict[object, RecordValue | None] = {}
+        seen: dict[RecordValue | None, int] = {}
         for row in map(int, request.demands.rows):
             label = read(row)
             if isinstance(label, (Mapping, tuple)):
@@ -1138,6 +1139,17 @@ class Answer(Generic[_StudyT]):
                     "invalid-condition",
                     f"{field!r} of demand {demands.addresses[row]!r} is not one value",
                     _record_place(request.model, demands, row),
+                )
+            other = seen.setdefault(label, row)
+            if (type(label) is bool) != (type(labels.get(demands.addresses[other], label)) is bool):
+                names = demands.addresses[other], demands.addresses[row]
+                raise refuse(
+                    "invalid-condition",
+                    f"{field!r} is a flag on one of {names[0]!r} and {names[1]!r} and an equal number on the "
+                    "other, which one mapping cannot tell apart. Write the classes as text",
+                    _record_place(request.model, demands, other),
+                    _record_place(request.model, demands, row),
+                    elements=names,
                 )
             labels[demands.addresses[row]] = label
         order = dict.fromkeys(labels.values())

@@ -245,3 +245,27 @@ def test_the_offer_range_covers_every_run() -> None:
     request = n.ask(n.build_model(timed()), "t")
     offers = [request.run_amounts(0, run) for run in range(7)]
     assert request.offer_range() == tuple((min(column), max(column)) for column in zip(*offers, strict=True))
+
+
+@pytest.mark.parametrize(("left", "right"), [(True, 1), (1, True), (False, 0), (0.0, False)])
+def test_a_flag_and_an_equal_number_are_not_one_class(left: Any, right: Any) -> None:
+    doc = timed()
+    doc["demands"]["m"]["demands"]["ab"]["attrs"]["class"] = left
+    doc["demands"]["plain"]["attrs"] = {"class": right}
+    model = n.build_model(doc)
+    request = n.ask(model, "t")
+    answer = n.attach(model, request, result(request))
+    with pytest.raises(n.Refused, match="attrs.class") as error:
+        answer.lost_by("attrs.class")
+    (issue,) = error.value.refusals
+    assert issue.rule == "invalid-condition" and set(issue.elements) == {"m/ab", "plain"}
+
+
+def test_equal_numbers_are_one_class() -> None:
+    doc = timed()
+    doc["demands"]["m"]["demands"]["ab"]["attrs"]["class"] = 1
+    doc["demands"]["plain"]["attrs"] = {"class": 1.0}
+    model = n.build_model(doc)
+    request = n.ask(model, "t")
+    lost = n.attach(model, request, result(request)).lost_by("attrs.class")[0][0]
+    assert lost is not None and set(lost) == {1, "bulk"}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Literal, Protocol, cast
@@ -182,6 +182,30 @@ def _check_overlap(model: Places, table: Table, rows: list[int], field: str) -> 
                     *(fact_place(model, table, item, field) for item in pair),
                     elements=names,
                 )
+
+
+def check_drawn_together(model: Places, table: Table, sets: Sequence[tuple[Iterable[int], Place]]) -> None:
+    """Refuse sets with `steady_state` that a mode draws together and that count one failure twice."""
+    drawn: dict[int, Place] = {}
+    for rows, place in sets:
+        for row in rows:
+            if (other := drawn.setdefault(row, place)) is not place:
+                name = element_name(table, row)
+                raise refuse(
+                    "rule-refused",
+                    f"two sets of one mode draw {name} with steady_state, so its failures would count twice. "
+                    "Select it in one of them",
+                    other,
+                    place,
+                    elements=(name,),
+                )
+    rated = [
+        row
+        for row in drawn
+        if isinstance(uptime := written_field(table, row, "time_to_failure"), Mapping) and "rate" in uptime
+    ]
+    if rated:
+        _check_overlap(model, table, rated, "time_to_failure")
 
 
 def steady_state(model: Places, table: Table, rows: Iterable[int]) -> tuple[Exact, ...]:

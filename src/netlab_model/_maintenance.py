@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import cached_property
 from itertools import product
 from math import prod
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
 import numpy as np
 
@@ -25,7 +25,6 @@ from ._sections import member_selection
 from ._tables import LinkTable, Table
 
 if TYPE_CHECKING:
-    from ._availability import Leaves, Occupancy
     from ._consequences import Consequences, Picked
     from ._model import Model
 
@@ -196,21 +195,6 @@ def _plan_selection(group: Population, name: str) -> tuple[Target, dict[str, Ent
     return kind, body
 
 
-def _selections(tasks: Sequence[Leaves], occupancy: Occupancy) -> Iterator[tuple[int, ...]]:
-    """Yield each set of tasks that keeps every limit. A set that breaks one stays broken as tasks join it."""
-    yield ()
-    stack: list[int] = []
-    i = 0
-    while i < len(tasks) or stack:
-        if i == len(tasks):
-            i = stack.pop()
-            occupancy.remove(tasks[i])
-        elif occupancy.add(tasks[i]):
-            stack.append(i)
-            yield tuple(stack)
-        i += 1
-
-
 def _ceiling(question: str, place: Place) -> Refused:
     return refuse(
         "release-1",
@@ -289,7 +273,7 @@ def plan_states(
                 )
             )
             named: list[StateTask] = [
-                (*tasks[i][0][0], effect) if len(tasks[i][1]) > 1 else tasks[i][0][0]
+                (*tasks[i][0].identity, effect) if len(tasks[i][1]) > 1 else tasks[i][0].identity
                 for i, effect in zip(subset, chosen, strict=True)
             ]
             yield replace(
@@ -300,20 +284,20 @@ def plan_states(
 
     if isinstance(value, Mapping):
         return tuple(state for i in range(len(tasks)) for state in states((i,)))
-    from ._availability import Census, Elements, Occupancy, out_of_service, read_limits
+    from ._availability import Census, Elements, Occupancy, Taken, allowed_sets, read_limits
     from ._consequences import Consequences
 
     consequences = Consequences(model)
     limits = tuple(limit for limit in read_limits(Elements(consequences)) if "maintenance" in limit.counts)
-    taken = [tuple(out_of_service(*consequences.effects((cause,)))) for cause in causes]
+    taken = Taken(consequences, causes)
     census = Census(limit.members for limit in limits)
-    everything = census.out({leaf for leaves in taken for leaf in leaves})
+    everything = census.out(taken.everything())
     binding = {i for i, limit in enumerate(limits) if everything[i] > limit.count}
-    if sum(not binding & census.touched(leaves) for leaves in taken) >= _LIMIT.bit_length():
+    if taken.free(census, binding, _LIMIT.bit_length()) == _LIMIT.bit_length():
         raise _ceiling(question, place)
     allowed: list[tuple[int, ...]] = []
     count = 0
-    for subset in _selections(taken, Occupancy(limits)):
+    for subset in allowed_sets(taken, Occupancy(limits)):
         count += prod(len(tasks[i][1]) for i in subset)
         if count > _LIMIT:
             raise _ceiling(question, place)
@@ -323,8 +307,14 @@ def plan_states(
 
 
 DrainTarget = tuple[Literal["nodes", "links"], int, int]
-# A task, or a group that automation drains, and the leaves its drain acts on.
-ExpandedTask = tuple[TaskIdentity, frozenset[DrainTarget]]
+
+
+class ExpandedTask(NamedTuple):
+    """A task, or a group that automation drains, with what its drain acts on and its physical elements."""
+
+    identity: TaskIdentity
+    targets: frozenset[DrainTarget]
+    carriers: frozenset[int] = frozenset()
 
 
 def task_order(identity: StateTask) -> tuple[object, ...]:
@@ -369,6 +359,7 @@ class DrainActions:
                 for node in self.topology.rows(row):
                     self.outgoing[node].append(row)
         self.tables = model.tables()
+        self._riders: dict[frozenset[int], frozenset[DrainTarget]] = {}
 
     @staticmethod
     def _leaves(rows: list[int], members: Mapping[int, list[int]]) -> Iterator[int]:
@@ -406,6 +397,7 @@ class DrainActions:
 
     def expand(self, name: str, kind: Target, target: int | DirectedFailure) -> ExpandedTask:
         expanded: set[DrainTarget] = set()
+        carriers: list[int] = []
         if isinstance(target, DirectedFailure):
             edge = target.selected
             target_name = self._wire_name(edge.link, int(edge.from_))
@@ -423,8 +415,8 @@ class DrainActions:
             if kind == "domains":
                 carriers = list(map(int, table.relation("contains_physical").targets_at(target)))
             if carriers:
-                expanded |= self._carried(name, carriers)
-        return (name, kind, target_name), frozenset(expanded)
+                expanded |= self._carried(frozenset(carriers))
+        return ExpandedTask((name, kind, target_name), frozenset(expanded), frozenset(carriers))
 
     @cached_property
     def _consequences(self) -> Consequences:
@@ -432,12 +424,34 @@ class DrainActions:
 
         return Consequences(self.model)
 
-    def _carried(self, name: str, carriers: Iterable[int]) -> set[DrainTarget]:
+    def _carried(self, carriers: frozenset[int]) -> frozenset[DrainTarget]:
         """The nodes and links that are down while these physical elements are."""
-        down, _ = self._consequences.effects(("down", (name, "physical", row)) for row in carriers)
-        targets = self.targets(down.nodes, down.links)
-        targets.update(("links", row, sender) for row, sender in down.edges)
-        return targets
+        if carriers not in self._riders:
+            down, _ = self._consequences.effects(("down", ("", "physical", row)) for row in carriers)
+            targets = self.targets(down.nodes, down.links)
+            targets.update(("links", row, sender) for row, sender in down.edges)
+            self._riders[carriers] = frozenset(targets)
+        return self._riders[carriers]
+
+    def _shared(
+        self, items: Iterable[tuple[ExpandedTask, Drain | None]]
+    ) -> tuple[frozenset[DrainTarget], frozenset[DrainTarget]]:
+        """What work on several physical elements takes together, to drain hard and to drain softly.
+
+        A link that would fall with elements that are down or drained hard is drained hard. One that needs a
+        softly drained element too is drained softly.
+        """
+        groups: dict[Drain | None, set[int]] = {None: set(), "hard": set(), "soft": set()}
+        parts = 0
+        for task, drain in items:
+            groups[drain].update(task.carriers)
+            parts += bool(task.carriers)
+        if parts < 2 or not groups["hard"] | groups["soft"]:
+            return frozenset(), frozenset()
+        down = frozenset(groups[None])
+        gone = down | groups["hard"]
+        fallen, hard, both = map(self._carried, (down, gone, gone | groups["soft"]))
+        return hard - fallen, both - hard
 
     @cached_property
     def _open_r(self) -> bool:
@@ -480,11 +494,10 @@ class DrainActions:
         """Join the drains of tasks and of automation. A task that is down now is listed without a drain."""
         if not tasks and not reactions:
             return BASE
-        hard: set[DrainTarget] = set()
-        soft: set[DrainTarget] = set()
-        for (_, targets), drain in (*tasks, *reactions):
+        hard, soft = map(set[DrainTarget], self._shared((*tasks, *reactions)))
+        for task, drain in (*tasks, *reactions):
             if drain is not None:
-                (hard if drain == "hard" else soft).update(targets)
+                (hard if drain == "hard" else soft).update(task.targets)
         soft.difference_update(hard)
         soft_nodes: set[int] = set()
         soft_edges: set[Edge] = set()
@@ -573,7 +586,7 @@ class DrainActions:
                 )
             metrics.append((row, node, new))
         return PlanState(
-            tasks=tuple(sorted((task for (task, _), _ in tasks), key=task_order)),
+            tasks=tuple(sorted((task.identity for task, _ in tasks), key=task_order)),
             exclude=self._targets(hard_nodes, hard_edges),
             metric=tuple(metrics),
             prefix_metric=tuple(prefixes),

@@ -25,7 +25,7 @@ from ._model import Results, build_results
 from ._records import Index, Place, Refused
 from ._result_outputs import ForwardingFailure, check_owning_pool, check_pool_ends, pool_sources
 from ._scale_proof import NoLimit, SearchRefusal, check_search, least_scale
-from ._time_results import maintenance_finish
+from ._time_results import group_intervals, maintenance_finish
 
 Object: TypeAlias = dict[str, Any]
 PathKey: TypeAlias = tuple[str | int, ...]
@@ -699,6 +699,7 @@ def _time(
     if not drawn and sum(weights) != 1:
         raise _Invalid((*here, "runs"), "exact run probabilities must total one")
     contexts = [row["context"] for row in runs]
+    _outcomes(study, here)
     _finish(study, answer["result"].get("finish_by"), weights, here)
     if any("occurrence" in ctx for ctx in contexts):
         if not contexts[0].get("control") or contexts[0]["case"] != 0:
@@ -710,6 +711,82 @@ def _time(
     return next(iter(context_keys))
 
 
+def _outcomes(study: Object, here: PathKey) -> None:
+    """Check what automation and work did against the events of each run. No run leaves out a plan."""
+    rosters: dict[str, object] = {}
+    kept = {field for field in ("health", "tasks") for run in study["runs"] if field in run}
+    for i, run in enumerate(study["runs"]):
+        at = (*here, "runs", i)
+        if run["run"]["status"] == "incomplete_baseline":
+            continue
+        for field in sorted(kept):
+            rows: list[Object] = run.get(field, [])
+            roster = [
+                row["group"]
+                if field == "health"
+                else (row["plan"], row["done"] + row["not_started"] + row["not_finished"])
+                for row in rows
+            ]
+            if rosters.setdefault(field, roster) != roster:
+                raise _Invalid((*at, field), "the measured runs of a study keep the same groups and plans")
+        end = amount(run["run"]["covered"][1])
+        histories: dict[object, list[Object]] = {}
+        for event in run["events"]:
+            element: Object = event["element"]
+            for name in ("group", "task"):
+                if name in element and (instant := amount(event["instant"])) < end:
+                    key = name, _freeze(element[name])
+                    histories.setdefault(key, []).append({**event, "instant": instant})
+        if "health" in kept:
+            _health_rows(run["health"], histories, end, (*at, "health"))
+        if "tasks" in kept:
+            _task_rows(run["tasks"], histories, end, (*at, "tasks"))
+
+
+def _health_rows(
+    rows: list[Object], histories: Mapping[object, list[Object]], end: Fraction, at: PathKey
+) -> None:
+    keys = [("group", _freeze(row["group"])) for row in rows]
+    if any(key not in keys for key in histories if cast(tuple[str, object], key)[0] == "group"):
+        raise _Invalid(at, "an event names a group without a row")
+    for j, (row, key) in enumerate(zip(rows, keys, strict=True)):
+        for field, derived in zip(("broken", "drained"), group_intervals(histories.get(key, ()), end)):
+            stated = [[amount(start), amount(stop), *phase] for start, stop, *phase in row[field]]
+            if stated != derived:
+                raise _Invalid((*at, j, field), "the intervals of a group disagree with the run's events")
+
+
+def _task_rows(
+    rows: list[Object], histories: Mapping[object, list[Object]], end: Fraction, at: PathKey
+) -> None:
+    """Check the totals of each plan. A task that ends exactly with the coverage has no event for it."""
+    started: dict[str, int] = {row["plan"]: 0 for row in rows}
+    ends: dict[str, list[Fraction]] = {row["plan"]: [] for row in rows}
+    for key, history in histories.items():
+        name, _ = cast(tuple[str, object], key)
+        if name != "task":
+            continue
+        plan = history[0]["element"]["task"][0]
+        if plan not in started:
+            raise _Invalid(at, "an event names a plan without a row")
+        # The last of its starts, returns and ends says where the task is.
+        moves = [event for event in history if event["kind"] in {"task_start", "task_return", "task_end"}]
+        if moves and moves[-1]["kind"] != "task_return":
+            started[plan] += 1
+            if moves[-1]["kind"] == "task_end":
+                ends[plan].append(moves[-1]["instant"])
+    for j, row in enumerate(rows):
+        plan, done = row["plan"], row["done"]
+        if done + row["not_finished"] != started[plan] or done < len(ends[plan]):
+            raise _Invalid((*at, j), "the totals of a plan disagree with the run's events")
+        complete = row["not_started"] == row["not_finished"] == 0
+        last = (end if done > len(ends[plan]) else max(ends[plan], default=None)) if complete else None
+        if (None if row.get("end") is None else amount(row["end"])) != last:
+            raise _Invalid(
+                (*at, j, "end"), "a plan ends with its last task, and has no end while one is not done"
+            )
+
+
 def _finish(study: Object, deadline: int | str | None, weights: Sequence[Fraction], here: PathKey) -> None:
     """Derive again in how many runs the maintenance met its deadline."""
     if ("finish" in study) != (deadline is not None):
@@ -719,7 +796,7 @@ def _finish(study: Object, deadline: int | str | None, weights: Sequence[Fractio
     weighed = [
         (
             weight,
-            [{"end": None if row["end"] is None else amount(row["end"])} for row in run.get("tasks", ())],
+            [{"end": None if row.get("end") is None else amount(row["end"])} for row in run.get("tasks", ())],
         )
         for weight, run in zip(weights, study["runs"], strict=True)
         if run["context"].get("control") is not True

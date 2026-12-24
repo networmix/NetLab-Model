@@ -505,6 +505,9 @@ def assign_many(
         )
     leaf = tuple(tail)
     equipment = head in equipment_fields(kind)
+    kept = column.entries if isinstance(column, ValueColumn) else None
+    entry_codes = None if kept is None else kept[0].copy()
+    entries = [] if kept is None else list(kept[1])
 
     for rows, statement, _ in assignments:
         if equipment:
@@ -551,6 +554,9 @@ def assign_many(
             marks[selected] = bundle[0]
         states[rows] = State.STATED
         indices[rows] = code
+        if entry_codes is not None:
+            entry_codes[rows] = len(entries)
+            entries.append(statement)
         if root_change is not None:
             root_codes, root_states, root_marks, root_values, root_index = root_change
             for previous, selected in _by_code(rows, root_codes):
@@ -582,7 +588,13 @@ def assign_many(
     if isinstance(column, ReferenceColumn):
         written: Column = replace(column, targets=immutable(indices, np.int64), state=states, place=marks)
     else:
-        written = ValueColumn(states, marks, immutable(indices, np.int32), tuple(values))
+        written = ValueColumn(
+            states,
+            marks,
+            immutable(indices, np.int32),
+            tuple(values),
+            None if entry_codes is None else (immutable(entry_codes, np.int32), tuple(entries)),
+        )
     effect = _effective(table, written, path, place_codes.astype(np.int64), bundles)
     updated = table._with_fields(columns={**root_columns, path: written}, effective={path: effect})  # pyright: ignore[reportPrivateUsage]
     return with_equipment_places(updated) if equipment else updated

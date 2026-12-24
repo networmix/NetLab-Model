@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from types import MappingProxyType
@@ -15,13 +15,13 @@ from ._columns import Ints, NumberPath, NumericColumn, Relation, State, ValueCol
 from ._field_rules import address_position, condition_path, require_receiver
 from ._layout import Layout, Population, RowsFill
 from ._link_directions import DirectedFailure, SelectedDirections, pair
-from ._records import Entry, Number, RecordValue, Refusal, Refused, refuse
+from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, refuse
 from ._resolution import IncompleteFamily
 from ._schema import relation_fields
 from ._sections import _reference_block, check_failure_pick, member_selection  # pyright: ignore[reportPrivateUsage]
 from ._size import admit
 from ._tables import LinkTable, Table
-from ._time_facts import steady_state
+from ._time_facts import check_drawn_together, steady_state
 
 _PICKS = ("any", "probability")
 _SELECTORS = relation_fields("failures")
@@ -377,20 +377,22 @@ class FailureReader:
             items = mode.value["failures"].value
             assert isinstance(items, tuple)
             failures: list[int | FailureSet] = []
+            steady: dict[str, list[tuple[Iterable[int], Place]]] = {}
             for index, (item, evaluated) in enumerate(
                 zip(items, cast(tuple[RecordValue, ...], value["failures"]), strict=True)
             ):
                 try:
                     if isinstance(item.value, dict):
-                        failures.append(
-                            self.inline_set(
-                                group,
-                                local_rows,
-                                item.value,
-                                cast(Mapping[str, object], evaluated),
-                                f"{self.addresses[row]}/modes/[{mode_index}]/failures/[{index}]",
-                            )
+                        written = self.inline_set(
+                            group,
+                            local_rows,
+                            item.value,
+                            cast(Mapping[str, object], evaluated),
+                            f"{self.addresses[row]}/modes/[{mode_index}]/failures/[{index}]",
                         )
+                        failures.append(written)
+                        if written.chances is not None:
+                            steady.setdefault(written.kind, []).append((map(int, written.pool), item.place))
                     else:
                         (selected,) = self.reference("failures", "modes.failures", group, item, local_rows)
                         target = int(selected)
@@ -402,6 +404,16 @@ class FailureReader:
                                 elements=(self.addresses[target],),
                             )
                         failures.append(target)
+                        chance = self.failures.get_column("probability")
+                        if chance is not None and chance.state[target] == State.STATED:
+                            if chance.value_at(target) == "steady_state":
+                                kind, rows = self.members(target)
+                                steady.setdefault(kind, []).append((rows, item.place))
+                except Refused as error:
+                    self.refusals.extend(error.refusals)
+            for kind, sets in steady.items():
+                try:
+                    check_drawn_together(self.places, self.tables[kind], sets)
                 except Refused as error:
                     self.refusals.extend(error.refusals)
             modes.append(
@@ -437,6 +449,14 @@ class FailureReader:
         self.policy_members += len(pool)
         admit(self.policy_members, "failure policy members", body[key].place)
         return self.failure_set(body, key, immutable(pool, np.int64), values, address)
+
+    def members(self, row: int) -> tuple[str, Iterable[int]]:
+        """The kind and the rows that a named set selects."""
+        for key in _SELECTORS:
+            relation = self.failures.get_relation(key)
+            if relation is not None and len(rows := relation.targets_at(row)):
+                return require_receiver("failures", key).target, map(int, rows)
+        return "nodes", ()
 
     def expand_group(self, root: int) -> tuple[int, ...]:
         if self.roles.value_at(root) != "group":

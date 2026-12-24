@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
@@ -52,6 +53,16 @@ def attach(request: n.Request, starts: list[tuple[Any, Any]]) -> n.Answer[n.Time
                 }
             )
             done = start + 10 <= 100
+            if start + 10 < 100:
+                events.append(
+                    {
+                        "instant": start + 10,
+                        "element": {"task": identity},
+                        "kind": "task_end",
+                        "cause": plan.name,
+                        "change": {"drained": {}},
+                    }
+                )
             tasks.append({**row, "done" if done else "not_finished": 1, "end": start + 10 if done else None})
         events.sort(key=lambda event: event["instant"])
         numbered = tuple({**event, "position": i} for i, event in enumerate(events, 1))
@@ -139,3 +150,74 @@ def test_a_deadline_needs_work_and_a_run_that_reaches_it() -> None:
     with pytest.raises(ValueError, match="with maintenance"):
         plain = n.ask(n.build_model(timed()), "t")
         n.attach(plain.model, plain, result(plain)).maintenance_finish()
+
+
+def drawn(document: dict[str, Any]) -> list[dict[str, Any]]:
+    return document["answers"][0]["result"]["studies"][0]["runs"][1:]
+
+
+def altered(start: tuple[Any, Any], change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+    """The document of four equal draws, with one change to each and a claim that every one is in time."""
+    model = n.build_model(works())
+    answer = attach(n.ask(model, "t"), [start] * 5)
+    document = json.loads(json.dumps(n.project_answers(model, [answer], versions={"netlab-sim": "0"})))
+    n.build_answers(document)
+    for run in drawn(document):
+        change(run)
+    document["answers"][0]["result"]["studies"][0]["finish"] = {"in_time": 1, "unfinished": 0}
+    return document
+
+
+@pytest.mark.parametrize(
+    ("start", "row", "at"),
+    [
+        # The second task runs over [40, 50), after the deadline of 30.
+        ((0, 40), {"end": 10}, "tasks/1/end"),
+        ((0, 40), {"end": 30}, "tasks/1/end"),
+        ((0, 40), {"done": 0, "not_started": 1, "end": 10}, "tasks/1"),
+        ((0, 40), {"done": 0, "not_started": 1}, "tasks/1"),
+        # It never starts, or it is still running at the horizon.
+        ((0, None), {"done": 1, "not_started": 0, "end": 10}, "tasks/1"),
+        ((0, 95), {"done": 1, "not_finished": 0, "end": 10}, "tasks/1/end"),
+        ((0, 95), {"end": 10}, "tasks/1/end"),
+    ],
+)
+def test_the_saved_totals_of_work_follow_its_events(
+    start: tuple[Any, Any], row: dict[str, Any], at: str
+) -> None:
+    def change(run: dict[str, Any]) -> None:
+        run["tasks"][1].update(row)
+
+    with pytest.raises(ValueError, match=f"runs/1/{at}"):
+        n.build_answers(altered(start, change))
+
+
+def test_every_measured_run_of_a_study_keeps_all_its_plans() -> None:
+    def omit(run: dict[str, Any]) -> None:
+        del run["tasks"][1]
+
+    def empty(run: dict[str, Any]) -> None:
+        del run["tasks"]
+
+    def more(run: dict[str, Any]) -> None:
+        run["tasks"][0]["not_started"] = 1
+        del run["tasks"][0]["end"]
+
+    for change in (omit, empty, more):
+        with pytest.raises(ValueError, match="runs/1/tasks"):
+            n.build_answers(altered((0, 40), change))
+
+
+def test_attach_needs_the_end_of_each_task_at_its_time() -> None:
+    request = n.ask(n.build_model(works()), "t")
+    answer = attach(request, STARTS)
+    study = answer.studies[0]
+    (first, *rest) = study.runs
+    ends = [i for i, event in enumerate(first.events) if event["kind"] == "task_end"]
+    for events in (
+        tuple(event for i, event in enumerate(first.events) if i != ends[0]),
+        tuple({**event, "instant": 11} if i == ends[0] else event for i, event in enumerate(first.events)),
+    ):
+        bad = replace(result(request), studies=(n.TimeStudy((replace(first, events=events), *rest)),))
+        with pytest.raises(ValueError, match="task_end"):
+            n.attach(request.model, request, bad)

@@ -363,7 +363,7 @@ pairs each task under way with the position of its phase, `drains` each drained 
 | `resolve(active, tasks=, drains=)` | the `EffectiveTimeCase`: what is down and dropped, tasks in a `down` phase included, and what is drained |
 | `broken(active, tasks)` | for each of `time.groups`, a tuple of `Breach(bound, index, value, limit)`, empty when healthy. `index` is the item of the bound's list |
 | `usage(active, tasks, drains)` | for each of `time.limits`, how many elements use it |
-| `touched(task, active)` | positions of the groups with a member that the task takes and the active faults have not taken |
+| `touched(task, active, tasks)` | positions of the groups with a member that the task takes and that neither the active faults nor the other `tasks` under way have taken |
 
 A task or a drained group takes all that would be down if its element were, whatever the phase.
 Each `TimedTask` and `TimedFault` the module produces carries in `model` the identity of the model it came from,
@@ -979,7 +979,8 @@ With [drawn demand](language.md#uncertain-demand) every draw is a run, and a run
 `answer.lost_by("attrs.class")` has a row per study with a map per run, for example `{"gold": 100, "bulk": 0}`, and
 `answer.lost_by("priority")` groups the same volumes by priority.
 
-The field is any one value a demand states or inherits. Demands without it are under `None`. The maps cover the same
+The field is any one value a demand states or inherits. Demands without it are under `None`. A flag and an equal
+number, such as `true` and `1`, are one key of a map, so a field that has both is refused. The maps cover the same
 period as the rows of `loss`, and a run that measured nothing has `None` instead of a map.
 
 `answer.maintenance_finish()` sums up the `tasks` of all runs but the undrawn control, one record per study: `in_time`
@@ -987,8 +988,10 @@ is the share of runs in which every task was over by the question's `finish_by`,
 or in an exact study the chance of the cases, in which a task was not over when coverage ended. A run that stopped
 early, for example as disputed, is unfinished if a task was not over by then. Without `finish_by`, `in_time` is `None`. The answers document keeps `finish_by` with the `finish` of each study and derives them again.
 
-`attach` derives `health` and `tasks` from the events before the end of coverage and refuses rows that differ. A task whose
-time is up exactly at that end is done, though no event can say so. A run without a baseline has neither table.
+`attach` derives `health` and `tasks` from the events before the end of coverage and refuses rows that differ. A task
+that ends before then needs its `task_end` at its start plus its `duration`. A task whose time is up exactly at that
+end is done, though no event can say so. A run without a baseline has neither table, and all other runs of a study keep
+the same groups and plans. Reading an answers document checks both tables against its events again.
 A task on one expanded wire can name `{link: fan, ends: [A, B]}` as its target. A task on just
 the sending direction uses `{link: fan, from: A, to: B}`.
 A hard drain of B writes `change: {drained: {hard: {nodes: [B]}}}`. A soft drain records its

@@ -82,7 +82,7 @@ from ._result_outputs import (
 )
 from ._table_studies import case_rows
 from ._time_cases import TimedRun
-from ._time_results import TimeRunResult, TimeStudy
+from ._time_results import TimeRunResult, TimeStudy, group_intervals
 from ._version import __version__
 from ._view import view_digest
 
@@ -1580,7 +1580,8 @@ def _time_run(
     }
     outcomes: tuple[list[Object], list[Object]] = [], []
     if run.run.get("status") != "incomplete_baseline":
-        outcomes = _run_outcomes(request, projected["events"], run.covered[1], context.get("task"))
+        with answer_field((*here, "events")):
+            outcomes = _run_outcomes(request, projected["events"], run.covered[1], context.get("task"))
     supplied = [_object(row) for row in run.health], [_object(row) for row in run.tasks]
     for i, row in enumerate(supplied[0]):
         if "group" in row:
@@ -1644,26 +1645,10 @@ def _run_outcomes(
             key = "group" in element, value_key(cast(RecordValue, owner))
             histories.setdefault(key, []).append(event)
 
-    def intervals(history: Sequence[Object], begin: str, finish: str) -> list[list[object]]:
-        found: list[list[object]] = []
-        opened: Object | None = None
-        for event in (*(row for row in history if row["kind"] in (begin, finish)), {"instant": end}):
-            if opened is not None and opened["instant"] < event["instant"]:
-                phase = [opened["phase"]] if "phase" in opened else []
-                found.append([opened["instant"], event["instant"], *phase])
-            opened = event if event.get("kind") == begin else None
-        return found
-
     health: list[Object] = []
     for group in request.time.groups:
-        history = histories.get((True, value_key(group.identity)), [])
-        health.append(
-            {
-                "group": list(group.identity),
-                "broken": intervals(history, "health_broken", "health_restored"),
-                "drained": intervals(history, "health_phase", "health_end"),
-            }
-        )
+        broken, drained = group_intervals(histories.get((True, value_key(group.identity)), ()), end)
+        health.append({"group": list(group.identity), "broken": broken, "drained": drained})
     tasks: list[Object] = []
     for plan in request.time.maintenance:
         counts = {"done": 0, "not_started": 0, "not_finished": 0}
@@ -1672,11 +1657,21 @@ def _run_outcomes(
             if alone is not None and value_key(cast(RecordValue, alone)) != value_key(task.identity):
                 continue
             start: Fraction | int | None = None
+            ended: Fraction | int | None = None
             for event in histories.get((False, value_key(task.identity)), ()):
                 if event["kind"] == "task_start":
                     start = event["instant"]
                 elif event["kind"] == "task_return":
                     start = None
+                elif event["kind"] == "task_end":
+                    ended = event["instant"]
+            due = None if start is None else start + Fraction(task.duration)
+            if ended != (due if due is not None and due < end else None):
+                raise ValueError(
+                    f"task {task.identity!r} needs its task_end at {due}, the end of its duration"
+                    if due is not None and due < end
+                    else f"task {task.identity!r} has a task_end at {ended}, but it does not end before {end}"
+                )
             if start is None:
                 counts["not_started"] += 1
             elif start + Fraction(task.duration) > end:

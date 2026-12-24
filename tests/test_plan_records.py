@@ -196,3 +196,35 @@ def test_work_on_a_cable_drains_what_it_would_take_down_and_then_cuts_it() -> No
     cut = resolver.resolve((), tasks=[(task, 1)])
     assert model.links.address(cut.failures.links) == ["whole"]
     assert not cut.drains.soft.links
+
+
+@pytest.mark.parametrize("selectors", [("os[1]", "os[2]"), ("*", "os[2]"), ("os[1]", "*")])
+def test_several_rules_state_the_phases_of_a_family(selectors: tuple[str, str]) -> None:
+    doc = pods()
+    down: dict[str, Any] = {"phases": [{"effect": "down"}]}
+    del doc["maintenance"]["fans"]
+    rules: list[dict[str, Any]] = [{"maintenance": selector, "set": down} for selector in selectors]
+    doc["rules"] = [*rules, {"maintenance": "*", "set": {"duration": 9}}]
+    doc["questions"]["q"]["maintenance"] = ["os"]
+    time = n.ask(n.build_model(doc), "q").time
+    assert time is not None
+    assert [[phase.down for phase in plan.tasks[0].phases] for plan in time.maintenance] == [[True], [True]]
+
+
+def test_rules_that_name_plans_apart_keep_a_written_plan() -> None:
+    doc = pods()
+    doc["questions"]["q"]["maintenance"] = ["os", "fans"]
+    rules: list[dict[str, Any]] = [
+        {"maintenance": f"os[{i}]", "set": {"duration": 8 + i, "phases": [phase]}}
+        for i, phase in ((1, {"effect": "down"}), (2, {"drain": "soft"}))
+    ]
+    doc["rules"] = rules
+    time = n.ask(n.build_model(doc), "q").time
+    assert time is not None
+    read = {plan.name: (plan.tasks[0].duration, plan.tasks[0].phases[0].drain) for plan in time.maintenance}
+    assert read == {"os[1]": (9, None), "os[2]": (10, "soft"), "fans": (7, "hard")}
+    # A bad phase is still refused where its own rule states it.
+    rules[1]["set"]["phases"] = [{"after": 5, "drain": "soft"}]
+    with pytest.raises(n.Refused) as error:
+        n.build_model(doc)
+    assert {place.key_path[1].position for issue in error.value.refusals for place in issue.places} == {1}  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]

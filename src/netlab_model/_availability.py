@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from math import ceil, floor
 from typing import TYPE_CHECKING, Literal, cast
 
 from ._columns import FlagColumn, NumericColumn, ReferenceColumn, State
-from ._consequences import Consequences, Effect
+from ._consequences import Consequences, Effect, Picked
 from ._grammar import share
 from ._question_reading import written_field
 from ._records import RecordValue, Refusal, Refused, refuse
@@ -220,6 +220,70 @@ class Occupancy:
 
     def remove(self, leaves: Iterable[Leaf]) -> None:
         self._change(leaves, -1)
+
+
+class Taken:
+    """The leaves that tasks take out of service, alone and together.
+
+    Tasks on physical elements can take more together than each alone, such as a link with one circuit on
+    each of two cables. All other consequences of a set of tasks are those of its tasks.
+    """
+
+    def __init__(self, consequences: Consequences, causes: Sequence[Picked]) -> None:
+        self._consequences = consequences
+        self._causes = causes
+        effects = [consequences.effects((cause,))[0] for cause in causes]
+        self.alone = [tuple(out_of_service(effect)) for effect in effects]
+        self.physical = frozenset(i for i, effect in enumerate(effects) if effect.physical)
+
+    def together(self, tasks: Iterable[int]) -> Leaves:
+        """All that these tasks on physical elements take together."""
+        return tuple(out_of_service(self._consequences.effects(self._causes[i] for i in tasks)[0]))
+
+    def everything(self) -> set[Leaf]:
+        found = {leaf for leaves in self.alone for leaf in leaves}
+        return found.union(self.together(sorted(self.physical))) if self.physical else found
+
+    def free(self, census: Census, binding: set[int], enough: int) -> int:
+        """Count tasks, up to `enough`, of which every set leaves the binding limits alone."""
+        found, physical = 0, list[int]()
+        for i, leaves in enumerate(self.alone):
+            if found == enough:
+                break
+            if binding & census.touched(leaves):
+                continue
+            if i in self.physical and binding:
+                if binding & census.touched(self.together((*physical, i))):
+                    continue
+                physical.append(i)
+            found += 1
+        return found
+
+
+def allowed_sets(taken: Taken, occupancy: Occupancy) -> Iterator[tuple[int, ...]]:
+    """Yield each set of tasks that keeps every limit. A set that breaks one stays broken as tasks join it."""
+    yield ()
+    tasks = taken.alone
+    stack: list[int] = []
+    held: list[Leaves] = []
+    physical: list[int] = []
+    i = 0
+    while i < len(tasks) or stack:
+        if i == len(tasks):
+            i = stack.pop()
+            occupancy.remove(held.pop())
+            if i in taken.physical:
+                physical.pop()
+        else:
+            joint = i in taken.physical and physical
+            leaves = taken.together((*physical, i)) if joint else tasks[i]
+            if occupancy.add(leaves):
+                stack.append(i)
+                held.append(leaves)
+                if i in taken.physical:
+                    physical.append(i)
+                yield tuple(stack)
+        i += 1
 
 
 def read_limits(elements: Elements) -> tuple[Limit, ...]:

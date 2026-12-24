@@ -386,7 +386,7 @@ class StateReader:
     def touched(
         self, faults: tuple[Picked, ...], grouped: tuple[Picked, ...], task: Picked
     ) -> tuple[int, ...]:
-        """The groups with a member that the task takes down, wholly or in part, and that failures did not."""
+        """The groups with a member that the task takes down, wholly or in part, and that `faults` did not."""
         before: set[Leaf] = out_of_service(self._effects(faults, grouped)[0])
         after = out_of_service(self._effects((*faults, task), grouped)[0])
         return tuple(sorted({self._bounds[i][0] for i in self._members.touched(after - before)}))

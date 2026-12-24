@@ -2096,7 +2096,10 @@ phases one after another.
 
 Each selected element is one task. A holder or domain is one task and drains what it contains. A task on a physical
 element, such as a cable or a site, drains the nodes and links that would be down with it. A link that would only lose
-some of its circuits stays in service, and `effect: down` takes those circuits away. The plan's states
+some of its circuits stays in service, and `effect: down` takes those circuits away. Tasks under way at once act
+together: work on both cables of a link with one circuit on each drains that link, and takes it down once both
+cables are down. If either cable is drained softly, the link is too, unless it would be down or drained hard without
+that cable. A failure never extends a drain. The plan's states
 are all sets of its tasks within the domains' [limits](#limits-on-unavailable-elements), in order by size, then by
 typed task address. The empty set comes first. If the phases of a plan have different effects, a set of its tasks gives
 a state for every combination of them, and the identity of each task ends with its effect: `soft`, `hard` or `down`.
@@ -2280,7 +2283,8 @@ domain that limits a kind it contains none of is refused.
 
 A failed or dropping element is out. A task uses the limit for all that would be down if its element were, from
 its start to its end and in every phase: a node uses it for its links too. So does a health policy that drains a
-group. An element out for several reasons counts once. A held domain is out when all its leaf nodes are, and
+group. Tasks, drained groups and failures that take an element down only together use the limit for it too, if
+`counts` names the source of each. An element out for several reasons counts once. A held domain is out when all its leaf nodes are, and
 all its links that end at none of them. Without any node or link, its physical elements decide.
 
 Static questions apply the limits that count `maintenance` to the sets of tasks. Time questions apply all of them to
@@ -2307,7 +2311,9 @@ own: put the rate on the physical element they use.
 `probability: steady_state` turns the same two facts into the chance that an element is in repair at a moment chosen
 at random long after the start: `R / (M + R)`, with M the mean time to failure and R the mean time to repair. Only
 the means count, whatever the distributions are. It works on nodes, links and physical elements, and refuses one
-without `time_to_failure` or `time_to_repair`. Elements fail independently of each other, so state a cause shared by
+without `time_to_failure` or `time_to_repair`. The sets that one mode of a policy draws together must not count a
+failure twice either: two of them with `steady_state` cannot select the same element, nor a chain and its segment at a
+rate. Elements fail independently of each other, so state a cause shared by
 several, such as a common duct, as a physical element of its own. An exact study of more than 19 elements that can
 fail passes the limit of one million outcomes: write `iterations` and `seed`.
 
@@ -3375,7 +3381,7 @@ task may start any time before the horizon.
 
 `gate` is a list. Each name is a group of static placement questions or a [health policy](#health-policies), and a
 name that is both is refused. All of them must hold for a task to start. A policy in a gate is a bound on the groups
-the task takes a member of: they must be healthy at once, whatever the policy's `for`. Give each question of a gate
+the task takes a member of, alone or together with the tasks under way: they must be healthy at once, whatever the policy's `for`. Give each question of a gate
 an effective bound.
 A `max_loss`, `max_loss_ratio`, `max_excused` or `max_delay` list in a gate question needs at least one limit. Reading or building the model
 rejects an empty list at that field (`invalid-question`), even if no time question uses the plan.
