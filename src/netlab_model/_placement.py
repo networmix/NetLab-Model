@@ -420,7 +420,10 @@ class Request:
 
     @cached_property
     def scope_keys(self) -> tuple[ScopeKey, ...]:
-        """The domain or mesh of each of `forwarding_models`, in their order. `Study.scopes` sorts them."""
+        """The domain or mesh of each of `forwarding_models`, in their order.
+
+        `Study.scopes` has domains before meshes, each kind in address order.
+        """
         domains = self.model.domains.addresses
         return tuple(
             ("domain", domains[cast(int, forwarding.domain)])
@@ -1358,12 +1361,7 @@ def resolved_network(model: Model) -> RequestNetwork:
         marks = immutable(column.place[rows], np.int64)
         return DirectionalColumns(numbers(left, marks), numbers(right, marks))
 
-    rate, resolution, precision, time = (
-        model.units.rate,
-        model.units.resolution,
-        model.units.precision,
-        model.units.time,
-    )
+    resolution, precision = model.units.resolution, model.units.precision
     repair = nodes.get_column("local_repair")
     switchover = nodes.get_column("switchover")
     return RequestNetwork(
@@ -1374,14 +1372,14 @@ def resolved_network(model: Model) -> RequestNetwork:
         split(metric),
         leaves,
         RequestUnits(
-            cast(str, rate.value) if isinstance(rate, Stated) else "Gb/s",
+            model.units.effective_rate,
             exact_number(cast(Number, resolution.value))
             if isinstance(resolution, Stated) and resolution.value != "auto"
             else "auto",
             model_number(cast(Number, precision.value))
             if isinstance(precision, Stated)
             else Fraction(1, 1000),
-            cast(Literal["s", "ms"], time.value) if isinstance(time, Stated) else "s",
+            model.units.effective_time,
         ),
         routing_domains(model),
         model,

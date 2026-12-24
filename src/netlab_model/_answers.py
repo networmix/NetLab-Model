@@ -1939,15 +1939,7 @@ def _time_study(
         projected.update(seed=planned.seed, iterations=planned.iterations)
     if study.scopes is not None:
         projected["load_basis"] = study.load_basis
-        projected["scopes"] = [
-            {
-                "scope": _load_scope(roster.scope),
-                "directions": [
-                    {"link": key.link, "from": key.from_, "to": key.to} for key in roster.directions
-                ],
-            }
-            for roster in study.scopes
-        ]
+        projected["scopes"] = [roster.record() for roster in study.scopes]
     return projected
 
 

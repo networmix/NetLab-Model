@@ -66,6 +66,14 @@ class LoadRoster:
     scope: ScopeKey
     directions: tuple[LoadDirection, ...]
 
+    def record(self) -> dict[str, object]:
+        """Write the roster as an answers document does."""
+        kind, address = self.scope
+        return {
+            "scope": {"kind": kind, "address": address},
+            "directions": [{"link": key.link, "from": key.from_, "to": key.to} for key in self.directions],
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class LoadSeries:

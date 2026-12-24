@@ -332,3 +332,36 @@ def test_malformed_fields_are_refused_in_the_same_order(
             failure_pool(model, selection)
         assert _failure_refusals_at_selection(declared.value) == expected
         assert queried.value.refusals == expected
+
+
+@pytest.mark.parametrize(
+    ("selection", "kind"),
+    [
+        ({"nodes": "**", "match": {"attrs.kind": "nowhere"}}, "nodes"),
+        ({"links": "**", "match": {"attrs.kind": "nowhere"}, "from": "A"}, "links"),
+    ],
+)
+def test_an_empty_pool_is_refused_unless_it_is_allowed(
+    document: dict[str, object], selection: dict[str, object], kind: str
+) -> None:
+    model = build_model(document)
+    with pytest.raises(Refused) as refused:
+        failure_pool(model, selection)
+    assert [issue.rule for issue in refused.value.refusals] == ["selection-finds-nothing"]
+    pool = failure_pool(model, selection, allow_empty=True)
+    assert (pool.kind, pool.rows.dtype, list(pool.rows)) == (kind, "int64", [])
+
+
+@pytest.mark.parametrize(
+    ("selection", "rule"),
+    [
+        ({"nodes": "P/missing"}, "name-does-not-resolve"),
+        ({"nodes": "A", "match": {"bogus": 1}}, "invalid-condition"),
+    ],
+)
+def test_a_mistake_in_a_selection_is_no_empty_pool(
+    document: dict[str, object], selection: dict[str, object], rule: str
+) -> None:
+    with pytest.raises(Refused) as refused:
+        failure_pool(build_model(document), selection, allow_empty=True)
+    assert [issue.rule for issue in refused.value.refusals] == [rule]

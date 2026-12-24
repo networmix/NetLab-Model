@@ -937,9 +937,7 @@ def time_request(model: Model, row: int, studies: tuple[StudyPlan, ...]) -> Time
     quiet = written_field(table, row, "quiet_time")
     quiet_time = 0 if quiet is None else model_number(cast(Number, quiet))
     deadline = written_field(table, row, "finish_by")
-    from ._model import Stated
-
-    unit = cast(Literal["s", "ms"], model.units.time.value) if isinstance(model.units.time, Stated) else "s"
+    unit = model.units.effective_time
     if studies:
         site = fact_place(model, table, row, "failures")
         for study in studies:

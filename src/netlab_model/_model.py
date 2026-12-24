@@ -12,7 +12,7 @@ from os import PathLike
 from pathlib import Path
 from threading import RLock
 from types import MappingProxyType
-from typing import Any, Generic, SupportsIndex, TypeVar, cast
+from typing import Any, Generic, Literal, SupportsIndex, TypeVar, cast
 
 import numpy as np
 
@@ -122,6 +122,21 @@ class Units:
     precision: Stated[RecordValue] | Absent
     length: Stated[RecordValue] | Absent
     time: Stated[RecordValue] | Absent = Absent()
+
+    @property
+    def effective_rate(self) -> str:
+        """The unit of rates, `Gb/s` when the model states none."""
+        return cast(str, self.rate.value) if isinstance(self.rate, Stated) else "Gb/s"
+
+    @property
+    def effective_length(self) -> Literal["km", "m"]:
+        """The unit of lengths, `km` when the model states none."""
+        return cast(Literal["km", "m"], self.length.value) if isinstance(self.length, Stated) else "km"
+
+    @property
+    def effective_time(self) -> Literal["s", "ms"]:
+        """The unit of times, `s` when the model states none."""
+        return cast(Literal["s", "ms"], self.time.value) if isinstance(self.time, Stated) else "s"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1253,8 +1268,11 @@ def select(model: Model, selection: object) -> Rows:
     return select_typed(model.tables(), entry)
 
 
-def failure_pool(model: Model, selection: object) -> Rows:
-    """Return the rows selected for a failure set on this model."""
+def failure_pool(model: Model, selection: object, *, allow_empty: bool = False) -> Rows:
+    """Return the rows selected for a failure set on this model.
+
+    With `allow_empty`, a selection that is valid and finds nothing gives no rows instead of a refusal.
+    """
     place = Place("<selection>")
     sources = model._sources  # pyright: ignore[reportPrivateUsage]
     source_names = (place.source, *(source.name for source in sources))
@@ -1286,7 +1304,12 @@ def failure_pool(model: Model, selection: object) -> Rows:
         if issues := failure_shape(body, role, entry.place, "failure pool"):
             raise Refused(issues)
         (kind,) = (key for key in keys if key in body)
-        rows = member_selection("failures", kind, None, body, body[kind], model.tables(), {}, {})
+        try:
+            rows = member_selection("failures", kind, None, body, body[kind], model.tables(), {}, {})
+        except Refused as error:
+            if allow_empty and [issue.rule for issue in error.refusals] == ["selection-finds-nothing"]:
+                return Rows(kind, immutable(np.empty(0, np.int64), np.int64))
+            raise
         if sender := body.get("from"):
             SelectedDirections(model.links, model.nodes).resolve(rows, sender, operands["from"])
         return Rows(kind, immutable(rows, np.int64))

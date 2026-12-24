@@ -394,7 +394,8 @@ The last selection keeps the spines and `west`, whose region is `us`. A Python s
 no rows. An address that does not resolve is refused.
 
 `failure_pool(model, selection)` returns `Rows` in the same form as `select`, but applies the
-[failure set's selection rules](#10-failures-and-maintenance), including refusing an empty pool.
+[failure set's selection rules](#10-failures-and-maintenance), including refusing an empty pool unless called
+with `allow_empty=True`.
 
 ## 4. Nodes and links
 

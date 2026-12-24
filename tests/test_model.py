@@ -1301,3 +1301,12 @@ def test_node_and_link_families_can_share_a_name(tmp_path: Path) -> None:
     ]
     with pytest.raises(Refused, match=r"'H\[2\]/x\[1\]' names no record"):
         load_text(tmp_path, write_model(model).replace("H[2]/x", "H[2]/x[1]"))
+
+
+def test_units_in_force_are_the_stated_ones_or_the_defaults() -> None:
+    def force(units: dict[str, str]) -> tuple[str, str, str]:
+        found = build_model({"units": units, "network": {"nodes": {"a": {}}}}).units
+        return found.effective_rate, found.effective_length, found.effective_time
+
+    assert force({}) == ("Gb/s", "km", "s")
+    assert force({"rate": "Tb/s", "length": "m", "time": "ms"}) == ("Tb/s", "m", "ms")
