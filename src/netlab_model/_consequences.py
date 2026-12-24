@@ -170,21 +170,35 @@ class _FailureGroups:
         for row, holder in enumerate(cast(ReferenceColumn, domains.column("holder")).targets.tolist()):
             if holder >= 0 and failing[holder]:
                 self.groups["domains", row].append(holder)
+        self.taken: dict[int, tuple[dict[str, list[int]], set[int]]] = {}
 
     def expand(self, down: Mapping[str, set[int]]) -> None:
-        pending = [(kind, row) for kind in _MEMBER_KINDS for row in down[kind]]
-
-        def fail(kind: str, rows: Iterable[int]) -> None:
-            new = set(rows) - down[kind]
-            down[kind].update(new)
-            pending.extend((kind, row) for row in new)
-
+        pending = set(down["domains"])
+        for kind in _MEMBER_KINDS:
+            for row in down[kind]:
+                pending.update(self.groups.get((kind, row), ()))
+        failed: set[int] = set()
         while pending:
-            kind, row = pending.pop()
-            if kind == "domains":
-                for inner, contained in self.contained.items():
-                    fail(inner, map(int, contained.targets_at(row)))
-            fail("domains", self.groups.get((kind, row), ()))
+            domain = pending.pop()
+            failed.add(domain)
+            contents, groups = self.taken_with(domain)
+            for kind, rows in contents.items():
+                down[kind].update(rows)
+            pending |= groups - failed
+        down["domains"].update(failed)
+
+    def taken_with(self, domain: int) -> tuple[Mapping[str, list[int]], set[int]]:
+        """What a domain contains, and the failure domains of which it or any of that is a direct member."""
+        if (known := self.taken.get(domain)) is None:
+            contents = {
+                kind: contained.targets_at(domain).tolist() for kind, contained in self.contained.items()
+            }
+            groups = set(self.groups.get(("domains", domain), ()))
+            for kind, rows in contents.items():
+                for row in rows:
+                    groups.update(self.groups.get((kind, row), ()))
+            known = self.taken[domain] = contents, groups
+        return known
 
 
 class _PhysicalConsequences:
