@@ -2521,6 +2521,9 @@
                 "affected": {
                   "use": "TimeIndex"
                 },
+                "targets": {
+                  "con": "Opaque"
+                },
                 "set": {
                   "con": "Opaque"
                 }

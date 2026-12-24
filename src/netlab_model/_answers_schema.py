@@ -691,6 +691,8 @@ class _Campaigns:
             if name is not None:
                 if name not in self.uses:
                     raise _Invalid((*at, j), "the event names a campaign that the result does not state")
+                if any(_freeze(target) not in self.targets for target in event.get("targets", ())):
+                    raise _Invalid((*at, j, "targets"), "no campaign of the result has this target")
                 if event["kind"] == "campaign_sick":
                     sick.add(name)
                 elif event["kind"] in ("campaign_well", "campaign_closed"):

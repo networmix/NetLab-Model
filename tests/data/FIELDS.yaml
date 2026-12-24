@@ -295,6 +295,7 @@ types:
               ill: {use: TimeIndex}
               of: {use: TimeIndex}
               affected: {use: TimeIndex}
+              targets: {con: Opaque}
               set: {con: Opaque}
         health:
           con: Seq

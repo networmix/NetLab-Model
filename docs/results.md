@@ -1026,9 +1026,9 @@ These events have the element `{campaign: sw}`:
 | Event | When | Fields |
 | --- | --- | --- |
 | `campaign_stage` | a stage begins, the first at the start of the campaign | `stage` from 0 |
-| `campaign_sick` | the campaign becomes unhealthy, or the number of unhealthy targets changes | `ill`, `of` |
+| `campaign_sick` | the campaign becomes unhealthy, or other targets are unhealthy than before | `ill`, `of`, and `targets`, every unhealthy one |
 | `campaign_well` | it is healthy again | |
-| `campaign_affected` | a target is unhealthy with the campaign's values for the first time, even if too few are for the campaign to be sick. It stands before the `campaign_sick` of the same instant | `affected`, how many different targets were so far. It does not grow while the campaign is displaced or after it is closed |
+| `campaign_affected` | a target is unhealthy with the campaign's values for the first time, even if too few are for the campaign to be sick. It stands before the `campaign_sick` of the same instant | `affected`, how many different targets were so far, and `targets`, those that are new. It does not grow while the campaign is displaced or after it is closed |
 | `campaign_displaced`, `campaign_restored` | later campaigns take all its targets, or give some back | |
 | `campaign_closed` | it was sick for as long as its `rollback` allows, and its targets go back | `stage` |
 | `campaign_finished` | its last stage is done, again after `campaign_restored` | `stage` |

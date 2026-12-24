@@ -2394,9 +2394,10 @@
             },
             "kind": {"enum": ["campaign_sick"]},
             "ill": {"type": "integer", "minimum": 1},
-            "of": {"type": "integer", "minimum": 1}
+            "of": {"type": "integer", "minimum": 1},
+            "targets": {"type": "array", "items": {"$ref": "#/$defs/CampaignTarget"}, "minItems": 1}
           },
-          "required": ["instant", "position", "element", "kind", "ill", "of"],
+          "required": ["instant", "position", "element", "kind", "ill", "of", "targets"],
           "additionalProperties": false
         },
         {
@@ -2411,9 +2412,10 @@
               "additionalProperties": false
             },
             "kind": {"enum": ["campaign_affected"]},
-            "affected": {"type": "integer", "minimum": 1}
+            "affected": {"type": "integer", "minimum": 1},
+            "targets": {"type": "array", "items": {"$ref": "#/$defs/CampaignTarget"}, "minItems": 1}
           },
-          "required": ["instant", "position", "element", "kind", "affected"],
+          "required": ["instant", "position", "element", "kind", "affected", "targets"],
           "additionalProperties": false
         },
         {

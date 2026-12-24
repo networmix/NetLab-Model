@@ -353,12 +353,14 @@ def campaign_course(
 ) -> dict[str, Any]:
     """The row of one campaign: its stages, when it was sick or displaced, and how it stood at the end.
 
-    `affected` counts the different targets that were unhealthy with its values, sick or not.
+    `affected` counts the different targets that were unhealthy with its values, sick or not. The events name
+    them, and an unhealthy target of a sick campaign is one of those.
     """
     opened: list[dict[str, Any]] = []
     sick: list[tuple[Exact, tuple[object, ...] | None]] = []
     affected: list[list[Exact]] = []
     displaced: list[tuple[Exact, tuple[object, ...] | None]] = []
+    hurt: set[object] = set()
     ill = gone = False
     finished: Exact | None = None
     outcome, since = "not_started", None
@@ -366,6 +368,9 @@ def campaign_course(
         kind, instant = event["kind"], event["instant"]
         position = len(opened) - 1
         follows = position >= 0 and outcome != "closed"
+        named = {value_key(target) for target in event.get("targets", ())}
+        if len(named) != len(event.get("targets", ())):
+            raise ValueError(f"{kind} at {instant} names a target twice")
         if kind == "campaign_stage":
             follows = (
                 event["stage"] == position + 1 < stages
@@ -383,10 +388,10 @@ def campaign_course(
         elif kind in ("campaign_displaced", "campaign_restored"):
             follows &= gone == (kind == "campaign_restored")
         elif kind == "campaign_sick":
-            known = affected[-1][1] if affected else 0
-            follows &= 0 < event["ill"] <= min(event["of"], known) and event["of"] <= targets
+            follows &= 0 < event["ill"] == len(named) <= event["of"] <= targets and named <= hurt
         elif kind == "campaign_affected":
-            follows &= not gone and (affected[-1][1] if affected else 0) < event["affected"] <= targets
+            follows &= not gone and bool(named) and not named & hurt
+            follows &= event["affected"] == len(hurt) + len(named) <= targets
         if not follows:
             raise ValueError(f"{kind} at {instant} does not follow from the campaign's earlier events")
         if kind == "campaign_stage":
@@ -406,10 +411,14 @@ def campaign_course(
             displaced.append((instant, None))
             gone, outcome, since = False, "running", None
         elif kind == "campaign_affected":
+            hurt |= named
             affected.append([instant, event["affected"]])
         else:
             ill = kind == "campaign_sick"
-            sick.append((instant, (event["ill"], event["of"]) if ill else None))
+            count = (event["ill"], event["of"]) if ill else None
+            # Other targets in the same number are not a new interval.
+            if not sick or sick[-1][1] != count:
+                sick.append((instant, count))
     if not opened and start < end:
         raise ValueError(f"campaign {name!r} needs its campaign_stage at {start}")
     return {

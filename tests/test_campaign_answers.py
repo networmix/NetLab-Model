@@ -15,6 +15,7 @@ import netlab_model as n
 from netlab_model._time_results import campaign_course, campaign_work, value_steps
 
 A, B = ["reload", "nodes", "A"], ["reload", "nodes", "B"]
+HURT, OTHER = A[1:], B[1:]
 OLD, NEW = {"value": 40}, {"value": 41}
 
 
@@ -49,8 +50,8 @@ CLOSED = rows(
     (0, B, "task_start", sets(NEW)),
     (3600, A, "task_end", sets(NEW)),
     (3600, B, "task_end", sets(NEW)),
-    (3600, "sw", "campaign_affected", {"affected": 1}),
-    (3600, "sw", "campaign_sick", {"ill": 1, "of": 2}),
+    (3600, "sw", "campaign_affected", {"affected": 1, "targets": [HURT]}),
+    (3600, "sw", "campaign_sick", {"ill": 1, "of": 2, "targets": [HURT]}),
     (7200, "sw", "campaign_closed", {"stage": 0}),
     (7200, undo(A), "task_start", sets(OLD)),
     (7200, undo(B), "task_start", sets(OLD)),
@@ -168,10 +169,10 @@ def test_two_versions_at_once_and_a_late_closing() -> None:
         (170, B, "task_start", sets(NEW)),
         (270, B, "task_end", sets(NEW)),
         (300, "sw", "campaign_finished", {"stage": 0}),
-        (350, "sw", "campaign_affected", {"affected": 1}),
-        (400, "sw", "campaign_sick", {"ill": 1, "of": 2}),
-        (420, "sw", "campaign_affected", {"affected": 2}),
-        (420, "sw", "campaign_sick", {"ill": 2, "of": 2}),
+        (350, "sw", "campaign_affected", {"affected": 1, "targets": [HURT]}),
+        (400, "sw", "campaign_sick", {"ill": 1, "of": 2, "targets": [HURT]}),
+        (420, "sw", "campaign_affected", {"affected": 2, "targets": [OTHER]}),
+        (420, "sw", "campaign_sick", {"ill": 2, "of": 2, "targets": [HURT, OTHER]}),
         (450, "sw", "campaign_closed", {"stage": 0}),
         (450, undo(A), "task_start", sets(OLD)),
         (500, undo(A), "task_still_running"),
@@ -379,8 +380,8 @@ def test_a_campaign_has_no_more_unhealthy_targets_than_targets() -> None:
             9,
             rows(
                 (0, "sw", "campaign_stage", {"stage": 0}),
-                (4, "sw", "campaign_affected", {"affected": 2}),
-                (5, "sw", "campaign_sick", {"ill": 3, "of": 9}),
+                (4, "sw", "campaign_affected", {"affected": 2, "targets": [HURT, OTHER]}),
+                (5, "sw", "campaign_sick", {"ill": 3, "of": 9, "targets": [HURT, OTHER, ["nodes", "C"]]}),
             ),
             10,
         )
@@ -447,9 +448,9 @@ def test_a_campaign_hurts_no_new_target_while_another_has_them_all() -> None:
     taken = [
         (0, "sw", "campaign_stage", {"stage": 0}),
         (20, "sw", "campaign_displaced"),
-        (30, "sw", "campaign_affected", {"affected": 1}),
+        (30, "sw", "campaign_affected", {"affected": 1, "targets": [HURT]}),
         (40, "sw", "campaign_restored"),
-        (50, "sw", "campaign_affected", {"affected": 1}),
+        (50, "sw", "campaign_affected", {"affected": 1, "targets": [HURT]}),
     ]
 
     def course(events: list[tuple[Any, ...]]) -> list[list[int]]:
@@ -539,3 +540,41 @@ def test_a_withdrawal_needs_a_campaign_even_without_a_table_of_tasks() -> None:
         n.build_answers(doc)
     run["events"] = []
     assert n.build_answers(doc) == doc
+
+
+def test_events_name_the_targets_that_are_hurt_and_ill() -> None:
+    def course(*events: tuple[Any, ...]) -> dict[str, Any]:
+        first = (0, "sw", "campaign_stage", {"stage": 0})
+        return campaign_course("sw", 0, 1, 2, rows(first, *events), 100)
+
+    def hurt(instant: int, affected: int, *targets: list[str]) -> tuple[Any, ...]:
+        return instant, "sw", "campaign_affected", {"affected": affected, "targets": list(targets)}
+
+    def ill(instant: int, count: int, *targets: list[str]) -> tuple[Any, ...]:
+        return instant, "sw", "campaign_sick", {"ill": count, "of": 2, "targets": list(targets)}
+
+    # B falls ill as A gets well: another target, the same number, and one interval.
+    row = course(hurt(10, 1, HURT), ill(10, 1, HURT), hurt(20, 2, OTHER), ill(20, 1, OTHER))
+    assert (row["sick"], row["affected"]) == ([[10, 100, 1, 2]], [[10, 1], [20, 2]])
+    for events in (
+        [hurt(10, 2, HURT)],
+        [hurt(10, 1, HURT), hurt(20, 2, HURT)],
+        [hurt(10, 1, HURT, OTHER)],
+        [hurt(10, 1)],
+        [hurt(10, 1, HURT), ill(10, 1, OTHER)],
+        [hurt(10, 2, HURT, OTHER), ill(10, 1, HURT, OTHER)],
+        [hurt(10, 2, HURT, OTHER), ill(10, 2, HURT)],
+    ):
+        with pytest.raises(ValueError, match="does not follow"):
+            course(*events)
+    with pytest.raises(ValueError, match="names a target twice"):
+        course(hurt(10, 2, HURT, HURT))
+
+
+def test_a_hurt_target_is_one_of_the_campaigns() -> None:
+    doc = deepcopy(closed())
+    for event in run_of(doc)["events"]:
+        if "targets" in event:
+            event["targets"] = [["nodes", "Z"]]
+    with pytest.raises(ValueError, match="no campaign of the result has this target"):
+        n.build_answers(doc)
