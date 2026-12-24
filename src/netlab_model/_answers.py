@@ -213,21 +213,12 @@ class _Projector:
 
     def link(self, row: int) -> Object:
         row = self.index(row, len(self.model.links), "model link row")
-        name = self.model.links.addresses[row]
-        return {"link": name, **({"ends": self.topology.names(row)} if self.multiple[name] > 1 else {})}
+        return self.model.links.reference(row)
 
     def direction(self, row: int, sender: int) -> Object:
         row = self.index(row, len(self.model.links), "model link row")
         sender = self.index(sender, len(self.nodes), "sending node row")
-        a, b = self.topology.rows(row)
-        if sender not in (a, b):
-            raise ValueError("answers: a direction must use the wire's sending node")
-        name = self.model.links.addresses[row]
-        return {
-            "link": name,
-            "from": self.nodes[sender],
-            **({"to": self.nodes[b if sender == a else a]} if self.multiple[name] > 1 else {}),
-        }
+        return self.model.links.reference(row, sender)
 
     def targets(self, targets: ActionTargets) -> Object:
         return {

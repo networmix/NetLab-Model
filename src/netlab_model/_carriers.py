@@ -22,7 +22,7 @@ from ._columns import (
     relation,
 )
 from ._grammar import address_parts
-from ._integer_text import exact_decimal_text, model_number
+from ._integer_text import model_number, number_text
 from ._layout import Layout, RowsFill
 from ._link_directions import DirectedLink, LinkColumn, LinkDirections
 from ._link_directions import pair as sending_pair
@@ -349,9 +349,7 @@ def link_delays(
                 else:
                     values[carrier] = result
             if len(set(values.values())) > 1:
-                details = ", ".join(
-                    f"{physical.addresses[r]} ({exact_decimal_text(v)})" for r, v in values.items()
-                )
+                details = ", ".join(f"{physical.addresses[r]} ({number_text(v)})" for r, v in values.items())
                 return Refusal(
                     "missing-rule",
                     f"circuits of unequal delay: {details}. Write each circuit as a held link",

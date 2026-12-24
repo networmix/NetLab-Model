@@ -26,7 +26,7 @@ from ._columns import (
     pooled_places,
     source_kinds,
 )
-from ._integer_text import exact_decimal_text, model_number
+from ._integer_text import model_number, number_text
 from ._layout import Layout, RowsFill, nearest_sources, stated_sources
 from ._records import Entry, Number, Place, Refusal, Refused, SegmentNames, refuse
 from ._tables import Table
@@ -162,8 +162,8 @@ def check_measured_delays(
             refusals.append(
                 Refusal(
                     "rule-refused",
-                    f"{name}: stated delay {exact_decimal_text(stated)} is less than "
-                    f"{exact_decimal_text(inside)} measured inside it",
+                    f"{name}: stated delay {number_text(stated)} is less than "
+                    f"{number_text(inside)} measured inside it",
                     (site,),
                     (name,),
                 )

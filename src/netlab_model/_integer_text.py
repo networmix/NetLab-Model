@@ -13,7 +13,7 @@ def exact_number(value: int | float | Fraction) -> int | Fraction:
 
 
 def model_number(value: int | float | Fraction) -> int | Fraction:
-    """Interpret a model float by its shortest round-tripping decimal."""
+    """Return the exact number that a model means: 1/10 for the float 0.1, not its binary value."""
     if isinstance(value, float):
         value = Fraction(repr(value))
     return int(value) if value.denominator == 1 else value
@@ -62,8 +62,9 @@ def number_repr(value: object) -> str:
     return repr(value)
 
 
-def exact_decimal_text(value: int | Fraction) -> str:
-    """Spell a finite decimal ratio without rounding it to a float."""
+def number_text(value: int | float | Fraction) -> str:
+    """Spell a number of a model exactly: as a decimal where it ends, else as a ratio such as `1/3`."""
+    value = model_number(value)
     denominator = value.denominator
     twos = (denominator & -denominator).bit_length() - 1
     remainder = denominator >> twos

@@ -272,6 +272,7 @@ def routing_domains(model: Model) -> tuple[RoutingDomain, ...]:
     transit = domains.column("transit")
     return tuple(
         RoutingDomain(
+            row,
             tuple(map(int, routers.targets_at(row))),
             bool(transit.state[row] == State.STATED and transit.value_at(row) is True),
         )

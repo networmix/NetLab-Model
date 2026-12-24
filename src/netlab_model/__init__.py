@@ -99,6 +99,8 @@ from ._grammar import valid_name as valid_name
 from ._health import Breach as Breach
 from ._health import HealthGroup as HealthGroup
 from ._health import HealthPolicy as HealthPolicy
+from ._integer_text import model_number as model_number
+from ._integer_text import number_text as number_text
 from ._link_directions import DirectedLink as DirectedLink
 from ._loads import LoadDirection as LoadDirection
 from ._loads import LoadInterval as LoadInterval
@@ -155,6 +157,7 @@ from ._placement import ask as ask
 from ._placement import attach as attach
 from ._placement import case_capacities as case_capacities
 from ._placement import forwarding_records as forwarding_records
+from ._placement import open_capacities as open_capacities
 from ._placement import planned_demands as planned_demands
 from ._placement import question_dependencies as question_dependencies
 from ._placement import question_limits as question_limits
@@ -178,6 +181,7 @@ from ._replay import DemandTree as DemandTree
 from ._replay import DemandUnplaced as DemandUnplaced
 from ._replay import Leaf as Leaf
 from ._replay import ReplayPairs as ReplayPairs
+from ._replay import flow_excused as flow_excused
 from ._result_outputs import CaseOutputs as CaseOutputs
 from ._result_outputs import DenseOutput as DenseOutput
 from ._result_outputs import DenseReading as DenseReading
@@ -411,6 +415,7 @@ __all__ = [
     "cause_labels",
     "failure_policy",
     "failure_pool",
+    "flow_excused",
     "forwarding_records",
     "gate_reason",
     "gate_refusal_reason",
@@ -419,6 +424,9 @@ __all__ = [
     "load_model",
     "model_cost",
     "model_document",
+    "model_number",
+    "number_text",
+    "open_capacities",
     "project_answers",
     "project_placement_case",
     "project_study",

@@ -77,7 +77,7 @@ from ._given_table import BoundTable, CaptureTargets, TableBindings, table_opera
 from ._grammar import address_order
 from ._holding import with_amounts
 from ._installed import WidestPools, installed_plans
-from ._integer_text import exact_number, model_number
+from ._integer_text import exact_number, model_number, number_text
 from ._link_directions import Amount, DirectedLink, LinkColumn
 from ._link_directions import pair as sending_pair
 from ._loads import LoadRoster, LoadSizeLimit, bind_loads, check_roster, check_series_types
@@ -422,6 +422,17 @@ class Request:
         return prepare_pairs(self)
 
     @cached_property
+    def scope_keys(self) -> tuple[ScopeKey, ...]:
+        """The domain or mesh of each of `forwarding_models`, in their order. `Study.scopes` sorts them."""
+        domains = self.model.domains.addresses
+        return tuple(
+            ("domain", domains[cast(int, forwarding.domain)])
+            if forwarding.mesh is None
+            else ("mesh", f"{domains[cast(int, forwarding.domain)]}/{forwarding.mesh}")
+            for forwarding in self.forwarding_models
+        )
+
+    @cached_property
     def leaves(self) -> tuple[Leaf, ...]:
         """The delivery keys expected from the solver, in request-tree order."""
         return demand_leaves(self.demand_trees) if self.type in {"placement", "loss_over_time"} else ()
@@ -609,15 +620,6 @@ class Request:
 
 ScopeKey = tuple[Literal["domain", "mesh"], str]
 LoadBasis = Literal["traffic", "wire"]
-
-
-def _scope_keys(request: Request) -> tuple[ScopeKey, ...]:
-    keys: list[ScopeKey] = []
-    for model in request.forwarding_models:
-        assert model.domain is not None
-        name = request.model.domains.addresses[model.domain]
-        keys.append(("domain", name) if model.mesh is None else ("mesh", f"{name}/{model.mesh}"))
-    return tuple(keys)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -822,13 +824,13 @@ class Study:
     @property
     def scopes(self) -> tuple[ScopeKey, ...]:
         """Forwarding scopes in typed address order."""
-        return tuple(sorted(_scope_keys(self._request), key=lambda key: (key[0], address_order(key[1]))))
+        return tuple(sorted(self._request.scope_keys, key=lambda key: (key[0], address_order(key[1]))))
 
     @property
     def scope_of(self) -> tuple[int, ...]:
         """Position in scopes of each demand's forwarding."""
         positions = {key: i for i, key in enumerate(self.scopes)}
-        keys = _scope_keys(self._request)
+        keys = self._request.scope_keys
         return tuple(positions[keys[i]] for i in self._request.demands.forwarding)
 
     def _scope_index(self, scope: ScopeKey) -> int:
@@ -918,6 +920,14 @@ class Study:
             value = sum(v for v, i in zip(values, self.scope_of, strict=True) if i == wanted)
             return float(value) if as_float else value
         return [float(value) for value in values] if as_float else values
+
+    def search(self, case: SupportsIndex) -> ScaleSearch | None:
+        """Return how the solver reached a case's scale, or None for a case that has no answer."""
+        case = self._index(case)
+        if self._result.scale is None:
+            raise ValueError("this study did not search for a scale")
+        evidence = None if self._result.evidence is None else self._result.evidence[case]
+        return None if evidence is None else evidence.search
 
     @property
     def leaves(self) -> tuple[Leaf, ...]:
@@ -1430,6 +1440,119 @@ def case_capacities(
         share = Fraction(total - down, total)
         remaining[row] = share * a, share * b
     return remaining
+
+
+_NOTHING_DRAINED = ActionTargets()
+
+
+class _CaseCapacities:
+    """The whole units of q that each direction can carry in a case. Link i has the places 2i and 2i + 1."""
+
+    def __init__(self, model: Model, network: RequestNetwork, q: Fraction) -> None:
+        self.model, self.network, self.q = model, network, q
+        self.places: dict[tuple[int, int], int] = {}
+        self.of_link: dict[int, tuple[int, int]] = {}
+        self.of_node: defaultdict[int, list[int]] = defaultdict(list)
+        self.installed: list[Exact] = []
+        columns = network.capacity.from_a, network.capacity.from_b
+        for i, (link, a, b) in enumerate(zip(network.link_rows, network.a, network.b, strict=True)):
+            both = self.of_link[int(link)] = 2 * i, 2 * i + 1
+            for place, node, column in zip(both, (int(a), int(b)), columns, strict=True):
+                self.places[int(link), node] = place
+                self.of_node[node].extend(both)
+                self.installed.append(model_number(column.value_at(i)))
+        self.units = self._array([amount // q for amount in self.installed])
+
+    @staticmethod
+    def _array(units: list[int]) -> _Counts:
+        return np.array(units, dtype=np.int64 if max(units, default=0) < 2**63 else object)
+
+    def left(
+        self,
+        case: CaseRows,
+        drained: ActionTargets = _NOTHING_DRAINED,
+        capacities: Iterable[tuple[int, Exact]] = (),
+    ) -> _Counts:
+        """The units that a case and a hard drain leave. An open direction needs at least one."""
+        changed = {
+            place: amount
+            for link, pair in case_capacities(self.model, self.network, case.circuits, capacities).items()
+            for place, amount in zip(self.of_link[link], pair, strict=True)
+        }
+        units = self.units.copy()
+        if changed:
+            values = [amount // self.q for amount in changed.values()]
+            units = units if max(values) < 2**63 else units.astype(object)
+            units[list(changed)] = values
+        closed = [
+            *(
+                place
+                for node in (*case.nodes, *case.drop_nodes, *drained.nodes)
+                for place in self.of_node[node]
+            ),
+            *(
+                place
+                for link in (*case.links, *case.drop_links, *drained.links)
+                for place in self.of_link.get(link, ())
+            ),
+            *(
+                self.places[edge]
+                for edge in (*case.edges, *case.drop_edges, *drained.edges)
+                if edge in self.places
+            ),
+        ]
+        empty = units == 0
+        units[closed] = 0
+        empty[closed] = False
+        for place in map(int, empty.nonzero()[0]):
+            if amount := changed.get(place, self.installed[place]):
+                link = int(self.network.link_rows[place // 2])
+                sender = int((self.network.a, self.network.b)[place % 2][place // 2])
+                raise refuse(
+                    "range",
+                    f"link {self.model.links.identity(link)} has a capacity of {number_text(amount)} from "
+                    f"{self.model.nodes.addresses[sender]!r}, less than one unit of {number_text(self.q)}",
+                    self.model.link_capacity_place(link, sender),
+                    elements=(self.model.links.addresses[link],),
+                )
+        return units
+
+
+def open_capacities(
+    model: Model,
+    network: RequestNetwork,
+    case: CaseRows,
+    q: Exact,
+    *,
+    drained: ActionTargets | None = None,
+    capacities: Iterable[tuple[int, Exact]] = (),
+) -> tuple[tuple[Exact, Exact], ...]:
+    """Return the capacity that each forwarding link leaves to traffic in a case, as a placement counts it.
+
+    There is a pair for each of `network.link_rows`, from the `a` end of the link and from its `b` end.
+    `max_utilization` divides the load of a direction by this capacity. It has whole units of the quantum `q`,
+    rounded down. It is zero where the case takes down, or lets drop its traffic, the direction, its link or
+    one of its ends, and where a hard drain, `drained`, does.
+
+    `network` and `capacities` are those of `case_capacities`. An open direction with less than one unit is
+    refused.
+    """
+    amounts = tuple(capacities)
+    rows = row_positions([row for row, _ in amounts], len(model.links), "capacities")
+    if unknown := sorted(set(rows) - set(map(int, network.link_rows))):
+        raise ValueError(f"capacities: rows {unknown} are not forwarding links")
+    if len(set(rows)) != len(rows):
+        raise ValueError("capacities: give each link one capacity")
+    for _, amount in amounts:
+        if type(amount) not in (int, Fraction) or amount < 0:
+            raise ValueError(f"capacities: {amount!r} is no exact capacity of zero or more")
+    if q <= 0:
+        raise ValueError(f"q: a quantum must be positive, not {q}")
+    units = (
+        _CaseCapacities(model, network, Fraction(q)).left(case, drained or _NOTHING_DRAINED, amounts).tolist()
+    )
+    sides = [_whole_amount(count * Fraction(q)) for count in units]
+    return tuple(zip(sides[::2], sides[1::2], strict=True))
 
 
 def _check_written(
@@ -2896,7 +3019,7 @@ def _check_pooled_scale(request: Request, row: int, scale_question: str) -> None
             len(leaf.source) > 1 or len(leaf.destination) > 1
         ):
             demand = model.demands.addresses[int(request.demands.rows[leaf.demand])]
-            _, name = _scope_keys(request)[scope]
+            _, name = request.scope_keys[scope]
             raise refuse(
                 "not-implemented",
                 f"Pooled demand {demand!r} uses admission: none on {name!r} "
@@ -3505,28 +3628,13 @@ def _check_replays(request: Request, study: ResultStudy, index: int, label: str)
 class _FullestReader:
     """Find again the direction that each case of a request fills most.
 
-    A capacity counts in whole units of q, rounded down, as traffic is placed. Among equal shares the first
-    direction in address order stands for the case. Link i has the places 2i and 2i + 1.
+    Among equal shares the first direction in address order stands for the case.
     """
 
     def __init__(self, request: Request, q: Fraction) -> None:
-        network = request.network
-        self.request, self.q = request, q
-        self.places: dict[tuple[int, int], int] = {}
-        self.of_link: dict[int, tuple[int, int]] = {}
-        self.of_node: defaultdict[int, list[int]] = defaultdict(list)
-        installed: list[int] = []
-        for i, (link, a, b) in enumerate(zip(network.link_rows, network.a, network.b, strict=True)):
-            both = self.of_link[int(link)] = 2 * i, 2 * i + 1
-            columns = network.capacity.from_a, network.capacity.from_b
-            for place, node, column in zip(both, (int(a), int(b)), columns, strict=True):
-                self.places[int(link), node] = place
-                self.of_node[node].extend(both)
-                installed.append(self._units(model_number(column.value_at(i))))
-        self.installed = np.array(installed, dtype=np.int64)
-
-    def _units(self, capacity: Exact) -> int:
-        return int(capacity // self.q)
+        self.request = request
+        self.capacities = _CaseCapacities(request.model, request.network, q)
+        self.places = self.capacities.places
 
     @cached_property
     def rank(self) -> NDArray[np.int64]:
@@ -3534,24 +3642,6 @@ class _FullestReader:
         orders = [(address_order(links[link]), address_order(nodes[node])) for link, node in self.places]
         ranks = {order: i for i, order in enumerate(sorted(set(orders)))}
         return np.array([ranks[order] for order in orders], dtype=np.int64)
-
-    def capacities(self, study: int, case: int) -> NDArray[np.int64]:
-        """The units that each direction can carry in a case, zero for one that is down, drained or drops."""
-        request, planned = self.request, self.request.studies[study]
-        rows = case_rows(planned.cases, case)
-        hard = request.states[planned.state].exclude
-        units = self.installed.copy()
-        for link, sides in case_capacities(request.model, request.network, rows.circuits).items():
-            for place, side in zip(self.of_link[link], sides, strict=True):
-                units[place] = self._units(side)
-        for node in (*rows.nodes, *rows.drop_nodes, *hard.nodes):
-            units[self.of_node.get(node, [])] = 0
-        for link in (*rows.links, *rows.drop_links, *hard.links):
-            units[list(self.of_link.get(link, ()))] = 0
-        for edge in (*rows.edges, *rows.drop_edges, *hard.edges):
-            if edge in self.places:
-                units[self.places[edge]] = 0
-        return units
 
     def check(self, study: ResultStudy, index: int, label: str) -> None:
         """Refuse a fullest direction that the loads and capacities of its case contradict."""
@@ -3564,7 +3654,9 @@ class _FullestReader:
                 if stated is not None:
                     raise ValueError(f"{at} failed but has a fullest direction")
                 continue
-            units = self.capacities(index, case)
+            planned = self.request.studies[index]
+            drained = self.request.states[planned.state].exclude
+            units = self.capacities.left(case_rows(planned.cases, case), drained)
             if stated is None:
                 if units.any():
                     raise ValueError(f"{at} has capacity but no fullest direction")
@@ -3585,7 +3677,7 @@ class _FullestReader:
             ):
                 raise ValueError(f"{at} has another load or another fullest direction than it states")
 
-    def _is_fullest(self, place: int, load: int, loads: _Counts, units: NDArray[np.int64]) -> bool:
+    def _is_fullest(self, place: int, load: int, loads: _Counts, units: _Counts) -> bool:
         if loads[place] != load:
             return False
         able = units.nonzero()[0]
@@ -4317,7 +4409,7 @@ def _check_failures(study: ResultStudy, label: str, kinds: tuple[str, ...]) -> N
 
 
 def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) -> Answer[Study]:
-    scope_keys = _scope_keys(request)
+    scope_keys = request.scope_keys
     attached: list[ResultStudy] = []
     fullest: _FullestReader | None = None
     for i, (study, expected_study) in enumerate(zip(result.studies, request.studies, strict=True)):

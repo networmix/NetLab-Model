@@ -9,7 +9,7 @@ from json.encoder import encode_basestring_ascii
 from typing import TypeAlias, cast
 
 from ._columns import Ints
-from ._integer_text import decimal_text, exact_decimal_text, model_number
+from ._integer_text import decimal_text, model_number, number_text
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +80,7 @@ def iter_json(value: JsonValue) -> Iterator[str]:
         elif isinstance(value, float):
             yield repr(value)
         else:
-            decimal = exact_decimal_text(number)
+            decimal = number_text(number)
             yield repr(float(number)) if "/" in decimal else decimal
     elif isinstance(value, Mapping):
         yield "{"

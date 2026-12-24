@@ -33,7 +33,7 @@ from ._columns import (
 )
 from ._field_rules import condition_path
 from ._grammar import address_parts, conditional_selection, is_reference, projected_path
-from ._integer_text import decimal_text, exact_decimal_text, model_number, number_repr
+from ._integer_text import decimal_text, model_number, number_repr, number_text
 from ._layout import (
     EMPTY,
     Layout,
@@ -764,9 +764,7 @@ def label_spelling(value: RecordValue, *, quoted: bool = False) -> str:
     if isinstance(value, (float, Fraction)):
         number = model_number(value)
         return (
-            repr(value)
-            if isinstance(value, float) and not isinstance(number, int)
-            else exact_decimal_text(number)
+            repr(value) if isinstance(value, float) and not isinstance(number, int) else number_text(number)
         )
     if type(value) is int:
         return decimal_text(value)

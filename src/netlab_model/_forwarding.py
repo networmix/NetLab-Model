@@ -56,6 +56,7 @@ class ForwardingGroup:
 
 @dataclass(frozen=True, slots=True)
 class RoutingDomain:
+    row: int
     nodes: tuple[int, ...]
     transit: bool
 

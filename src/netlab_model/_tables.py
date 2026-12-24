@@ -158,6 +158,30 @@ class Table:
         joined = np.concatenate(result) if result else np.empty(0, dtype=np.int64)  # pyright: ignore[reportUnknownMemberType]
         return immutable(joined, np.int64)
 
+    def row(self, address: str) -> int:
+        """Return the row that the address names, or refuse one that names several."""
+        rows = self.rows((address,))
+        if len(rows) != 1:
+            raise refuse(
+                "names-two" if len(rows) else "selection-finds-nothing",
+                f"{address!r} names {len(rows)} rows of {self.kind}, not one",
+                elements=(address,),
+            )
+        return int(rows[0])
+
+    def value(self, name: str, row: int) -> object | None:
+        """Return the value that the model uses for a field of one row, or None where it has none.
+
+        A field that this kind of record cannot have is refused. A declared one that no row writes is None.
+        """
+        (row,) = row_positions((row,), len(self), "value")
+        if (read := self.effective_at(name, row)) is not None:
+            return read[0]
+        if name not in self._columns and name not in self._effective:
+            if not path_positions(self.kind, tuple(field_steps(name)), reading=True):
+                raise refuse("invalid-condition", f"{self.kind} has no field {name!r}", elements=(name,))
+        return None
+
     def column(self, name: str) -> Column:
         """Return the named column or raise a refusal."""
         if name in self._columns:
@@ -214,7 +238,10 @@ class Table:
         return self._effective.get(name)
 
     def effective_at(self, name: str, row: int) -> tuple[object, tuple[int, ...]] | None:
-        """Read a single effective value and its source places."""
+        """Return the value that the model uses for a field of one row with the ids of its places.
+
+        None means that the row has no value or the table no such field.
+        """
         effective = self.get_effective(name)
         if effective is not None:
             if effective.value.state[row] != State.STATED:
@@ -388,6 +415,33 @@ class LinkTable(Table):
         a = cast(ReferenceColumn, self.column("end_a")).value_at(row)
         b = cast(ReferenceColumn, self.column("end_b")).value_at(row)
         return f"{self._addresses[row]} ({a}, {b})"
+
+    def reference(self, row: int, sender: int | None = None) -> dict[str, str | tuple[str, str]]:
+        """Return the reference that names a link, or its direction from the `sender` node row, in answers.
+
+        A link is `{"link": address}` and a direction `{"link": address, "from": node}`. Where one record
+        makes several links with this address, a link also has its `ends` and a direction its `to`.
+        """
+        (row,) = row_positions((row,), len(self), "reference")
+        a, b = (cast(ReferenceColumn, self.column(field)) for field in ("end_a", "end_b"))
+        assert isinstance(self._addresses, LinkAddresses)
+        codes = self._addresses.codes
+        # The links of one record stand together.
+        several = (row > 0 and codes[row - 1] == codes[row]) or (
+            row + 1 < len(codes) and codes[row + 1] == codes[row]
+        )
+        reference: dict[str, str | tuple[str, str]] = {"link": self._addresses[row]}
+        if sender is None:
+            if several:
+                reference["ends"] = a.value_at(row), b.value_at(row)
+            return reference
+        if sender not in (a.targets[row], b.targets[row]):
+            raise ValueError(f"node row {sender} is not an end of link {self.identity(row)}")
+        source, target = (a, b) if sender == a.targets[row] else (b, a)
+        reference["from"] = source.value_at(row)
+        if several:
+            reference["to"] = target.value_at(row)
+        return reference
 
     def link_rows(self, triples: Iterable[tuple[str, str, str]]) -> NDArray[np.int64]:
         """Return the rows for triples of link member address and two ends."""

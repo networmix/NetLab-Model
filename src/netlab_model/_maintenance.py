@@ -409,16 +409,8 @@ class DrainActions:
                 yield row
 
     def _wire_name(self, row: int, sender: int | None = None) -> WireIdentity:
-        links, nodes = self.model.links, self.model.nodes
-        name = links.addresses[row]
-        expanded = len(links.rows((name,))) != 1
-        if sender is None:
-            return MappingProxyType({"link": name, "ends": self.topology.names(row)}) if expanded else name
-        address = {"link": name, "from": nodes.addresses[sender]}
-        if expanded:
-            a, b = self.topology.rows(row)
-            address["to"] = nodes.addresses[b if sender == a else a]
-        return MappingProxyType(address)
+        reference = self.model.links.reference(row, sender)
+        return MappingProxyType(reference) if len(reference) > 1 else self.model.links.addresses[row]
 
     def targets(self, nodes: Iterable[int], links: Iterable[int]) -> set[DrainTarget]:
         """Expand node and link holders to the same leaves as a static drain."""

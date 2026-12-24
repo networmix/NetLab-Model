@@ -15,7 +15,7 @@ from math import ceil, floor
 from typing import Literal, cast
 
 from ._answer_evidence import PlacementTotals, ScaleProbe, ScaleSearch
-from ._replay import DemandFlow, DemandTree, DemandUnplaced, offer_units, tree_flows
+from ._replay import DemandFlow, DemandTree, DemandUnplaced, flow_excused, offer_units, tree_flows
 from ._result_outputs import check_failure
 
 Exact = int | Fraction
@@ -59,7 +59,7 @@ def tree_ends(tree: DemandTree) -> frozenset[int]:
 
 def _part(tree: DemandTree, down: frozenset[int]) -> _Part:
     if isinstance(tree, DemandFlow):
-        return not (down.issuperset(tree.sources) or down.issuperset(tree.targets))
+        return not flow_excused(tree.sources, tree.targets, down)
     if isinstance(tree, DemandUnplaced):
         return False
     parts = [_part(child, down) for child in tree.children]

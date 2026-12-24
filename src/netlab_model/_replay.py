@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from json import dumps
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, TypeVar, cast
 
 import numpy as np
 
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from ._placement import Request, RequestDemands
 
 _Key = tuple[RecordValue, ...]
+_End = TypeVar("_End", int, str)
 EndGroups = dict[object, tuple[RecordValue | None, list[int]]]
 _Reason = Literal["filtered", "self_pair"]
 _MAX_UNITS = 2**63 - 1
@@ -60,6 +61,16 @@ class Leaf:
     expansion: int
     source: tuple[int, ...]
     destination: tuple[int, ...]
+
+
+def flow_excused(
+    sources: Iterable[_End], destinations: Iterable[_End], down: set[_End] | frozenset[_End]
+) -> bool:
+    """Tell whether a case excuses a flow: all its sources or all its destinations are among the nodes `down`.
+
+    A placement does not offer such a flow. The ends and `down` are node rows, or node addresses.
+    """
+    return down.issuperset(sources) or down.issuperset(destinations)
 
 
 def tree_flows(tree: DemandTree) -> Iterator[DemandFlow]:
