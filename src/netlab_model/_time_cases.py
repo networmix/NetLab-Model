@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from fractions import Fraction
@@ -33,6 +33,7 @@ from ._maintenance import DrainActions, ExpandedTask, Phase, PlanState, Target
 from ._model import Model
 from ._random import Seed, draw_value, seeded_stream
 from ._records import Number, refuse
+from ._sections import changing_fields
 from ._studies import StudyPlan, draw_picks, exact_picks
 from ._time import (
     FailureProcess,
@@ -403,11 +404,19 @@ class TimeCaseResolver:
             amount = model_number(written)
             if changed.setdefault(row, amount) != amount:
                 raise ValueError(f"capacities give {name!r} two values")
-        return tuple(
-            (row, amount)
-            for row, amount in sorted(changed.items())
-            if amount != link_capacity(self.model.links, row)
-        )
+        links = self.model.links
+        now = {row: link_capacity(links, row) for row in changed}
+        other = tuple((row, amount) for row, amount in sorted(changed.items()) if amount != now[row])
+        if other and ("links", "capacity") not in changing_fields(self.model.tables()):
+            raise ValueError(
+                f"no campaign of this model changes a capacity, as that of {links.identity(other[0][0])!r}"
+            )
+        for row, _ in other:
+            if isinstance(now[row], Mapping):
+                raise ValueError(
+                    f"the capacity of {links.identity(row)!r} differs by direction, so no work changes it"
+                )
+        return other
 
     def _phases(self, group: HealthGroup) -> tuple[Phase, ...]:
         return self._reader.policies[group.policy].phases

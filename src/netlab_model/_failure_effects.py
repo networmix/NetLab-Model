@@ -19,7 +19,7 @@ from ._grammar import address_order
 from ._link_directions import DirectedFailure, LinkDirections, SelectedDirections, pair
 from ._model import Model
 from ._records import Entry, Number, Place, Refused
-from ._studies import StudyPlan, StudySet, _chosen, plans  # pyright: ignore[reportPrivateUsage]
+from ._studies import StudyPlan, StudySet, _chosen, check_pools, plans  # pyright: ignore[reportPrivateUsage]
 
 _Loss = tuple[Fraction, Fraction]
 _Link = tuple[str, str, str, Fraction, Fraction]
@@ -206,6 +206,7 @@ class FailureEffects:
         if len(rows) != 1:
             return
         studies = plans(self._model.failures, self._records, "questions", int(rows[0]))
+        check_pools(studies)
         plan = next((p for p in studies if p.name == study), None)
         if plan is None:
             return

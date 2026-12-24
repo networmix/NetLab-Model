@@ -627,6 +627,17 @@ class _Campaigns:
             ):
                 raise _Invalid((*at, "initial"), "each target has one initial value, and each value one row")
             self.fields[row["field"]] = groups
+        # The values that each target can get: its own at zero, and what campaigns set.
+        self.initial = {
+            name: {target: form_key(form) for form, targets in groups for target in targets}
+            for name, groups in self.fields.items()
+        }
+        self.sets: dict[str, set[object]] = {name: set() for name in self.fields}
+        for i, row in enumerate(self.rows):
+            for name, form in cast(dict[str, Object], row["set"]).items():
+                if name not in self.sets:
+                    raise _Invalid((*here, "campaigns", i, "set", name), "the result states no such field")
+                self.sets[name].add(form_key(form))
         self.targets = {target for groups in self.fields.values() for _, group in groups for target in group}
         for i, row in enumerate(self.rows):
             if row["targets"] > len(self.targets):
@@ -681,6 +692,13 @@ class _Campaigns:
                     if target not in self.targets:
                         raise _Invalid((*at, j, "element"), "no campaign of the result has this target")
                     worked[plan].add(target)
+                    for name, form in cast(dict[str, Object], event.get("set", {})).items():
+                        own = self.initial.get(name, {})
+                        if target in own and form_key(form) not in {own[target], *self.sets[name]}:
+                            raise _Invalid(
+                                (*at, j, "set", name),
+                                "no campaign gives this value, and the target did not have it at zero",
+                            )
                 elif "set" in event or kind in ("task_interrupt", "task_withdrawn"):
                     raise _Invalid((*at, j), "only the work of a campaign sets values or is interrupted")
                 if kind in ("task_end", "task_interrupt", "task_return"):

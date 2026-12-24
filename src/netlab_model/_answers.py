@@ -1280,7 +1280,8 @@ def _gate_evidence(
     if evidence["study"] not in coordinates.cases:
         with answer_field((*point, "study")):
             raise ValueError("the gate question has no such study")
-    if evidence["case"] >= coordinates.cases[evidence["study"]]:
+    count = coordinates.cases[evidence["study"]]
+    if count is not None and evidence["case"] >= count:
         with answer_field((*point, "case")):
             raise ValueError("the gate study has no such case")
     assert request.time is not None
@@ -1727,6 +1728,10 @@ def _stated_campaigns(time: TimeRequest) -> Object:
                 "stages": len(campaign.stages),
                 "targets": len(campaign.targets),
                 "plans": [time.maintenance[plan].name for plan in campaign.plans],
+                "set": {
+                    time.fields[position].name: dict(time.fields[position].forms[value])
+                    for position, value in campaign.set
+                },
             }
             for campaign in time.campaigns
         ],

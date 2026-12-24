@@ -1055,14 +1055,25 @@ def campaign_outcomes(
         ]
         for name, groups in stated_fields(time).items()
     }
-    forms = {field.name: set(map(form_key, field.forms)) for field in time.fields}
+    # A target gets what a campaign gives it, or goes back to what it had at the start.
+    keys = {field.name: tuple(map(form_key, field.forms)) for field in time.fields}
+    given = {
+        (target, field.name): {keys[field.name][value]}
+        for field in time.fields
+        for target, value in enumerate(field.initial)
+    }
+    for campaign in time.campaigns:
+        for position, value in campaign.set:
+            name = time.fields[position].name
+            for target in campaign.targets:
+                given[target, name].add(keys[name][value])
     for target, done in works:
         for _, _, values in (*done.jobs, *done.interrupted):
             for name, form in values.items():
-                if name not in forms or form_key(form) not in forms[name]:
+                if form_key(form) not in given.get((cast(int, target), name), ()):
                     raise ValueError(
                         f"work on {time.targets[cast(int, target)].name!r} sets {name!r} to a value that no "
-                        "campaign gives and no target has"
+                        "campaign gives it and that it did not have at the start"
                     )
     return tuple(campaigns), tuple(field_values(initial, works, end)), totals
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from fractions import Fraction
 from itertools import accumulate, product
@@ -16,19 +16,18 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 
 from ._campaigns import BoundCampaigns
-from ._columns import Column, NumericColumn, State, ValueColumn, immutable
+from ._columns import NumericColumn, State, ValueColumn, immutable
 from ._consequences import Picked
-from ._failures import FailureSet, pool_weights
-from ._holding import with_amounts
+from ._failures import pool_on, pool_weights
+from ._holding import with_capacities
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure, SelectedDirections
 from ._random import Law, distribution_parameter, draw_value, log_weight, seeded_stream
 from ._records import Entry, Number, Place, RecordValue, Refused, plain_value, refuse
 from ._sections import changed_by, condition_reads
-from ._selection import select_entry
 from ._size import admit
 from ._studies import StudyMode, StudyPlan, StudySet
-from ._tables import Table
+from ._tables import LinkTable, Table
 from ._time_facts import element_name, steady_state
 from ._values import form_key, value_text
 
@@ -380,15 +379,13 @@ class ValueReader:
                 while row >= 0 and row not in bundles:
                     bundles.add(row)
                     row = int(parents[row])
-        body = cast(dict[str, Entry], written.value)
-        everywhere = replace(_selection(item.pick), value={"links": body["links"]})
-        if found := bundles.intersection(map(int, select_entry(self.model.tables(), "links", everywhere))):
+        if found := bundles.intersection(map(int, pool_on(item.pick, self.model.tables(), match=False))):
             bundle = links.identity(min(found))
             raise refuse(
                 "release-1",
                 f"Failure set {item.name!r} matches the capacity of {bundle!r}, the sum of links that a "
                 f"campaign changes. Select those links, for example {links.addresses[min(found)] + '/**'!r}",
-                body["match"].place,
+                cast(dict[str, Entry], written.value)["match"].place,
                 place,
                 elements=(item.name, bundle),
             )
@@ -408,7 +405,7 @@ class ValueReader:
             }
             table = tables[kind]
             if (amount := values.pop((), None)) is not None:
-                table = _with_capacity(table, rows, amount)
+                table = with_capacities(cast(LinkTable, table), dict.fromkeys(rows, amount))
             self._tables[key] = {**tables, kind: _with_attributes(table, rows, values)}
         return self._tables[key]
 
@@ -425,7 +422,7 @@ class ValueReader:
         table = tables[pick.kind]
         assert pick.written is not None
         written = cast(dict[str, Entry], pick.written.value)
-        rows = {int(row) for row in select_entry(tables, pick.kind, _selection(pick))}
+        rows = set(map(int, pool_on(pick, tables)))
         targets = [
             target
             for target in able
@@ -454,8 +451,16 @@ class ValueReader:
             return _Pick(item.name, tuple(targets), causes, (Fraction(1),) * len(targets))
         weights: Sequence[Number] = (1,) * len(targets)
         if (by := written.get("weight_by")) is not None:
+            # The values at the start weigh the elements, also in the field that they are matched by.
             weights = pool_weights(
-                model, table, pool, cast(str, by.value), by, item.name, directed, self._directions
+                model,
+                model.tables()[pick.kind],
+                pool,
+                cast(str, by.value),
+                by,
+                item.name,
+                directed,
+                self._directions,
             )
         kept = [i for i, weight in enumerate(weights) if weight > 0]
         if pick.amount > len(kept):
@@ -478,32 +483,6 @@ class ValueReader:
             count=pick.amount,
             weights=tuple(log_weight(weights[i]) for i in kept),
         )
-
-
-def _selection(pick: FailureSet) -> Entry:
-    """The written selection without what picks among its elements."""
-    assert pick.written is not None
-    body = cast(dict[str, Entry], pick.written.value)
-    return replace(
-        pick.written, value={key: item for key, item in body.items() if key not in ("from", "weight_by")}
-    )
-
-
-def _with_capacity(table: Table, rows: Iterable[int], amount: RecordValue) -> Table:
-    """The table of links whose listed rows have another capacity."""
-    held = table.effective("capacity")
-    column = held.value
-    if isinstance(column, ValueColumn):
-        codes = column.codes.copy()
-        codes[list(rows)] = len(column.pool)
-        changed: Column = replace(column, codes=immutable(codes, np.int32), pool=(*column.pool, amount))
-    else:
-        assert isinstance(column, NumericColumn) and isinstance(amount, (int, Fraction))
-        changed = with_amounts(column, dict.fromkeys(rows, amount))
-    bare = table._declaration("capacity", column=False, effective=False)  # pyright: ignore[reportPrivateUsage]
-    return bare._with_fields(  # pyright: ignore[reportPrivateUsage]
-        columns={"capacity": changed}, effective={"capacity": replace(held, value=changed)}
-    )
 
 
 def _with_attributes(

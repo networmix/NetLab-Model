@@ -1124,8 +1124,10 @@ and a withdrawn wait count in none of them.
 at the end. A campaign that was closed did not meet it.
 
 The answers document states each campaign beside `studies`, with its `start`, its numbers of `stages` and
-`targets` and its `plans`, and in `fields` the value of each target at zero. With them the reader derives `campaigns`,
-`values` and `tasks` from the events and refuses rows that differ.
+`targets`, its `plans` and the values it gives in `set`, and in `fields` the value of each target at zero. With them the
+reader derives `campaigns`, `values` and `tasks` from the events and refuses rows that differ. It also refuses work that
+installs a value which no campaign gives and its target did not have at zero. `attach` knows the targets of each
+campaign too, so it refuses the value of a campaign that does not have the target.
 
 ### Targets and changes in events
 

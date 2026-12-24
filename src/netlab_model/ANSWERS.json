@@ -1687,9 +1687,14 @@
         "start": {"$ref": "#/$defs/NonnegativeAmount"},
         "stages": {"type": "integer", "minimum": 1},
         "targets": {"type": "integer", "minimum": 1},
-        "plans": {"type": "array", "items": {"$ref": "#/$defs/Address"}, "minItems": 1}
+        "plans": {"type": "array", "items": {"$ref": "#/$defs/Address"}, "minItems": 1},
+        "set": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/FieldValue"},
+          "minProperties": 1
+        }
       },
-      "required": ["campaign", "start", "stages", "targets", "plans"],
+      "required": ["campaign", "start", "stages", "targets", "plans", "set"],
       "additionalProperties": false
     },
     "TimeCampaign": {

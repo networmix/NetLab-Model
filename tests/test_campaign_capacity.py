@@ -171,7 +171,7 @@ def test_a_link_in_circuits_keeps_the_share_of_its_new_capacity() -> None:
 
 def test_a_question_on_a_state_reads_its_capacities() -> None:
     doc = network(y={"capacity": {"a": 10, "b": 30}})
-    del doc["campaigns"], doc["maintenance"], doc["questions"]["q"]
+    doc["campaigns"]["up"]["select"] = {"links": "x"}
     model = n.build_model(doc)
     resolver, x = n.TimeCaseResolver(model), row(model, "x")
     base = resolver.resolve((), capacities=[(x, 20)])
@@ -179,6 +179,8 @@ def test_a_question_on_a_state_reads_its_capacities() -> None:
     assert directions(request) == {"x": (20, 20), "y": (10, 30)}
     assert directions(n.ask(model, "fit")) == {"x": (10, 10), "y": (10, 30)}
     assert request != n.ask(model, "fit", base=resolver.resolve(()))
+    with pytest.raises(ValueError, match="differs by direction"):
+        resolver.resolve((), capacities=[(row(model, "y"), 20)])
     for wrong in (((x, 10),), ((x, 20), (x, 20))):
         with pytest.raises(n.Refused) as error:
             n.ask(model, "fit", base=replace(base, capacities=wrong))
@@ -217,13 +219,14 @@ def test_a_failure_cannot_follow_the_sum_of_a_bundle() -> None:
     assert timed(doc)[1].run_value_faults(0, 0)
 
 
-def test_an_answer_keeps_the_capacities_over_time() -> None:
+@pytest.mark.parametrize("given", [{"value": 20}, {"number": "25/2"}, {"value": 17}])
+def test_an_answer_keeps_the_capacities_over_time(given: dict[str, Any]) -> None:
     model, request, time = timed(network(y={"capacity": 12.5}))
     old = {"x": {"value": 10}, "y": {"number": "25/2"}}
 
-    def job(name: str, start: int) -> list[dict[str, Any]]:
+    def job(name: str, start: int, form: dict[str, Any]) -> list[dict[str, Any]]:
         task = {"task": ("swap", "links", name)}
-        change = {"cause": "swap", "set": {"capacity": {"value": 20}}, "change": {}}
+        change = {"cause": "swap", "set": {"capacity": form}, "change": {}}
         return [
             {"instant": start, "element": task, "kind": "task_start", **change},
             {"instant": start + 4, "element": task, "kind": "task_end", **change},
@@ -232,7 +235,8 @@ def test_an_answer_keeps_the_capacities_over_time() -> None:
     begun = {"instant": 0, "element": {"campaign": "up"}, "kind": "campaign_stage", "stage": 0}
     done = {"instant": 8, "element": {"campaign": "up"}, "kind": "campaign_finished", "stage": 0}
     events = [
-        {**event, "position": i} for i, event in enumerate([begun, *job("x", 0), *job("y", 4), done], 1)
+        {**event, "position": i}
+        for i, event in enumerate([begun, *job("x", 0, given), *job("y", 4, {"value": 20}), done], 1)
     ]
     run = n.TimeRunResult(
         context={
@@ -260,7 +264,13 @@ def test_an_answer_keeps_the_capacities_over_time() -> None:
         delivery=(),
         tasks=({"plan": "swap", "done": 2, "not_started": 0, "not_finished": 0, "end": 8},),
     )
-    answer = n.attach(model, request, n.Result(request.token, Fraction(1), (n.TimeStudy((run,)),)))
+    result = n.Result(request.token, Fraction(1), (n.TimeStudy((run,)),))
+    if given != {"value": 20}:
+        # The campaign gives 20, and only `y` had 12.5.
+        with pytest.raises(ValueError, match="did not have at the start"):
+            n.attach(model, request, result)
+        return
+    answer = n.attach(model, request, result)
     (values,) = answer.studies[0].runs[0].values
     steps: Any = values["steps"]
     new = {"value": 20}

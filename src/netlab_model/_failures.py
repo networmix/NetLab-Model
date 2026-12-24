@@ -16,13 +16,25 @@ from ._field_rules import address_position, condition_path, require_receiver
 from ._layout import Layout, Population, RowsFill
 from ._link_directions import DirectedFailure, SelectedDirections, pair
 from ._projections import placed_value
-from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, model_value_key, refuse
+from ._records import (
+    Entry,
+    Number,
+    Place,
+    RecordValue,
+    Refusal,
+    Refused,
+    model_value_key,
+    plain_value,
+    refuse,
+)
 from ._resolution import IncompleteFamily
 from ._schema import relation_fields
 from ._sections import (
     _reference_block,  # pyright: ignore[reportPrivateUsage]
+    changed_by,
     changing_fields,
     check_failure_pick,
+    condition_reads,
     member_selection,
     reads_changing,
 )
@@ -197,6 +209,44 @@ def pool_weights(
             elements=tuple(missing),
         )
     return tuple(weights)
+
+
+def reads_field(pick: FailureSet, kind: str, field: str) -> bool:
+    """Whether the set matches a field that campaigns change on elements of `kind`."""
+    if pick.written is None:
+        return False
+    condition = cast(dict[str, Entry], pick.written.value)["match"]
+    changed = frozenset({(kind, field)})
+    return any(changed_by(read, changed) for read in condition_reads(condition, pick.kind))
+
+
+def pool_on(pick: FailureSet, tables: Mapping[str, Table], *, match: bool = True) -> Ints:
+    """The elements that the set draws from with the values of these tables, or all that it names."""
+    assert pick.written is not None
+    written = cast(dict[str, Entry], pick.written.value)
+    body = {key: written[key] for key in (pick.kind, *(("match",) if match else ()))}
+    return immutable(
+        member_selection("failures", pick.kind, None, body, body[pick.kind], tables, {}, {}), np.int64
+    )
+
+
+def with_pool(
+    places: Places, tables: Mapping[str, Table], pick: FailureSet, pool: Ints, address: str
+) -> FailureSet:
+    """The set with another pool. The weights and rates of its elements come from `tables`."""
+    assert pick.written is not None
+    body, table = cast(dict[str, Entry], pick.written.value), tables[pick.kind]
+    if pick.pick is None:
+        check_failure_pick(body, body[pick.kind], len(pool), address)
+    directions = directed = weights = chances = None
+    if (sender := body.get("from")) is not None:
+        directions = SelectedDirections(cast(LinkTable, tables["links"]), tables["nodes"])
+        directed = directions.resolve(pool, sender, plain_value(sender))
+    if (by := body.get("weight_by")) is not None:
+        weights = pool_weights(places, table, pool, cast(str, by.value), by, address, directed, directions)
+    if pick.amount == "steady_state":
+        chances = steady_state(places, table, map(int, pool))
+    return replace(pick, pool=pool, directed=directed, weights=weights, chances=chances)
 
 
 class FailureReader:

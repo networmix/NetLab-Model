@@ -2078,7 +2078,8 @@ its own study: the cases it can produce, each with its chance. Maintenance says 
 
 With no pick word, a singleton picks its only element. An empty pool is refused under every pick word. If `match` reads
 a field that [campaigns](#campaigns) set, the model may have no such element yet, and each question that uses the set is
-checked instead. A static question, also one of a gate, reads the values that elements have at the start. A
+checked instead. A static question, also one of a gate, matches the values that elements have at the start, except that
+one asked on the state of a run matches the [capacities](#capacity-in-a-campaign) that links have in that state. A
 weighted pick reads a stated weight from every selected element, refuses a missing weight and never picks an
 explicit zero. `any: k` refuses a pool with fewer than k eligible elements. The chance of an exact weighted pick
 sums all orders of its subset, with each successive choice proportional to the remaining weights.
@@ -3970,7 +3971,12 @@ that already has it needs no work. A link that holds links has their sum, so sel
 
 The value is what is installed. Lost circuits do not change it, only what the link can carry: a link that went from 10
 to 20 and has lost half of its circuits carries 10. A failure set with `match: {capacity: 20}` follows the installed
-value. It cannot match the sum of a bundle that changes.
+value, and `weight_by: capacity` reads the capacities at the start of the run. The set draws from the links in a bundle
+under `**`. One that names the bundle itself is refused in `outages`, since its sum changes.
+
+A gate question sees the installed capacities in its network and in what its failure sets match: with `x` at 20
+instead of 10, `match: {capacity: 20}` takes `x` too, and a bundle that holds `x` has the new sum. Weights are those at
+the start here too. All other fields have their values at the start.
 
 Two links of 10 carry a demand of 12. They get 20 one after another, and each is down for 4 seconds:
 

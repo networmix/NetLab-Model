@@ -58,12 +58,14 @@ def plans(failures: Table, records: FailureRecords, owner: str, row: int) -> tup
     if studies is None or studies.state[row] != State.STATED:
         return ()
     sets: dict[int, StudySet] = {}
-    result = tuple(study_plan(failures, records, int(target), sets) for target in studies.targets_at(row))
-    for study in result:
+    return tuple(study_plan(failures, records, int(target), sets) for target in studies.targets_at(row))
+
+
+def check_pools(studies: Iterable[StudyPlan]) -> None:
+    for study in studies:
         for mode in study.modes:
             for item in mode.sets:
                 _check_pool(item)
-    return result
 
 
 def study_plan(
@@ -97,15 +99,15 @@ def study_plan(
 
 
 def _check_pool(item: StudySet) -> None:
-    """Refuse to take or pick more elements than now have the values that a campaign changes later."""
+    """Refuse to take or pick more elements than have the values that the question reads."""
     pick = item.pick
     if pick.written is None:
         return
     if not len(pick.pool):
         raise refuse(
             "selection-finds-nothing",
-            f"Failure set {item.name!r}: no element matches the values at the start, and a static question "
-            "reads no others",
+            f"Failure set {item.name!r}: no element matches the values that the question reads. A static "
+            "question reads those at the start, and on the state of a run the capacities of that state",
             cast(dict[str, Entry], pick.written.value)[pick.kind].place,
             elements=(item.name,),
         )
@@ -115,7 +117,8 @@ def _check_pool(item: StudySet) -> None:
     if pick.amount > size:
         raise refuse(
             "range",
-            f"Failure set {item.name!r} picks {pick.amount} elements, but only {size} match at the start",
+            f"Failure set {item.name!r} picks {pick.amount} elements, but only {size} match the values "
+            "that the question reads",
             pick.written.place,
             elements=(item.name,),
         )

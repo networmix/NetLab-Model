@@ -27,9 +27,18 @@ from ._columns import (
 )
 from ._integer_text import model_number
 from ._layout import gather, nearest_sources, stated_sources
-from ._link_directions import Amount, LinkDirections, by_sender, capacity_pair, pair, resolved_maps
-from ._records import RecordValue, Refusal, Refused
+from ._link_directions import (
+    Amount,
+    LinkColumn,
+    LinkDirections,
+    by_sender,
+    capacity_pair,
+    pair,
+    resolved_maps,
+)
+from ._records import Number, RecordValue, Refusal, Refused
 from ._tables import LinkTable, Table
+from ._time_facts import link_capacity
 
 _Amount = int | Fraction
 
@@ -126,6 +135,47 @@ def with_amounts(capacity: NumericColumn, sums: Mapping[int, _Amount]) -> Numeri
         ints=immutable(ints, np.int64),
         exact=ExactValues(immutable(codes, np.int32), tuple(pool)),
     )
+
+
+def with_capacities(links: LinkTable, values: Mapping[int, RecordValue]) -> LinkTable:
+    """The links with other effective capacities on the given rows. A holder gets no new sum by itself."""
+    held = links.effective("capacity")
+    column = held.value
+    if isinstance(column, NumericColumn):
+        changed = with_amounts(column, cast(Mapping[int, _Amount], values))
+    else:
+        assert isinstance(column, ValueColumn)
+        codes, pool = column.codes.copy(), list(column.pool)
+        for row, value in values.items():
+            codes[row] = len(pool)
+            pool.append(value)
+        changed = replace(column, codes=immutable(codes, np.int32), pool=tuple(pool))
+    bare = links._declaration("capacity", column=False, effective=False)  # pyright: ignore[reportPrivateUsage]
+    return cast(
+        LinkTable,
+        bare._with_fields(  # pyright: ignore[reportPrivateUsage]
+            columns={"capacity": changed}, effective={"capacity": replace(held, value=changed)}
+        ),
+    )
+
+
+def with_installed(links: LinkTable, amounts: Mapping[int, _Amount]) -> LinkTable:
+    """The links once some have another capacity, one for both directions, and their holders' sums."""
+    column = cast(LinkColumn, links.effective("capacity").value)
+    parents = cast(NumericColumn, links.column("held_by")).ints
+    values: dict[int, RecordValue] = {}
+
+    def plus(value: RecordValue, more: _Amount) -> RecordValue:
+        if isinstance(value, Mapping):
+            return {end: model_number(cast(Number, amount)) + more for end, amount in value.items()}
+        return model_number(cast(Number, value)) + more
+
+    for row, amount in amounts.items():
+        more = amount - cast(_Amount, link_capacity(links, row))
+        while row >= 0:
+            values[row] = plus(values[row] if row in values else column.value_at(row), more)
+            row = int(parents[row])
+    return with_capacities(links, values)
 
 
 def effective_capacity(

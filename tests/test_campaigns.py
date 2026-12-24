@@ -790,7 +790,14 @@ def test_attach_derives_what_campaigns_did_from_the_events() -> None:
     assert (values["most"], values["most_time"]) == (2, 840)
     result = document["answers"][0]["result"]
     assert result["campaigns"] == [
-        {"campaign": "sw", "start": 0, "stages": 1, "targets": 2, "plans": ["push", "reload"]}
+        {
+            "campaign": "sw",
+            "start": 0,
+            "stages": 1,
+            "targets": 2,
+            "plans": ["push", "reload"],
+            "set": {"attrs.version": {"value": 41}},
+        }
     ]
     assert result["fields"] == [
         {

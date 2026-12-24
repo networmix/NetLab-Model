@@ -106,7 +106,16 @@ def document(
     run["events"] = events
     run.update(campaigns=campaigns, values=values, tasks=tasks)
     answer["result"].update(
-        campaigns=[{"campaign": "sw", "start": 0, "stages": 1, "targets": 2, "plans": ["reload", "urgent"]}],
+        campaigns=[
+            {
+                "campaign": "sw",
+                "start": 0,
+                "stages": 1,
+                "targets": 2,
+                "plans": ["reload", "urgent"],
+                "set": {"attrs.version": NEW},
+            }
+        ],
         fields=[
             {"field": "attrs.version", "initial": [{**OLD, "targets": [["nodes", "A"], ["nodes", "B"]]}]}
         ],
@@ -534,7 +543,8 @@ def test_campaigns_have_all_the_targets_that_their_work_changes() -> None:
     with pytest.raises(ValueError, match="more targets than the campaigns have"):
         n.build_answers(doc)
     # Another campaign has the second target, but not the plan that works on it.
-    late = {"campaign": "late", "start": 12000, "stages": 1, "targets": 1, "plans": ["x"]}
+    late: dict[str, Any] = {"campaign": "late", "start": 12000, "stages": 1, "targets": 1, "plans": ["x"]}
+    late["set"] = {"attrs.version": NEW}
     result["campaigns"].append(late)
     row: dict[str, Any] = {
         "campaign": "late",
@@ -636,3 +646,22 @@ def test_a_hurt_target_is_one_of_the_campaigns() -> None:
             event["targets"] = [["nodes", "Z"]]
     with pytest.raises(ValueError, match="no campaign of the result has this target"):
         n.build_answers(doc)
+
+
+def test_work_gives_a_target_its_own_first_value_or_that_of_a_campaign() -> None:
+    doc = deepcopy(closed())
+    result = doc["answers"][0]["result"]
+    # `B` starts with 39, which only `B` can go back to.
+    result["fields"][0]["initial"] = [
+        {**OLD, "targets": [["nodes", "A"]]},
+        {"value": 39, "targets": [["nodes", "B"]]},
+    ]
+    for event in run_of(doc)["events"]:
+        if event["element"].get("task") == ["urgent", "nodes", "A"] and "set" in event:
+            event["set"] = {"attrs.version": {"value": 39}}
+    with pytest.raises(ValueError, match="did not have it at zero"):
+        n.build_answers(doc)
+    unknown = deepcopy(closed())
+    unknown["answers"][0]["result"]["campaigns"][0]["set"]["attrs.other"] = NEW
+    with pytest.raises(ValueError, match="states no such field"):
+        n.build_answers(unknown)
