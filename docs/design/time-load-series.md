@@ -7,7 +7,7 @@ A time load series records how much traffic each selected direction of a link ca
 over every covered moment of a time run. NetLab-Sim measures it, NetLab-Model defines and checks its form, and NetLab
 stores and shows it. This page is the contract the three share.
 
-The limits on a series' size are not chosen yet. They will come from measurements (see [Size limit](#size-limit)).
+NetLab-Sim keeps at most 16 MiB of series for one question (see [Size limit](#size-limit)).
 
 ## Why a series
 
@@ -203,8 +203,7 @@ delivery before selection, even with `delivery` disabled.
 ## Size limit
 
 The number of changes in a run is not known before it is simulated, so a series can outgrow what is practical to keep.
-The limit is a constant of the implementation. It is chosen from measurements before the feature is turned on. The
-[roadmap](../roadmap.md) says what to measure.
+The limit is a constant of NetLab-Sim, 16 MiB for one question.
 
 - The cost counts the roster, all intervals, fractions, loop intervals and service fields, summed over the question's
   studies and runs. The roster is checked before the run, and growth is checked as rows are added.
@@ -255,7 +254,7 @@ the inspector that calls the view still apply. Paging and cursors are deferred.
 
 | Component | Duties |
 | --- | --- |
-| NetLab-Model | Bind the selection to the network. Define the form of the roster and the series, and check them. Read and write answers versions 2 through 4. Carry the size-limit diagnostic with the live answer, outside the document. M-18 names the public operation that binds a selection and the carrier of the diagnostic, and has both reviewed before the implementation starts. |
+| NetLab-Model | Bind the selection to the network. Define the form of the roster and the series, and check them. Read and write them in answers documents. Carry the size-limit diagnostic with the live answer, outside the document. M-18 names the public operation that binds a selection and the carrier of the diagnostic, and has both reviewed before the implementation starts. |
 | NetLab-Sim | Add `Outputs.loads`. In `measure`, before replacing the report, iterate `model.directions(interval_state, all_wires=True)`. Filter by the bound keys. Read `carried` and `capacity` from the report, applying `Wire.present` in the wire's endpoint order. Record `(0, 0)` for an absent side: one configured with capacity 0, whatever the report gives for it. Derive loop intervals from positive `LOOP` losses in the placement report, even when `delivery` is off. Create no events and keep no earlier network states for this. Use the same placement and ordinary measurement whether collection is requested or omitted. |
 | NetLab | Carry `loads` through the `TimeSelection` mapping, `Outputs` normalization, settings transport, `run`, `ModelJob`, study plans, publication and reading. In `read_run`, check the version, settings, digests, coordinates and roster. Store the diagnostic. Give the same values and states through `TimeRun.loads` from a live answer and from a record, also without NetLab-Sim installed. Show the series in the Timeline. |
 
@@ -280,7 +279,7 @@ Check these paths: `run`, `run_jobs`, `attach`, `project_answers`, `read_answers
 - **Refusals.** A changed roster, array length, version, selection, unit, boundary or diagnostic; an empty tuple.
 - **Reuse.** A roster strictly larger than the request is enough; a smaller one is not.
 - **Size limit.** The limit itself; exceeding it in the middle of the last run; other questions unaffected.
-- **Versions.** Documents and records that mix answers with and without a series; reading by an earlier client.
+- **Mixed documents.** Documents and records that mix answers with and without a series.
 - **Views.** A view that is too large is refused. Static cases, Compare and Compare with time are checked separately.
 
 ## Rejected alternatives
@@ -295,8 +294,3 @@ backbone of 6,766 directions, the roster takes about 1.27 MB of JSON and one int
 Twelve such runs take about 3.7 MB with one roster and 17.7 MB with a roster in each. The price is that a reader must
 check the order and the array lengths before it matches by position. These sizes use real addresses and synthetic
 intervals. They are not measurements of a run.
-
-**A new version for every answer.** It would make static answers and time answers without a series unreadable to
-existing readers for no gain. A new version whenever a series was requested would keep the size-limit reason inside the
-document, but existing readers could not open that run's other results. The chosen rule keeps those results readable.
-Its price is the diagnostic outside the document.
