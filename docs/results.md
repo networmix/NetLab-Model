@@ -942,7 +942,8 @@ reason. An unavailable capture outside coverage preserves the run's reason.
 
 A physical transition records its `change` or names the position of that change at the same instant under
 `batch`. The record with the change can appear before or after a reference to it. Only terminal reports
-(`task_never_started`, `task_still_running` or `stop`) may appear at the covered interval's end.
+(`task_never_started`, `task_still_running` or `stop`) may appear at the covered interval's end. In every run with a
+baseline a task that is under way there needs its `task_still_running`, also when the run stopped early.
 Use `outage_start` and `outage_end` for an outage. Write a task element as `{task: [upgrade, nodes, B]}`
 and a health group as `{group: [plane, domains, planes/one]}`, with the plan or policy as the `cause`:
 
@@ -990,7 +991,7 @@ early, for example as disputed, is unfinished if a task was not over by then. Wi
 
 `attach` derives `health` and `tasks` from the events before the end of coverage and refuses rows that differ. A task
 that ends before then needs its `task_end` at its start plus its `duration`. A task whose time is up exactly at that
-end is done, though no event can say so. A run without a baseline has neither table, and all other runs of a study keep
+end is done, though no event can say so. It is the only started task with neither an end nor a report. A run without a baseline has neither table, and all other runs of a study keep
 the same groups and plans. Reading an answers document checks both tables against its events again.
 A task on one expanded wire can name `{link: fan, ends: [A, B]}` as its target. A task on just
 the sending direction uses `{link: fan, from: A, to: B}`.

@@ -217,6 +217,39 @@ def group_intervals(
     return intervals("health_broken", "health_restored"), intervals("health_phase", "health_end")
 
 
+def task_course(
+    events: Iterable[Mapping[str, Any]], end: Fraction | int
+) -> tuple[Fraction | int | None, Fraction | int | None, bool]:
+    """When a task last started and when it ended, and whether a report at `end` says that it is not done.
+
+    A task that starts and has neither an end nor a report was done exactly at the end of coverage.
+    """
+    start: Fraction | int | None = None
+    ended: Fraction | int | None = None
+    reported = False
+    for event in events:
+        kind, instant = event["kind"], event["instant"]
+        running = start is not None and ended is None
+        if kind == "task_start":
+            follows = start is None
+        elif kind in ("task_phase", "task_return", "task_end"):
+            follows = running
+        elif kind in ("task_still_running", "task_never_started"):
+            follows = instant == end and running == (kind == "task_still_running") and ended is None
+            reported = True
+        else:
+            continue
+        if not follows:
+            raise ValueError(f"{kind} at {instant} does not follow from the task's earlier events")
+        if kind == "task_start":
+            start = instant
+        elif kind == "task_return":
+            start = None
+        elif kind == "task_end":
+            ended = instant
+    return start, ended, reported
+
+
 def maintenance_finish(
     runs: Iterable[tuple[Fraction | int, Sequence[Mapping[str, object]]]], deadline: Fraction | int | None
 ) -> MaintenanceFinish:

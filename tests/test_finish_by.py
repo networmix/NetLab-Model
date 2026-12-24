@@ -39,10 +39,12 @@ def attach(request: n.Request, starts: list[tuple[Any, Any]]) -> n.Answer[n.Time
         tasks: list[dict[str, Any]] = []
         for plan, start in zip(request.time.maintenance, times, strict=True):
             row: dict[str, Any] = {"plan": plan.name, "done": 0, "not_started": 0, "not_finished": 0}
+            identity = list(plan.tasks[0].identity)
+            report = {"instant": 100, "element": {"task": identity}, "cause": plan.name}
             if start is None:
+                events.append({**report, "kind": "task_never_started"})
                 tasks.append({**row, "not_started": 1, "end": None})
                 continue
-            identity = list(plan.tasks[0].identity)
             events.append(
                 {
                     "instant": start,
@@ -63,6 +65,8 @@ def attach(request: n.Request, starts: list[tuple[Any, Any]]) -> n.Answer[n.Time
                         "change": {"drained": {}},
                     }
                 )
+            if not done:
+                events.append({**report, "kind": "task_still_running"})
             tasks.append({**row, "done" if done else "not_finished": 1, "end": start + 10 if done else None})
         events.sort(key=lambda event: event["instant"])
         numbered = tuple({**event, "position": i} for i, event in enumerate(events, 1))
@@ -178,7 +182,7 @@ def altered(start: tuple[Any, Any], change: Callable[[dict[str, Any]], None]) ->
         ((0, 40), {"done": 0, "not_started": 1}, "tasks/1"),
         # It never starts, or it is still running at the horizon.
         ((0, None), {"done": 1, "not_started": 0, "end": 10}, "tasks/1"),
-        ((0, 95), {"done": 1, "not_finished": 0, "end": 10}, "tasks/1/end"),
+        ((0, 95), {"done": 1, "not_finished": 0, "end": 10}, "tasks/1"),
         ((0, 95), {"end": 10}, "tasks/1/end"),
     ],
 )
@@ -221,3 +225,76 @@ def test_attach_needs_the_end_of_each_task_at_its_time() -> None:
         bad = replace(result(request), studies=(n.TimeStudy((replace(first, events=events), *rest)),))
         with pytest.raises(ValueError, match="task_end"):
             n.attach(request.model, request, bad)
+
+
+def test_a_task_reported_unfinished_is_not_done_at_the_deadline() -> None:
+    doc = works()
+    doc["questions"]["t"]["finish_by"] = 100
+    model = n.build_model(doc)
+
+    def saved(start: Any) -> dict[str, Any]:
+        answer = attach(n.ask(model, "t"), [(0, start)] * 5)
+        return json.loads(json.dumps(n.project_answers(model, [answer], versions={"netlab-sim": "0"})))
+
+    # The work of [90, 100) is done at 100, and that of [95, 105) is not.
+    done, running, waiting = saved(90), saved(95), saved(None)
+    finish = [d["answers"][0]["result"]["studies"][0]["finish"] for d in (done, running, waiting)]
+    assert finish == [{"in_time": 1, "unfinished": 0}] + [{"in_time": 0, "unfinished": 4}] * 2
+    for document in (done, running, waiting):
+        n.build_answers(document)
+    for document in (running, waiting):
+        for run in drawn(document):
+            run["tasks"][1].update(done=1, not_started=0, not_finished=0, end=100)
+        document["answers"][0]["result"]["studies"][0]["finish"] = {"in_time": 1, "unfinished": 0}
+        with pytest.raises(ValueError, match="runs/1/tasks/1"):
+            n.build_answers(document)
+
+
+@pytest.mark.parametrize(
+    ("start", "kinds", "message"),
+    [
+        (20, ["task_end"], "task_end at 30"),
+        (20, ["task_start", "task_start", "task_end"], "task_start at 20"),
+        (20, ["task_start", "task_end", "task_end"], "task_end at 30"),
+        (20, ["task_start", "task_end", "task_still_running"], "task_still_running at 100"),
+        (20, ["task_start", "task_end", "task_never_started"], "task_never_started at 100"),
+        (20, [], "runs/1/tasks"),
+        (None, ["task_still_running"], "task_still_running at 100"),
+        (95, ["task_start", "task_never_started"], "task_never_started at 100"),
+    ],
+)
+def test_the_events_of_a_task_follow_one_another(start: Any, kinds: list[str], message: str) -> None:
+    def rewrite(run: dict[str, Any]) -> None:
+        rows = [event for event in run["events"] if event["cause"] != "two"]
+        two = {"element": {"task": ["two", "links", "bc"]}, "cause": "two"}
+        for kind in kinds:
+            instant = {"task_start": start, "task_end": 30}.get(kind, 100)
+            change: dict[str, Any] = {"change": {"drained": {}}} if kind in ("task_start", "task_end") else {}
+            rows.append({"instant": instant, "kind": kind, **two, **change})
+        rows.sort(key=lambda event: event["instant"])
+        run["events"] = [{**event, "position": i} for i, event in enumerate(rows, 1)]
+
+    document = altered((0, start), lambda run: None)
+    runs = drawn(document)
+    rewrite(runs[0])
+    with pytest.raises(ValueError, match=message):
+        n.build_answers(document)
+    # The same run is refused when its result is attached.
+    request = n.ask(n.build_model(works()), "t")
+    good = attach(request, [(0, start)] * 5).studies[0].runs
+    bad = replace(good[1], events=tuple(runs[0]["events"]))
+    with pytest.raises(ValueError, match=message):
+        n.attach(
+            request.model,
+            request,
+            replace(result(request), studies=(n.TimeStudy((good[0], bad, *good[2:])),)),
+        )
+
+
+def test_an_unfinished_task_of_a_run_needs_its_report() -> None:
+    request = n.ask(n.build_model(works()), "t")
+    good = attach(request, [(0, 95)] * 5).studies[0].runs
+    bad = replace(good[1], events=good[1].events[:-1])
+    study = n.TimeStudy((good[0], bad, *good[2:]))
+    with pytest.raises(ValueError, match="task_still_running"):
+        n.attach(request.model, request, replace(result(request), studies=(study,)))

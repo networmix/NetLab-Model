@@ -82,7 +82,7 @@ from ._result_outputs import (
 )
 from ._table_studies import case_rows
 from ._time_cases import TimedRun
-from ._time_results import TimeRunResult, TimeStudy, group_intervals
+from ._time_results import TimeRunResult, TimeStudy, group_intervals, task_course
 from ._version import __version__
 from ._view import view_digest
 
@@ -1633,15 +1633,16 @@ def _time_run(
 def _run_outcomes(
     request: Request, events: Sequence[Object], end: Fraction | int, alone: object
 ) -> tuple[list[Object], list[Object]]:
-    """Derive every group's intervals and every plan's totals from the events before the end of coverage.
+    """Derive every group's intervals and every plan's totals from the events and the reports at the end.
 
-    A task whose duration ends exactly there is done, although no event can say so.
+    A task whose duration ends exactly with the coverage is done, although no event can say so. A task still
+    running there needs its report.
     """
     assert request.time is not None
     histories: dict[object, list[Object]] = {}
     for event in events:
         element = event.get("element", {})
-        if (owner := element.get("group", element.get("task"))) is not None and event["instant"] < end:
+        if (owner := element.get("group", element.get("task"))) is not None:
             key = "group" in element, value_key(cast(RecordValue, owner))
             histories.setdefault(key, []).append(event)
 
@@ -1656,21 +1657,24 @@ def _run_outcomes(
         for task in plan.tasks:
             if alone is not None and value_key(cast(RecordValue, alone)) != value_key(task.identity):
                 continue
-            start: Fraction | int | None = None
-            ended: Fraction | int | None = None
-            for event in histories.get((False, value_key(task.identity)), ()):
-                if event["kind"] == "task_start":
-                    start = event["instant"]
-                elif event["kind"] == "task_return":
-                    start = None
-                elif event["kind"] == "task_end":
-                    ended = event["instant"]
+            try:
+                start, ended, reported = task_course(
+                    histories.get((False, value_key(task.identity)), ()), end
+                )
+            except ValueError as error:
+                raise ValueError(f"task {task.identity!r}: {error}") from error
             due = None if start is None else start + Fraction(task.duration)
             if ended != (due if due is not None and due < end else None):
                 raise ValueError(
                     f"task {task.identity!r} needs its task_end at {due}, the end of its duration"
                     if due is not None and due < end
                     else f"task {task.identity!r} has a task_end at {ended}, but it does not end before {end}"
+                )
+            if due is not None and reported != (due > end):
+                raise ValueError(
+                    f"task {task.identity!r} is done at {end}, but a report there says it is not"
+                    if reported
+                    else f"task {task.identity!r} needs the report task_still_running at {end}"
                 )
             if start is None:
                 counts["not_started"] += 1

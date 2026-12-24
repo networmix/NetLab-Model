@@ -25,7 +25,7 @@ from ._model import Results, build_results
 from ._records import Index, Place, Refused
 from ._result_outputs import ForwardingFailure, check_owning_pool, check_pool_ends, pool_sources
 from ._scale_proof import NoLimit, SearchRefusal, check_search, least_scale
-from ._time_results import group_intervals, maintenance_finish
+from ._time_results import group_intervals, maintenance_finish, task_course
 
 Object: TypeAlias = dict[str, Any]
 PathKey: TypeAlias = tuple[str | int, ...]
@@ -734,9 +734,9 @@ def _outcomes(study: Object, here: PathKey) -> None:
         for event in run["events"]:
             element: Object = event["element"]
             for name in ("group", "task"):
-                if name in element and (instant := amount(event["instant"])) < end:
+                if name in element:
                     key = name, _freeze(element[name])
-                    histories.setdefault(key, []).append({**event, "instant": instant})
+                    histories.setdefault(key, []).append({**event, "instant": amount(event["instant"])})
         if "health" in kept:
             _health_rows(run["health"], histories, end, (*at, "health"))
         if "tasks" in kept:
@@ -759,29 +759,33 @@ def _health_rows(
 def _task_rows(
     rows: list[Object], histories: Mapping[object, list[Object]], end: Fraction, at: PathKey
 ) -> None:
-    """Check the totals of each plan. A task that ends exactly with the coverage has no event for it."""
-    started: dict[str, int] = {row["plan"]: 0 for row in rows}
-    ends: dict[str, list[Fraction]] = {row["plan"]: [] for row in rows}
+    """Check the totals of each plan against the course of each of its tasks."""
+    counts = {row["plan"]: {"done": 0, "not_started": 0, "not_finished": 0} for row in rows}
+    ends: dict[str, Fraction] = {}
     for key, history in histories.items():
         name, _ = cast(tuple[str, object], key)
         if name != "task":
             continue
-        plan = history[0]["element"]["task"][0]
-        if plan not in started:
+        identity = history[0]["element"]["task"]
+        plan = identity[0]
+        if plan not in counts:
             raise _Invalid(at, "an event names a plan without a row")
-        # The last of its starts, returns and ends says where the task is.
-        moves = [event for event in history if event["kind"] in {"task_start", "task_return", "task_end"}]
-        if moves and moves[-1]["kind"] != "task_return":
-            started[plan] += 1
-            if moves[-1]["kind"] == "task_end":
-                ends[plan].append(moves[-1]["instant"])
+        try:
+            start, ended, reported = task_course(history, end)
+        except ValueError as error:
+            raise _Invalid(at, f"task {identity!r}: {error}") from error
+        counts[plan]["not_started" if start is None else "not_finished" if reported else "done"] += 1
+        ends[plan] = max(ends.get(plan, Fraction(0)), end if ended is None else Fraction(ended))
     for j, row in enumerate(rows):
-        plan, done = row["plan"], row["done"]
-        if done + row["not_finished"] != started[plan] or done < len(ends[plan]):
-            raise _Invalid((*at, j), "the totals of a plan disagree with the run's events")
+        plan = row["plan"]
+        # A task that never started may have no event at all.
+        known = counts[plan]
+        if (row["done"], row["not_finished"]) != (known["done"], known["not_finished"]) or (
+            row["not_started"] < known["not_started"]
+        ):
+            raise _Invalid((*at, j), "the totals of a plan disagree with the events and reports of the run")
         complete = row["not_started"] == row["not_finished"] == 0
-        last = (end if done > len(ends[plan]) else max(ends[plan], default=None)) if complete else None
-        if (None if row.get("end") is None else amount(row["end"])) != last:
+        if (None if row.get("end") is None else amount(row["end"])) != (ends.get(plan) if complete else None):
             raise _Invalid(
                 (*at, j, "end"), "a plan ends with its last task, and has no end while one is not done"
             )
