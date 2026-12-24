@@ -888,13 +888,7 @@ class _Projector:
             )
             for bound in bounds or ()
         ]
-        # One max_loss number over constant demand is complete in the verdict and its violations.
-        if losses and (
-            drawn
-            or request.max_loss_ratio
-            or request.max_excused
-            or any(bound["key"] is not None for bound in losses)
-        ):
+        if losses:
             result["loss_bounds"] = losses
         if request.delay_bounds:
             result["delay_percentile"] = request.delay_percentile
@@ -1301,9 +1295,6 @@ def _gate_evidence(
             raise ValueError("the gate state does not identify a state of the request or gate question")
     if "bound" not in evidence:
         return
-    if "demands" in evidence:
-        with answer_field((*point, "demands")):
-            raise ValueError("a gate violation names its limit by place, as key")
     if evidence["bound"] in coordinates.volumes:
         limits = coordinates.volumes[evidence["bound"]]
         with answer_field((*point, "key")):

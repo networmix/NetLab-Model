@@ -54,6 +54,7 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Fixed
 
+- **Limits in answers documents** — `read_answers` and `build_answers` accepted a broken limit with a loss that the case did not have, if its `demands` named no demand of the answer, and a `key` that was not the place of a limit in its list. A limit is now named only by its place, `loss_bounds` is written for every loss limit, and the broken limits must be those that the measured losses give.
 - `load_model` refuses an archive whose `statement` or `view_digest` is not that of the model in it. It checked neither.
 - `attach` refuses an `outage_start` or `outage_end` of a time run that no outage of the question has, by cause, interval and instant. A solver can name a wire with or without its `ends`: the answer keeps `ends` only where a link has several wires. Reading an answers document checks that such an event is at the start or end of its interval.
 - **Random failures stated only by a rule** — `rules: [{questions: q, set: {random_failures: {links: '**'}}}]` had no effect if no question of the model stated `random_failures` itself. The run then had no random failures. They now run as if the question stated them.

@@ -27,8 +27,11 @@ def placement() -> dict[str, Any]:
 
 
 def delivering(units: int, reading: dict[str, Any]) -> dict[str, Any]:
-    """The healthy diamond case, its one row, demand and total set to deliver `units`."""
+    """The healthy diamond case without a limit, its one row, demand and total set to deliver `units`."""
     document = placement()
+    document["schema"] = "netlab-answers/6"
+    answer = document["answers"][0]
+    del answer["verdict"], answer["violations"], answer["result"]["loss_bounds"]
     first = case(document)
     first["rows"][0]["result"]["delivered_units"] = units
     first["demands"][0]["delivered_units"] = units

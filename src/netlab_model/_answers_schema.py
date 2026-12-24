@@ -321,14 +321,12 @@ def _freeze(value: object) -> object:
 def _violation(witness: Object, path: PathKey) -> object:
     if not 0 <= amount(witness["limit"]) < amount(witness["value"]):
         raise _Invalid((*path, "value"), "a violation needs a value above its nonnegative limit")
-    if "key" in witness and "demands" in witness:
-        raise _Invalid((*path, "demands"), "a violation names its limit by key or by demands, not both")
     return (
         _freeze(witness["state"]),
         witness["study"],
         witness["case"],
         witness["bound"],
-        witness.get("key", witness.get("demands")),
+        witness.get("key"),
     )
 
 
@@ -1181,24 +1179,23 @@ def _delay_settings(result: Object, roster: set[str], path: PathKey) -> tuple[li
     percentile = amount(result["delay_percentile"])
     if not 0 < percentile <= 100:
         raise _Invalid((*path, "delay_percentile"), "delay percentile must be above 0 and at most 100")
-    _bound_groups(groups, roster, (*path, "delay_bounds"))
+    _bound_groups(tuple(enumerate(groups)), roster, (*path, "delay_bounds"))
     return groups, 1 - percentile / 100
 
 
-def _bound_groups(groups: Sequence[Object], roster: set[str], path: PathKey) -> None:
-    keys: set[object] = set()
-    for i, group in enumerate(groups):
+def _bound_groups(groups: Sequence[tuple[int, Object]], roster: set[str], path: PathKey) -> None:
+    """Check the numbered limits of one kind: one for all demands, or a list where each names its place."""
+    for place, (i, group) in enumerate(groups):
         at = (*path, i)
         key = group["key"]
         names = set(group["demands"])
-        if key in keys:
-            raise _Invalid((*at, "key"), "duplicate bound")
-        keys.add(key)
         if len(names) != len(group["demands"]) or not names <= roster:
             raise _Invalid((*at, "demands"), "a bound must name distinct demands from the answer roster")
         if key is None:
             if len(groups) != 1 or names != roster:
                 raise _Invalid(at, "a single bound must cover the whole roster")
+        elif key != place:
+            raise _Invalid((*at, "key"), f"the bounds of a list name their places in order, here {place}")
         elif not names:
             raise _Invalid(at, "a bound in a list must cover at least one demand")
 
@@ -1358,7 +1355,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     if loss_bounds and not verdict:
         raise _Invalid(here, "loss bounds need a verdict")
     for name in ("max_loss", "max_loss_ratio", "max_excused"):
-        chosen = [bound for bound in loss_bounds if bound["bound"] == name]
+        chosen = [(i, bound) for i, bound in enumerate(loss_bounds) if bound["bound"] == name]
         _bound_groups(chosen, roster, (*here, "result", "loss_bounds"))
     loss_breaks: list[tuple[object, ...]] = []
     delay_breaks: list[tuple[object, object, Fraction, Fraction]] = []
@@ -1538,24 +1535,10 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         if case_index != 0 and not amount(measured.get("chance", measured.get("occurrences", 0))):
             raise _Invalid(at, "violation must name an eligible case")
         limits = amount(witness["value"]), amount(witness["limit"])
-        if loss_bounds and witness["bound"] in ("max_loss", "max_loss_ratio", "max_excused"):
+        if witness["bound"] in ("max_loss", "max_loss_ratio", "max_excused"):
             stated_loss.append((key, witness["bound"], witness.get("key"), *limits))
-        elif witness["bound"] in ("max_loss_ratio", "max_excused") or (
-            witness["bound"] == "max_loss" and "key" in witness
-        ):
-            raise _Invalid(at, "a loss ratio or a place in a list needs the loss bounds of the answer")
-        elif witness["bound"] == "max_loss":
-            losses = {
-                row["demand"]: row["offered_units"] - row["delivered_units"] for row in measured["demands"]
-            }
-            total = sum(losses.values()) * amount(answer["q"])
-            selected = witness.get("demands")
-            observed = losses[selected] * amount(answer["q"]) if selected in losses else total
-            value = amount(witness["value"])
-            if value > observed or (selected is None or selected in losses) and value != observed:
-                raise _Invalid((*at, "value"), "violation contradicts the measured loss")
-        if witness["bound"] == "max_delay":
-            stated_delay.append((key, witness.get("key", witness.get("demands")), *limits))
+        elif witness["bound"] == "max_delay":
+            stated_delay.append((key, witness.get("key"), *limits))
         order = match[0], case_index
         if order < previous:
             raise _Invalid(at, "violations are not in study and case order")

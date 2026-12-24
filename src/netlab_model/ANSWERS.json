@@ -108,12 +108,12 @@
       "additionalProperties": false
     },
     "BoundPlace": {"type": "integer", "minimum": 0},
-    "DelayKey": {"anyOf": [{"$ref": "#/$defs/BoundPlace"}, {"$ref": "#/$defs/Address"}, {"type": "null"}]},
+    "BoundKey": {"anyOf": [{"$ref": "#/$defs/BoundPlace"}, {"type": "null"}]},
     "LossBound": {
       "type": "object",
       "properties": {
         "bound": {"enum": ["max_loss", "max_loss_ratio", "max_excused"]},
-        "key": {"anyOf": [{"$ref": "#/$defs/BoundPlace"}, {"type": "null"}]},
+        "key": {"$ref": "#/$defs/BoundKey"},
         "limit": {"$ref": "#/$defs/NonnegativeAmount"},
         "demands": {"type": "array", "items": {"$ref": "#/$defs/Address"}}
       },
@@ -134,7 +134,7 @@
     "DelayBound": {
       "type": "object",
       "properties": {
-        "key": {"$ref": "#/$defs/DelayKey"},
+        "key": {"$ref": "#/$defs/BoundKey"},
         "limit": {"$ref": "#/$defs/NonnegativeAmount"},
         "demands": {"type": "array", "items": {"$ref": "#/$defs/Address"}}
       },
@@ -157,7 +157,7 @@
           {
             "allOf": [
               {"$ref": "#/$defs/DelayCounts"},
-              {"properties": {"key": {"$ref": "#/$defs/DelayKey"}}, "required": ["key"]}
+              {"properties": {"key": {"$ref": "#/$defs/BoundKey"}}, "required": ["key"]}
             ],
             "unevaluatedProperties": false
           },
@@ -1255,8 +1255,7 @@
         "bound": {"const": "max_delay"},
         "value": {"$ref": "#/$defs/Rational"},
         "limit": {"$ref": "#/$defs/Rational"},
-        "key": {"$ref": "#/$defs/BoundPlace"},
-        "demands": {"$ref": "#/$defs/Address"}
+        "key": {"$ref": "#/$defs/BoundPlace"}
       },
       "required": ["state", "study", "case", "bound", "value", "limit"]
     },
@@ -1286,8 +1285,7 @@
             "bound": {"enum": ["max_loss", "max_loss_ratio", "max_excused"]},
             "value": {"$ref": "#/$defs/Rational"},
             "limit": {"$ref": "#/$defs/Rational"},
-            "key": {"$ref": "#/$defs/BoundPlace"},
-            "demands": {"$ref": "#/$defs/Address"}
+            "key": {"$ref": "#/$defs/BoundPlace"}
           },
           "required": ["state", "study", "case", "bound", "value", "limit"],
           "additionalProperties": false

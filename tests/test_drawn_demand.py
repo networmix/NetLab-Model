@@ -359,6 +359,59 @@ def test_the_document_keeps_the_limits_and_checks_the_violations(tmp_path: Path)
         n.build_answers(document)
 
 
+@pytest.mark.parametrize("field", ["loss", "delay"])
+@pytest.mark.parametrize("keys", [(99, 1), (1, 0), (0, 0), (0, 2), (None, 1), ("m/gold", 1)])
+def test_the_limits_of_a_list_name_their_places_in_order(field: str, keys: tuple[object, object]) -> None:
+    limits = [{"demands": "m/gold", "limit": 0}, {"demands": "m/web", "limit": 0}]
+    if field == "loss":
+        # The lists of two limits are numbered apart.
+        doc = by_class(max_loss=[{"demands": "m/bulk", "limit": 25}], max_loss_ratio=limits)
+    else:
+        doc = by_class(max_delay=limits, delay_percentile=90)
+        for link in doc["network"]["links"].values():
+            link["delay"] = 1
+    model = n.build_model(doc)
+    request = n.ask(model, "q")
+    # Neither gold nor web arrives, so both limits break. Nothing delivered has no delay to judge.
+    supplied = snapshot(request, [(40, 60, 25)], [(0, 0, 0)], None)
+    if field == "delay":
+        supplied = replace(supplied, studies=(replace(supplied.studies[0], delay_within=((0, 0),)),))
+    document = n.project_answers(model, [n.attach(model, request, supplied)], versions=VERSIONS)
+    (row,) = document["answers"]
+    assert n.build_answers(document) == document
+    bounds = row["result"][f"{field}_bounds"][-2:]
+    readings = row["result"]["studies"][0]["cases"][0].get("delay_within", ({}, {}))
+    assert [bound["key"] for bound in bounds] == [0, 1]
+    for key, *records in zip(keys, bounds, row["violations"], readings, strict=True):
+        for record in records:
+            record["key"] = key
+    if keys[0] is None:
+        # A broken limit that is no part of a list has no key.
+        del row["violations"][0]["key"]
+    with pytest.raises(ValueError, match=r"/answers/0/.*(key|_bounds/\d):"):
+        n.build_answers(document)
+
+
+def test_a_loss_limit_of_a_file_is_checked_with_its_demands() -> None:
+    model = n.build_model(by_class(max_loss=10))
+    request = n.ask(model, "q")
+    answer = n.attach(model, request, snapshot(request, [(40, 60, 25)], [(40, 45, 25)], None))
+    document = n.project_answers(model, [answer], versions=VERSIONS)
+    (row,) = document["answers"]
+    assert row["result"]["loss_bounds"] == [
+        {"bound": "max_loss", "key": None, "limit": 10, "demands": ["m/gold", "m/web", "m/bulk"]}
+    ]
+    violation = row["violations"][0]
+    for changes in ({"value": 14}, {"value": 14, "demands": "phantom"}, {"key": 0}):
+        row["violations"] = [{**violation, **changes}]
+        with pytest.raises(ValueError, match="/violations"):
+            n.build_answers(document)
+    row["violations"] = [violation]
+    del row["result"]["loss_bounds"]
+    with pytest.raises(ValueError, match="loss violations disagree with the measured losses"):
+        n.build_answers(document)
+
+
 def test_the_document_keeps_every_draw_of_the_demand() -> None:
     model = n.build_model(triangle(max_loss_ratio=0.01, iterations=2, failures="cut"))
     request = n.ask(model, "q")

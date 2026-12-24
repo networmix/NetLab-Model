@@ -1312,9 +1312,9 @@ to requested delivery details on diagonal capacity pairs. In a tunnel plan, a he
 was not defined is `null`. A measured zero is `0`.
 
 `loss_bounds` lists the loss limits of a placement: `bound` (`max_loss`, `max_loss_ratio` or `max_excused`), `key` (the place in the list,
-null for a single number), `limit` and the `demands` it covers. A question over constant demand whose only loss bound is one
-`max_loss` number has none. A violation of a limit from a list repeats its `key`. Reading the document checks
-that the violations follow from the lost and excused traffic of the demands.
+null for a single number), `limit` and the `demands` it covers. The limits of one list stand in its order. A violation of
+a limit from a list repeats its `key`. Reading the document checks that the violations follow from the lost and excused
+traffic of the demands.
 
 Ordinary and recorded-table placement documents keep `time_unit`, `delay_percentile` and `delay_bounds`
 when delay is bounded. Each group has a `key` as in `loss_bounds`, a time `limit` and its demand
