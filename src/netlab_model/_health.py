@@ -21,7 +21,7 @@ from ._availability import (
 )
 from ._columns import NumericColumn, State, ValueColumn
 from ._consequences import CauseRow, Consequences, Effect, Picked
-from ._grammar import KINDS, physical_drain_refusal
+from ._grammar import KINDS
 from ._integer_text import model_number
 from ._maintenance import DrainActions, Phase, Target, TaskIdentity, read_phases
 from ._projections import placed_entry
@@ -132,14 +132,6 @@ class _PolicyReader:
         kind: Target = kinds[0]
         rows = tuple(map(int, table.relation(kind).targets_at(row)))
         phases = self._phases(row, name)
-        if phases and kind == "domains":
-            for target in rows:
-                if len(held := model.domains.relation("contains_physical").targets_at(target)):
-                    raise physical_drain_refusal(
-                        fact_place(model, table, row, "phases"),
-                        domain=model.domains.addresses[target],
-                        physical=tuple(model.physical.address(held)),
-                    )
         bounds = self._bounds(row, name, kind, rows)
         readers = rank_reader(model, table, row, kind)
         first = len(self.groups)

@@ -457,7 +457,7 @@ def test_expanded_task_target_keeps_the_wire_and_optional_direction(tmp_path: Pa
             convergence={"start": 30},
         )
         del row["delivery"]
-        (plan, kind, target) = identity
+        plan, kind, target = identity[:3]
         assert kind == "links"
         field = "links" if plan == "whole" else "edges"
         row["events"] = [

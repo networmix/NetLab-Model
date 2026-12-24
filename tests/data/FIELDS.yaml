@@ -620,7 +620,7 @@ types:
       parallel_edges:
         use: Flag
 generic:
-  applies: [node, link, physical, domain, demand, failure, question, component, result]
+  applies: [node, link, physical, domain, demand, failure, maintenance, question, component, result]
   fields:
     attrs: {use: Attrs, column: {form: column, name: "attrs.<path>"}}
     count:
@@ -991,6 +991,20 @@ kinds:
             record_options: true
             read_as: resolved
             absent: no links
+          physical:
+            use: Selection
+            target: physical
+            population: any
+            draws: every_level
+            takes: many
+            scope: root
+            effect: itself
+            empty: refused
+            unit: member
+            defining: true
+            record_options: true
+            read_as: resolved
+            absent: no physical elements
           domains:
             use: Selection
             target: domains
@@ -1277,7 +1291,7 @@ kinds:
               use: Reference
               target: maintenance
               population: any
-              takes: one
+              takes: many
               scope: root
               effect: itself
               empty: refused
@@ -1290,7 +1304,7 @@ kinds:
               use: Reference
               target: maintenance
               population: any
-              takes: one
+              takes: many
               scope: root
               effect: itself
               empty: refused
@@ -1712,7 +1726,7 @@ kinds:
     section: rules
     item_of: list
     fields:
-      selector: {use: Selection, target: selected, population: any, draws: any_record, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: own, keys: [nodes, links, physical, domains, demands, failures, questions, components, results], not_said_keys: {keys: [blueprints, rules], refusal: rule-refused}}
+      selector: {use: Selection, target: selected, population: any, draws: any_record, takes: many, scope: root, effect: itself, empty: refused, unit: member, read_as: own, keys: [nodes, links, physical, domains, demands, failures, maintenance, questions, components, results], not_said_keys: {keys: [blueprints, rules], refusal: rule-refused}}
       match: {use: Condition, read_as: own}
       set: {con: Record, kind: selected, settable_only: true, makes_records: refused, read_as: own}
       expand: {use: Expand, read_as: own}

@@ -6,16 +6,19 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
+from itertools import product
+from math import prod
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
 import numpy as np
 
-from ._columns import NumericColumn, ReferenceColumn, State
-from ._grammar import address_order, physical_drain_refusal
+from ._columns import NumericColumn, ReferenceColumn, State, ValueColumn
+from ._grammar import address_order
 from ._integer_text import model_number
 from ._layout import Layout, Population, RowsFill
 from ._link_directions import DirectedFailure, LinkDirections, SelectedDirections, pair
+from ._projections import placed_entry
 from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, refuse
 from ._routing import drain_policy, routing_mask
 from ._sections import member_selection
@@ -23,13 +26,16 @@ from ._tables import LinkTable, Table
 
 if TYPE_CHECKING:
     from ._availability import Leaves, Occupancy
-    from ._consequences import Picked
+    from ._consequences import Consequences, Picked
     from ._model import Model
 
 Drain = Literal["soft", "hard"]
-Target = Literal["nodes", "links", "domains"]
+Target = Literal["nodes", "links", "physical", "domains"]
 WireIdentity = str | Mapping[str, str | tuple[str, str]]
 TaskIdentity = tuple[str, Target, WireIdentity]
+PhaseEffect = Literal["soft", "hard", "down"]
+# A task in a static state. A plan whose phases differ also says which effect holds.
+StateTask = TaskIdentity | tuple[str, Target, WireIdentity, PhaseEffect]
 Edge = tuple[int, int]
 
 _LIMIT = 1_000_000
@@ -99,9 +105,10 @@ class PlanState:
     `as_path_prepend` pairs a node row with how many more times it repeats an AS number in its paths.
     `link_as_path_prepend` gives a link between two ASes, the end that repeats its number more times
     in the paths it sends over the link, and how many.
+    `down` holds the causes of the tasks that have taken their elements down.
     """
 
-    tasks: tuple[TaskIdentity, ...] = ()
+    tasks: tuple[StateTask, ...] = ()
     exclude: ActionTargets = ActionTargets()
     metric: tuple[tuple[int, int, int], ...] = ()
     prefix_metric: tuple[tuple[int, int], ...] = ()
@@ -109,6 +116,7 @@ class PlanState:
     soft: ActionTargets = ActionTargets()
     as_path_prepend: tuple[tuple[int, int], ...] = ()
     link_as_path_prepend: tuple[tuple[int, int, int], ...] = ()
+    down: tuple[Picked, ...] = ()
 
 
 BASE = PlanState()
@@ -130,7 +138,8 @@ def read_maintenance(
             row = int(rank)
             try:
                 name = table.addresses[row]
-                kind, body, written = _plan_fields(group, name)
+                kind, body = _plan_selection(group, name)
+                written = _plan_phases(table, row, group, name)
                 phases = read_phases(
                     cast(RecordValue, table.column("phases").value_at(row)), written, "Maintenance plan", name
                 )
@@ -146,16 +155,6 @@ def read_maintenance(
                     local_rows=np.asarray([local], dtype=np.int64),
                 ).ravel()
                 selected = tuple(sorted(set(map(int, pool))))
-                if kind == "domains":
-                    domains = tables["domains"]
-                    contains = domains.relation("contains_physical")
-                    for target in selected:
-                        if len(members := contains.targets_at(target)):
-                            raise physical_drain_refusal(
-                                body[kind].place,
-                                domain=domains.addresses[target],
-                                physical=tuple(tables["physical"].address(members)),
-                            )
                 targets: tuple[int | DirectedFailure, ...] = selected
                 if (field := body.get("from")) is not None:
                     if directions is None:
@@ -168,20 +167,33 @@ def read_maintenance(
     return MappingProxyType(plans)
 
 
-def _plan_fields(group: Population, name: str) -> tuple[Target, dict[str, Entry], Entry]:
-    select, phases = (group.body.get(key) for key in ("select", "phases"))
-    if select is None or phases is None or not phases.value:
-        missing = "select" if select is None else "phases, for example [{drain: soft}]"
-        raise refuse("presence", f"Maintenance record {name!r} must state {missing}", group.entry.place)
+def _plan_phases(table: Table, row: int, group: Population, name: str) -> Entry:
+    """The phases as the plan or a rule wrote them."""
+    column = table.get_column("phases")
+    written = placed_entry(column, row) if isinstance(column, ValueColumn) else None
+    if written is None or not written.value:
+        raise refuse(
+            "presence",
+            f"Maintenance record {name!r} must state phases, for example [{{drain: soft}}]",
+            group.entry.place if written is None else written.place,
+            elements=(name,),
+        )
+    return written
+
+
+def _plan_selection(group: Population, name: str) -> tuple[Target, dict[str, Entry]]:
+    select = group.body.get("select")
+    if select is None:
+        raise refuse("presence", f"Maintenance record {name!r} must state select", group.entry.place)
     assert isinstance(select.value, dict)
     body = select.value
-    kinds = body.keys() & {"nodes", "links", "domains"}
+    kinds = body.keys() & {"nodes", "links", "physical", "domains"}
     if len(kinds) != 1:
-        raise refuse("presence", "Select one of nodes, links or domains for maintenance", select.place)
+        raise refuse("presence", "Select one of nodes, links, physical or domains for work", select.place)
     kind = cast(Target, next(iter(kinds)))
     if "from" in body and kind != "links":
         raise refuse("wrong-kind", "Write from only with a selection of links", body["from"].place)
-    return kind, body, phases
+    return kind, body
 
 
 def _selections(tasks: Sequence[Leaves], occupancy: Occupancy) -> Iterator[tuple[int, ...]]:
@@ -226,53 +238,68 @@ def plan_rows(
         except Refused as error:
             places = model._file_places((site,))  # pyright: ignore[reportPrivateUsage]
             raise Refused(tuple(replace(issue, places=places) for issue in error.refusals)) from error
-        if len(matches) != 1:
+        if not len(matches):
             raise refuse(
-                "presence",
-                f"Write the address of one maintenance record, not {name!r}",
+                "selection-finds-nothing",
+                f"{name!r} finds no maintenance record",
                 site,
                 elements=(name,),
             )
-        row = int(matches[0])
-        if row in rows:
-            raise refuse("stated-twice", f"Maintenance record {name!r} is named twice. Name it once", site)
-        rows.add(row)
+        for row in map(int, matches):
+            if row in rows:
+                plan = model.maintenance.addresses[row]
+                raise refuse(
+                    "stated-twice", f"Maintenance record {plan!r} is named twice. Name it once", site
+                )
+            rows.add(row)
     return tuple(sorted(rows))
 
 
-def _static_drain(plan: MaintenancePlan, name: str, place: Place) -> Drain:
-    """The one drain a static question reads, since its state names each task once."""
-    states = {(phase.drain, phase.down) for phase in plan.phases}
-    drain = plan.phases[0].drain
-    if len(states) > 1 or drain is None:
-        raise refuse(
-            "release-1",
-            f"Maintenance plan {name!r} has phases other than one drain, and a static question reads one "
-            "state of each task. Ask it in a loss_over_time question",
-            place,
-            elements=(name,),
-        )
-    return drain
+def _effects(plan: MaintenancePlan) -> tuple[PhaseEffect, ...]:
+    """The different effects of a plan's phases, in the order they first hold."""
+    return tuple(dict.fromkeys(phase.drain or "down" for phase in plan.phases))
 
 
 def plan_states(
     model: Model, value: RecordValue | None, question: str, place: Place, *, statement: Entry | None = None
 ) -> tuple[PlanState, ...]:
-    """The states a static question asks about: each task alone, or every set of tasks the limits allow."""
+    """The states a static question asks about: each task alone, or every set of tasks the limits allow.
+
+    Each task of a state has the effect of one of its phases, and every combination of them is a state.
+    """
     if value is None:
         return (BASE,)
     realize = DrainActions(model)
-    tasks: list[tuple[ExpandedTask, Drain]] = []
+    tasks: list[tuple[ExpandedTask, tuple[PhaseEffect, ...]]] = []
     causes: list[Picked] = []
     for row in plan_rows(model, value, place, statement=statement):
         plan = model._maintenance_plans[row]  # pyright: ignore[reportPrivateUsage]
         name = model.maintenance.addresses[row]
-        drain = _static_drain(plan, name, place)
+        effects = _effects(plan)
         for target in plan.targets:
-            tasks.append((realize.expand(name, plan.kind, target), drain))
+            tasks.append((realize.expand(name, plan.kind, target), effects))
             causes.append(("down", (name, plan.kind, target)))
+
+    def states(subset: tuple[int, ...]) -> Iterator[PlanState]:
+        for chosen in product(*(tasks[i][1] for i in subset)):
+            state = realize.state(
+                tuple(
+                    (tasks[i][0], None if effect == "down" else effect)
+                    for i, effect in zip(subset, chosen, strict=True)
+                )
+            )
+            named: list[StateTask] = [
+                (*tasks[i][0][0], effect) if len(tasks[i][1]) > 1 else tasks[i][0][0]
+                for i, effect in zip(subset, chosen, strict=True)
+            ]
+            yield replace(
+                state,
+                tasks=tuple(sorted(named, key=task_order)),
+                down=tuple(causes[i] for i, effect in zip(subset, chosen, strict=True) if effect == "down"),
+            )
+
     if isinstance(value, Mapping):
-        return tuple(realize.state((task,)) for task in tasks)
+        return tuple(state for i in range(len(tasks)) for state in states((i,)))
     from ._availability import Census, Elements, Occupancy, out_of_service, read_limits
     from ._consequences import Consequences
 
@@ -285,12 +312,14 @@ def plan_states(
     if sum(not binding & census.touched(leaves) for leaves in taken) >= _LIMIT.bit_length():
         raise _ceiling(question, place)
     allowed: list[tuple[int, ...]] = []
+    count = 0
     for subset in _selections(taken, Occupancy(limits)):
-        if len(allowed) == _LIMIT:
+        count += prod(len(tasks[i][1]) for i in subset)
+        if count > _LIMIT:
             raise _ceiling(question, place)
         allowed.append(subset)
     allowed.sort(key=lambda subset: (len(subset), subset))
-    return tuple(realize.state(tuple(tasks[i] for i in subset)) for subset in allowed)
+    return tuple(state for subset in allowed for state in states(subset))
 
 
 DrainTarget = tuple[Literal["nodes", "links"], int, int]
@@ -298,9 +327,9 @@ DrainTarget = tuple[Literal["nodes", "links"], int, int]
 ExpandedTask = tuple[TaskIdentity, frozenset[DrainTarget]]
 
 
-def task_order(identity: TaskIdentity) -> tuple[object, ...]:
+def task_order(identity: StateTask) -> tuple[object, ...]:
     """Order maintenance tasks by plan, kind and target address, the order a plan state lists them in."""
-    plan, kind, target = identity
+    plan, kind, target = identity[:3]
     root = address_order(plan), kind
     if isinstance(target, str):
         return (*root, address_order(target), (), (), ())
@@ -390,7 +419,25 @@ class DrainActions:
                 roots = list(map(int, table.relation("contains_nodes").targets_at(target)))
                 links = list(map(int, table.relation("contains_links").targets_at(target)))
             expanded = self.targets(roots, links)
+            carriers = [target] if kind == "physical" else []
+            if kind == "domains":
+                carriers = list(map(int, table.relation("contains_physical").targets_at(target)))
+            if carriers:
+                expanded |= self._carried(name, carriers)
         return (name, kind, target_name), frozenset(expanded)
+
+    @cached_property
+    def _consequences(self) -> Consequences:
+        from ._consequences import Consequences
+
+        return Consequences(self.model)
+
+    def _carried(self, name: str, carriers: Iterable[int]) -> set[DrainTarget]:
+        """The nodes and links that are down while these physical elements are."""
+        down, _ = self._consequences.effects(("down", (name, "physical", row)) for row in carriers)
+        targets = self.targets(down.nodes, down.links)
+        targets.update(("links", row, sender) for row, sender in down.edges)
+        return targets
 
     @cached_property
     def _open_r(self) -> bool:

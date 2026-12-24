@@ -44,7 +44,7 @@ from ._grammar import address_order
 from ._integer_text import decimal_text, exact_number
 from ._link_directions import DirectedFailure, LinkDirections
 from ._loads import LoadLoss
-from ._maintenance import ActionTargets, TaskIdentity
+from ._maintenance import ActionTargets, StateTask
 from ._model import Model
 from ._placement import (
     Answer,
@@ -1034,14 +1034,14 @@ def _nested_wire(wire: Object) -> tuple[object, object, object]:
 
 
 def _task(
-    projector: _Projector, value: TaskIdentity | Sequence[Any], owner: str = "maintenance"
+    projector: _Projector, value: StateTask | Sequence[Any], owner: str = "maintenance"
 ) -> list[object]:
     """Write a task's identity, or that of a health group, whose first item names its policy."""
-    plan, kind, item = value
+    plan, kind, item, *effect = value
     address: object = item
     if not isinstance(plan, str) or plan not in projector.model.tables()[owner].addresses:
         raise ValueError(f"answers: unknown {owner} {'policy' if owner == 'health' else 'plan'} {plan!r}")
-    if isinstance(address, str) and kind in ("links", "nodes", "domains"):
+    if isinstance(address, str) and kind in ("links", "nodes", "physical", "domains"):
         if address not in projector.model.tables()[kind].addresses:
             raise ValueError(f"answers: unknown {kind} task target {address!r}")
     if isinstance(address, Mapping) and kind == "links":
@@ -1054,7 +1054,7 @@ def _task(
         )
         if "from" not in record and ("ends" not in record or projector.multiple[address["link"]] == 1):
             address = address["link"]
-    return [plan, kind, address]
+    return [plan, kind, address, *effect]
 
 
 def _element(projector: _Projector, raw: object) -> Object:

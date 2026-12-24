@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from fractions import Fraction
@@ -16,8 +16,10 @@ from ._consequences import (
     CaseRows,
     Cases,
     CaseTrace,
+    CaseTraceRows,
     Cause,
     CauseRow,
+    CauseWeights,
     Consequences,
     Picked,
     pack_cases,
@@ -422,6 +424,7 @@ class KeyedCases:
         self.chances: list[Fraction] = []
         self.counts: list[int] = []
         self.traces: list[CaseTrace | None] = []
+        self.trace_rows: list[CaseTraceRows | None] = []
         self.store(())
 
     def store(self, picks: tuple[Picked, ...]) -> int:
@@ -437,13 +440,27 @@ class KeyedCases:
         self.chances.append(Fraction(0))
         self.counts.append(0)
         self.traces.append(None)
+        self.trace_rows.append(None)
         return index
+
+    def _weights(self, values: Sequence[Fraction | int]) -> tuple[CauseWeights, ...]:
+        """Each case has one set of causes, which holds its whole weight."""
+        return tuple(
+            ((tuple(range(len(key))), value),) if value else ()
+            for key, value in zip(self.order, values, strict=True)
+        )
 
     def exact(self, study: StudyPlan | None) -> Cases:
         """Add every outcome with its chance; without a study the control has chance one."""
         for picked, chance in exact_picks(study) if study is not None else (((), Fraction(1)),):
             self.chances[self.store(picked)] += chance
-        return pack_cases(self.rows, self.causes, chances=tuple(self.chances))
+        return pack_cases(
+            self.rows,
+            self.causes,
+            chances=tuple(self.chances),
+            cause_rows=tuple(self.order),
+            cause_weights=self._weights(self.chances),
+        )
 
     def draw(self, study: StudyPlan | None, iterations: int, seed: int) -> Iterator[int]:
         """Add each draw in order and yield its case."""
@@ -461,11 +478,20 @@ class KeyedCases:
                     mode,
                     tuple(self._consequences.cause(cause) for _, cause in picked),
                 )
+                self.trace_rows[index] = occurrence, mode, picked
             yield index
 
     def drawn(self) -> Cases:
         """Pack the drawn cases with their counts and first traces."""
-        return pack_cases(self.rows, self.causes, occurrences=tuple(self.counts), traces=tuple(self.traces))
+        return pack_cases(
+            self.rows,
+            self.causes,
+            occurrences=tuple(self.counts),
+            traces=tuple(self.traces),
+            cause_rows=tuple(self.order),
+            trace_rows=tuple(self.trace_rows),
+            cause_weights=self._weights(self.counts),
+        )
 
 
 def time_cases(

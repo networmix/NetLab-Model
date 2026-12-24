@@ -261,7 +261,7 @@ def generic_tables(
                     or position.get("distinct") is True
                     or position.get("use") == "Studies"
                     or (kind == "domains" and name in {"forwarding", "meshes", "drain", "max_unavailable"})
-                    or kind == "health"
+                    or kind in ("health", "maintenance")
                     or name in equipment_fields(kind)
                     or (kind == "results" and name in {"model", "case", "forwarding", "offers"}),
                 )

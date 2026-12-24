@@ -107,7 +107,7 @@ def test_the_guide_covers_the_newer_fields() -> None:
         if isinstance(key, str)
     }
     assert keys >= {"sigma", "mean", "traffic_matrix", "headroom", "max_loss_ratio", "limit"}
-    assert keys >= {"max_loss", "max_excused", "finish_by"}
+    assert keys >= {"max_loss", "max_excused", "finish_by", "select", "physical"}
     assert keys >= {"min_up", "min_passing", "for", "hold", "phases", "after", "drain", "effect"}
     assert keys >= {"max_unavailable", "counts", "respect_limits", "order", "windows", "period", "gate"}
     assert keys >= {"rate", "events", "duration", "time_to_failure", "time_to_repair", "probability"}

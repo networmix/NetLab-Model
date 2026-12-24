@@ -356,7 +356,12 @@ def test_respected_limits_are_positions_among_all_limits() -> None:
     [
         ("health", policy({"nodes": "p"}, {}), "presence", ("require",)),
         ("health", {"require": {"min_up": 1}}, "presence", ()),
-        ("health", policy({"nodes": "p"}, {"max_loss_ratio": 0}), "release-1", ("require", "max_loss_ratio")),
+        (
+            "health",
+            policy({"nodes": "p"}, {"max_loss_ratio": 0}),
+            "unknown-key",
+            ("require", "max_loss_ratio"),
+        ),
         ("health", policy({"nodes": "p"}, {"min_up": 2}), "range", ("require", "min_up")),
         ("health", policy({"nodes": "p"}, {"min_up": "101%"}), "type", ("require", "min_up")),
         ("health", policy({"nodes": "p"}, {"min_up": "half"}), "type", ("require", "min_up")),
@@ -402,7 +407,7 @@ def test_respected_limits_are_positions_among_all_limits() -> None:
             "presence",
             ("respect_limits",),
         ),
-        ("maintenance", {"select": {"nodes": "p"}, "phases": []}, "presence", ()),
+        ("maintenance", {"select": {"nodes": "p"}, "phases": []}, "presence", ("phases",)),
         (
             "maintenance",
             maintenance({"nodes": "p"}, [{"drain": "soft", "effect": "down"}]),
@@ -510,7 +515,5 @@ def test_static_states_keep_the_limits_of_the_domains() -> None:
     # A limit that counts no maintenance does not hold it back.
     assert len(states(one={"nodes": 0, "counts": ["failures"]})) == 2**6
     doc["maintenance"]["routers"]["phases"] = [{"drain": "hard"}, {"after": 5, "effect": "down"}]
-    with pytest.raises(n.Refused) as error:
-        states()
-    (issue,) = error.value.refusals
-    assert (issue.rule, issue.elements) == ("release-1", ("routers",))
+    # Each of the 4 leaves is out or drained. Each of the 2 routers is out, drained or down.
+    assert len(states()) == 2**4 * 3**2

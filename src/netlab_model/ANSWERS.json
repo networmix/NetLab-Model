@@ -670,7 +670,7 @@
       "anyOf": [
         {
           "type": "array",
-          "prefixItems": [{"$ref": "#/$defs/Address"}, {"enum": ["nodes", "domains"]}, {"$ref": "#/$defs/Address"}],
+          "prefixItems": [{"$ref": "#/$defs/Address"}, {"enum": ["nodes", "physical", "domains"]}, {"$ref": "#/$defs/Address"}],
           "minItems": 3,
           "maxItems": 3
         },
@@ -685,6 +685,30 @@
           ],
           "minItems": 3,
           "maxItems": 3
+        }
+      ]
+    },
+    "StateTask": {
+      "anyOf": [
+        {"$ref": "#/$defs/Task"},
+        {
+          "type": "array",
+          "prefixItems": [{"$ref": "#/$defs/Address"}, {"enum": ["nodes", "physical", "domains"]}, {"$ref": "#/$defs/Address"}, {"enum": ["soft", "hard", "down"]}],
+          "minItems": 4,
+          "maxItems": 4
+        },
+        {
+          "type": "array",
+          "prefixItems": [
+            {"$ref": "#/$defs/Address"},
+            {"const": "links"},
+            {
+              "anyOf": [{"$ref": "#/$defs/Address"}, {"$ref": "#/$defs/Link"}, {"$ref": "#/$defs/DirectedLink"}]
+            },
+            {"enum": ["soft", "hard", "down"]}
+          ],
+          "minItems": 4,
+          "maxItems": 4
         }
       ]
     },
@@ -972,7 +996,7 @@
           "type": "object",
           "properties": {
             "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "exact"},
             "cases": {
@@ -989,7 +1013,7 @@
           "type": "object",
           "properties": {
             "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "drawn"},
             "cases": {
@@ -1033,7 +1057,7 @@
           "type": "object",
           "properties": {
             "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "exact"},
             "cases": {
@@ -1048,7 +1072,7 @@
           "type": "object",
           "properties": {
             "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "drawn"},
             "cases": {
@@ -1101,7 +1125,7 @@
           "type": "object",
           "properties": {
             "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "exact"},
             "cases": {
@@ -1116,7 +1140,7 @@
           "type": "object",
           "properties": {
             "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "drawn"},
             "cases": {
@@ -1166,7 +1190,7 @@
           "type": "object",
           "properties": {
             "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "exact"},
             "cases": {
@@ -1181,7 +1205,7 @@
           "type": "object",
           "properties": {
             "name": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "drawn"},
             "cases": {
@@ -1225,7 +1249,7 @@
     "DelayViolation": {
       "type": "object",
       "properties": {
-        "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+        "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
         "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
         "case": {"type": "integer", "minimum": 0},
         "bound": {"const": "max_delay"},
@@ -1256,7 +1280,7 @@
         {
           "type": "object",
           "properties": {
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
             "case": {"type": "integer", "minimum": 0},
             "bound": {"enum": ["max_loss", "max_loss_ratio", "max_excused"]},
@@ -1271,7 +1295,7 @@
         {
           "type": "object",
           "properties": {
-            "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+            "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
             "case": {"type": "integer", "minimum": 0},
             "bound": {"const": "max_utilization"},
@@ -1614,7 +1638,7 @@
     "TimeDiagnosticCase": {
       "type": "object",
       "properties": {
-        "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
+        "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
         "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
         "case": {"type": "integer", "minimum": 0}
       },

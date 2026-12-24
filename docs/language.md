@@ -911,7 +911,7 @@ A rule sets facts on the elements a selection names. Rules sit in the top-level 
 
 | Field | Value | Notes |
 | --- | --- | --- |
-| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `questions`, `components`, `results` | the selection, by its section key (one of them) | rules cannot select `blueprints`, `rules`, `maintenance` or `health` |
+| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `maintenance`, `questions`, `components`, `results` | the selection, by its section key (one of them) | rules cannot select `blueprints`, `rules` or `health` |
 | `match` | condition | part 3 |
 | `set` | a map of fields to values | facts only: a defining or derived field is refused (`not-settable`) |
 | `expand` | `{vars, mode}` | the rule runs once for each row, its variables bound |
@@ -2078,7 +2078,7 @@ routing domain's `drain` policy realizes either action (part 8).
 
 | Field | Value | Unwritten |
 | --- | --- | --- |
-| `select` | a selection of nodes, links or domains, with `from` allowed on links | refused |
+| `select` | a selection of nodes, links, physical elements or domains, with `from` allowed on links | refused; a rule cannot set it (`not-settable`) |
 | `phases` | a list of phases, each until the next one starts | refused |
 
 | Field of a phase | Value | Unwritten |
@@ -2089,13 +2089,18 @@ routing domain's `drain` policy realizes either action (part 8).
 
 The first phase starts at 0 and each next one later. The last phase lasts until the end of the task. For example, an
 upgrade that drains, reloads and lets routing settle before traffic returns is
-`phases: [{drain: soft}, {after: 600, effect: down}, {after: 2280, drain: soft}]`. A static question has no clock: it
-reads plans of a single drain and refuses others (`release-1`). A time question reads every phase.
+`phases: [{drain: soft}, {after: 600, effect: down}, {after: 2280, drain: soft}]`. A static question has no clock,
+so it asks about every effect that a task has in some phase: here drained softly, and down. A time question follows the
+phases one after another.
 
-Each selected element is one task. A holder or domain is one task and drains what it contains. A domain containing
-physical elements is refused, naming the elements. Select the links over their carrier instead. The plan's states
+Each selected element is one task. A holder or domain is one task and drains what it contains. A task on a physical
+element, such as a cable or a site, drains the nodes and links that would be down with it. A link that would only lose
+some of its circuits stays in service, and `effect: down` takes those circuits away. The plan's states
 are all sets of its tasks within the domains' [limits](#limits-on-unavailable-elements), in order by size, then by
-typed task address. The empty set comes first.
+typed task address. The empty set comes first. If the phases of a plan have different effects, a set of its tasks gives
+a state for every combination of them, and the identity of each task ends with its effect: `soft`, `hard` or `down`.
+In a state with a task that is down, the question's failures come on top of it. Case 0 is the state without failures, and
+every set of causes keeps a case of its own, as on a [gate's](#maintenance-in-time) state.
 A state's task identities include the plan address, the target section and the concrete target, using the link
 identity from part 4 for wires. A directed target pairs that wire identity (`link`) with its sending node (`from`),
 so it cannot be confused with the whole wire. Repeating an action does not apply its metric twice. Hard wins on an
@@ -2103,7 +2108,9 @@ element drained both ways. A node drain always includes its address. You can sti
 link target. A node drain cannot remove a node from transit while leaving its address unchanged.
 
 `maintenance: [upgrade]` asks on every allowed state. Several plans in a list may run together, and the limits count
-the tasks of all of them. `maintenance: {upgrade: {any: 1}}` asks on each task alone, without the empty state. A state's drains apply
+the tasks of all of them. A name stands for every plan it finds: with `expand` a record becomes a family of plans, such as
+`os[1]` and `os[2]`, and `maintenance: [os]` runs them all. Plans can have `attrs`, and a [rule](#7-rules) such as
+`{maintenance: '*', set: {phases: [{drain: soft}]}}` states once what all plans share. `maintenance: {upgrade: {any: 1}}` asks on each task alone, without the empty state. A state's drains apply
 to the base case and all additional failures. A drawn question draws failures, not states, and reuses the draws
 in every state. Plan states have no chances. A question taking more than one million states is refused. So is a
 question whose states times the cases of an exact study pass one million. Use `{plan: {any: 1}}`, a lower `max_unavailable`,
@@ -2182,14 +2189,20 @@ network:
 domains:
   net: {nodes: '**', forwarding: {routing: shortest_paths}, drain: {hard: exclude}}
   west: {nodes: {nodes: '**', match: {attrs.site: west}}, max_unavailable: {nodes: 1}}
+rules:
+  - {maintenance: '*', set: {phases: [{drain: hard}]}}
 maintenance:
-  upgrade: {select: {nodes: [B, C, E]}, phases: [{drain: hard}]}
+  upgrade: {select: {nodes: [B, C, E]}}
+  site:
+    expand: {vars: [{name: [west, east]}]}
+    select: {nodes: {nodes: '**', match: {attrs.site: $name}}}
 demands:
   gold: {source: A, destination: D, rate: 6}
   bulk: {source: A, destination: D, rate: 4}
 questions:
   each-task: {type: placement, demands: '**', maintenance: {upgrade: {any: 1}}}
   plan-worst: {type: placement, demands: '**', maintenance: [upgrade]}
+  by-site: {type: placement, demands: '**', maintenance: {site: {any: 1}}}
 ```
 
 ```python
@@ -2199,15 +2212,56 @@ model = read_model("maintenance.yaml")
 for name in ("each-task", "plan-worst"):
     request = ask(model, name)
     print(name, [tuple(target for _, _, target in state.tasks) for state in request.states])
+print([task[:3:2] for state in ask(model, "by-site").states for task in state.tasks])
 ```
 
 ```text
 each-task [('B',), ('C',), ('E',)]
 plan-worst [(), ('B',), ('C',), ('E',), ('B', 'E'), ('C', 'E')]
+[('site[east]', 'E'), ('site[west]', 'B'), ('site[west]', 'C')]
 ```
 
 B and C cannot be drained together. Without the limit of `west`, the plan also takes B with C and the set of all
 three tasks.
+
+Work on a cable drains the link that rides it alone, and leaves the link that has another circuit elsewhere:
+
+```yaml
+# cable-work.yaml
+physical:
+  x: {}
+  y: {}
+  duct: {ends: [x, y], length: 1}
+  spare: {ends: [x, y], length: 1}
+network:
+  nodes: {A: {location: x}, B: {location: y}}
+  links:
+    whole: {ends: [A, B], capacity: 10, via: duct}
+    half: {ends: [A, B], capacity: 10, via: {duct: 1, spare: 1}}
+domains:
+  net: {nodes: '**', forwarding: {routing: shortest_paths}, drain: {soft: {metric: 100}}}
+maintenance:
+  dig: {select: {physical: duct}, phases: [{drain: soft}, {after: 600, effect: down}]}
+demands:
+  d: {source: A, destination: B, rate: 8}
+questions:
+  fit: {type: placement, demands: d, maintenance: {dig: {any: 1}}}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("cable-work.yaml")
+request = ask(model, "fit")
+for state, study in zip(request.states, request.studies):
+    down = study.cases.links.targets_at(0)
+    print(state.tasks[0], model.links.address(state.soft.links), model.links.address(down))
+```
+
+```text
+('dig', 'physical', 'duct', 'soft') ['whole'] []
+('dig', 'physical', 'duct', 'down') [] ['whole']
+```
 
 ### Limits on unavailable elements
 
@@ -2413,7 +2467,7 @@ leaf pairs follow source and then destination address within a branch. A groupin
 naming the ends and the field.
 
 **Maintenance on a question.** A question that names maintenance is asked on every plan state it names. Each state
-is a base: its drains are in force in every case, the case without failures included, and the question's failures
+is a base: its drains, and the elements its work has taken down, are in force in every case, the case without failures included, and the question's failures
 fail more on top of it. `maintenance: [upgrade]` takes every state of `upgrade` (part 10): every set of its tasks
 that the domains' limits allow at once, the empty set included. `maintenance: {upgrade: {any: 1}}` takes each task
 alone, whatever the limits. A list of several records takes every set of all their tasks within the limits; a map of several takes each task of each record alone. A map's value other than `{any: 1}` is
@@ -3390,6 +3444,7 @@ demands:
 questions:
   q: {type: loss_over_time, demands: d, horizon: 172800, maintenance: [os], finish_by: 90000,
       outages: [{failures: r2, start: 90000, end: 90600}]}
+  each-state: {type: placement, demands: d, maintenance: [os]}
 ```
 
 ```python
@@ -3410,6 +3465,7 @@ for number, phase in enumerate(first.phases):
 print("deadline:", time.finish_by)
 print("two at once:", resolver.usage((), [(first, 0), (second, 0)]))
 print("R2 is down:", resolver.broken(time.outages, [(first, 1)]))
+print("static:", [task[2:] for state in ask(model, "each-state").states for task in state.tasks])
 ```
 
 ```text
@@ -3420,6 +3476,7 @@ print("R2 is down:", resolver.broken(time.outages, [(first, 1)]))
 deadline: 90000
 two at once: (2,)
 R2 is down: ((Breach(bound='min_up', index=0, value=0, limit=1),),)
+static: [('R1', 'soft'), ('R1', 'down'), ('R2', 'soft'), ('R2', 'down')]
 ```
 
 The first night has room for one router: 2,100 s of work do not fit into the 1,500 s that remain. The second starts at

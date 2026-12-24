@@ -73,7 +73,7 @@ from ._integer_text import exact_number, model_number
 from ._link_directions import Amount, DirectedLink, LinkColumn
 from ._link_directions import pair as sending_pair
 from ._loads import LoadRoster, LoadSizeLimit, bind_loads, check_roster, check_series_types
-from ._maintenance import BASE, ActionTargets, PlanState, TaskIdentity, plan_states
+from ._maintenance import BASE, ActionTargets, PlanState, StateTask, plan_states
 from ._model import Model, Results, Stated
 from ._projections import placed_entry
 from ._question_reading import (
@@ -573,7 +573,7 @@ class CaseContext:
     view_digest: str
     document_digest: str
     question: str
-    state: tuple[TaskIdentity, ...]
+    state: tuple[StateTask, ...]
     study: str | None
     case: int
 
@@ -632,7 +632,7 @@ class Study:
         return self._result.name
 
     @property
-    def state(self) -> tuple[TaskIdentity, ...]:
+    def state(self) -> tuple[StateTask, ...]:
         """The plan tasks in force for this study."""
         return self._request.states[self._result.state].tasks
 
@@ -1044,7 +1044,7 @@ class Violation:
     `key` is the limit's place in the written list, or None where the bound is a single number.
     """
 
-    state: tuple[TaskIdentity, ...]
+    state: tuple[StateTask, ...]
     study: str | None
     case: int
     bound: Literal["max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay"]
@@ -2177,13 +2177,20 @@ def _question_request(
             place,
             elements=(question,),
         )
+    by_state = [
+        _state_studies(model, planned, iterations, seed, state.down, drawn_scales) if state.down else studies
+        for state in bases
+    ]
     if timing is None and protocol is not None and protocol.routing == "open_r":
         network, bases = _settled_open_r(network, bases)
         # A table installed before the fault still uses the original physical directions.
         if forwarding is None:
-            studies = tuple(_open_r_adjacencies(network, study) for study in studies)
-    if maintenance is not None:
-        studies = tuple(replace(study, state=index) for index in range(len(bases)) for study in studies)
+            by_state = [tuple(_open_r_adjacencies(network, study) for study in rows) for rows in by_state]
+    studies = tuple(
+        study if maintenance is None else replace(study, state=index)
+        for index, rows in enumerate(by_state)
+        for study in rows
+    )
     request = Request(
         object(),
         model,
@@ -2353,13 +2360,49 @@ def _based_studies(
     if iterations is None:
         check_ceiling(planned, lambda study: _study_places(model, study))
     resolver = TimeCaseResolver(model)
+
+    def on_base(picks: tuple[Picked, ...], grouped: bool) -> CaseRows:
+        return resolver._on_base(base, picks, grouped=grouped)  # pyright: ignore[reportPrivateUsage]
+
+    consequences = resolver._consequences  # pyright: ignore[reportPrivateUsage]
+    return _keyed_studies(model, planned, iterations, seed, consequences, on_base, scales)
+
+
+def _state_studies(
+    model: Model,
+    planned: tuple[StudyPlan, ...],
+    iterations: int | None,
+    seed: int | None,
+    down: tuple[Picked, ...],
+    scales: tuple[DrawnScale, ...],
+) -> tuple[RequestStudy, ...]:
+    """The studies of a state in which work has taken elements down. Failures come on top of it."""
+    consequences = Consequences(model)
+
+    def on_state(picks: tuple[Picked, ...], grouped: bool) -> CaseRows:
+        if grouped:
+            return consequences.resolve(down, False, grouped=picks)
+        return consequences.resolve((*down, *picks), False)
+
+    return _keyed_studies(model, planned, iterations, seed, consequences, on_state, scales)
+
+
+def _keyed_studies(
+    model: Model,
+    planned: tuple[StudyPlan, ...],
+    iterations: int | None,
+    seed: int | None,
+    consequences: Consequences,
+    resolve_picks: Callable[[tuple[Picked, ...], bool], CaseRows],
+    scales: tuple[DrawnScale, ...],
+) -> tuple[RequestStudy, ...]:
+    """Number each study's cases by their own causes. Case 0 has none and reads the state alone."""
     studies: list[RequestStudy] = []
     for plan in planned or (None,):
         grouped = plan is not None and plan.expand_groups
-        consequences = resolver._consequences  # pyright: ignore[reportPrivateUsage]
 
         def resolve(key: tuple[Picked, ...], grouped: bool = grouped) -> CaseRows:
-            return resolver._on_base(base, key, grouped=grouped)  # pyright: ignore[reportPrivateUsage]
+            return resolve_picks(key, grouped)
 
         if scales:
             studies.append(_drawn_study(model, plan, consequences, resolve, iterations, seed, scales))
@@ -2379,7 +2422,7 @@ def _based_studies(
 @dataclass(frozen=True, slots=True)
 class GateCoordinates:
     cases: Mapping[str | None, int]
-    states: tuple[tuple[TaskIdentity, ...], ...]
+    states: tuple[tuple[StateTask, ...], ...]
     volumes: Mapping[str, Mapping[int | None, Exact]]
     max_utilization: Exact | None
     delay_keys: tuple[int | None, ...]

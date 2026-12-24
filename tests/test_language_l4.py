@@ -649,7 +649,7 @@ def test_dropped_sites_and_their_span_have_distinct_cases(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize("include_router", [False, True])
-def test_domain_maintenance_refuses_physical_members(tmp_path: Path, include_router: bool) -> None:
+def test_work_on_physical_elements_drains_the_links_they_carry(tmp_path: Path, include_router: bool) -> None:
     doc = _sites()
     doc["domains"]["work"] = {"physical": "path-a"}
     if include_router:
@@ -657,31 +657,30 @@ def test_domain_maintenance_refuses_physical_members(tmp_path: Path, include_rou
         doc["network"]["nodes"]["r3"] = {"location": "DC2"}
         doc["network"]["links"]["alt"] = {"ends": ["r1", "r3"], "capacity": 100, "via": "path-b"}
         doc["domains"]["work"]["nodes"] = "r3"
-    doc["maintenance"] = {"w": {"select": {"domains": "work"}, "phases": [{"drain": "hard"}]}}
     doc["questions"]["fit"]["maintenance"] = ["w"]
-    _both_refuse(
-        doc,
-        tmp_path,
-        "missing-rule",
-        "Domain 'work' contains physical elements: path-a. "
-        "Maintenance drains routing elements. Select the links over the carrier",
-        elements=("work", "path-a"),
-        key_path=("maintenance", "w", "select", "domains"),
-    )
-    doc["maintenance"]["w"]["select"] = {"physical": "path-a"}
-    _both_refuse(
-        doc,
-        tmp_path,
-        "unknown-key",
-        "Maintenance drains routing elements. Select the links over the carrier",
-        key_path=("maintenance", "w", "select", "physical"),
-    )
-    doc["maintenance"]["w"]["select"] = {"links": "main"}
+    nodes = {"r3"} if include_router else set[str]()
+    for select, drained in (
+        ({"links": "main"}, set[str]()),
+        ({"physical": "path-a"}, set[str]()),
+        ({"domains": "work"}, nodes),
+    ):
+        doc["maintenance"] = {"w": {"select": select, "phases": [{"drain": "hard"}]}}
+        for model in _doors(doc, tmp_path):
+            idle, busy = n.ask(model, "fit").states
+            assert (idle.exclude.links, idle.exclude.nodes) == ((), ())
+            assert model.links.address(busy.exclude.links) == ["main"]
+            assert set(model.nodes.address(busy.exclude.nodes)) == drained
+
+
+def test_work_on_a_site_drains_its_routers_with_the_links(tmp_path: Path) -> None:
+    doc = _sites()
+    doc["questions"]["fit"]["maintenance"] = {"w": {"any": 1}}
+    doc["maintenance"] = {"w": {"select": {"physical": "DC1"}, "phases": [{"drain": "hard"}]}}
     for model in _doors(doc, tmp_path):
-        assert [s.exclude.links for s in n.ask(model, "fit").states] == [
-            (),
-            tuple(map(int, model.links.rows(("main",)))),
-        ]
+        (state,) = n.ask(model, "fit").states
+        assert state.tasks == (("w", "physical", "DC1"),)
+        assert model.nodes.address(state.exclude.nodes) == ["r1"]
+        assert model.links.address(state.exclude.links) == ["main"]
 
 
 def _solver_result(request: n.Request) -> n.Result[n.ResultStudy]:

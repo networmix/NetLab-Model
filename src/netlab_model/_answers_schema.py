@@ -1396,6 +1396,11 @@ def answers_version(answers: Sequence[Object]) -> str:
                 result.keys() & {"drawn_scales", "loss_bounds", "traffic_matrix"}
                 or any(isinstance(bound["key"], int) for bound in result.get("delay_bounds", ()))
                 or _bound_places(answer.get("violations", ()))
+                or any(
+                    len(task) > 3 or task[1] == "physical"
+                    for study in result["studies"]
+                    for task in study.get("state", ())
+                )
             ):
                 version = 7
             elif any(
@@ -1411,7 +1416,7 @@ def answers_version(answers: Sequence[Object]) -> str:
             for run in study["runs"]:
                 if "controller" in run["run"]:
                     version = max(version, 5)
-                if "health" in run or "tasks" in run:
+                if "health" in run or "tasks" in run or run["context"].get("task", ("", ""))[1] == "physical":
                     version = 7
                 if any(
                     _bound_places(check.get("violations", ()))

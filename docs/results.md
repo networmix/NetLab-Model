@@ -392,7 +392,7 @@ studies follow plan-state order. Use non-Boolean integer case indices. Python an
 | `Study` member | Gives |
 | --- | --- |
 | `name`, `kind` | the failure record's name (`None` for an unnamed study); `exact` or `drawn` |
-| `state` | the qualified task identities of the maintenance state, in order; empty when no task is active |
+| `state` | the qualified task identities of the maintenance state, in order; empty when no task is active. A task of a plan whose phases have different effects ends with `soft`, `hard` or `down` |
 | `context(case)` | the two model digests, question, state, study name and case index |
 | `drained` | the state's `soft` and `hard` targets, as node rows, link rows and sending directions. A soft node drain lists the node in `soft.nodes`. For computed forwarding, its routing policy also applies to the node's outgoing directions, and the request state carries the address action in `prefix_metric` or `last_resort.nodes`. See [Drain in Domains and routing](language.md#8-domains-and-routing) for which routings use it |
 | `cases` | `Cases` holds nodes, links and directions down (`nodes`, `links`, `edges`) or dropped (`drop_nodes`, `drop_links`, `drop_edges`). Nodes and wires are relations; directions are pairs of link row and sending-node row. `circuits` lists each case's (link row, carrier row, count down); `causes` lists each case's (failure record, element) pairs. `chances` is exact; `occurrences` and first-draw `traces` are kept for draws. |
@@ -1228,7 +1228,7 @@ The version names the newest kind of reading in the document. The first row that
 
 | `schema` | The document has |
 | --- | --- |
-| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, `traffic_matrix` in a scale search, or `health` or `tasks` of a time run |
+| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, `traffic_matrix` in a scale search, `health` or `tasks` of a time run, a state that names the effect of a task, or work on a physical element |
 | `netlab-answers/6` | a static case with `cause_weights` or `selected_loads` |
 | `netlab-answers/5` | a time run with `run.controller` |
 | `netlab-answers/4` | a load series with recorded `loss`, an empty array included |

@@ -2742,6 +2742,7 @@
       "domain",
       "demand",
       "failure",
+      "maintenance",
       "question",
       "component",
       "result"
@@ -4358,7 +4359,7 @@
                   "use": "Reference",
                   "target": "maintenance",
                   "population": "any",
-                  "takes": "one",
+                  "takes": "many",
                   "scope": "root",
                   "effect": "itself",
                   "empty": "refused",
@@ -4375,7 +4376,7 @@
                   "use": "Reference",
                   "target": "maintenance",
                   "population": "any",
-                  "takes": "one",
+                  "takes": "many",
                   "scope": "root",
                   "effect": "itself",
                   "empty": "refused",
@@ -5177,6 +5178,7 @@
             "domains",
             "demands",
             "failures",
+            "maintenance",
             "questions",
             "components",
             "results"
@@ -5301,6 +5303,21 @@
               "record_options": true,
               "read_as": "resolved",
               "absent": "no links"
+            },
+            "physical": {
+              "use": "Selection",
+              "target": "physical",
+              "population": "any",
+              "draws": "every_level",
+              "takes": "many",
+              "scope": "root",
+              "effect": "itself",
+              "empty": "refused",
+              "unit": "member",
+              "defining": true,
+              "record_options": true,
+              "read_as": "resolved",
+              "absent": "no physical elements"
             },
             "domains": {
               "use": "Selection",

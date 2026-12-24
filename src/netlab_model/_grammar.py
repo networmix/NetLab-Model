@@ -1287,20 +1287,6 @@ def substituted_field(
         _WRITING_HOLDERS.reset(token)
 
 
-def physical_drain_refusal(
-    place: Place, *, domain: str | None = None, physical: tuple[str, ...] = ()
-) -> Refused:
-    context = (
-        "" if domain is None else f"Domain {domain!r} contains physical elements: {', '.join(physical)}. "
-    )
-    return refuse(
-        "unknown-key" if domain is None else "missing-rule",
-        context + "Maintenance drains routing elements. Select the links over the carrier",
-        place,
-        elements=() if domain is None else (domain, *physical),
-    )
-
-
 def _record(
     entry: Entry,
     kind: str,
@@ -1817,13 +1803,11 @@ def _typed_value(
             position = child_field(spec, child) if constructor == "Record" else expand(mapping(spec["value"]))
             child_path = f"{key}.{child}" if constructor == "Record" else key
             if UNDECLARED_KEY_REFUSAL and not position:
-                if kind == "maintenance" and key == "select" and child == "physical":
-                    raise physical_drain_refusal(written.place)
                 if kind == "health" and key == "require":
                     raise refuse(
-                        "release-1",
-                        f"{label}: health reads which elements are up. Write min_up or min_passing in "
-                        f"require, and bound {child} in a question that a gate names",
+                        UNDECLARED_KEY_REFUSAL,
+                        f"{label}: a policy judges which elements are up, not {child}. Write min_up or "
+                        "min_passing in require. A question bounds traffic, and a gate can name it",
                         written.place,
                     )
                 raise refuse(
