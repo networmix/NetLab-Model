@@ -813,6 +813,8 @@ def _check_drawn(result: Object, roster: set[str], path: PathKey) -> None:
                     (*path, "studies", i, "cases", j, "occurrences"),
                     "case 0 is not a draw, and each draw of the demand is a case of its own",
                 )
+            if drawn and not j and "trace" in case:
+                raise _Invalid((*path, "studies", i, "cases", 0, "trace"), "case 0 is not a draw")
             if drawn and j and ("trace" not in case or case["trace"]["draw"] != j - 1):
                 raise _Invalid(
                     (*path, "studies", i, "cases", j, "trace"),

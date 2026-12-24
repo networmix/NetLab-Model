@@ -401,6 +401,14 @@ def test_an_answer_cannot_repeat_a_draw() -> None:
         n.build_answers(document)
 
 
+def test_the_case_of_the_mean_demand_has_no_trace() -> None:
+    _, document = drawn_answer()
+    cases = document["answers"][0]["result"]["studies"][0]["cases"]
+    cases[0]["trace"] = deepcopy(cases[1]["trace"])
+    with pytest.raises(ValueError, match="cases/0/trace: case 0 is not a draw"):
+        n.build_answers(document)
+
+
 @pytest.mark.parametrize("status", ["reaction", "loss_iteration"])
 @pytest.mark.parametrize("limit", [None, 0.5])
 def test_a_case_without_an_answer_keeps_its_diagnostic(status: str, limit: float | None) -> None:
