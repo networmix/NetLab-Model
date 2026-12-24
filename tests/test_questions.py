@@ -1228,7 +1228,8 @@ def test_violations_and_delivery_rows_carry_their_own_case_context() -> None:
                 spec,
                 [[9]] * len(row),
                 [[9 - loss] for loss in row],
-                fullest=(n.Fullest((0, 0), 9, 10),) * len(row) if bounded else None,
+                # The swap leaves the link from B to C in service in every state.
+                fullest=(n.Fullest((2, 1), 8, 8),) * len(row) if bounded else None,
             )
             for spec, row in zip(request.studies, losses, strict=True)
         )
@@ -1304,9 +1305,11 @@ def test_attach_refuses_zero_capacity_in_a_fullest_direction() -> None:
     doc["questions"] = {"fit": {"type": "placement", "demands": "ac", "max_utilization": 0.9}}
     model = n.build_model(doc)
     request = n.ask(model, "fit")
-    study = _solution(request, request.studies[0], [[3]], [[3]], fullest=(n.Fullest((0, 0), 3, 10),))
+    study = _solution(request, request.studies[0], [[3]], [[3]], fullest=(n.Fullest((0, 0), 3, 6),))
     assert n.attach(model, request, n.Result(request.token, Fraction(1), (study,))).verdict == "held"
     for load in (0, 3):
         invalid = replace(study, fullest=(n.Fullest((0, 0), load, 0),))
-        with pytest.raises(ValueError, match="has invalid fullest directions"):
+        with pytest.raises(
+            ValueError, match="gives 0 units of capacity to its fullest direction, which has 6"
+        ):
             n.attach(model, request, n.Result(request.token, Fraction(1), (invalid,)))

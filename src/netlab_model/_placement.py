@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import operator
 from bisect import bisect_left
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -3499,6 +3499,116 @@ def _check_replays(request: Request, study: ResultStudy, index: int, label: str)
         _check_replay_case(request, study, item, counts, positions, bool(failed[case]), at, case)
 
 
+class _FullestReader:
+    """Find again the direction that each case of a request fills most.
+
+    A capacity counts in whole units of q, rounded down, as traffic is placed. Among equal shares the first
+    direction in address order stands for the case. Link i has the places 2i and 2i + 1.
+    """
+
+    def __init__(self, request: Request, q: Fraction) -> None:
+        network = request.network
+        self.request, self.q = request, q
+        self.places: dict[tuple[int, int], int] = {}
+        self.of_link: dict[int, tuple[int, int]] = {}
+        self.of_node: defaultdict[int, list[int]] = defaultdict(list)
+        installed: list[int] = []
+        for i, (link, a, b) in enumerate(zip(network.link_rows, network.a, network.b, strict=True)):
+            both = self.of_link[int(link)] = 2 * i, 2 * i + 1
+            columns = network.capacity.from_a, network.capacity.from_b
+            for place, node, column in zip(both, (int(a), int(b)), columns, strict=True):
+                self.places[int(link), node] = place
+                self.of_node[node].extend(both)
+                installed.append(self._units(model_number(column.value_at(i))))
+        self.installed = np.array(installed, dtype=np.int64)
+
+    def _units(self, capacity: Exact) -> int:
+        return int(capacity // self.q)
+
+    @cached_property
+    def rank(self) -> NDArray[np.int64]:
+        links, nodes = self.request.model.links.addresses, self.request.model.nodes.addresses
+        orders = [(address_order(links[link]), address_order(nodes[node])) for link, node in self.places]
+        ranks = {order: i for i, order in enumerate(sorted(set(orders)))}
+        return np.array([ranks[order] for order in orders], dtype=np.int64)
+
+    def capacities(self, study: int, case: int) -> NDArray[np.int64]:
+        """The units that each direction can carry in a case, zero for one that is down, drained or drops."""
+        request, planned = self.request, self.request.studies[study]
+        rows = case_rows(planned.cases, case)
+        hard = request.states[planned.state].exclude
+        units = self.installed.copy()
+        for link, amount in case_capacities(request.model, request.network, rows.circuits).items():
+            sides = amount if isinstance(amount, tuple) else (amount, amount)
+            for place, side in zip(self.of_link[link], sides, strict=True):
+                units[place] = self._units(side)
+        for node in (*rows.nodes, *rows.drop_nodes, *hard.nodes):
+            units[self.of_node.get(node, [])] = 0
+        for link in (*rows.links, *rows.drop_links, *hard.links):
+            units[list(self.of_link.get(link, ()))] = 0
+        for edge in (*rows.edges, *rows.drop_edges, *hard.edges):
+            if edge in self.places:
+                units[self.places[edge]] = 0
+        return units
+
+    def check(self, study: ResultStudy, index: int, label: str) -> None:
+        """Refuse a fullest direction that the loads and capacities of its case contradict."""
+        assert study.fullest is not None
+        if len(study.fullest) != len(study.status):
+            raise ValueError(f"{label} needs a fullest direction, or None, for each case")
+        for case, (status, stated) in enumerate(zip(study.status, study.fullest, strict=True)):
+            at = f"{label} case {case}"
+            if status != "ok":
+                if stated is not None:
+                    raise ValueError(f"{at} failed but has a fullest direction")
+                continue
+            units = self.capacities(index, case)
+            if stated is None:
+                if units.any():
+                    raise ValueError(f"{at} has capacity but no fullest direction")
+                continue
+            place = self.places.get(stated.edge)
+            if place is None:
+                raise ValueError(f"{at} names a fullest direction that the request does not have")
+            if stated.capacity <= 0 or stated.capacity != units[place]:
+                raise ValueError(
+                    f"{at} gives {stated.capacity} units of capacity to its fullest direction, "
+                    f"which has {units[place]}"
+                )
+            loads = _case_loads(study, case)
+            if (
+                stated.load < 0
+                or loads is not None
+                and not self._is_fullest(place, stated.load, loads, units)
+            ):
+                raise ValueError(f"{at} has another load or another fullest direction than it states")
+
+    def _is_fullest(self, place: int, load: int, loads: _Counts, units: NDArray[np.int64]) -> bool:
+        if loads[place] != load:
+            return False
+        able = units.nonzero()[0]
+        shares = loads[able].astype(np.float64) / units[able]
+        near = able[shares >= shares.max() * (1 - 1e-9)].tolist()
+        keys = {i: (Fraction(int(loads[i]), int(units[i])), -int(self.rank[i])) for i in near}
+        # Wires that one link makes from a node to several others share an address and a sender.
+        return keys.get(place) == max(keys.values())
+
+
+def _case_loads(study: ResultStudy, case: int) -> _Counts | None:
+    """The units on each direction of a case, or None if the result kept no loads."""
+    if study.from_a is not None and study.from_b is not None:
+        sides = study.from_a[case], study.from_b[case]
+    elif study.scope_from_a is not None and study.scope_from_b is not None:
+        sides = tuple(
+            grid[case].sum(axis=0, dtype=object) for grid in (study.scope_from_a, study.scope_from_b)
+        )
+    else:
+        return None
+    loads = np.empty(2 * len(sides[0]), dtype=object)
+    loads[::2], loads[1::2] = sides
+    return loads
+
+
 def _drawn_range(
     drawn_by: tuple[tuple[int, ...], ...], studies: tuple[RequestStudy, ...]
 ) -> tuple[tuple[Exact, Exact], ...]:
@@ -4207,6 +4317,7 @@ def _check_failures(study: ResultStudy, label: str, kinds: tuple[str, ...]) -> N
 def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) -> Answer[Study]:
     scope_keys = _scope_keys(request)
     attached: list[ResultStudy] = []
+    fullest: _FullestReader | None = None
     for i, (study, expected_study) in enumerate(zip(result.studies, request.studies, strict=True)):
         label = f"result study {i} ({expected_study.name!r}, state {expected_study.state})"
         if type(study.state) is not int or not 0 <= study.state < len(request.states):
@@ -4226,11 +4337,6 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         # A max_scale case whose search could not finish fails with kind search.
         kinds = ("loss_iteration", "reaction", *(("search",) if request.type == "max_scale" else ()))
         _check_failures(study, label, kinds)
-        if study.fullest is not None and (
-            len(study.fullest) != case_count
-            or any(item is not None and (item.capacity <= 0 or item.load < 0) for item in study.fullest)
-        ):
-            raise ValueError(f"{label} has invalid fullest directions")
         _check_replays(request, study, i, label)
         check_scale(request, expected_study, study, result.q, label)
         study = _attach_leaves(request, study, label)
@@ -4270,6 +4376,9 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         )
     for i, study in enumerate(attached):
         _check_drawn_offers(request, i, study, result.q)
+        if study.fullest is not None:
+            fullest = fullest or _FullestReader(request, result.q)
+            fullest.check(study, i, f"result study {i} ({study.name!r}, state {study.state})")
     view = view_digest(model)
     document = model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
     readings = tuple(
