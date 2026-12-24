@@ -151,10 +151,24 @@ def offer_units(amount: int | Fraction, q: Fraction) -> int:
     return whole + bool(remainder)
 
 
-def demand_amount(request: Request, index: int) -> int | Fraction:
+def demand_amount(request: Request, index: int, factors: Sequence[int | Fraction] = ()) -> int | Fraction:
+    """The exact offer of a demand: its mean, or one draw given the factors of the drawn scales."""
     demands = request.demands
     rate, scale = demands.rate.value_at(index), demands.scale[index]
-    return model_number(rate) * model_number(scale) * request.scale
+    amount = model_number(rate) * model_number(scale) * request.scale
+    if factors:
+        for drawn in demands.drawn_by[index]:
+            amount *= factors[drawn]
+    return amount
+
+
+def _largest_amount(request: Request, index: int) -> int | Fraction:
+    """The largest offer of a demand in any case of the request."""
+    amount = demand_amount(request, index)
+    for study in request.studies:
+        for factors in study.demand_factors:
+            amount = max(amount, demand_amount(request, index, factors))
+    return amount
 
 
 def _unit_range(model: Model, demand: int, place: int, *, inherited_quantum: str | None = None) -> Refused:
@@ -305,7 +319,7 @@ def check_pair_ranges(request: Request) -> None:
         return
     q = Fraction(resolution)
     for index, row in enumerate(request.demands.rows):
-        total = offer_units(demand_amount(request, index), q)
+        total = offer_units(_largest_amount(request, index), q)
         if total <= _MAX_UNITS or not _table_supports_demand(request, index):
             continue
         tree = _demand_tree(request, index)

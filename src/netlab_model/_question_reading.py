@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache
 from typing import cast
@@ -11,17 +11,21 @@ from typing import cast
 import numpy as np
 from numpy.typing import NDArray
 
-from ._columns import Ints, NumericColumn, PlaceIndex, ReferenceColumn, State, ValueColumn
+from ._columns import NumericColumn, PlaceIndex, ReferenceColumn, State, ValueColumn
+from ._demand_draws import drawn_scales
 from ._grammar import unbound_unit_refusal
-from ._integer_text import model_number
+from ._integer_text import model_number, number_repr
 from ._layout import Layout, RowsFill
+from ._projections import placed_entry
 from ._records import (
     Entry,
+    Number,
     Place,
     RecordValue,
     Refusal,
     Refused,
     has_map_restatements,
+    plain_value,
     producer_entry,
     refuse,
     resolved_map_conflict,
@@ -29,7 +33,7 @@ from ._records import (
 from ._resolution import join_address
 from ._routing import routing_mask
 from ._schema import child_field, field_steps, mapping, named_type, names, role_fields
-from ._selection import leaf_rows, select_entry
+from ._selection import leaf_rows, select_demands, select_entry
 from ._tables import Table
 
 _ROLE = role_fields("questions", "answering")
@@ -194,7 +198,7 @@ def resolve_question(questions: Table, row: int, name: str) -> int | None:
     return _one(questions, name)
 
 
-def _draw_refusals(questions: Table, places: PlaceIndex) -> list[Refusal]:
+def _draw_refusals(questions: Table, demands: Table, places: PlaceIndex) -> list[Refusal]:
     def stated(name: str) -> NDArray[np.bool_]:
         column = questions.get_column(name)
         return np.zeros(len(questions), dtype=np.bool_) if column is None else column.state == State.STATED
@@ -204,6 +208,10 @@ def _draw_refusals(questions: Table, places: PlaceIndex) -> list[Refusal]:
     failures = questions.column("failures").state == State.STATED
     processes = stated("random_failures")
     missing_failures = (iterations | seed) & ~failures & ~processes
+    selected = questions.relation("demands")
+    for row in map(int, missing_failures.nonzero()[0]):
+        # Drawn demand alone also gives a study something to draw.
+        missing_failures[row] = not drawn_scales(demands, selected.targets_at(row))[0]
     missing_seed = (iterations | processes) & ~seed
     missing_iterations = (seed | processes) & ~iterations
     at = cast(NumericColumn, questions.column("place")).ints
@@ -260,19 +268,62 @@ def reference_place(questions: Table, row: int, field: str, place: Place) -> Pla
     return _nested_place({}, place, (field, "from")) if field == "forwarding" else place
 
 
-def bound_rows(demands: Table, selected: Ints, name: str) -> tuple[int, ...]:
-    row = _one(demands, name)
-    if row is None:
-        return ()
-    holder = cast(ReferenceColumn, demands.column("holder")).targets
-    matched: list[int] = []
-    for leaf in map(int, selected):
-        owner = leaf
-        while owner >= 0 and owner != row:
-            owner = int(holder[owner])
-        if owner == row:
-            matched.append(leaf)
-    return tuple(matched)
+DEMAND_BOUNDS = ("max_loss", "max_loss_ratio", "max_delay")
+
+
+@dataclass(frozen=True, slots=True)
+class WrittenBound:
+    """A limit and the demand rows of the question it covers. `key` is its place in the written list."""
+
+    key: int | None
+    limit: int | Fraction
+    rows: tuple[int, ...]
+
+
+def written_bounds(
+    tables: Mapping[str, Table], row: int, field: str, refusals: list[Refusal] | None = None
+) -> tuple[WrittenBound, ...] | None:
+    """Read a bound on the question's demands: one number for all of them, or a limit per selection."""
+    questions = tables["questions"]
+    value = written_field(questions, row, field)
+    if value is None:
+        return None
+    selected = tuple(map(int, questions.relation("demands").targets_at(row)))
+    if not isinstance(value, tuple):
+        return (WrittenBound(None, model_number(cast(Number, value)), selected),)
+    entry = placed_entry(cast(ValueColumn, questions.column(field)), row)
+    assert entry is not None
+    question = questions.addresses[row]
+    bounds: list[WrittenBound] = []
+    found: list[Refusal] = []
+    for key, item in enumerate(cast(tuple[Entry, ...], entry.value)):
+        body = cast(dict[str, Entry], item.value)
+        selector = body["demands"]
+        try:
+            covered = set(map(int, select_demands(tables, selector))).intersection(selected)
+        except Refused as error:
+            found.extend(
+                replace(issue, places=(selector.place,), elements=(question, *issue.elements))
+                for issue in error.refusals
+            )
+            continue
+        if not covered:
+            found.append(
+                Refusal(
+                    "selection-finds-nothing",
+                    f"{field} selection {number_repr(plain_value(selector))} finds no demand of "
+                    f"question {question!r}",
+                    (selector.place,),
+                    (question,),
+                )
+            )
+        limit = model_number(cast(Number, body["limit"].value))
+        bounds.append(WrittenBound(key, limit, tuple(demand for demand in selected if demand in covered)))
+    if found:
+        if refusals is None:
+            raise Refused(found)
+        refusals.extend(found)
+    return tuple(bounds)
 
 
 def _declared_gates(maintenance: Table) -> dict[str, str]:
@@ -296,15 +347,15 @@ def question_refusals(
     types = cast(ValueColumn, questions.column("type"))
     selected = questions.relation("demands")
     layout = layouts["questions"]
-    refusals = _draw_refusals(questions, places)
+    refusals = _draw_refusals(questions, demands, places)
     gates = _declared_gates(tables["maintenance"])
     relevant = (
         (questions.column("scale").state == State.STATED)
         | (questions.column("forwarding").state == State.STATED)
-        | (questions.column("max_loss").state == State.STATED)
-        | (questions.column("max_delay").state == State.STATED)
         | (questions.column("delay_percentile").state == State.STATED)
     )
+    for name in DEMAND_BOUNDS:
+        relevant |= questions.column(name).state == State.STATED
     for row in map(int, ((types.state == State.STATED) & relevant).nonzero()[0]):
         fields = fills["questions"].groups[int(layout.addresses.codes[row])].body
         forwarding = written_field(questions, row, "forwarding")
@@ -331,35 +382,23 @@ def question_refusals(
                     (question,),
                 )
             )
-        for field, bounds in (("max_loss", written_field(questions, row, "max_loss")), ("max_delay", delay)):
-            if not isinstance(bounds, Mapping):
+        for field in DEMAND_BOUNDS:
+            bounds = written_bounds(tables, row, field, refusals)
+            if bounds != () or not gates:
                 continue
-            column = cast(ValueColumn, questions.column(field))
-            at = places.place(int(column.place[row]))
-            if not bounds and gates:
-                group = question.rpartition("/")[0]
-                while group and group not in gates:
-                    group = group.rpartition("/")[0]
-                if group:
-                    name = gates[group]
-                    refusals.append(
-                        Refusal(
-                            "invalid-question",
-                            f"Gate {name!r}: {question!r} has an empty {field} map. Write at least one limit",
-                            (at,),
-                            (name, question),
-                        )
+            group = question.rpartition("/")[0]
+            while group and group not in gates:
+                group = group.rpartition("/")[0]
+            if group:
+                name = gates[group]
+                refusals.append(
+                    Refusal(
+                        "invalid-question",
+                        f"Gate {name!r}: {question!r} has an empty {field} list. Write at least one limit",
+                        (places.place(int(questions.column(field).place[row])),),
+                        (name, question),
                     )
-            for key in bounds:
-                if not bound_rows(demands, selected.targets_at(row), key):
-                    refusals.append(
-                        Refusal(
-                            "selection-finds-nothing",
-                            f"{field} key {key!r} names no demand of question {question!r}",
-                            (_nested_place(fields, at, (field, key)),),
-                            (question, key),
-                        )
-                    )
+                )
         for field in ("scale", "forwarding"):
             if (name := question_reference(questions, row, field)) is None:
                 continue

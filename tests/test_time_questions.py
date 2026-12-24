@@ -192,7 +192,9 @@ def test_gate_compares_tasks_even_if_their_start_order_would_not_change() -> Non
     for node in ("B", "C"):
         doc["network"]["links"][f"S-{node}"] = {"ends": ["S", node], "capacity": 10}
     doc["demands"]["side"] = {"source": "A", "destination": "S", "rate": 1}
-    doc["questions"]["operating"]["questions"]["one-more-cut"]["max_loss"]["side"] = 0
+    doc["questions"]["operating"]["questions"]["one-more-cut"]["max_loss"].append(
+        {"demands": "side", "limit": 0}
+    )
     plan = doc["maintenance"]["upgrade"]
     plan["select"]["nodes"] = ["B", "E"]
     del plan["limits"], plan["order"]

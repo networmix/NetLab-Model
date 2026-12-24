@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import operator
 from bisect import bisect_left
-from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
@@ -46,9 +46,15 @@ from ._columns import (
     numbers,
     row_positions,
 )
-from ._consequences import HEALTHY, CaseRows, Cases, Consequences, certain_case, pack_cases
+from ._consequences import HEALTHY, CaseRows, Cases, Consequences, Picked, certain_case, pack_cases
 from ._controller import TunnelController, tunnel_controller
-from ._delay_bounds import DelayBound, DelayRefusal, DelayWithin, delay_counts, late_share
+from ._delay_bounds import DelayRefusal, DelayWithin, DemandBound, delay_counts, late_share
+from ._demand_draws import (
+    DrawnScale,
+    check_drawn_forwarding,
+    draw_factors,
+    drawn_scales,
+)
 from ._flow_ends import read_flow_ends
 from ._forwarding import ForwardingModel, RoutingDomain, capacity_forwarding, check_support_weights
 from ._forwarding_walk import (
@@ -71,10 +77,11 @@ from ._maintenance import BASE, ActionTargets, PlanState, TaskIdentity, plan_sta
 from ._model import Model, Results, Stated
 from ._projections import placed_entry
 from ._question_reading import (
-    bound_rows,
+    DEMAND_BOUNDS,
     question_reference,
     reference_place,
     resolve_question,
+    written_bounds,
     written_entry,
     written_field,
 )
@@ -124,7 +131,7 @@ from ._result_outputs import (
 from ._routing import DemandForwardings, routing_domains
 from ._scale_proof import CaseDemand, NoLimit, SearchRefusal, check_search, least_scale, tree_ends
 from ._schema import ASK, derived, field_steps, mapping, names
-from ._studies import StudyPlan, check_ceiling, draw_cases, exact_cases, plans
+from ._studies import StudyPlan, check_ceiling, draw_cases, draw_cases_apart, exact_cases, plans
 from ._table_studies import case_rows, study_tables
 from ._tables import Table
 from ._time import (
@@ -290,11 +297,17 @@ class RequestDemands:
     exclude: tuple[ActionTargets, ...]
     source_labels: tuple[EndLabels | None, ...] = ()
     destination_labels: tuple[EndLabels | None, ...] = ()
+    drawn_scales: tuple[DrawnScale, ...] = ()
+    drawn_by: tuple[tuple[int, ...], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class RequestStudy:
-    """The materialized cases and settings of an exact or drawn study."""
+    """The materialized cases and settings of an exact or drawn study.
+
+    With drawn demand every draw is a case, and `demand_factors` gives for each case the factor of each
+    of the request's `demands.drawn_scales`.
+    """
 
     name: str | None
     kind: Literal["exact", "drawn"]
@@ -303,6 +316,7 @@ class RequestStudy:
     cases: Cases
     state: int = 0
     time_runs: tuple[TimedRun, ...] = ()
+    demand_factors: tuple[tuple[Exact, ...], ...] = ()
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -347,13 +361,14 @@ class Request:
     scale_from: tuple[str, ...] = ()
     scale: Exact = 1
     flows: FlowRequest | None = None
-    max_loss: Exact | Mapping[str, Exact] | None = None
+    max_loss: tuple[DemandBound, ...] | None = None
+    max_loss_ratio: tuple[DemandBound, ...] | None = None
     max_utilization: Exact | None = None
     domain: Mapping[str, RecordValue] | None = None
     time: TimeRequest | None = None
     base: EffectiveTimeCase | None = None
     replays: tuple[tuple[TableReplay, ...], ...] = dataclass_field(default=(), repr=False)
-    delay_bounds: tuple[DelayBound, ...] = ()
+    delay_bounds: tuple[DemandBound, ...] = ()
     delay_percentile: Exact | None = None
     scale_resolution: Exact | None = None
     scale_up_to: Exact | None = None
@@ -402,7 +417,14 @@ class Request:
             cause_weights=chosen(cases.cause_weights),
         )
         replays = (chosen(self.replays[study_index]),) if self.replays else ()
-        return replace(self, studies=(replace(study, cases=selected),), replays=replays)
+        kept = replace(study, cases=selected, demand_factors=chosen(study.demand_factors))
+        return replace(self, studies=(kept,), replays=replays)
+
+    def case_amounts(self, study_index: int, case_index: int) -> tuple[Exact, ...]:
+        """The exact offer of each demand in one case, before exclusions and rounding."""
+        factors = self.studies[study_index].demand_factors
+        chosen = factors[case_index] if factors else ()
+        return tuple(demand_amount(self, i, chosen) for i in range(len(self.demands.rows)))
 
     @contextmanager
     def answering(self) -> Generator[None]:
@@ -1001,13 +1023,16 @@ class Fullest:
 
 @dataclass(frozen=True, slots=True)
 class Violation:
-    """One failed limit in one study case."""
+    """One failed limit in one study case.
+
+    `key` is the limit's place in the written list, or None where the bound is a single number.
+    """
 
     state: tuple[TaskIdentity, ...]
     study: str | None
     case: int
-    bound: Literal["max_loss", "max_utilization", "max_delay"]
-    demands: str | None
+    bound: Literal["max_loss", "max_loss_ratio", "max_utilization", "max_delay"]
+    key: int | None
     edge: tuple[int, int] | None
     value: Exact
     limit: Exact
@@ -1315,6 +1340,7 @@ def _demands(model: Model, rows: _Units) -> tuple[RequestDemands, bool]:
     source_labels, target_labels = model._demand_labels  # pyright: ignore[reportPrivateUsage]
     absent = Absent()
     ungrouped = (None,) * len(rows)
+    drawn, drawn_by = drawn_scales(table, rows)
     demands = RequestDemands(
         rows,
         table.relation("source").take(rows),
@@ -1330,6 +1356,8 @@ def _demands(model: Model, rows: _Units) -> tuple[RequestDemands, bool]:
         (_NO_EXCLUSION,) * len(rows),
         tuple(source_labels.get(int(row)) for row in rows) if source_labels else ungrouped,
         tuple(target_labels.get(int(row)) for row in rows) if target_labels else ungrouped,
+        drawn,
+        drawn_by,
     )
     exclusion = cast(ValueColumn, table.column("exclude"))
     if (exclusion.state[owners] == State.STATED).any():
@@ -1361,6 +1389,77 @@ def _check_exclusion_forwarding(
                 f"Computed wcmp_controller cannot use exclude on demand {name!r}",
                 models[index].place(("routing",)),
                 elements=(name,),
+            )
+
+
+def _check_drawn_question(
+    model: Model,
+    row: int,
+    demands: RequestDemands,
+    models: tuple[ForwardingModel, ...],
+    iterations: int | None,
+) -> None:
+    """Refuse a question that cannot read the drawn scale of its demands."""
+    questions = model.questions
+    question, question_type = questions.addresses[row], questions.column("type").value_at(row)
+    drawn = demands.drawn_scales[0]
+    place = _record_place(model, questions, row)
+    elements = (question, drawn.address)
+    selects = f"Question {question!r} selects demand with a drawn scale from {drawn.address!r}"
+    if question_type == "max_scale":
+        # It searches the mean demand, so it has nothing to draw except failures.
+        if iterations is not None:
+            raise refuse(
+                "release-1",
+                f"{selects}, and max_scale searches the mean demand. Remove iterations and seed",
+                model.place(int(questions.column("iterations").place[row])),
+                elements=elements,
+            )
+        return
+    if question_type == "loss_over_time":
+        raise refuse(
+            "release-1", f"{selects}. A time question takes constant demand", place, elements=elements
+        )
+    if iterations is None:
+        raise refuse("presence", f"{selects}. Write iterations and seed", place, elements=elements)
+    if written_field(questions, row, "forwarding") is not None:
+        raise refuse(
+            "release-1",
+            f"{selects}, and forwarding takes the recorded paths of one demand. Remove forwarding",
+            model.place(int(questions.column("forwarding").place[row])),
+            elements=elements,
+        )
+    check_drawn_forwarding(models, drawn)
+
+
+def _check_headroom(
+    model: Model, row: int, models: tuple[ForwardingModel, ...], *, installed_before: bool
+) -> None:
+    """Refuse headroom where the model does not say which tunnels take the spare capacity first."""
+    questions = model.questions
+    for policy in models:
+        if policy.headroom == 1:
+            continue
+        assert policy.domain is not None
+        domain = model.domains.addresses[policy.domain]
+        place = policy.place(("headroom",))
+        if questions.column("type").value_at(row) == "loss_over_time" or installed_before:
+            raise refuse(
+                "release-1",
+                f"Question {questions.addresses[row]!r} cannot read headroom of {domain!r}: only a placement "
+                "that computes its paths in each failure state does",
+                place,
+                elements=(questions.addresses[row], domain),
+            )
+        if other := next((m for m in models if m is not policy and m.domain == policy.domain), None):
+            raise refuse(
+                "release-1",
+                f"Domain {domain!r} carries the demands of question {questions.addresses[row]!r} on several "
+                "forwardings, and headroom does not say which of them takes the spare capacity first. "
+                "Carry them on one forwarding or one mesh, or remove headroom",
+                place,
+                other.place(),
+                elements=(questions.addresses[row], domain),
             )
 
 
@@ -1762,7 +1861,6 @@ def _question_request(
     written_forwarding = written("forwarding")
     scale, scale_from, scale_q = _question_scale(model, row, answers)
     scale_question = scale_from[0] if scale_from else None
-    max_loss = _number_bound(written("max_loss"))
     raw_utilization = written("max_utilization")
     max_utilization = None if raw_utilization is None else model_number(cast(Number, raw_utilization))
     scale_resolution, scale_up_to = (
@@ -1798,19 +1896,23 @@ def _question_request(
                 _scale_answer=scale_question if resolution == "auto" else None,
             ),
         )
-    delay = _number_bound(written("max_delay"))
     delay_percentile = None
-    if delay is not None and (not isinstance(delay, Mapping) or delay):
+    if written("max_delay") not in (None, ()):
         delay_percentile = _delay_percentile(table, row)
         network.require_delay()
     flow = _flow_request(model, row) if question_type == "max_flow" else None
     demands, has_exclusions = _demands(model, demand_rows)
-    delay_bounds = tuple(DelayBound(*group) for group in _demand_bounds(model, demands.rows, delay))
+    max_loss, max_loss_ratio, delay_bounds = (
+        _demand_bounds(model, row, demands.rows, field) for field in DEMAND_BOUNDS
+    )
     models: tuple[ForwardingModel, ...] = ()
     scopes = DemandForwardings(model) if len(demands.rows) else None
     if scopes is not None:
         models, indices = scopes.resolve(demands.rows, demands.source)
         demands = replace(demands, forwarding=indices)
+    if demands.drawn_scales:
+        _check_drawn_question(model, row, demands, models, iterations)
+    drawn_scales = demands.drawn_scales if question_type == "placement" else ()
     forwarding: ForwardingModel | BoundTable | InstalledBefore | Mapping[str, RecordValue] | None = None
     if operand is not None:
         assert isinstance(written_forwarding, Mapping)
@@ -1850,6 +1952,8 @@ def _question_request(
     if has_exclusions:
         _check_exclusion_forwarding(model, demands, models, question_type, computes)
     policies = models if computes else ()
+    if question_type != "max_scale":
+        _check_headroom(model, row, policies, installed_before=isinstance(forwarding, InstalledBefore))
     mesh = next((policy for policy in policies if policy.mesh is not None), None)
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     planned = plans(model.failures, records, "questions", row)
@@ -1890,9 +1994,9 @@ def _question_request(
             )
         studies = tuple(timed)
     elif base is not None:
-        studies = _based_studies(model, planned, iterations, seed, base)
-    elif planned:
-        studies = _failure_studies(model, planned, iterations, seed)
+        studies = _based_studies(model, planned, iterations, seed, base, drawn_scales)
+    elif planned or drawn_scales:
+        studies = _failure_studies(model, planned, iterations, seed, drawn_scales)
     else:
         studies = (RequestStudy(None, "exact", None, None, certain_case(table_case)),)
     maintenance = written("maintenance")
@@ -1969,11 +2073,12 @@ def _question_request(
         scale=scale,
         flows=flow,
         max_loss=max_loss,
+        max_loss_ratio=max_loss_ratio,
         max_utilization=max_utilization,
         domain=domain,
         time=timing,
         base=base,
-        delay_bounds=delay_bounds,
+        delay_bounds=delay_bounds or (),
         delay_percentile=delay_percentile,
         scale_resolution=scale_resolution,
         scale_up_to=scale_up_to,
@@ -2045,12 +2150,50 @@ def _question_request(
     )
 
 
+def _drawn_study(
+    plan: StudyPlan | None,
+    consequences: Consequences,
+    resolve: Callable[[tuple[Picked, ...]], CaseRows],
+    iterations: int | None,
+    seed: int | None,
+    scales: tuple[DrawnScale, ...],
+) -> RequestStudy:
+    """Draw the demand of each case together with its failures, if the question has any."""
+    assert iterations is not None and seed is not None
+    return RequestStudy(
+        None if plan is None else plan.name,
+        "drawn",
+        iterations,
+        seed,
+        draw_cases_apart(plan, consequences, resolve, iterations, seed),
+        demand_factors=draw_factors(scales, iterations, seed),
+    )
+
+
 def _failure_studies(
-    model: Model, planned: tuple[StudyPlan, ...], iterations: int | None, seed: int | None
+    model: Model,
+    planned: tuple[StudyPlan, ...],
+    iterations: int | None,
+    seed: int | None,
+    scales: tuple[DrawnScale, ...],
 ) -> tuple[RequestStudy, ...]:
     if iterations is None:
         check_ceiling(planned, lambda study: _study_places(model, study))
     consequences = Consequences(model)
+    if scales:
+        return tuple(
+            _drawn_study(
+                plan,
+                consequences,
+                lambda picks, grouped=plan is not None and plan.expand_groups: consequences.resolve(
+                    picks, grouped
+                ),
+                iterations,
+                seed,
+                scales,
+            )
+            for plan in planned or (None,)
+        )
     if iterations is None:
         return tuple(
             RequestStudy(plan.name, "exact", None, None, exact_cases(plan, consequences)) for plan in planned
@@ -2074,6 +2217,7 @@ def _based_studies(
     iterations: int | None,
     seed: int | None,
     base: EffectiveTimeCase,
+    scales: tuple[DrawnScale, ...],
 ) -> tuple[RequestStudy, ...]:
     """Key each study's cases by their causes and resolve each outcome together with the base's faults."""
     if iterations is None:
@@ -2082,12 +2226,15 @@ def _based_studies(
     studies: list[RequestStudy] = []
     for plan in planned or (None,):
         grouped = plan is not None and plan.expand_groups
-        keyed = KeyedCases(
-            resolver._consequences,  # pyright: ignore[reportPrivateUsage]
-            lambda key, grouped=grouped: resolver._on_base(  # pyright: ignore[reportPrivateUsage]
-                base, key, grouped=grouped
-            ),
-        )
+        consequences = resolver._consequences  # pyright: ignore[reportPrivateUsage]
+
+        def resolve(key: tuple[Picked, ...], grouped: bool = grouped) -> CaseRows:
+            return resolver._on_base(base, key, grouped=grouped)  # pyright: ignore[reportPrivateUsage]
+
+        if scales:
+            studies.append(_drawn_study(plan, consequences, resolve, iterations, seed, scales))
+            continue
+        keyed = KeyedCases(consequences, resolve)
         name = None if plan is None else plan.name
         if iterations is None:
             studies.append(RequestStudy(name, "exact", None, None, keyed.exact(plan)))
@@ -2103,9 +2250,10 @@ def _based_studies(
 class GateCoordinates:
     cases: Mapping[str | None, int]
     states: tuple[tuple[TaskIdentity, ...], ...]
-    max_loss: Exact | Mapping[str, Exact] | None
+    max_loss: Mapping[int | None, Exact]
+    max_loss_ratio: Mapping[int | None, Exact]
     max_utilization: Exact | None
-    delay_keys: tuple[str | None, ...]
+    delay_keys: tuple[int | None, ...]
     delay_percentile: Exact | None
 
 
@@ -2139,11 +2287,19 @@ def gate_coordinates(model: Model, question: str) -> GateCoordinates:
     row = _question_row(model, question)
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     planned = plans(model.failures, records, "questions", row)
+    iterations = cast(int | None, written_field(table, row, "iterations"))
+    selected = table.relation("demands").targets_at(row)
+    drawn = table.column("type").value_at(row) == "placement" and bool(
+        drawn_scales(model.demands, selected)[0]
+    )
     cases: Mapping[str | None, int] = (
-        _case_counts(
+        # Each draw is a case of its own after the healthy one.
+        dict.fromkeys((plan.name for plan in planned) if planned else (None,), (iterations or 0) + 1)
+        if drawn
+        else _case_counts(
             model,
             planned,
-            cast(int | None, written_field(table, row, "iterations")),
+            iterations,
             cast(int | None, written_field(table, row, "seed")),
         )
         if planned
@@ -2153,14 +2309,17 @@ def gate_coordinates(model: Model, question: str) -> GateCoordinates:
     statement = written_entry(table, row, "maintenance")
     place = _record_place(model, table, row) if statement is None else statement.place
     states = plan_states(model, maintenance, question, place, statement=statement)
-    loss = _number_bound(written_field(table, row, "max_loss"))
+    loss, ratio, delay = (
+        {bound.key: bound.limit for bound in written_bounds(model.tables(), row, field) or ()}
+        for field in DEMAND_BOUNDS
+    )
     utilization = written_field(table, row, "max_utilization")
-    delay = _number_bound(written_field(table, row, "max_delay"))
-    delay_keys = tuple(delay) if isinstance(delay, Mapping) else (None,) if delay is not None else ()
+    delay_keys = tuple(delay)
     return GateCoordinates(
         cases,
         tuple(state.tasks for state in states),
-        loss,
+        MappingProxyType(loss),
+        MappingProxyType(ratio),
         None if utilization is None else model_number(cast(Number, utilization)),
         delay_keys,
         _delay_percentile(table, row) if delay_keys else None,
@@ -2274,29 +2433,14 @@ def _delay_percentile(table: Table, row: int) -> Exact:
     return 100 if value is None else model_number(cast(Number, value))
 
 
-def _number_bound(value: RecordValue | None) -> Exact | Mapping[str, Exact] | None:
-    if isinstance(value, Mapping):
-        return MappingProxyType(
-            {key: model_number(cast(Number, value[key])) for key in sorted(value, key=address_order)}
-        )
-    return None if value is None else model_number(cast(Number, value))
-
-
-def _demand_bounds(
-    model: Model, rows: _Units, bounds: Exact | Mapping[str, Exact] | None
-) -> tuple[tuple[str | None, Exact, tuple[int, ...]], ...]:
+def _demand_bounds(model: Model, row: int, rows: _Units, field: str) -> tuple[DemandBound, ...] | None:
+    bounds = written_bounds(model.tables(), row, field)
     if bounds is None:
-        return ()
-    if not isinstance(bounds, Mapping):
-        return ((None, bounds, tuple(range(len(rows)))),)
-    positions = {int(row): i for i, row in enumerate(rows)}
+        return None
+    positions = {int(demand): i for i, demand in enumerate(rows)}
     return tuple(
-        (
-            key,
-            limit,
-            tuple(positions[row] for row in bound_rows(model.demands, rows, key)),
-        )
-        for key, limit in bounds.items()
+        DemandBound(bound.key, bound.limit, tuple(sorted(positions[demand] for demand in bound.rows)))
+        for bound in bounds
     )
 
 
@@ -2305,10 +2449,13 @@ def _bound_verdict(
     result: Result[ResultStudy],
     readings: tuple[Study, ...],
 ) -> tuple[Literal["held", "violated"] | None, tuple[Violation, ...]]:
-    loss = _demand_bounds(request.model, request.demands.rows, request.max_loss)
     utilization = request.max_utilization
     percentile = request.delay_percentile
-    if not loss and utilization is None and percentile is None:
+    loss_bounds: tuple[tuple[Literal["max_loss", "max_loss_ratio"], tuple[DemandBound, ...]], ...] = (
+        ("max_loss", request.max_loss or ()),
+        ("max_loss_ratio", request.max_loss_ratio or ()),
+    )
+    if not any(bounds for _, bounds in loss_bounds) and utilization is None and percentile is None:
         return None, ()
     violations: list[Violation] = []
     failures: list[Refusal] = []
@@ -2353,25 +2500,31 @@ def _bound_verdict(
                 failures.append(Refusal("engine-refused", f"{context}: {message}", places))
                 failed_cases.append((i, case))
                 continue
-            for key, limit, positions in loss:
-                value = _whole_amount(
-                    result.q
-                    * sum(int(study.offered[case, i]) - int(study.delivered[case, i]) for i in positions)
-                )
-                if value > limit:
-                    violations.append(
-                        Violation(
-                            state,
-                            study.name,
-                            case,
-                            "max_loss",
-                            key,
-                            None,
-                            value,
-                            limit,
-                            context=reading.context(case),
-                        )
+            for name, bounds in loss_bounds:
+                for bound in bounds:
+                    offered, delivered = (
+                        sum(int(counts[case, i]) for i in bound.positions)
+                        for counts in (study.offered, study.delivered)
                     )
+                    value = _whole_amount(
+                        result.q * (offered - delivered)
+                        if name == "max_loss"
+                        else late_share(delivered, offered)
+                    )
+                    if value > bound.limit:
+                        violations.append(
+                            Violation(
+                                state,
+                                study.name,
+                                case,
+                                name,
+                                bound.key,
+                                None,
+                                value,
+                                bound.limit,
+                                context=reading.context(case),
+                            )
+                        )
             if utilization is not None:
                 if study.fullest is None:
                     raise ValueError("a utilization bound requires the fullest direction per case")
@@ -2492,7 +2645,7 @@ def _failed_cases(study: ResultStudy) -> NDArray[np.bool_]:
     return failed
 
 
-def _delay_group(study: ResultStudy, bound: DelayBound, case: int, within: int) -> DelayWithin:
+def _delay_group(study: ResultStudy, bound: DemandBound, case: int, within: int) -> DelayWithin:
     delivered = sum(int(study.delivered[case, position]) for position in bound.positions)
     offered = sum(int(study.offered[case, position]) for position in bound.positions)
     return DelayWithin(bound.key, bound.limit, within, delivered, offered)

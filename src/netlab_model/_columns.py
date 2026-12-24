@@ -873,8 +873,22 @@ def pooled_places(bundles: Sequence[tuple[int, ...]], codes: Ints, *, compact: b
     )
 
 
-def demand_scale(written: NumericColumn, holders: Ints, written_places: Relation | None = None) -> Effective:
-    """Multiply the scales of a demand and all its holding sets exactly."""
+def mean_scale(written: NumericColumn | ValueColumn) -> NumericColumn:
+    """Read each written scale as a number: a drawn scale gives its mean."""
+    if isinstance(written, NumericColumn):
+        return written
+    values: list[Number] = []
+    for row, state in enumerate(written.state):
+        value = written.value_at(row) if state == State.STATED else 1
+        values.append(cast(Number, value["mean"] if isinstance(value, Mapping) else value))
+    return replace(numbers(values, written.place), state=written.state)
+
+
+def demand_scale(
+    scale: NumericColumn | ValueColumn, holders: Ints, written_places: Relation | None = None
+) -> Effective:
+    """Multiply the scales of a demand and all its holding sets exactly, a drawn scale by its mean."""
+    written = mean_scale(scale)
     size = len(holders)
     stated = written.state == State.STATED
     state = constant(State.STATED, size, np.uint8)

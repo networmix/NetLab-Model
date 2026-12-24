@@ -66,7 +66,7 @@ def e10() -> dict[str, Any]:
                         "type": "placement",
                         "demands": "gold",
                         "failures": ["cut"],
-                        "max_loss": {"gold": 0},
+                        "max_loss": [{"demands": "gold", "limit": 0}],
                     }
                 }
             },
@@ -170,9 +170,9 @@ def test_e10_gate_asks_on_the_drained_state(nodes: tuple[str, ...], broken: list
         (check,) = checks
         assert check["question"] == GATE
         assert {
-            (tuple(tuple(task) for task in v["state"]), v["value"], v["limit"], v["demands"])
+            (tuple(tuple(task) for task in v["state"]), v["value"], v["limit"], v["key"])
             for v in check["violations"]
-        } == {(state.tasks, 8, 0, "gold")}
+        } == {(state.tasks, 8, 0, 0)}
         assert sorted(v["case"] for v in check["violations"]) == [1 + CUTS.index(cut) for cut in broken]
 
 
@@ -432,18 +432,18 @@ def test_gate_rejects_an_empty_bound_at_its_field(field: str, used: bool) -> Non
         del doc["questions"]["time"]
     member = doc["questions"]["operating"]["questions"]["one-more"]
     del member["max_loss"]
-    member[field] = {}
+    member[field] = []
     with pytest.raises(n.Refused) as refused:
         n.build_model(doc)
     (issue,) = refused.value.refusals
     assert issue.rule == "invalid-question"
-    assert issue.message == f"Gate 'operating': '{GATE}' has an empty {field} map. Write at least one limit"
+    assert issue.message == f"Gate 'operating': '{GATE}' has an empty {field} list. Write at least one limit"
     assert issue.elements == ("operating", GATE)
     assert [place.key_path for place in issue.places] == [
         ("questions", "operating", "questions", "one-more", field)
     ]
 
-    for limit in (0, {"gold": 0}):
+    for limit in (0, [{"demands": "gold", "limit": 0}]):
         member[field] = limit
         model = n.build_model(doc)
         if used:
@@ -457,11 +457,11 @@ def test_unused_gate_checks_nested_members_only_in_its_group() -> None:
     doc["maintenance"]["upgrade"]["gate"] = "/operating"
     groups = doc["questions"]
     groups["operating-extra"] = deepcopy(groups["operating"])
-    groups["operating-extra"]["questions"]["one-more"]["max_loss"] = {}
+    groups["operating-extra"]["questions"]["one-more"]["max_loss"] = []
     member: dict[str, object] = {"type": "placement", "demands": "gold", "max_utilization": 0}
     groups["operating"]["questions"]["nested"] = {"questions": {"check": member}}
     n.build_model(doc)
-    member["max_delay"] = {}
+    member["max_delay"] = []
     with pytest.raises(n.Refused) as refused:
         n.build_model(doc)
     (issue,) = refused.value.refusals

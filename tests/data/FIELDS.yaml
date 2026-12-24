@@ -81,6 +81,13 @@ types:
       distribution: {con: Scalar, type: enum, allowed: [exponential, constant, lognormal, weibull], default: exponential}
       sigma: {use: PositiveTime, absent: required only for lognormal}
       shape: {use: PositiveTime, absent: required only for weibull}
+  DrawnScale:
+    con: Record
+    override: whole
+    fields:
+      mean: {use: Number, range: {min: 0}, required: true, unwritten: refused}
+      distribution: {con: Scalar, type: enum, allowed: [lognormal], required: true, unwritten: refused}
+      sigma: {use: PositiveTime, required: true, unwritten: refused}
   TimeToRepair:
     use: TimeToFailure
     fields:
@@ -394,7 +401,7 @@ types:
   ForwardingModel:
     con: Record
     fields:
-      {routing: {con: Scalar, type: enum, allowed: [shortest_paths, open_r, bgp, centralized_te, pinned, wcmp_controller, distributed_te], required: true, unwritten: refused}, igp: {con: Scalar, type: enum, allowed: [shortest_paths, open_r], absent: no IGP under bgp}, admission: {con: Scalar, type: enum, allowed: [controlled, none], default: controlled}, allocation: {con: Scalar, type: enum, allowed: [equal, weighted, optimized], absent: equal under shortest_paths or pinned}, source_allocation: {con: Scalar, type: enum, allowed: [equal, optimized, weighted], absent: 'optimized under optimized shortest_paths or centralized_te, equal under other shortest_paths'}, tie_break: {con: Scalar, type: enum, allowed: [fewer_hops, higher_capacity, higher_available_capacity, higher_headroom], absent: fewer_hops under shortest_paths}, multipath: {use: Flag, absent: true under shortest_paths and bgp}, parallel_edges: {use: Flag, absent: true under shortest_paths}, edge_weights: {use: Name, absent: use capacities for weighted allocation}, scope: {con: Scalar, type: enum, allowed: [next_hop, group, all_routers], absent: next_hop under wcmp_controller}, igp_domain: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, bgp_edge: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, routes: {con: Map, key: {use: Name}, value: {use: ForwardingRoute}, absent: required under pinned}, supports: {con: Map, key: {use: Name}, value: {use: ForwardingSupport}, absent: no supports}, weights: {con: Map, key: {use: Name}, value: {use: ForwardingWeight}, absent: no weight vectors}, forwarding_groups: {con: Map, key: {use: Name}, value: {use: ForwardingGroup}, absent: no forwarding groups}, prefer_headroom: {use: Flag, absent: not available outside a mesh}}
+      {routing: {con: Scalar, type: enum, allowed: [shortest_paths, open_r, bgp, centralized_te, pinned, wcmp_controller, distributed_te], required: true, unwritten: refused}, igp: {con: Scalar, type: enum, allowed: [shortest_paths, open_r], absent: no IGP under bgp}, admission: {con: Scalar, type: enum, allowed: [controlled, none], default: controlled}, allocation: {con: Scalar, type: enum, allowed: [equal, weighted, optimized], absent: equal under shortest_paths or pinned}, source_allocation: {con: Scalar, type: enum, allowed: [equal, optimized, weighted], absent: 'optimized under optimized shortest_paths or centralized_te, equal under other shortest_paths'}, tie_break: {con: Scalar, type: enum, allowed: [fewer_hops, higher_capacity, higher_available_capacity, higher_headroom], absent: fewer_hops under shortest_paths}, multipath: {use: Flag, absent: true under shortest_paths and bgp}, parallel_edges: {use: Flag, absent: true under shortest_paths}, edge_weights: {use: Name, absent: use capacities for weighted allocation}, scope: {con: Scalar, type: enum, allowed: [next_hop, group, all_routers], absent: next_hop under wcmp_controller}, igp_domain: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, bgp_edge: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: refused, unit: member, options: {match: {use: Condition}}, read_as: resolved, unwritten: refused}, routes: {con: Map, key: {use: Name}, value: {use: ForwardingRoute}, absent: required under pinned}, supports: {con: Map, key: {use: Name}, value: {use: ForwardingSupport}, absent: no supports}, weights: {con: Map, key: {use: Name}, value: {use: ForwardingWeight}, absent: no weight vectors}, forwarding_groups: {con: Map, key: {use: Name}, value: {use: ForwardingGroup}, absent: no forwarding groups}, prefer_headroom: {use: Flag, absent: not available outside a mesh}, traffic_matrix: {con: Scalar, type: enum, allowed: [forecast, measured], absent: "the constant demand under centralized_te; refused with drawn demand"}, headroom: {use: Number, range: {min: 1}, absent: "1 under traffic_matrix: forecast"}}
   TableModel:
     con: Record
     fields:
@@ -532,6 +539,8 @@ types:
       prefer_headroom:
         use: Flag
         default: false
+      traffic_matrix: {con: Scalar, type: enum, allowed: [forecast, measured], absent: "the constant demand under centralized_te; refused with drawn demand"}
+      headroom: {use: Number, range: {min: 1}, absent: "1 under traffic_matrix: forecast"}
       max_metric:
         con: Scalar
         type: integer
@@ -795,7 +804,13 @@ kinds:
       mode: {con: Scalar, type: enum, allowed: [pairwise, combine], defining: true, absent: "ends of one leaf each; with several leaves at an end, refused at read"}
       group_mode: {con: Scalar, type: enum, allowed: [per_group, group_pairwise], defining: true, absent: refused if both ends are grouped; otherwise no group_mode}
       priority: {con: Scalar, type: integer, out_of_range: missing-rule, held: true, absent: "no order where none of a question's demands states one", column: {form: effective, name: priority}}
-      scale: {use: Number, range: {min: 0}, default: 1, column: {form: effective, name: scale}}
+      scale:
+        con: OneOf
+        default: 1
+        column: {form: effective, name: scale}
+        alternatives:
+        - {shape: number, type: {use: Number, range: {min: 0}}}
+        - {shape: map, type: {use: DrawnScale}}
       exclude: {use: Exclusion, absent: nothing excluded, column: {form: column, name: exclude}}
       destination:
         use: Selection
@@ -1008,6 +1023,7 @@ kinds:
         - forwarding
         - scale
         - max_loss
+        - max_loss_ratio
         - max_utilization
         - max_delay
         - delay_percentile
@@ -1242,16 +1258,33 @@ kinds:
             use: Number
             range:
               min: 0
-        - shape: map
+        - shape: list
           type:
-            con: Map
-            key:
-              con: Scalar
-              type: text
-            value:
-              use: Number
-              range:
-                min: 0
+            con: Seq
+            order: kept
+            item:
+              con: Record
+              fields:
+                demands: {use: Selection, target: demands, population: demands, draws: every_demand, takes: many, scope: root, effect: set_expands, empty: refused, unit: member, read_as: resolved, required: true}
+                limit: {use: Number, range: {min: 0}, required: true}
+      max_loss_ratio:
+        con: OneOf
+        absent: no bound
+        alternatives:
+        - shape: number
+          type:
+            use: Number
+            range:
+              min: 0
+        - shape: list
+          type:
+            con: Seq
+            order: kept
+            item:
+              con: Record
+              fields:
+                demands: {use: Selection, target: demands, population: demands, draws: every_demand, takes: many, scope: root, effect: set_expands, empty: refused, unit: member, read_as: resolved, required: true}
+                limit: {use: Number, range: {min: 0}, required: true}
       max_utilization:
         use: Number
         range:
@@ -1266,16 +1299,15 @@ kinds:
             use: Number
             range:
               min: 0
-        - shape: map
+        - shape: list
           type:
-            con: Map
-            key:
-              con: Scalar
-              type: text
-            value:
-              use: Number
-              range:
-                min: 0
+            con: Seq
+            order: kept
+            item:
+              con: Record
+              fields:
+                demands: {use: Selection, target: demands, population: demands, draws: every_demand, takes: many, scope: root, effect: set_expands, empty: refused, unit: member, read_as: resolved, required: true}
+                limit: {use: Number, range: {min: 0}, required: true}
       delay_percentile:
         use: Number
         range:

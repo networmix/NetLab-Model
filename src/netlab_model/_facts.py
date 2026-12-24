@@ -41,7 +41,7 @@ from ._equipment_tables import with_equipment_places
 from ._field_rules import Receiver, equipment_fields, equipment_reference, receiver
 from ._grammar import DIRECTIONAL_FIELDS, equipment_leaves, projected_value, supplied_value, value_position
 from ._holding import effective_metric
-from ._integer_text import model_number
+from ._integer_text import model_number, number_repr
 from ._layout import concat, gather, nearest_sources, stated_sources, union_blocks
 from ._link_directions import as_values
 from ._members import Axis
@@ -188,7 +188,8 @@ def _effective(
     sources = stated_sources(column.place)
     mark_codes = mask
     marks = pooled_places(bundles, mask)
-    if table.kind == "demands" and path == "scale" and isinstance(column, NumericColumn):
+    if table.kind == "demands" and path == "scale":
+        assert isinstance(column, (NumericColumn, ValueColumn))
         holders = cast(ReferenceColumn, table.column("holder")).targets
         return demand_scale(column, holders, marks)
     value = column
@@ -228,7 +229,7 @@ def _effective(
 def _conflict_message(
     kind: str, identity: str, path: str, old: object, new: object, sites: tuple[Place, ...]
 ) -> str:
-    message = f"{identity}: conflicting statements for {path}: {old!r} and {new!r}"
+    message = f"{identity}: conflicting statements for {path}: {number_repr(old)} and {number_repr(new)}"
     if equipment_reference(field(kind, path)):
         if len(sites) == 2:
             message = member_agreement_message(message, sites[0], sites[1])
@@ -804,7 +805,9 @@ def assign(
             demand_targets, statement, lambda slot: table.addresses[int(rows[slot])]
         )
     column = _stated_column(table, path)
-    if kind == "links" and path in DIRECTIONAL_FIELDS and isinstance(raw, Mapping):
+    if isinstance(raw, Mapping) and (
+        kind == "links" and path in DIRECTIONAL_FIELDS or (kind, path) == ("demands", "scale")
+    ):
         assert isinstance(column, (NumericColumn, ValueColumn))
         column = as_values(column)
     target: int | Ints | None = None

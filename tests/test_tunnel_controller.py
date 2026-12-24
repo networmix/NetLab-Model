@@ -262,7 +262,7 @@ def test_a_run_with_tunnels_can_leave_the_loss_of_its_load_series_unrecorded() -
     for run in document["answers"][0]["result"]["studies"][0]["runs"]:
         assert run["loads"][0]["loss"] is None
         del run["loads"][0]["loss"]
-    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 6 require"):
+    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 7 require"):
         n.build_answers(document)
 
 

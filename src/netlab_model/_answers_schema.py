@@ -308,12 +308,14 @@ def _freeze(value: object) -> object:
 def _violation(witness: Object, path: PathKey) -> object:
     if not 0 <= amount(witness["limit"]) < amount(witness["value"]):
         raise _Invalid((*path, "value"), "a violation needs a value above its nonnegative limit")
+    if "key" in witness and "demands" in witness:
+        raise _Invalid((*path, "demands"), "a violation names its limit by key or by demands, not both")
     return (
         _freeze(witness["state"]),
         witness["study"],
         witness["case"],
         witness["bound"],
-        witness.get("demands"),
+        witness.get("key", witness.get("demands")),
     )
 
 
@@ -745,22 +747,67 @@ def _delay_settings(result: Object, roster: set[str], path: PathKey) -> tuple[li
     percentile = amount(result["delay_percentile"])
     if not 0 < percentile <= 100:
         raise _Invalid((*path, "delay_percentile"), "delay percentile must be above 0 and at most 100")
-    keys: set[str | None] = set()
+    _bound_groups(groups, roster, (*path, "delay_bounds"))
+    return groups, 1 - percentile / 100
+
+
+def _bound_groups(groups: Sequence[Object], roster: set[str], path: PathKey) -> None:
+    keys: set[object] = set()
     for i, group in enumerate(groups):
-        at = (*path, "delay_bounds", i)
+        at = (*path, i)
         key = group["key"]
         names = set(group["demands"])
         if key in keys:
-            raise _Invalid((*at, "key"), "duplicate delay group")
+            raise _Invalid((*at, "key"), "duplicate bound")
         keys.add(key)
         if len(names) != len(group["demands"]) or not names <= roster:
-            raise _Invalid((*at, "demands"), "delay group must name distinct demands from the answer roster")
+            raise _Invalid((*at, "demands"), "a bound must name distinct demands from the answer roster")
         if key is None:
             if len(groups) != 1 or names != roster:
-                raise _Invalid(at, "a scalar delay bound must cover the whole roster")
+                raise _Invalid(at, "a single bound must cover the whole roster")
         elif not names:
-            raise _Invalid(at, "a named delay group must cover at least one demand")
-    return groups, 1 - percentile / 100
+            raise _Invalid(at, "a bound in a list must cover at least one demand")
+
+
+def _loss_breaks(
+    case: Object, bounds: Sequence[Object], q: Fraction
+) -> Iterator[tuple[str, int | None, Fraction, Fraction]]:
+    """The loss bounds that this case breaks, in the order the answer lists them."""
+    rows = {row["demand"]: row for row in case["demands"]}
+    for bound in bounds:
+        offered, delivered = (
+            sum(rows[name][field] for name in bound["demands"])
+            for field in ("offered_units", "delivered_units")
+        )
+        value = q * (offered - delivered) if bound["bound"] == "max_loss" else late_share(delivered, offered)
+        if value > amount(bound["limit"]):
+            yield bound["bound"], bound["key"], value, amount(bound["limit"])
+
+
+def _check_drawn(result: Object, roster: set[str], path: PathKey) -> None:
+    """Match the factors of each draw with the drawn scales that the answer lists."""
+    drawn: list[Object] = result.get("drawn_scales", [])
+    addresses = {scale["address"] for scale in drawn}
+    if len(addresses) != len(drawn):
+        raise _Invalid((*path, "drawn_scales"), "duplicate drawn scale")
+    for i, scale in enumerate(drawn):
+        if len(set(scale["demands"])) != len(scale["demands"]) or not roster.issuperset(scale["demands"]):
+            raise _Invalid(
+                (*path, "drawn_scales", i, "demands"),
+                "a drawn scale must name distinct demands from the answer roster",
+            )
+    if result["kind"] == "max_scale":
+        return
+    for i, study in enumerate(result["studies"]):
+        for j, case in enumerate(study["cases"]):
+            factors = case.get("demand_factors", {})
+            at = (*path, "studies", i, "cases", j, "demand_factors")
+            if factors.keys() != addresses:
+                raise _Invalid(at, "a case needs one factor for each drawn scale")
+            if j == 0 and any(amount(factor) != 1 for factor in factors.values()):
+                raise _Invalid(at, "case 0 has the mean demand")
+            if drawn and j and case["occurrences"] != 1:
+                raise _Invalid(at, "each draw of the demand is a case of its own")
 
 
 def _delay_bins(case: Object, path: PathKey, timed: bool) -> dict[str, list[tuple[Fraction, int]]] | None:
@@ -794,7 +841,7 @@ def _delay_bins(case: Object, path: PathKey, timed: bool) -> dict[str, list[tupl
 
 def _delay_breaks(
     case: Object, path: PathKey, groups: list[Object], limit: Fraction | None, eligible: bool, timed: bool
-) -> list[tuple[str | None, Fraction]]:
+) -> list[tuple[object, Fraction]]:
     bins = _delay_bins(case, path, timed)
     entries: list[Object] | None = case.get("delay_within")
     at = (*path, "delay_within")
@@ -806,7 +853,7 @@ def _delay_breaks(
         raise _Invalid(at, "delay readings must match the bound groups")
     demand_rows: list[Object] = case["demands"]
     demands = {row["demand"]: row for row in demand_rows}
-    breaks: list[tuple[str | None, Fraction]] = []
+    breaks: list[tuple[object, Fraction]] = []
     for i, (entry, group) in enumerate(zip(entries, groups, strict=True)):
         here = (*at, i)
         names: list[str] = group["demands"]
@@ -847,7 +894,15 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     groups, delay_limit = _delay_settings(result, roster, (*here, "result"))
     if groups and not verdict:
         raise _Invalid(here, "delay bounds need a verdict")
-    delay_breaks: list[tuple[object, str | None, Fraction, Fraction]] = []
+    _check_drawn(result, roster, (*here, "result"))
+    loss_bounds: list[Object] = result.get("loss_bounds", [])
+    if loss_bounds and not verdict:
+        raise _Invalid(here, "loss bounds need a verdict")
+    for name in ("max_loss", "max_loss_ratio"):
+        chosen = [bound for bound in loss_bounds if bound["bound"] == name]
+        _bound_groups(chosen, roster, (*here, "result", "loss_bounds"))
+    loss_breaks: list[tuple[object, ...]] = []
+    delay_breaks: list[tuple[object, object, Fraction, Fraction]] = []
     for i, study in enumerate(result["studies"]):
         location = (*here, "result", "studies", i)
         identity = _freeze(study["state"]), study["name"]
@@ -894,6 +949,10 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 for k, pair in enumerate(case["pairs"]):
                     if pair["demand"] not in names:
                         raise _Invalid((*at, "pairs", k, "demand"), "pair demand is missing from its roster")
+            if loss_bounds and eligible:
+                loss_breaks.extend(
+                    ((*identity, j), *entry) for entry in _loss_breaks(case, loss_bounds, amount(answer["q"]))
+                )
             for name, value in _delay_breaks(case, at, groups, delay_limit, eligible, "time_unit" in result):
                 assert delay_limit is not None
                 delay_breaks.append(((*identity, j), name, value, delay_limit))
@@ -1007,7 +1066,8 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         raise _Invalid((*here, "violations"), "breaks must agree with the verdict")
     previous = (-1, -1)
     used: set[object] = set()
-    stated_delay: list[tuple[object, str | None, Fraction, Fraction]] = []
+    stated_delay: list[tuple[object, object, Fraction, Fraction]] = []
+    stated_loss: list[tuple[object, ...]] = []
     for i, witness in enumerate(violations):
         at = (*here, "violations", i)
         case_index = witness["case"]
@@ -1018,7 +1078,12 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         measured = match[1]
         if case_index != 0 and not amount(measured.get("chance", measured.get("occurrences", 0))):
             raise _Invalid(at, "violation must name an eligible case")
-        if witness["bound"] == "max_loss":
+        limits = amount(witness["value"]), amount(witness["limit"])
+        if loss_bounds and witness["bound"] in ("max_loss", "max_loss_ratio"):
+            stated_loss.append((key, witness["bound"], witness.get("key"), *limits))
+        elif witness["bound"] == "max_loss_ratio" or witness["bound"] == "max_loss" and "key" in witness:
+            raise _Invalid(at, "a loss ratio or a place in a list needs the loss bounds of the answer")
+        elif witness["bound"] == "max_loss":
             losses = {
                 row["demand"]: row["offered_units"] - row["delivered_units"] for row in measured["demands"]
             }
@@ -1029,9 +1094,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
             if value > observed or (selected is None or selected in losses) and value != observed:
                 raise _Invalid((*at, "value"), "violation contradicts the measured loss")
         if witness["bound"] == "max_delay":
-            stated_delay.append(
-                (key, witness.get("demands"), amount(witness["value"]), amount(witness["limit"]))
-            )
+            stated_delay.append((key, witness.get("key", witness.get("demands")), *limits))
         order = match[0], case_index
         if order < previous:
             raise _Invalid(at, "violations are not in study and case order")
@@ -1040,6 +1103,8 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
             raise _Invalid(at, "duplicate violation")
         used.add(witness_key)
         previous = order
+    if stated_loss != loss_breaks:
+        raise _Invalid((*here, "violations"), "loss violations disagree with the measured losses")
     if stated_delay != delay_breaks:
         raise _Invalid((*here, "violations"), "delay violations disagree with the measured delay counts")
 
@@ -1219,8 +1284,13 @@ def _check_loss_fields(answers: Sequence[Object], schema: str) -> None:
         if not omitted and "loss" not in series:
             raise _Invalid(
                 (*here, "loss"),
-                "versions 4 through 6 require loss on every load series, null if it was not recorded",
+                "versions 4 through 7 require loss on every load series, null if it was not recorded",
             )
+
+
+def _bound_places(violations: Sequence[Object]) -> bool:
+    """Whether a violation has a loss ratio or names its limit by place in the written list."""
+    return any("key" in entry or entry["bound"] == "max_loss_ratio" for entry in violations)
 
 
 def answers_version(answers: Sequence[Object]) -> str:
@@ -1228,17 +1298,36 @@ def answers_version(answers: Sequence[Object]) -> str:
     version = 2
     for answer in answers:
         if answer["solver"] != "netlab-sim":
-            if any(
+            result = answer["result"]
+            if (
+                result.keys() & {"drawn_scales", "loss_bounds", "traffic_matrix"}
+                or any(isinstance(bound["key"], int) for bound in result.get("delay_bounds", ()))
+                or _bound_places(answer.get("violations", ()))
+            ):
+                version = 7
+            elif any(
                 "cause_weights" in case or "selected_loads" in case
                 for study in answer["result"]["studies"]
                 for case in study["cases"]
             ):
-                version = 6
+                version = max(version, 6)
             continue
         for study in answer["result"]["studies"]:
             for run in study["runs"]:
                 if "controller" in run["run"]:
                     version = max(version, 5)
+                if any(
+                    _bound_places(check.get("violations", ()))
+                    for record in (
+                        run["run"],
+                        run["convergence"],
+                        *run["events"],
+                        *run.get("tables_at", ()),
+                    )
+                    if isinstance(reason := record.get("reason"), Mapping)
+                    for check in cast(Object, reason).get("checks", ())
+                ):
+                    version = 7
                 for series in run.get("loads", ()):
                     version = max(version, 3 if series.get("loss") is None else 4)
     return f"netlab-answers/{version}"

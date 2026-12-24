@@ -4,6 +4,17 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- **Uncertain demand** — a demand's `scale` can be `{mean, distribution: lognormal, sigma}`. A placement with `iterations` and `seed` draws it once for each record that states it, together with the failures, and each draw is a case. `Request.case_amounts` gives the offers of a case. See [uncertain demand](docs/language.md#uncertain-demand).
+- **The demand the paths were laid for** — `traffic_matrix: forecast` or `measured`, and `headroom` with `forecast`, on a `centralized_te` forwarding or mesh. Drawn demand over `centralized_te` needs the first.
+- **`max_loss_ratio`** bounds the lost share of the offered traffic in each case. There is no default limit.
+- `netlab-answers/7` keeps `drawn_scales`, each case's `demand_factors`, and `loss_bounds`. Only answers with one of the new readings use it; versions 2 to 6 remain readable.
+
+### Changed
+
+- **Limits by class** — `max_loss`, `max_loss_ratio` and `max_delay` take a number or a list of `{demands, limit}`, where `demands` is any selection. The map from an address is gone: write `max_loss: [{demands: gold, limit: 0}]` for `max_loss: {gold: 0}`. `Request.max_loss` and `Request.delay_bounds` hold `DemandBound` records, which replace `DelayBound`, and `Violation.key` is the place of the limit in the list, which replaces `Violation.demands`.
+
 ### Fixed
 
 - **Weight of a recorded table's case** — a question that replays one recorded table without `failures` now has `cause_weights` too: the whole weight without a cause. Its answers are written as `netlab-answers/6`.

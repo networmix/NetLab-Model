@@ -1068,6 +1068,8 @@ is closed to it. It takes `ab`, which admits 4 of its 10; 6 are `lost_capacity`.
 | `multipath`, `parallel_edges` | flag | `true` | `shortest_paths`: every equal path, or one; parallel links as several next hops, or one. `bgp` reads `multipath` alone: every equal BGP path, or one; equal IGP paths to its next hop all stay in use |
 | `igp` | `shortest_paths` or `open_r` | none: no IGP | `bgp`: the routing inside each AS |
 | `scope`, `igp_domain`, `bgp_edge` | `next_hop`, `group` or `all_routers`; `{nodes: <selection>}` each | `next_hop`; refused | `wcmp_controller`: two disjoint, nonempty sets of devices |
+| `traffic_matrix` | `forecast` or `measured` | the constant demand; refused with drawn demand | `centralized_te`: the demand the paths are computed for ([uncertain demand](#uncertain-demand)) |
+| `headroom` | number of 1 or more | 1 | with `traffic_matrix: forecast`: how many times the forecast the paths are computed for |
 | `routes`, `supports`, `weights`, `forwarding_groups` | maps of named definitions | none; `routes` refused for `pinned` | below; `pinned` sends over every route of `routes` |
 
 A field is read under the routing its row names; written under another routing it is refused, naming the field and
@@ -1214,6 +1216,7 @@ head and tail and places the traffic on them.
 | `admission` | `controlled` or `none` | `controlled` | as for a forwarding |
 | `source_allocation` | `equal` or `optimized` | `optimized` | `centralized_te`; as for a forwarding: `optimized` is one head for a flow's sources together, `equal` a head for each source |
 | `prefer_headroom` | flag | `false` | `centralized_te`: among equal placements of the LSPs, the one that leaves more free capacity |
+| `traffic_matrix`, `headroom` | as for a forwarding | as for a forwarding | `centralized_te` |
 | `max_metric`, `max_stretch` | number | none | `distributed_te`: an LSP's metric at most this, or at most this times the shortest; one of them |
 | `min_unreserved_bandwidth` | quantity, in the unit of rate | 0 | `distributed_te`: the minimum rounds up at `q`. A link with less free capacity is not used |
 | `tie_break` | as for a forwarding | `fewer_hops` | `distributed_te` |
@@ -1407,7 +1410,7 @@ priority, a scale and a restriction on their paths. The routing domain of its so
 | `mode` | `pairwise` or `combine` | refused where an end names several leaves | **defining**; how several leaves at an end share the rate |
 | `group_mode` | `per_group` or `group_pairwise` | refused where both ends are grouped | **defining**; how two grouped ends pair their groups; refused unless both ends are grouped |
 | `priority` | whole number | with no priority written in the placement, all its demands are one priority | **held**; lower is placed first; demands of one controlled priority share by turns (below); written for some of a placement's demands and not another, the placement is refused |
-| `scale` | number of 0 or more | 1 | multiplies the rate along with each containing set’s scale |
+| `scale` | number of 0 or more, or `{mean, distribution, sigma}` | 1 | multiplies the rate along with each containing set’s scale; the map states an uncertain volume ([uncertain demand](#uncertain-demand)) |
 | `exclude` | one capture target item or a list of them | nothing excluded | the paths of every leaf must avoid these nodes, links and sending directions |
 
 Derived columns: `is_set`, `source_group_by`, `destination_group_by`. A set states only `demands`, `priority`, `scale`,
@@ -1435,6 +1438,82 @@ At `resolution: 1`, two groups labelled 2 and 10 receive 6 and 5 of an 11-unit r
 **Traffic with no path is lost.** Only a demand whose own end is down is excused: under `pairwise`, a leaf of an end
 that is down excuses its own pairs' share, and the rest is asked. A drained end or a dropped end (part 10) is not
 down: its traffic is asked, and what does not arrive is lost.
+
+### Uncertain demand
+
+A forecast can be wrong. Write the spread of its error as a `scale`, and a placement with `iterations` and `seed`
+draws the demand of each case, together with its failures if the question has any.
+
+| Field of `scale` | Value | Unwritten | Notes |
+| --- | --- | --- | --- |
+| `mean` | number of 0 or more | refused | the mean of the factor; 1 keeps the forecast as the mean |
+| `distribution` | `lognormal` | refused | never negative |
+| `sigma` | positive number | refused | the standard deviation of the logarithm of the factor. Take it from past forecasts: the standard deviation of ln(actual / forecast) |
+
+**One draw for each record that states the map.** All demands of a set with the map grow and shrink together. For an error
+of each demand's own, write the map on the demands, for example with a rule on `matrix/*`. For one of each pair of
+cities, give each pair a set. Maps on nested sets multiply. The seed, the number of the draw and the address of
+the record choose the random numbers, so another demand or another failure does not change them. A demand with
+several leaves at an end is drawn once and then divided.
+
+**The paths.** A controller may have laid its tunnels before the traffic changed, so a `centralized_te`
+forwarding or mesh that carries drawn demand must say which demand they were laid for (`missing-rule`):
+
+- `traffic_matrix: forecast`: the paths and their shares are computed for the mean demand in each failure
+  state, and the drawn demand is sent over them. `headroom: 1.8` computes them for 1.8 times the mean. Demand that
+  did not fit then has no path and is lost. Demands are admitted in priority order.
+- `traffic_matrix: measured`: the paths are computed for the drawn demand of each case.
+
+`admission` still decides what happens to demand that does not fit on those paths. `shortest_paths` with equal or
+written weights, `pinned`, `bgp` and `open_r` do not read the volume and need no field. `distributed_te`,
+`wcmp_controller`, `allocation: optimized` and a `tie_break` by free capacity do, and refuse drawn demand
+(`release-1`). `headroom` above 1 needs one forwarding or one mesh to carry all the domain's demand in the question.
+
+**The questions.** Case 0 is the healthy network with the mean demand. Each draw is one more case. A placement
+without `iterations` is refused. `max_scale` searches the mean demand and says so in its answer; with `iterations`
+it is refused. It reads the capacity of the network, so it computes paths for each demand it tries, whatever
+`traffic_matrix` and `headroom` say. `loss_over_time` refuses drawn demand.
+
+```yaml
+# uncertain-demand.yaml
+network:
+  nodes: {A: {}, B: {}, C: {}}
+  links:
+    A-B: {ends: [A, B], capacity: 100}
+    B-C: {ends: [B, C], capacity: 100}
+    A-C: {ends: [A, C], capacity: 100}
+domains:
+  wan: {nodes: '**', forwarding: {routing: centralized_te, traffic_matrix: forecast, headroom: 1.8}}
+demands:
+  matrix:
+    scale: {mean: 1, distribution: lognormal, sigma: 0.3}
+    demands:
+      A-B: {source: A, destination: B, rate: 80}
+      A-C: {source: A, destination: C, rate: 40}
+failures:
+  mix:
+    modes:
+      - {weight: 9, failures: []}
+      - {weight: 1, failures: [{links: '**', any: 1}]}
+questions:
+  risk: {type: placement, demands: matrix, failures: mix, iterations: 1000, seed: 11, max_loss_ratio: 0.01}
+```
+
+```python
+from netlab_model import ask, read_model
+
+request = ask(read_model("uncertain-demand.yaml"), "risk")
+print(len(request.studies[0].cases.causes), request.demands.drawn_scales[0].address)
+for case in range(3):
+    print(case, [round(float(amount), 2) for amount in request.case_amounts(0, case)])
+```
+
+```text
+1001 matrix
+0 [80.0, 40.0]
+1 [80.97, 40.49]
+2 [76.96, 38.48]
+```
 
 ### Keeping traffic off named paths
 
@@ -2152,7 +2231,7 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `group_mode` | `per_group` or `group_pairwise` | refused where both ends are grouped | `max_flow` | written only where both ends are grouped |
 | `exclude` | one capture target item or a list of them | nothing excluded | `max_flow` | fixed across all cases and pairs |
 | `failures` | names of failure sets or policies | the healthy case only | all | each name makes a study (part 10) |
-| `iterations`, `seed` | positive whole count and nonnegative whole seed | an exact study | all | write both for a drawn study with `failures` or `random_failures` |
+| `iterations`, `seed` | positive whole count and nonnegative whole seed | an exact study | all | write both for a drawn study with `failures`, `random_failures` or [drawn demand](#uncertain-demand) |
 | `horizon` | finite positive time | refused | `loss_over_time` | exclusive end of the run |
 | `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
 | `controller_phase` | `worst`, `mean`, or a finite positive time of at most the controller's period | `worst` | `loss_over_time` | from time zero to the controller's first read: a whole period, half a period or the time written ([tunnels in time](#tunnels-in-time)) |
@@ -2161,9 +2240,10 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `maintenance` | a list of maintenance names, or a map from a name to `{any: 1}` | none | all | plan states for a static question, timed tasks for a time question (part 19) |
 | `forwarding` | `{from: <question>}`, `{table: <result>}` or `{table: [<results>]}` | the forwarding each case computes | `placement` | which forwarding the placement delivers on (below) |
 | `scale` | finite positive number, or the name of a `max_scale` question | 1 | `placement` | multiplies the already scaled demand rates |
-| `max_loss` | quantity in the unit of rate, or a map from a demand or set address to one | no bound | `placement` | part 12 |
+| `max_loss` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | `placement` | part 12 |
+| `max_loss_ratio` | number of 0 or more, or a list of `{demands, limit}` | no bound | `placement` | part 12 |
 | `max_utilization` | number of 0 or more | no bound | `placement` | part 12 |
-| `max_delay` | nonnegative time, or a map from a demand or set address to a nonnegative time | no bound | `placement` | [Delay bound](#delay-bound) |
+| `max_delay` | nonnegative time, or a list of `{demands, limit}` | no bound | `placement` | [Delay bound](#delay-bound) |
 | `delay_percentile` | percentage above 0 and at most 100 | 100 with `max_delay` | `placement` | requires `max_delay` |
 | `resolution` | finite positive number | refused when asked | `max_scale` | the step of the answer: every factor is a whole multiple of it |
 | `up_to` | finite positive whole multiple of `resolution` | no bound | `max_scale` | the largest factor the answer may reach |
@@ -2352,13 +2432,57 @@ question, and its answer then carries a verdict.
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `max_loss` | quantity in the unit of rate, or a map from the address of a demand or a demand set to a quantity | no bound | bounds the sum of `offered − delivered` in each case: over all the question's demands, or over those of them each key names; excused traffic (an end that is down) is not lost |
+| `max_loss` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | bounds the sum of `offered − delivered` in each case, over all the question's demands or over those an entry selects; excused traffic (an end that is down) is not lost |
+| `max_loss_ratio` | number of 0 or more, or a list of `{demands, limit}` | no bound | bounds that sum divided by the sum of `offered` in the same case; 0.01 is 1%. It holds where nothing is offered, which does not show that the ends are connected: traffic of an end that is down is excused, not offered |
 | `max_utilization` | number of 0 or more | no bound | the highest share of a direction's capacity the question's whole placement may fill, in each case; an exact zero is not compared, and a positive capacity below one unit is refused (part 16) |
 
-A key of the `max_loss` map that names none of the question's demands is refused (`selection-finds-nothing`).
-`max_loss: {gold: 0}` bounds only the demands of the set `gold`; the others may lose. Every key is checked, also
-where two keys name one demand. A value equal to its bound meets it. Every bound reads the one placement of all the
-question's demands.
+**Limits by class.** Losses do not all matter equally. A list gives each selection of demands its own limit:
+
+```yaml
+# class-limits.yaml
+network:
+  nodes: {A: {}, B: {}}
+  links:
+    ab: {ends: [A, B], capacity: 100}
+domains:
+  net: {nodes: '**', forwarding: {routing: shortest_paths}}
+demands:
+  voice: {source: A, destination: B, rate: 10, priority: 0}
+  web: {source: A, destination: B, rate: 40, priority: 1}
+  bulk: {source: A, destination: B, rate: 60, priority: 2}
+  scraps: {source: A, destination: B, rate: 20, priority: 3}
+questions:
+  fit:
+    type: placement
+    demands: '**'
+    max_loss_ratio:
+      - {demands: {match: {priority: {'<=': 1}}}, limit: 0.01}
+      - {demands: bulk, limit: 0.2}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("class-limits.yaml")
+request = ask(model, "fit")
+names = model.demands.address(request.demands.rows)
+for bound in request.max_loss_ratio:
+    print(bound.key, bound.limit, [names[position] for position in bound.positions])
+```
+
+```text
+0 1/100 ['voice', 'web']
+1 1/5 ['bulk']
+```
+
+`voice` and `web` may lose 1% together, and `bulk` 20%. Of the 100 that the link carries, `voice` and `web` take 50 and
+`bulk` the other 50 of its 60: it loses 1/6 and the answer is `held`. `scraps` loses everything and breaks no limit.
+`demands` is a selection as in the question; a set stands for its demands. A selection that finds none of the
+question's demands is refused (`selection-finds-nothing`). Selections may overlap, and each limit is checked. A
+demand with no written or inherited `priority` matches no condition on it. A value equal to its bound meets it.
+
+Every bound reads the one placement of all the question's demands and does not change it: only a lower
+`priority` number lets one class take capacity before another (part 9).
 
 **The verdict.** A question with a bound is `held` when every case it judges meets every bound, and `violated` when
 one breaks one. For each plan state the question judges the starting case, regardless of its chance
@@ -2366,23 +2490,20 @@ or draw count. It also judges each failure case with positive chance in an exact
 drawn study. `violating` lists every break, in the order of the
 states, the studies and their cases: the state, the study and the case; the bound; the demands or the direction it
 was read on; the value and the limit. For `max_utilization` the direction is the fullest one of the case, the first
-in typed model-address order among equals. Within a case the rows list `max_loss` breaks in typed demand-key order,
-then `max_utilization`, then `max_delay` breaks in typed demand-key order. A scalar bound uses the question's
-full demand selection. The list is the witness of the verdict, and what a run keeps (part 11) never removes
+in typed model-address order among equals. Within a case the rows list `max_loss` breaks in the order of its list,
+then `max_loss_ratio`, `max_utilization` and `max_delay` breaks. `key` is the place of the limit in its list, from zero. A single number covers all the question's demands. The list is the witness of the verdict, and what a run keeps (part 11) never removes
 it. A bound reads the successful placement of each eligible case. A question without a bound has no verdict and an empty list. If NetGraph cannot forward a case that a bound must judge, `attach` raises `BoundRefused`
 with the state, study and case (`engine-refused`). To bound the base and its failures differently, ask two questions.
 
 ### Delay bound
 
-With `units: {time: ms}`, write `max_delay: {ac: 10}` and `delay_percentile: 95` to require at least 95%
+With `units: {time: ms}`, write `max_delay: [{demands: ac, limit: 10}]` and `delay_percentile: 95` to require at least 95%
 of the offer of `ac` to arrive on paths taking at most 10 ms in each judged case. This is
 [one-way propagation delay](#propagation-delay), not the routing metric. A number applies to all of the
-question's demands. A map gives one group per key, in typed address order, independent of map or rule order.
-Keys may name overlapping groups, but
-each key must name at least one of the question's demands (`selection-finds-nothing`). One percentile applies
+question's demands. A list gives one group per entry, as for `max_loss`. One percentile applies
 to every group. If omitted it is 100. Writing it without `max_delay` is refused (`presence`).
-Outside a [maintenance gate](#maintenance-in-time), an empty `max_delay` or `max_loss` map states
-no bound. With an empty `max_delay` map, an otherwise valid `delay_percentile` has no group to apply to.
+Outside a [maintenance gate](#maintenance-in-time), an empty list states
+no bound. With an empty `max_delay` list, an otherwise valid `delay_percentile` has no group to apply to.
 
 Count the offered volume after excused traffic has been taken out. Count as within only the volume delivered
 over paths at or below the time limit. If 94 of 100 offered units arrive in time and six are lost, the bound at
@@ -2418,7 +2539,7 @@ questions:
   each-swap: {type: placement, demands: ac, maintenance: {swap: {any: 1}}, max_loss: 5}
   whole-swap: {type: placement, demands: ac, maintenance: [swap], max_loss: 5}
   in-turn: {type: placement, demands: ac, maintenance: [swap-in-turn], max_loss: 5}
-  in-time: {type: placement, demands: ac, max_delay: {ac: 10}, delay_percentile: 95}
+  in-time: {type: placement, demands: ac, max_delay: [{demands: ac, limit: 10}], delay_percentile: 95}
 ```
 
 ```python
@@ -2428,7 +2549,7 @@ model = read_model("bounds.yaml")
 for name in ("survive-one-cut", "each-swap", "whole-swap", "in-turn"):
     request = ask(model, name)
     states = [tuple(task[2] for task in state.tasks) for state in request.states]
-    print(name, request.max_loss, states, [len(study.cases.causes) for study in request.studies])
+    print(name, request.max_loss[0].limit, states, [len(study.cases.causes) for study in request.studies])
 request = ask(model, "in-time")
 print(request.network.units.time, request.delay_percentile, request.delay_bounds[0])
 ```
@@ -2438,7 +2559,7 @@ survive-one-cut 5 [()] [4]
 each-swap 5 [('ab-large',), ('ab-small',)] [1, 1]
 whole-swap 5 [(), ('ab-large',), ('ab-small',), ('ab-large', 'ab-small')] [1, 1, 1, 1]
 in-turn 5 [(), ('ab-large',), ('ab-small',)] [1, 1, 1]
-ms 95 DelayBound(key='ac', limit=10, positions=(0,))
+ms 95 DemandBound(key=0, limit=10, positions=(0,))
 ```
 
 The cases of `any-link` are the healthy case, then `ab-large`, `ab-small` and `bc` down. Healthy, the equal split
@@ -3074,9 +3195,9 @@ Each task of a plan used in time needs a `duration`. A question that names a lis
 starting at zero, constrained by the plans' `limits`, `windows` and `gate`. A window is `{start, end}` with
 `0 <= start < end`. The whole task must fit. When no windows are stated a task may start any time before the
 horizon. A gate names a group of static placement questions. Give each member an effective bound.
-Each `max_loss` or `max_delay` map in a gate question needs at least one limit. Reading or building the model
-rejects an empty map at that field (`invalid-question`), even if no time question uses the plan.
-A limit of zero is valid, for example `max_loss: {gold: 0}`.
+A `max_loss`, `max_loss_ratio` or `max_delay` list in a gate question needs at least one limit. Reading or building the model
+rejects an empty list at that field (`invalid-question`), even if no time question uses the plan.
+A limit of zero is valid, for example `max_loss: [{demands: gold, limit: 0}]`.
 The gate sees the candidate drain
 together with all already active causes. If a running task's policy breaks, the task finishes, but no new task
 starts while it is broken.

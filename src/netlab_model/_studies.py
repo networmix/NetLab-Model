@@ -372,3 +372,47 @@ def draw_cases(study: StudyPlan, consequences: Consequences, *, iterations: int,
         trace_rows=trace_rows,
         cause_weights=cause_weights,
     )
+
+
+def draw_cases_apart(
+    study: StudyPlan | None,
+    consequences: Consequences,
+    resolve: Callable[[tuple[Picked, ...]], CaseRows],
+    iterations: int,
+    seed: int,
+) -> Cases:
+    """Give each draw its own case after case 0, because no two draws have the same demand."""
+    draws = (
+        draw_picks(study, iterations=iterations, seed=seed)
+        if study is not None
+        else ((0, ()) for _ in range(iterations))
+    )
+    resolved: dict[tuple[Picked, ...], CaseRows] = {}
+
+    def rows(picks: tuple[Picked, ...]) -> CaseRows:
+        if picks not in resolved:
+            resolved[picks] = resolve(picks)
+        return resolved[picks]
+
+    cases = [rows(())]
+    causes: list[tuple[Picked, ...]] = [()]
+    traces: list[tuple[int, int, tuple[Picked, ...]] | None] = [None]
+    for draw, (mode, chosen) in enumerate(draws):
+        key = tuple(sorted(set(chosen), key=pick_order))
+        cases.append(rows(key))
+        causes.append(key)
+        traces.append((draw, mode, chosen))
+    return pack_cases(
+        cases,
+        [consequences.causes({cause for _, cause in picks}) for picks in causes],
+        occurrences=(0, *(1,) * iterations),
+        traces=tuple(
+            None
+            if trace is None
+            else (trace[0], trace[1], tuple(consequences.cause(cause) for _, cause in trace[2]))
+            for trace in traces
+        ),
+        cause_rows=tuple(causes),
+        trace_rows=tuple(traces),
+        cause_weights=((), *(((tuple(range(len(picks))), 1),) for picks in causes[1:])),
+    )

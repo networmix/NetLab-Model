@@ -276,7 +276,7 @@ def test_question_group_keeps_tags_and_allows_rules_on_questions_it_holds() -> N
     ("question", "group", "field"),
     [
         ({"alpha_from_step": "setup"}, {}, "alpha_from_step"),
-        ({}, {"scale": {"questions": "previous"}}, "scale"),
+        ({}, {"scale": "previous"}, "scale"),
     ],
 )
 def test_ask_inputs_still_meet_their_reading_type(

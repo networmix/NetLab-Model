@@ -69,9 +69,9 @@ from ._cost import Installed as Installed
 from ._cost import PhysicalPrice as PhysicalPrice
 from ._cost import installed_equipment as installed_equipment
 from ._cost import model_cost as model_cost
-from ._delay_bounds import DelayBound as DelayBound
 from ._delay_bounds import DelayRefusal as DelayRefusal
 from ._delay_bounds import DelayWithin as DelayWithin
+from ._delay_bounds import DemandBound as DemandBound
 from ._failure_effects import FailureAction as FailureAction
 from ._failure_effects import FailureChoice as FailureChoice
 from ._failure_effects import FailureEffects as FailureEffects
@@ -218,7 +218,7 @@ __all__ = [
     "CostPart",
     "CostRow",
     "DeadCap",
-    "DelayBound",
+    "DemandBound",
     "DelayRefusal",
     "DelayWithin",
     "DeliveredByPathCost",

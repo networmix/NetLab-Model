@@ -40,7 +40,7 @@ maintenance:
 questions:
   operating:
     questions:
-      one-more-cut: {type: placement, demands: '**', failures: [any-link], max_loss: {gold: 0}}
+      one-more-cut: {type: placement, demands: '**', failures: [any-link], max_loss: [{demands: gold, limit: 0}]}
   each-cut:   {type: loss_over_time, demands: '**', failures: [any-link], horizon: 5}
   each-task:  {type: loss_over_time, demands: '**', maintenance: {upgrade: {any: 1}}, horizon: 3600}
   programme:

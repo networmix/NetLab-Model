@@ -10,10 +10,13 @@ Exact = int | Fraction
 
 
 @dataclass(frozen=True, slots=True)
-class DelayBound:
-    """One delay limit and the demand positions it covers, in request order."""
+class DemandBound:
+    """One limit on a question's demands: its place in the written list, or None for a single number.
 
-    key: str | None
+    `positions` are the demands it covers, in request order.
+    """
+
+    key: int | None
     limit: Exact
     positions: tuple[int, ...]
 
@@ -31,7 +34,7 @@ class DelayRefusal:
 class DelayWithin:
     """The measured counts for one group, all in whole units of the answer's q."""
 
-    key: str | None
+    key: int | None
     limit: Exact
     within: int
     delivered: int

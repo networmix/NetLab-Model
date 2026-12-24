@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://netgraph.dev/schemas/netlab-answers/6",
-  "title": "NetLab answers versions 2 through 6",
-  "description": "The version names the newest kind of reading in the document: 6 for cause_weights or selected_loads of a static case, 5 for the tunnel controller of a time run, 4 for a load series with recorded loss, 3 for a load series without it, and 2 for none of these. Versions 4 through 6 need loss on every load series, null where it was not recorded. Version 3 omits the field. build_answers and read_answers also check that the version matches the fields.",
+  "$id": "https://netgraph.dev/schemas/netlab-answers/7",
+  "title": "NetLab answers versions 2 through 7",
+  "description": "The version names the newest kind of reading in the document: 7 for drawn demand, loss_bounds, a bound's place in its list, or the traffic matrix of a scale search, 6 for cause_weights or selected_loads of a static case, 5 for the tunnel controller of a time run, 4 for a load series with recorded loss, 3 for a load series without it, and 2 for none of these. Versions 4 through 7 need loss on every load series, null where it was not recorded. Version 3 omits the field. build_answers and read_answers also check that the version matches the fields.",
   "type": "object",
   "properties": {
-    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4", "netlab-answers/5", "netlab-answers/6"]},
+    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4", "netlab-answers/5", "netlab-answers/6", "netlab-answers/7"]},
     "provenance": {"$ref": "#/$defs/Provenance"},
     "answers": {"type": "array", "items": {"$ref": "#/$defs/Answer"}}
   },
@@ -107,7 +107,30 @@
       "required": ["kind", "bins"],
       "additionalProperties": false
     },
-    "DelayKey": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
+    "BoundPlace": {"type": "integer", "minimum": 0},
+    "DelayKey": {"anyOf": [{"$ref": "#/$defs/BoundPlace"}, {"$ref": "#/$defs/Address"}, {"type": "null"}]},
+    "LossBound": {
+      "type": "object",
+      "properties": {
+        "bound": {"enum": ["max_loss", "max_loss_ratio"]},
+        "key": {"anyOf": [{"$ref": "#/$defs/BoundPlace"}, {"type": "null"}]},
+        "limit": {"$ref": "#/$defs/NonnegativeAmount"},
+        "demands": {"type": "array", "items": {"$ref": "#/$defs/Address"}}
+      },
+      "required": ["bound", "key", "limit", "demands"],
+      "additionalProperties": false
+    },
+    "DrawnScale": {
+      "type": "object",
+      "properties": {
+        "address": {"$ref": "#/$defs/Address"},
+        "distribution": {"const": "lognormal"},
+        "sigma": {"$ref": "#/$defs/PositiveAmount"},
+        "demands": {"type": "array", "items": {"$ref": "#/$defs/Address"}, "minItems": 1}
+      },
+      "required": ["address", "distribution", "sigma", "demands"],
+      "additionalProperties": false
+    },
     "DelayBound": {
       "type": "object",
       "properties": {
@@ -894,7 +917,11 @@
     "ExactWeight": {"type": "object", "properties": {"chance": {"$ref": "#/$defs/Rational"}}, "required": ["chance"]},
     "DrawnWeight": {
       "type": "object",
-      "properties": {"occurrences": {"type": "integer", "minimum": 0}, "trace": {"$ref": "#/$defs/Trace"}},
+      "properties": {
+        "occurrences": {"type": "integer", "minimum": 0},
+        "trace": {"$ref": "#/$defs/Trace"},
+        "demand_factors": {"type": "object", "additionalProperties": {"$ref": "#/$defs/NonnegativeAmount"}}
+      },
       "required": ["occurrences"]
     },
     "FailedReading": {"type": "object", "properties": {"failed": {"$ref": "#/$defs/Failure"}}, "required": ["failed"]},
@@ -1204,6 +1231,7 @@
         "bound": {"const": "max_delay"},
         "value": {"$ref": "#/$defs/Rational"},
         "limit": {"$ref": "#/$defs/Rational"},
+        "key": {"$ref": "#/$defs/BoundPlace"},
         "demands": {"$ref": "#/$defs/Address"}
       },
       "required": ["state", "study", "case", "bound", "value", "limit"]
@@ -1231,9 +1259,10 @@
             "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
             "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
             "case": {"type": "integer", "minimum": 0},
-            "bound": {"const": "max_loss"},
+            "bound": {"enum": ["max_loss", "max_loss_ratio"]},
             "value": {"$ref": "#/$defs/Rational"},
             "limit": {"$ref": "#/$defs/Rational"},
+            "key": {"$ref": "#/$defs/BoundPlace"},
             "demands": {"$ref": "#/$defs/Address"}
           },
           "required": ["state", "study", "case", "bound", "value", "limit"],
@@ -1261,6 +1290,8 @@
         "time_unit": {"enum": ["s", "ms"]},
         "delay_bounds": {"type": "array", "items": {"$ref": "#/$defs/DelayBound"}, "minItems": 1},
         "delay_percentile": {"$ref": "#/$defs/PositiveAmount"},
+        "loss_bounds": {"type": "array", "items": {"$ref": "#/$defs/LossBound"}, "minItems": 1},
+        "drawn_scales": {"type": "array", "items": {"$ref": "#/$defs/DrawnScale"}, "minItems": 1},
         "kind": {"const": "placement"},
         "studies": {"type": "array", "items": {"$ref": "#/$defs/PlacementStudy"}},
         "scale": {"$ref": "#/$defs/Rational"},
@@ -1301,6 +1332,7 @@
         "time_unit": {"enum": ["s", "ms"]},
         "delay_bounds": {"type": "array", "items": {"$ref": "#/$defs/DelayBound"}, "minItems": 1},
         "delay_percentile": {"$ref": "#/$defs/PositiveAmount"},
+        "loss_bounds": {"type": "array", "items": {"$ref": "#/$defs/LossBound"}, "minItems": 1},
         "kind": {"const": "replay"},
         "studies": {"type": "array", "items": {"$ref": "#/$defs/ReplayStudy"}},
         "accounting": {"type": "array", "items": {"$ref": "#/$defs/Account"}},
@@ -1369,6 +1401,9 @@
       "type": "object",
       "properties": {
         "kind": {"const": "max_scale"},
+        "demand": {"const": "mean"},
+        "drawn_scales": {"type": "array", "items": {"$ref": "#/$defs/DrawnScale"}, "minItems": 1},
+        "traffic_matrix": {"const": "measured"},
         "studies": {"type": "array", "items": {"$ref": "#/$defs/ScaleStudy"}},
         "scale": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
         "accounting": {"type": "array", "items": {"$ref": "#/$defs/Account"}},
@@ -1376,7 +1411,8 @@
         "controller": {"type": "array", "items": {"$ref": "#/$defs/ControllerTable"}}
       },
       "required": ["kind", "studies", "scale", "accounting"],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "dependentRequired": {"demand": ["drawn_scales"], "drawn_scales": ["demand"]}
     },
     "MaxScaleAnswer": {
       "type": "object",

@@ -1520,6 +1520,22 @@
         "prefer_headroom": {
           "use": "Flag",
           "absent": "not available outside a mesh"
+        },
+        "traffic_matrix": {
+          "con": "Scalar",
+          "type": "enum",
+          "allowed": [
+            "forecast",
+            "measured"
+          ],
+          "absent": "the constant demand under centralized_te; refused with drawn demand"
+        },
+        "headroom": {
+          "use": "Number",
+          "range": {
+            "min": 1
+          },
+          "absent": "1 under traffic_matrix: forecast"
         }
       }
     },
@@ -1821,6 +1837,22 @@
           "use": "Flag",
           "default": false
         },
+        "traffic_matrix": {
+          "con": "Scalar",
+          "type": "enum",
+          "allowed": [
+            "forecast",
+            "measured"
+          ],
+          "absent": "the constant demand under centralized_te; refused with drawn demand"
+        },
+        "headroom": {
+          "use": "Number",
+          "range": {
+            "min": 1
+          },
+          "absent": "1 under traffic_matrix: forecast"
+        },
         "max_metric": {
           "con": "Scalar",
           "type": "integer",
@@ -2003,6 +2035,34 @@
         }
       },
       "override": "whole"
+    },
+    "DrawnScale": {
+      "con": "Record",
+      "override": "whole",
+      "fields": {
+        "mean": {
+          "use": "Number",
+          "range": {
+            "min": 0
+          },
+          "required": true,
+          "unwritten": "refused"
+        },
+        "distribution": {
+          "con": "Scalar",
+          "type": "enum",
+          "allowed": [
+            "lognormal"
+          ],
+          "required": true,
+          "unwritten": "refused"
+        },
+        "sigma": {
+          "use": "PositiveTime",
+          "required": true,
+          "unwritten": "refused"
+        }
+      }
     },
     "TimeToRepair": {
       "use": "TimeToFailure",
@@ -3488,15 +3548,29 @@
           }
         },
         "scale": {
-          "use": "Number",
-          "range": {
-            "min": 0
-          },
+          "con": "OneOf",
           "default": 1,
           "column": {
             "form": "effective",
             "name": "scale"
-          }
+          },
+          "alternatives": [
+            {
+              "shape": "number",
+              "type": {
+                "use": "Number",
+                "range": {
+                  "min": 0
+                }
+              }
+            },
+            {
+              "shape": "map",
+              "type": {
+                "use": "DrawnScale"
+              }
+            }
+          ]
         },
         "exclude": {
           "use": "Exclusion",
@@ -3840,6 +3914,7 @@
               "forwarding",
               "scale",
               "max_loss",
+              "max_loss_ratio",
               "max_utilization",
               "max_delay",
               "delay_percentile"
@@ -4123,17 +4198,80 @@
               }
             },
             {
-              "shape": "map",
+              "shape": "list",
               "type": {
-                "con": "Map",
-                "key": {
-                  "con": "Scalar",
-                  "type": "text"
-                },
-                "value": {
-                  "use": "Number",
-                  "range": {
-                    "min": 0
+                "con": "Seq",
+                "order": "kept",
+                "item": {
+                  "con": "Record",
+                  "fields": {
+                    "demands": {
+                      "use": "Selection",
+                      "target": "demands",
+                      "population": "demands",
+                      "draws": "every_demand",
+                      "takes": "many",
+                      "scope": "root",
+                      "effect": "set_expands",
+                      "empty": "refused",
+                      "unit": "member",
+                      "read_as": "resolved",
+                      "required": true
+                    },
+                    "limit": {
+                      "use": "Number",
+                      "range": {
+                        "min": 0
+                      },
+                      "required": true
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "max_loss_ratio": {
+          "con": "OneOf",
+          "absent": "no bound",
+          "alternatives": [
+            {
+              "shape": "number",
+              "type": {
+                "use": "Number",
+                "range": {
+                  "min": 0
+                }
+              }
+            },
+            {
+              "shape": "list",
+              "type": {
+                "con": "Seq",
+                "order": "kept",
+                "item": {
+                  "con": "Record",
+                  "fields": {
+                    "demands": {
+                      "use": "Selection",
+                      "target": "demands",
+                      "population": "demands",
+                      "draws": "every_demand",
+                      "takes": "many",
+                      "scope": "root",
+                      "effect": "set_expands",
+                      "empty": "refused",
+                      "unit": "member",
+                      "read_as": "resolved",
+                      "required": true
+                    },
+                    "limit": {
+                      "use": "Number",
+                      "range": {
+                        "min": 0
+                      },
+                      "required": true
+                    }
                   }
                 }
               }
@@ -4161,17 +4299,33 @@
               }
             },
             {
-              "shape": "map",
+              "shape": "list",
               "type": {
-                "con": "Map",
-                "key": {
-                  "con": "Scalar",
-                  "type": "text"
-                },
-                "value": {
-                  "use": "Number",
-                  "range": {
-                    "min": 0
+                "con": "Seq",
+                "order": "kept",
+                "item": {
+                  "con": "Record",
+                  "fields": {
+                    "demands": {
+                      "use": "Selection",
+                      "target": "demands",
+                      "population": "demands",
+                      "draws": "every_demand",
+                      "takes": "many",
+                      "scope": "root",
+                      "effect": "set_expands",
+                      "empty": "refused",
+                      "unit": "member",
+                      "read_as": "resolved",
+                      "required": true
+                    },
+                    "limit": {
+                      "use": "Number",
+                      "range": {
+                        "min": 0
+                      },
+                      "required": true
+                    }
                   }
                 }
               }

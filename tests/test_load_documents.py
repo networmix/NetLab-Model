@@ -529,7 +529,7 @@ def test_the_document_version_must_match_the_loss_fields() -> None:
     with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/4'"):
         n.build_answers({**doc, "schema": "netlab-answers/3"})
     del doc["answers"][0]["result"]["studies"][0]["runs"][0]["loads"][0]["loss"]
-    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 6 require"):
+    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 7 require"):
         n.build_answers(doc)
 
 
@@ -575,5 +575,5 @@ def test_unrecorded_loss_stays_unrecorded_beside_a_static_answer(
         (saved,) = results["q"]["runs"][0]["loads"]
         assert saved["loss"] == (None if loss is None else [])
         del saved["loss"]
-        with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 6 require"):
+        with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 7 require"):
             n.build_answers(document)

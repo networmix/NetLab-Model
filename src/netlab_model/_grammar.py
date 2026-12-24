@@ -1936,6 +1936,8 @@ def _check_scalar(spec: Cells, kind: str, key: str, value: Entry, label: str) ->
                 else "a finite positive number"
                 if exclusive and low == 0
                 else "a nonnegative number"
+                if low == 0
+                else f"a number of at least {low}"
             )
             raise refuse("range", f"{label} {key} must be {limit}", value.place)
         if scalar == "integer" and isinstance(raw, (float, Fraction)):

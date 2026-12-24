@@ -17,7 +17,13 @@ from ._consequences import Picked
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure
 from ._maintenance import DrainActions, ExpandedTask, PlanState, TaskIdentity, plan_limits, plan_rows
-from ._question_reading import question_reference, reference_place, written_entry, written_field
+from ._question_reading import (
+    DEMAND_BOUNDS,
+    question_reference,
+    reference_place,
+    written_entry,
+    written_field,
+)
 from ._records import (
     Entry,
     Index,
@@ -242,7 +248,7 @@ def _gate(model: Model, name: str, place: Place) -> tuple[str, ...]:
     for member in members:
         row = table.addresses.index(member)
         if written_field(table, row, "type") == "loss_over_time" or all(
-            written_field(table, row, field) is None for field in ("max_loss", "max_utilization", "max_delay")
+            written_field(table, row, field) is None for field in (*DEMAND_BOUNDS, "max_utilization")
         ):
             raise refuse(
                 "invalid-question",

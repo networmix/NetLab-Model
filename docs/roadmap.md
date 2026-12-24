@@ -61,6 +61,7 @@ available until its row says so.
 | M-21 | Select Open/R alone or under BGP in a time question. | M-20 | ready ([Open/R](language.md#8-domains-and-routing)) | implemented | [Binding tests](../tests/test_bgp.py) |
 | M-20 | Write BGP as a domain's routing, with an AS number on each node. Derive the eBGP sessions, the iBGP mesh and the links of the IGP, and hand them to the time solver. Drain by a longer AS path. Refuse an incomplete network, a drain its routing does not read, and a static question that would compute BGP. | M-10 | ready ([BGP and drain](language.md#8-domains-and-routing), [solver records](results.md#for-solver-front-ends)) | implemented | [BGP tests](../tests/test_bgp.py) |
 | M-23 | Use the meshes of a domain in a time question, checking its routing and theirs before asking for timers. Bind the controller's period, delay and first read, written as `worst`, `mean` or a time, keep the default in one place, and define the records a simulator and a tunnel placer exchange. Record the controller and its tunnel changes in the answer. Split the reactions of a tunnel head between `local_repair` and `switchover` without overlap. | M-10, M-20 | ready ([tunnels in time](language.md#tunnels-in-time), [time answers](results.md#time-answers)) | implemented | [Controller tests](../tests/test_tunnel_controller.py) |
+| M-24 | Draw uncertain demand in a placement: a `scale` with a mean, a distribution and a spread, one draw for each record that states it. Say which demand a controller laid its paths for, with `traffic_matrix` and `headroom`. Bound the lost share, and give each class of demands its own limit. Keep every draw's factors in the answer. | M-1 | ready ([uncertain demand](language.md#uncertain-demand), [limits by class](language.md#12-bounds-and-the-verdict)) | implemented | [Draws and limits](../tests/test_drawn_demand.py) |
 
 ## Deferred
 
@@ -191,7 +192,12 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   time, since a distribution alone does not say how fast the rate moves. Say also which demands move together.
   Independent changes average out on a shared link, and a common factor does not. NetLab-Sim then needs events that
   change a rate. Its traffic is a flow without queues, so bursts shorter than the reaction of the network stay outside.
-  This waits for a rate that is drawn once per draw, whose words for distributions and common factors it should share.
+  A placement already draws a `scale` once per draw ([uncertain demand](language.md#uncertain-demand)). The process
+  should share its words for distributions and its way of moving demands together.
+- **More kinds of uncertain demand.** A drawn `scale` multiplies one demand or one set. Whole matrices of past
+  forecast errors would also keep how traffic shifts between pairs. `distributed_te`, computed `wcmp_controller`,
+  optimized weights and paths by free capacity need a rule for the demand they were computed for, and several meshes
+  with `headroom` need a rule for which takes the spare capacity first. Add them when a study needs them.
 - **Forwarding tables as an output.**
   `forwarding_records` writes tables from a replay. NetGraph can retain a computed installation in memory.
   Support export when a solver can supply it in the model’s recorded-table format.

@@ -588,7 +588,8 @@ def test_time_input_checks_precede_publication_in_the_same_order(problem: str) -
         ("foreign-bound", "bound"),
         ("foreign-edge", "edge"),
         ("wrong-limit", "limit"),
-        ("foreign-demand", "demands"),
+        ("foreign-place", "key"),
+        ("demand-address", "demands"),
     ],
 )
 def test_gate_entry_matches_the_question_and_bound_coordinates(problem: str, field: str) -> None:
@@ -626,8 +627,10 @@ def test_gate_entry_matches_the_question_and_bound_coordinates(problem: str, fie
         violation.update(bound="max_utilization", limit="3/5", edge={"link": "absent", "from": "A"})
     elif problem == "wrong-limit":
         violation["limit"] = 1
+    elif problem == "foreign-place":
+        violation["key"] = 0
     else:
-        violation["demands"] = "absent"
+        violation["demands"] = "d"
     with pytest.raises(ValueError, match=rf"/violations/0/{field}:"):
         _attach(request, row)
 

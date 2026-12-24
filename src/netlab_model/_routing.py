@@ -27,7 +27,7 @@ from ._forwarding import ForwardingModel, ForwardingReader, RoutingDomain
 from ._integer_text import number_repr
 from ._layout import EMPTY, concat
 from ._records import Entry, Place, RecordValue, Refusal, Refused, plain_value, refuse
-from ._selection import select_entry
+from ._selection import select_demands
 from ._size import admit, row_limit
 from ._tables import Table
 
@@ -280,26 +280,8 @@ def routing_domains(model: Model) -> tuple[RoutingDomain, ...]:
 
 
 def _mesh_demands(tables: Mapping[str, Table], mesh: str, selector: Entry) -> tuple[int, ...]:
-    demands = tables["demands"]
-    sets = cast(FlagColumn, demands.column("is_set")).values
-    holders = cast(ReferenceColumn, demands.column("holder")).targets
-    children: dict[int, list[int]] = defaultdict(list)
-    for row, parent in enumerate(map(int, holders)):
-        if parent >= 0:
-            children[parent].append(row)
-
-    def lookup(operand: Entry) -> Ints:
-        expanded = set(map(int, select_entry(tables, "demands", operand)))
-        work = list(expanded)
-        while work:
-            for child in children.get(work.pop(), ()):
-                if child not in expanded:
-                    expanded.add(child)
-                    work.append(child)
-        return immutable([row for row in sorted(expanded) if not sets[row]], np.int64)
-
     try:
-        selected = select_entry(tables, "demands", selector, lookup=lookup)
+        selected = select_demands(tables, selector)
     except Refused as error:
         label = f"Mesh {mesh!r} demands selection {number_repr(plain_value(selector))}"
         raise Refused(

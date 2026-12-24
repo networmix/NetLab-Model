@@ -50,7 +50,7 @@ from ._layout import (
 from ._members import batches
 from ._network import Network
 from ._projections import Projection, project
-from ._question_reading import question_option_refusals
+from ._question_reading import DEMAND_BOUNDS, question_option_refusals
 from ._records import (
     Entry,
     Place,
@@ -586,6 +586,16 @@ class Traffic:
 
         return published
 
+    def _demand_scales(self, sizes: Ints, order: Ints) -> NumericColumn | ValueColumn:
+        values, _ = self.demands.field_inputs("scale")
+        drawn = any(
+            isinstance(value, Mapping)
+            or isinstance(value, Projection)
+            and any(isinstance(item, Mapping) for item in value.values)
+            for value in values
+        )
+        return (self.demands.value if drawn else self.demands.numeric)("scale", sizes, order)
+
     @cached_property
     def _frozen_demands(self) -> tuple[Table, Layout]:
         layout = self._demand_layout
@@ -594,7 +604,7 @@ class Traffic:
         places = self.demands.record_places(sizes, order)
         priority = self.demands.numeric("priority", sizes, order)
         effective = self.demands.numeric("priority", sizes, order, inherit=True)
-        scale = self.demands.numeric("scale", sizes, order)
+        scale = self._demand_scales(sizes, order)
         demands = self.demands.freeze(
             layout,
             {
@@ -667,6 +677,7 @@ class Traffic:
             "scale",
             "exclude",
             "max_loss",
+            "max_loss_ratio",
             "max_utilization",
             "max_delay",
             "delay_percentile",
@@ -687,7 +698,14 @@ class Traffic:
                         q_sizes,
                         q_order,
                         keep_entries=name
-                        in {"failures", "forwarding", "scale", "max_loss", "exclude", "delay_percentile"},
+                        in {
+                            "failures",
+                            "forwarding",
+                            "scale",
+                            "exclude",
+                            "delay_percentile",
+                            *DEMAND_BOUNDS,
+                        },
                     )
                     for name in fixed
                 },

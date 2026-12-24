@@ -644,7 +644,8 @@ the case's scale is its greatest feasible probe. A case with stop reason `unboun
 probe and imposes no limit. If all judged cases are unbounded, give `up_to`.
 
 **A bound.** `max_loss` compares the sum of `offered - delivered` for the whole placement or for the demands
-named by each map key. Excused traffic is not offered. `max_utilization` compares the fullest direction of
+each entry of its list selects. `max_loss_ratio` divides that sum by their `offered`, and holds where nothing is offered.
+Excused traffic is not offered. `max_utilization` compares the fullest direction of
 the whole placement in the case. Its load and capacity are both counted in units of q, with the capacity rounded
 down. Directions with exactly zero capacity are omitted. A positive capacity below one unit, such as 0.9 at q=1,
 refuses the whole question, even when only one case has that capacity. Use a finer fixed resolution. `auto` may help
@@ -654,9 +655,9 @@ but does not adapt to individual cases. If a cut is refused at `auto`, use a fin
 Every plan state's base counts regardless of its chance or draw count. A failure case counts if its chance is positive
 in an exact study or its draw count is positive in a drawn study. Equality meets a bound. Every break gives a
 `Violation` with the plan `state`, `study`, `case`,
-`bound`, `demands` (loss or delay map key or `None`), `edge` (fullest link row and sending node row or `None`), `value`
-and `limit`. Within a case loss map keys are checked in typed address order, then utilization, then delay
-groups in typed demand-key order. The run
+`bound`, `key` (the place of the limit in its written list, or `None` for a single number), `edge` (fullest link row and sending node row or `None`), `value`
+and `limit`. Within a case `max_loss` is checked first, then `max_loss_ratio`, utilization and delay, each
+list in its written order. The run
 does not have to retain public load tables to keep the verdict and these rows.
 
 A verdict judges the successful placements in the eligible cases. If forwarding fails in an eligible case,
@@ -735,11 +736,11 @@ of both kinds of identifiers when translating to and from the solver.
 | `TopologyEdge`, `TunnelOffer`, `Tunnel` | What a simulator and a tunnel placer exchange at each read. A `TopologyEdge` is one direction the controller knows: link row `link`, sending node row `from_`, `metric` and `capacity`. A `TunnelOffer` is the `rate` that node row `head` sends into `mesh` toward node row `tail`; zero still asks for tunnels. A `Tunnel` is a strict path of that triple, its `links` in order from the head, with an integer `weight`. `mesh` is the name in its domain. |
 | `BgpSessions` | Three read-only arrays of one length, one position per session. `link` is the link row of an eBGP session between the ports of its ends, `a` and `b`, as `RequestNetwork` orders them. It is -1 for an iBGP session between the loopbacks of node rows `a` < `b`. The eBGP sessions come first, in the order of `RequestNetwork.link_rows`. |
 | `RequestUnits` | `rate` names the rate unit, `resolution` is q in that unit or `"auto"`, and `precision` is the relative precision target for choosing q. `time` is `s` or `ms` and applies to all delays. |
-| `RequestDemands` | Model rows `rows` are ordered by priority then by address. `source` and `destination` relate each demand position to node rows. `forwarding` indexes `Request.forwarding_models`. `scale` is the exact product of stated scales on the demand and its sets. Each label tuple follows its end’s rows. The required `exclude` tuple gives one resolved `ActionTargets` per demand position. |
+| `RequestDemands` | Model rows `rows` are ordered by priority then by address. `source` and `destination` relate each demand position to node rows. `forwarding` indexes `Request.forwarding_models`. `scale` is the exact product of stated scales on the demand and its sets, with the `mean` of a drawn one. `drawn_scales` lists each record with a drawn scale as `DrawnScale(address, sigma)`, and `drawn_by` gives for each demand position the indices of those that multiply it; it is empty without drawn demand. Each label tuple follows its end’s rows. The required `exclude` tuple gives one resolved `ActionTargets` per demand position. |
 | `Request.demand_trees` | One healthy tree per row of `RequestDemands`. A `DemandFlow` gives source and target model rows and its branch. The engine front end uses a shared head only for optimized sources of a counted centralized TE mesh. Each flow supplies its own endpoints for transit. A `DemandSplit` divides whole units over its ordered children. A `DemandUnplaced` accounts for the share under its reason. |
 | `Request.leaves` | Delivery keys, in request-tree order. Each `Leaf(demand, expansion, source, destination)` identifies a demand position, its zero-based leaf expansion and both groups of model node rows. |
 | `ForwardingModel` | The carrying domain row `domain` and optional local mesh name `mesh`, `routing`, `options`, `admission`, and mesh `count` and `up_to`. `routes`, `supports`, `weights` and `forwarding_groups` use local names. A `DirectedLink` holds a model link row and the sending node row `from_`. A route gives nodes, links or a support name, with `head` only where needed. `wcmp_controller` gives scope and the two selected device sets. `place(path)` gives the written field’s place. |
-| `RequestStudy` and `Cases` | `name`, `kind`, `iterations`, `seed`, `cases` and `state` identify the study, its settings, its materialized cases and its position in `Request.states`. `Cases` contains the failure consequences and causes described under [A study](#a-study). |
+| `RequestStudy` and `Cases` | `name`, `kind`, `iterations`, `seed`, `cases` and `state` identify the study, its settings, its materialized cases and its position in `Request.states`. With [drawn demand](language.md#uncertain-demand) every draw is a case after case 0, and `demand_factors` gives for each case the factor of each of `demands.drawn_scales`, 1 in case 0. `Request.case_amounts(study, case)` gives the exact offers of the case, before exclusions and rounding. `Cases` contains the failure consequences and causes described under [A study](#a-study). |
 | `FlowRequest` | `source` and `destination` are model node rows. `mode` is `combine` or `pairwise`. With grouping, `pairs` gives the ordered pairs of source and destination row tuples; otherwise it is `None`. The required `exclude: ActionTargets` applies to every pair and case, including the native healthy reading. |
 | `TableReplay` | The recorded table one case replays: `table` is the `BoundTable`, `target` walks it in this case, and the capture's injections come from `offers` or else from `capture`, the table walked in its capture case. |
 | `TableWalks` | `walks` follows `Request.pairs`: each pair's `TableVisit`s with its ingress row first and every visit before those it sends to, or `None` when the case leaves the pair unsent. `admission` follows `Request.demands.rows`. `live_directions` are the directions some walk sends on. `case` gives the case's rows. |
@@ -750,7 +751,8 @@ of both kinds of identifiers when translating to and from the solver.
 | `Leaf` | `demand` indexes `Request.demands.rows`, and `expansion` is the leaf's position within that demand's tree. `source` and `destination` are tuples of model node rows. A pool occupies one leaf, with every member of its group in the tuple. |
 | `ResultStudy.leaves`, `leaf_amounts` | For placement, supply the ordered keys in `Request.leaves` and case × leaf counts of `offered`, `delivered`, `excused`, `lost_capacity` and `lost_path`, even when the leaf axis is empty. A capacity or scale search uses empty keys and an empty mapping. |
 | `ReplayAmounts` | Demand quantities in q units with their capture `admission`. `ResultStudy.replay` and `tables` are indexed by case. |
-| `Request.delay_bounds`, `delay_percentile` | `DelayBound(key, limit, positions)` groups in typed demand-key order, where `positions` index `Request.demands.rows` and `key` is `None` for a scalar bound. Limits and delays use `RequestNetwork.units.time`. The exact percentile is `None` without groups. |
+| `Request.max_loss`, `max_loss_ratio` | `DemandBound(key, limit, positions)` in the written order, where `positions` index `Request.demands.rows` and `key` is the place in the list, or `None` for a single number. `None` without the bound. |
+| `Request.delay_bounds`, `delay_percentile` | `DemandBound` groups as for `max_loss`. Limits and delays use `RequestNetwork.units.time`. The exact percentile is `None` without groups. |
 | `ResultStudy.delay_within` | With a delay bound, supply rows by case and entries by request group even when no histogram is retained. An entry is an integer count in units of q or `DelayRefusal(kind, demand, message)`. Use `ambiguous` when the data fit different counts, or `not-covered` when the method does not settle it. `demand` is a request position in the group. A failed or unjudged case can omit its row by giving `None`. |
 | `CaseOutputs.delay_distribution` | Optional case output for placement, with one `DeliveredByPathDelay` per leaf in a measured case. Its `PathDelayBin(delay, delivered_units)` bins have distinct ascending exact delays and strictly positive whole counts. A leaf with no delivery has empty bins. |
 
@@ -1057,6 +1059,14 @@ with zero weight has an empty array. Every static case has the field. NetLab-Mod
 question that replays one recorded table without `failures`, whose single case has chance 1 and no causes. A
 placement or scale search can also include `selected_loads` with scoped load readings or an `unavailable` reason.
 
+With [drawn demand](language.md#uncertain-demand) each draw is a case of its own with `occurrences: 1`, also when two
+draws have the same failures. Its `demand_factors` gives the factor of every record with a drawn scale by address, for example
+`{"matrix": "9/10"}`. The result lists those records in `drawn_scales`: the `address`, `distribution` and `sigma`, and the
+`demands` it multiplies. The offer of a demand in a draw, before exclusions, is its `declared` amount in `accounting` times its factors.
+Case 0 has factors of 1 and is not a draw, so count frequencies over the other cases. A `max_scale` result
+writes `demand: mean` beside `drawn_scales`, and `traffic_matrix: measured` where the model writes `forecast`: its
+paths were computed for each demand it tried.
+
 A time study
 keeps one run for each set of picks, because different picks can resolve differently over time. A run
 publishes the joint consequences of its study picks and the fixed outages active at zero. Static and time cases
@@ -1084,7 +1094,7 @@ needs no solver evidence: a run that kept no placement rows has the same cases a
 `project_answers` writes each static study from the same record and adds the readings. `project_study` refuses time studies and static studies asked on a base.
 `project_answers` accepts time answers and refuses answers asked on a base.
 
-For example, one surviving route of capacity 10 delivers 10 of an offer of 12. A `max_loss: {gold: 0}`
+For example, one surviving route of capacity 10 delivers 10 of an offer of 12. A `max_loss: [{demands: gold, limit: 0}]`
 bound on that case reads `value: 2, limit: 0`, even when the solver counts eight lost units at
 `q: "1/4"`. Fields ending in `_units` count quanta. Scope and capacity-pair `loads` give exact
 amounts in the model's rate unit, with `load_basis: traffic`. The amount 2 is a JSON integer and one third is the string
@@ -1094,8 +1104,13 @@ reason, and a failed case has a diagnostic instead of measured zeros. This disti
 to requested delivery details on diagonal capacity pairs. In a tunnel plan, a headroom penalty that
 was not defined is `null`. A measured zero is `0`.
 
+`loss_bounds` lists the loss limits of a placement: `bound` (`max_loss` or `max_loss_ratio`), `key` (the place in the list,
+null for a single number), `limit` and the `demands` it covers. A question over constant demand whose only loss bound is one
+`max_loss` number has none. A violation of a limit from a list repeats its `key`. Reading the document checks
+that the violations follow from the losses of the demands.
+
 Ordinary and recorded-table placement documents keep `time_unit`, `delay_percentile` and `delay_bounds`
-when delay is bounded. Each group has a `key` (null for a scalar bound), a time `limit` and its demand
+when delay is bounded. Each group has a `key` as in `loss_bounds`, a time `limit` and its demand
 addresses. Each measured case keeps `delay_within` in the same order, with the key and three counts or
 an unjudged case's refusal. If supplied, `delay_distribution` gives the bins on the corresponding leaf
 rows or replay pairs. A histogram without a bound still has a `time_unit`. Reading the document checks
@@ -1140,7 +1155,7 @@ A recorded `loop` loss falls within a `loop_intervals` mark. A direction carries
 each interval of `out` loss caused by `down` or `drop`.
 
 An empty `loss` array records zero for the selected directions and all routers over the run's coverage.
-Python `None` says that the loss was not recorded. Versions 4 through 6 write it as `"loss": null` and refuse a
+Python `None` says that the loss was not recorded. Versions 4 through 7 write it as `"loss": null` and refuse a
 series without the field, so a removed reading does not pass for one that was never taken. In `netlab-answers/3`
 no loss was recorded, and the series omit the field.
 
@@ -1150,6 +1165,7 @@ The version names the newest kind of reading in the document. The first row that
 
 | `schema` | The document has |
 | --- | --- |
+| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, or `traffic_matrix` in a scale search |
 | `netlab-answers/6` | a static case with `cause_weights` or `selected_loads` |
 | `netlab-answers/5` | a time run with `run.controller` |
 | `netlab-answers/4` | a load series with recorded `loss`, an empty array included |
@@ -1160,7 +1176,7 @@ NetLab-Model 0.4.1 and earlier refuse a document with `"loss": null`.
 
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references.
-Neither needs a model or engine. They read versions 2 through 6 and refuse a version that disagrees with the
+Neither needs a model or engine. They read versions 2 through 7, where a document before version 7 names the demand address of a limit instead of its place. They refuse a version that disagrees with the
 fields present, missing or unexpected fields, and floating-point values. `read_answers` refuses a JSON object that repeats a member name at that
 member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 

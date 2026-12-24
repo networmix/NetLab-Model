@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Never, TypeVar, cast
 
@@ -84,6 +85,11 @@ class ForwardingModel:
     wcmp_controller: WCMPController | None
     places: Mapping[Path, Place]
 
+    @property
+    def headroom(self) -> int | Fraction:
+        """How many times the forecast demand the paths are laid for."""
+        return cast(int | Fraction, self.options.get("headroom", 1))
+
     def place(self, path: Path = ()) -> Place:
         while path not in self.places:
             path = path[:-1]
@@ -120,16 +126,18 @@ def _entry(raw: RecordValue, places: Mapping[Path, Place], path: Path = ()) -> E
 
 _COMMON_PATHS = frozenset({"tie_break", "parallel_edges"})
 _WEIGHTED = frozenset({"allocation", "edge_weights", "weights"})
+# The demand a controller lays its paths for.
+_PLANNED = frozenset({"traffic_matrix", "headroom"})
 _FORWARDING_FIELDS = {
     "shortest_paths": _WEIGHTED | _COMMON_PATHS | {"source_allocation", "multipath"},
     "open_r": frozenset[str](),
     "bgp": frozenset({"igp", "multipath"}),
-    "centralized_te": frozenset({"source_allocation"}),
+    "centralized_te": frozenset({"source_allocation"}) | _PLANNED,
     "pinned": _WEIGHTED | {"routes", "supports"},
     "wcmp_controller": frozenset({"scope", "igp_domain", "bgp_edge", "forwarding_groups"}),
 }
 _MESH_FIELDS = {
-    "centralized_te": frozenset({"source_allocation", "prefer_headroom"}),
+    "centralized_te": frozenset({"source_allocation", "prefer_headroom"}) | _PLANNED,
     "distributed_te": _COMMON_PATHS | {"max_metric", "max_stretch", "min_unreserved_bandwidth"},
 }
 
@@ -231,6 +239,13 @@ class ForwardingReader:
             fail(("max_stretch",), "Write max_metric or max_stretch, not both", "rule-refused")
         if "max_stretch" in raw and cast(int | float, raw["max_stretch"]) >= 2**63:
             fail(("max_stretch",), "Write max_stretch below 2**63", "range")
+
+        if "headroom" in raw and raw.get("traffic_matrix") != "forecast":
+            fail(
+                ("headroom",),
+                "Write traffic_matrix: forecast with headroom, which multiplies the forecast demand",
+                "rule-refused",
+            )
 
         nodes, links = self.model.nodes, self.model.links
         directions = LinkDirections(links, nodes)

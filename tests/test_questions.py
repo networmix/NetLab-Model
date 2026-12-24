@@ -45,7 +45,7 @@ def _refused(
     path: Path,
     rule: str,
     hint: str,
-    at: tuple[str, ...],
+    at: tuple[str | n.Index, ...],
     *,
     exact: bool = False,
 ) -> None:
@@ -473,7 +473,7 @@ def test_documented_bounds_have_each_case_and_every_plan_state(tmp_path: Path) -
     for model in _doors(doc, tmp_path / "bounds.yaml"):
         for question, (states, losses, violations) in expected.items():
             request = n.ask(model, question)
-            assert request.max_loss == 5
+            assert request.max_loss == (n.DemandBound(None, 5, (0,)),)
             assert [tuple(task[2] for task in state.tasks) for state in request.states] == states
             assert [len(study.cases.causes) for study in request.studies] == list(map(len, losses))
             assert [study.state for study in request.studies] == list(range(len(states)))
@@ -489,7 +489,7 @@ def test_documented_bounds_have_each_case_and_every_plan_state(tmp_path: Path) -
                     v.study,
                     v.case,
                     v.bound,
-                    v.demands,
+                    v.key,
                     v.edge,
                     v.value,
                     v.limit,
@@ -840,7 +840,13 @@ def test_loss_key_names_a_set_not_an_address_prefix(tmp_path: Path) -> None:
     doc = yaml.safe_load(_example("bounds.yaml"))
     trip = {"source": "A", "destination": "C", "rate": 3}
     doc["demands"] = {"gold": {"demands": {"g": trip}}, "golden": trip}
-    doc["questions"] = {"fit": {"type": "placement", "demands": "**", "max_loss": {"gold": 0, "golden": 0}}}
+    doc["questions"] = {
+        "fit": {
+            "type": "placement",
+            "demands": "**",
+            "max_loss": [{"demands": "gold", "limit": 0}, {"demands": "golden", "limit": 0}],
+        }
+    }
     for model in _doors(doc, tmp_path / "demand-keys.yaml"):
         request = n.ask(model, "fit")
         assert model.demands.address(request.demands.rows) == ["gold/g", "golden"]
@@ -848,7 +854,7 @@ def test_loss_key_names_a_set_not_an_address_prefix(tmp_path: Path) -> None:
         answer = n.attach(model, request, n.Result(request.token, Fraction(1), (study,)))
         assert answer.verdict == "violated"
         assert answer.violating == (
-            n.Violation((), None, 0, "max_loss", "golden", None, 3, 0, context=answer.studies[0].context(0)),
+            n.Violation((), None, 0, "max_loss", 1, None, 3, 0, context=answer.studies[0].context(0)),
         )
 
 
@@ -902,15 +908,19 @@ def test_loss_map_and_utilization_keep_all_rows(tmp_path: Path) -> None:
         "gold": {"demands": {"g": {"source": "A", "destination": "C", "rate": 9, "priority": 0}}},
         "bulk": {"source": "A", "destination": "C", "rate": 1, "priority": 1},
     }
-    q = {"type": "placement", "demands": "**", "max_loss": {"gold/g": 2, "gold": 3}}
+    q = {
+        "type": "placement",
+        "demands": "**",
+        "max_loss": [{"demands": "gold/g", "limit": 2}, {"demands": "gold", "limit": 3}],
+    }
     doc["questions"] = {"loss": q, "both": q | {"max_utilization": 0.8}}
     for model in _doors(doc, tmp_path / "loss.yaml"):
         r = n.ask(model, "loss")
         rs = _solution(r, r.studies[0], [[9, 1]], [[5, 0]])
         answer = n.attach(model, r, n.Result(r.token, Fraction(1), (rs,)))
         assert answer.violating == (
-            n.Violation((), None, 0, "max_loss", "gold", None, 4, 3, context=answer.studies[0].context(0)),
-            n.Violation((), None, 0, "max_loss", "gold/g", None, 4, 2, context=answer.studies[0].context(0)),
+            n.Violation((), None, 0, "max_loss", 0, None, 4, 2, context=answer.studies[0].context(0)),
+            n.Violation((), None, 0, "max_loss", 1, None, 4, 3, context=answer.studies[0].context(0)),
         )
         r = n.ask(model, "both")
         fullest = n.Fullest((0, 0), 5, 6)
@@ -1069,13 +1079,15 @@ def test_requirements_section_and_unselected_loss_key(tmp_path: Path) -> None:
     )
     with pytest.raises(n.Refused, match="ask\\(model, name\\)"):
         n.ask(n.build_model(doc), {"requirements": "survive-one-cut"})
-    doc["questions"] = {"fit": {"type": "placement", "demands": "ac", "max_loss": {"absent": 0}}}
+    doc["questions"] = {
+        "fit": {"type": "placement", "demands": "ac", "max_loss": [{"demands": "absent", "limit": 0}]}
+    }
     _refused(
         doc,
         path,
-        "selection-finds-nothing",
-        "'absent' names no demand",
-        ("questions", "fit", "max_loss", "absent"),
+        "name-does-not-resolve",
+        "'absent' names no record",
+        ("questions", "fit", "max_loss", n.Index(0), "demands"),
     )
 
 
@@ -1122,7 +1134,7 @@ def test_preservation_request_excludes_run_controls_cost_and_requirements(tmp_pa
     doc["questions"] = {"fit": {"type": "placement", "demands": "ac", "max_loss": 1}}
     for model in _doors(doc, tmp_path / "request.yaml"):
         request = n.ask(model, "fit")
-        assert request.max_loss == 1
+        assert request.max_loss == (n.DemandBound(None, 1, (0,)),)
         for name in ("outputs", "workers", "search", "failure_trace", "cost", "requirement", "requirements"):
             assert not hasattr(request, name)
         with pytest.raises(TypeError, match="failure_trace"):
@@ -1171,8 +1183,8 @@ questions:
     demands: '**'
     max_utilization: 0.8
     max_loss:
-      second: 2
-      first: 1
+      - {demands: second, limit: 2}
+      - {demands: first, limit: 1}
 """
     path = tmp_path / "bound.yaml"
     path.write_text(text)

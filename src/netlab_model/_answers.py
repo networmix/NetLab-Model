@@ -98,10 +98,10 @@ class _GateCase(TypedDict):
 
 
 class _GateViolation(_GateCase):
-    bound: Literal["max_loss", "max_utilization", "max_delay"]
+    bound: Literal["max_loss", "max_loss_ratio", "max_utilization", "max_delay"]
     value: int | str
     limit: int | str
-    demands: NotRequired[str]
+    key: NotRequired[int]
     edge: NotRequired[Mapping[str, str]]
     within: NotRequired[int]
     delivered: NotRequired[int]
@@ -502,6 +502,7 @@ class _Projector:
     def study_facts(self, study: Study) -> Object:
         """Write a static study's plan state and cases as the request planned them, without readings."""
         sources = study.cases
+        planned = study._planned  # pyright: ignore[reportPrivateUsage]
         if any(sources.causes) and not sources.cause_rows:
             raise ValueError("answers: missing typed case causes")
         cases: list[Object] = []
@@ -524,6 +525,15 @@ class _Projector:
                 if sources.trace_rows and (trace := sources.trace_rows[case]) is not None:
                     draw, mode, first = trace
                     info["trace"] = {"draw": draw, "mode": mode, "causes": [self.cause(row) for row in first]}
+            if planned.demand_factors:
+                info["demand_factors"] = {
+                    drawn.address: factor
+                    for drawn, factor in zip(
+                        study._request.demands.drawn_scales,  # pyright: ignore[reportPrivateUsage]
+                        planned.demand_factors[case],
+                        strict=True,
+                    )
+                }
             cases.append(info)
         doc: Object = {
             "name": study.name,
@@ -533,7 +543,6 @@ class _Projector:
             "cases": cases,
         }
         if study.kind == "drawn":
-            planned = study._planned  # pyright: ignore[reportPrivateUsage]
             doc.update(seed=planned.seed, iterations=planned.iterations)
         return doc
 
@@ -785,8 +794,8 @@ class _Projector:
             "value": witness.value,
             "limit": witness.limit,
         }
-        if witness.demands is not None:
-            value["demands"] = witness.demands
+        if witness.key is not None:
+            value["key"] = witness.key
         if witness.edge is not None:
             value["edge"] = self.direction(*witness.edge)
         return value
@@ -843,8 +852,42 @@ class _Projector:
             )
         projected = [self.static_study(study, request, answer, kind) for study in studies]
         result: Object = {"kind": kind, "studies": projected}
+        names = self.model.demands.address(request.demands.rows)
+        if drawn := request.demands.drawn_scales:
+            result["drawn_scales"] = [
+                {
+                    "address": scale.address,
+                    "distribution": "lognormal",
+                    "sigma": scale.sigma,
+                    "demands": [
+                        name
+                        for name, sources in zip(names, request.demands.drawn_by, strict=True)
+                        if index in sources
+                    ],
+                }
+                for index, scale in enumerate(drawn)
+            ]
+        if kind == "max_scale":
+            if drawn:
+                result["demand"] = "mean"
+            if any(
+                policy.options.get("traffic_matrix") == "forecast" for policy in request.forwarding_models
+            ):
+                result["traffic_matrix"] = "measured"
+        losses = [
+            {
+                "bound": field,
+                "key": bound.key,
+                "limit": bound.limit,
+                "demands": [names[i] for i in bound.positions],
+            }
+            for field, bounds in (("max_loss", request.max_loss), ("max_loss_ratio", request.max_loss_ratio))
+            for bound in bounds or ()
+        ]
+        # One max_loss number over constant demand is complete in the verdict and its violations.
+        if losses and (drawn or request.max_loss_ratio or any(bound["key"] is not None for bound in losses)):
+            result["loss_bounds"] = losses
         if request.delay_bounds:
-            names = self.model.demands.address(request.demands.rows)
             result["delay_percentile"] = request.delay_percentile
             result["delay_bounds"] = [
                 {"key": group.key, "limit": group.limit, "demands": [names[i] for i in group.positions]}
@@ -874,7 +917,6 @@ class _Projector:
             evidence = _need(evidence, f"units report for {answer.question!r}")
             doc["units_report"] = self.evidence(evidence.units_report)
         if kind in {"placement", "replay", "max_scale"}:
-            names = self.model.demands.address(request.demands.rows)
             accounts: list[list[Object]] = []
             for study in studies:
                 accounts.append(
@@ -1241,23 +1283,19 @@ def _gate_evidence(
             raise ValueError("the gate state does not identify a state of the request or gate question")
     if "bound" not in evidence:
         return
-    if evidence["bound"] == "max_loss":
-        loss = coordinates.max_loss
-        if isinstance(loss, Mapping):
-            name = evidence.get("demands")
-            with answer_field((*point, "demands")):
-                if name not in loss:
-                    raise ValueError("the gate question has no loss bound for these demands")
-            limit = loss[cast(str, name)]
-        else:
-            if "demands" in evidence:
-                with answer_field((*point, "demands")):
-                    raise ValueError("a single gate loss bound does not name demands")
-            limit = loss
+    if "demands" in evidence:
+        with answer_field((*point, "demands")):
+            raise ValueError("a gate violation names its limit by place, as key")
+    if evidence["bound"] in ("max_loss", "max_loss_ratio"):
+        limits = coordinates.max_loss if evidence["bound"] == "max_loss" else coordinates.max_loss_ratio
+        with answer_field((*point, "key")):
+            if evidence.get("key") not in limits:
+                raise ValueError(f"the gate question has no {evidence['bound']} at this place")
+        limit = limits[evidence.get("key")]
     elif evidence["bound"] == "max_delay":
-        if evidence.get("demands") not in coordinates.delay_keys:
-            with answer_field((*point, "demands")):
-                raise ValueError("the gate question has no delay bound for these demands")
+        if evidence.get("key") not in coordinates.delay_keys:
+            with answer_field((*point, "key")):
+                raise ValueError("the gate question has no max_delay at this place")
         percentile = coordinates.delay_percentile
         assert percentile is not None
         limit = 1 - Fraction(percentile, 100)
@@ -1648,7 +1686,7 @@ def gate_violations(answer: Answer[Study]) -> GateViolations:
             group = next(
                 entry
                 for entry in matching.delay_within(witness.case) or ()
-                if isinstance(entry, DelayWithin) and entry.key == witness.demands
+                if isinstance(entry, DelayWithin) and entry.key == witness.key
             )
             row.update(_group_counts(group))
         rows.append(row)

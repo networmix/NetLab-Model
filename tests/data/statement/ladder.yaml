@@ -267,19 +267,22 @@ questions:
     failures:
     - any-two-fiber-paths
     max_loss:
-      gold: 0
+    - demands: gold
+      limit: 0
   silver-one-path:
     type: placement
     demands: $traffic-classes
     failures:
     - any-fiber-path
     max_loss:
-      silver: 0
+    - demands: silver
+      limit: 0
   base-healthy:
     type: placement
     demands: $traffic-classes
     max_loss:
-      base: 0
+    - demands: base
+      limit: 0
   gold-fill:
     type: placement
     demands: $traffic-classes

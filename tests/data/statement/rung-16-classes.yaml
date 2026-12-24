@@ -11,7 +11,7 @@ failures:
   any-two-fiber-paths: {physical: '**', match: {attrs.kind: fiber_path}, any: 2}
 questions:
   fit-classes: {type: placement, demands: [gold, silver, base]}   # the three at once
-  gold-two-paths:  {type: placement, demands: [gold, silver, base], failures: [any-two-fiber-paths], max_loss: {gold: 0}}
-  silver-one-path: {type: placement, demands: [gold, silver, base], failures: [any-fiber-path], max_loss: {silver: 0}}
-  base-healthy:    {type: placement, demands: [gold, silver, base], max_loss: {base: 0}}
+  gold-two-paths:  {type: placement, demands: [gold, silver, base], failures: [any-two-fiber-paths], max_loss: [{demands: gold, limit: 0}]}
+  silver-one-path: {type: placement, demands: [gold, silver, base], failures: [any-fiber-path], max_loss: [{demands: silver, limit: 0}]}
+  base-healthy:    {type: placement, demands: [gold, silver, base], max_loss: [{demands: base, limit: 0}]}
   all-fill:        {type: placement, demands: [gold, silver, base], max_utilization: 0.95}                   # every class together

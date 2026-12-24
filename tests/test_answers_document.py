@@ -69,7 +69,7 @@ def static(
                     "type": "placement",
                     "demands": "gold",
                     "failures": "one-cut",
-                    "max_loss": {"gold": 0},
+                    "max_loss": 0,
                 }
             },
         }
@@ -239,7 +239,6 @@ def test_static_diamond_and_order(offer: int, tmp_path: Path) -> None:
             "study": "one-cut",
             "case": i,
             "bound": "max_loss",
-            "demands": "gold",
             "value": 2,
             "limit": 0,
         }
@@ -1080,7 +1079,6 @@ def test_gate_callback_gets_typed_violations_in_original_units() -> None:
                         "bound": "max_loss",
                         "value": 2,
                         "limit": 0,
-                        "demands": "gold",
                     }
                     for i in range(1, 5)
                 ],

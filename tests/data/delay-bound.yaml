@@ -33,4 +33,4 @@ demands:
 failures:
   cable-cut: {physical: [NYC-CLE, NYC-PIT, NYC-ATL], probability: 0.02}
 questions:
-  ny-chi-10ms: {type: placement, demands: '**', failures: cable-cut, max_delay: {ny-chi: 10}, delay_percentile: 95}
+  ny-chi-10ms: {type: placement, demands: '**', failures: cable-cut, max_delay: [{demands: ny-chi, limit: 10}], delay_percentile: 95}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import operator
+from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
@@ -818,6 +819,29 @@ def leaf_rows(table: Table, roots: Sequence[int] | Ints) -> tuple[int, ...]:
             stop = int(boundary[row])
             selected.extend(leaf for leaf in range(row, stop) if leaves[leaf])
     return tuple(selected)
+
+
+def select_demands(tables: Mapping[str, Table], selector: Entry) -> Ints:
+    """Select demand leaves. A set stands for its leaves, and a match reads the facts of each leaf."""
+    demands = tables["demands"]
+    sets = cast(FlagColumn, demands.column("is_set")).values
+    holders = cast(ReferenceColumn, demands.column("holder")).targets
+    children: dict[int, list[int]] = defaultdict(list)
+    for row, parent in enumerate(map(int, holders)):
+        if parent >= 0:
+            children[parent].append(row)
+
+    def lookup(operand: Entry) -> Ints:
+        expanded = set(map(int, select_entry(tables, "demands", operand)))
+        work = list(expanded)
+        while work:
+            for child in children.get(work.pop(), ()):
+                if child not in expanded:
+                    expanded.add(child)
+                    work.append(child)
+        return immutable([row for row in sorted(expanded) if not sets[row]], np.int64)
+
+    return select_entry(tables, "demands", selector, lookup=lookup)
 
 
 def select_typed(tables: Mapping[str, Table], entry: Entry) -> Rows:
