@@ -63,7 +63,7 @@ available until its row says so.
 | M-23 | Use the meshes of a domain in a time question, checking its routing and theirs before asking for timers. Bind the controller's period, delay and first read, written as `worst`, `mean` or a time, keep the default in one place, and define the records a simulator and a tunnel placer exchange. Record the controller and its tunnel changes in the answer. Split the reactions of a tunnel head between `local_repair` and `switchover` without overlap. | M-10, M-20 | ready ([tunnels in time](language.md#tunnels-in-time), [time answers](results.md#time-answers)) | implemented | [Controller tests](../tests/test_tunnel_controller.py) |
 | M-24 | Draw uncertain demand in a placement: a `scale` with a mean, a distribution and a spread, one draw for each record that states it. Say which demand a controller laid its paths for, with `traffic_matrix` and `headroom`. Bound the lost share, and give each class of demands its own limit. Keep every draw's factors in the answer. | M-1 | ready ([uncertain demand](language.md#uncertain-demand), [limits by class](language.md#12-bounds-and-the-verdict)) | implemented | [Draws and limits](../tests/test_drawn_demand.py) |
 | M-25 | Draw failures by rate per length and by the share of time in repair. Say in health policies what must be up and which drains follow when it is not, bound unavailable elements on a domain, and give plans phases, periodic windows, a gate per policy and a deadline. Draw demand once per run and bound the traffic excused by ends that are down. | M-10, M-24 | ready ([health policies](language.md#health-policies), [limits](language.md#limits-on-unavailable-elements), [failure rates](language.md#failure-rates-and-availability)) | implemented | [Policies and limits](../tests/test_health.py), [plans](../tests/test_plan_records.py), [static states](../tests/test_static_phases.py), [demand by run](../tests/test_drawn_runs.py), [deadline](../tests/test_finish_by.py) |
-| M-26 | Let an audit see announced outages and the returns they bring, drain ahead of them, and give up a start that waited too long. Ask a static question after automation has reacted, and on the states a time run visited. | M-25 | pending | planned | – |
+| M-26 | Let an audit see announced outages and the returns they bring, drain ahead of them, and give up a start that waited too long. | M-25 | pending | partly implemented | A question states how long ahead an outage is known: [announced outages](language.md#announced-outages), [notice tests](../tests/test_outage_notice.py) |
 | M-27 | Take values such as a software version to elements in stages, judge them by health policies, go back when they stay sick, and let failures follow the value, so that a study can count the versions in the network at once. | M-25 | ready ([campaigns](language.md#campaigns)) | implemented | [Campaign tests](../tests/test_campaigns.py), [answers](../tests/test_campaign_answers.py) |
 | M-29 | Read piecewise-constant and correlated demand in time, with static slices and lazy clocks for simulation and gate forecasts. | M-25 | ready ([demand profiles](language.md#demand-profiles)) | implemented | [Timeline tests](../tests/test_demand_timeline.py) |
 
@@ -188,6 +188,28 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   A node states one timer today. Add side facts when one study needs mixed timers on that router.
 - **A settled maintenance state at the start of a time study.** The current list form starts the plan at zero.
   Add an initial plan-state form when the planner needs to apply every failure case to the already drained network.
+- **A static question after automation has reacted.** A planner wants the loss, or the largest scale, of each failure
+  once health policies have drained what is sick. A static question reads no health policies. Today
+  `loss_over_time` with the same `failures` gives the loss before and after the reaction, at the price of a
+  simulation per failure. For one state, a script takes the broken groups from `TimeCaseResolver.broken`, drains
+  them with `resolve(drains=)` and asks with `ask(base=)`. In a field of the question the drains would differ by case,
+  while a request has one set for the whole study, so NetGraph changes too. Worth doing when a user needs
+  `max_scale` after the reaction, or thousands of failures at once. It needs no simulator: failures stay and nothing
+  is released, so the sick groups react once, in their order and within the limits.
+- **A static question on the states that a time run visited.** An analyst wants the risk of a further failure during
+  the maintenance that a run carried out, each state weighted by how long it lasted. Today a gate checks the failures of
+  its questions before a task starts. For a report, a script rebuilds the states from the run's events, takes the offers
+  from `Request.demand_timeline`, asks on each state with `ask(base=, at=)` and weights the answers by time. Worth
+  doing when a user needs that risk as a standard report.
+- **A phase of maintenance that begins when the traffic has left.** An operator wants a drained router to go down only
+  after its tunnels have moved. A phase begins at a written time (`after`). Today write `after` as at least the longest
+  time the controller needs, by the rule in [tunnels in time](language.md#tunnels-in-time); a run with
+  `drain: soft` alone and recorded loads shows when the traffic leaves. Against that rule a condition saves half a
+  controller period per task on average. It would keep a router up when the controller is silent, misses the drain
+  or finds no path. Worth doing when a study needs those cases. First say what counts as gone (transit traffic and
+  installed tunnels, not traffic to the router itself), what happens when it never goes, and which instant a gate
+  forecasts. `duration` would then count from the moment the router goes down, and NetLab-Sim must wake work when loads
+  change.
 - **Mixed repair times and random drops.** Repair may have distinct automatic and manual populations. Model a
   mixture when measurements distinguish them. Renewal faults currently take their element down, not drop traffic.
 - **More kinds of uncertain demand.** A drawn `scale` multiplies one demand or one set. Whole matrices of past

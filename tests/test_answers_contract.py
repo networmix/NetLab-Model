@@ -317,7 +317,7 @@ def test_replayable_capture_with_list_selection_exports_its_bound_direction() ->
 
 
 def test_time_events_check_wire_members_and_normalize_authored_intervals() -> None:
-    request, row, _ = two_demand_capture(8, expanded=True)
+    request, row, _ = two_demand_capture(8, expanded=True, outage=True)
     wire = {"link": "ab", "from": "A", "to": "B"}
     event = {
         "kind": "outage_start",

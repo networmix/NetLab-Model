@@ -115,8 +115,8 @@ def test_checked_pair_carriers_own_readonly_views_of_producer_buffers() -> None:
 
 
 def test_effective_wire_changes_bind_members_and_expand_only_whole_records() -> None:
-    single, one, _ = two_demand_capture(8)
-    expanded, two, _ = two_demand_capture(8, expanded=True)
+    single, one, _ = two_demand_capture(8, outage=True)
+    expanded, two, _ = two_demand_capture(8, expanded=True, outage=True)
     b = {"link": "ab", "ends": ["A", "B"]}
     c = {"link": "ab", "ends": ["A", "C"]}
 

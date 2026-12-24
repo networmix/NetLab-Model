@@ -893,21 +893,28 @@ def _time(
     return next(iter(context_keys))
 
 
-def _notices(run: Object, here: PathKey) -> None:
-    """Check that a notice comes before the start it names, and promises only a repair the run can reach."""
+def _check_outages(run: Object, here: PathKey) -> None:
+    """Check that outages keep to their intervals, and that notices come first and stay in the run."""
     horizon = amount(run["run"]["horizon"])
     begun: set[object] = set()
     for j, event in enumerate(run["events"]):
         at = (*here, j)
-        if event["kind"] == "outage_start":
+        instant = amount(event["instant"])
+        if event["kind"] in ("outage_start", "outage_end"):
             cause = event["cause"]
-            begun.add((_freeze(cause["cause"]), amount(cause["interval"][0])))
+            if event["element"] != cause["cause"]["element"]:
+                raise _Invalid((*at, "element"), "an outage event is about the element of its cause")
+            if instant != amount(cause["interval"][event["kind"] == "outage_end"]):
+                raise _Invalid((*at, "instant"), "an outage starts and ends with its interval")
+            if event["kind"] == "outage_start":
+                begun.add((_freeze(cause["cause"]), instant))
         elif event["kind"] == "outage_notice":
             start = amount(event["start"])
-            key = _freeze(event["cause"]), start
             if event["element"] != event["cause"]["element"]:
                 raise _Invalid((*at, "element"), "a notice is about the element of its cause")
-            if amount(event["instant"]) > start or key in begun:
+            if start >= horizon:
+                raise _Invalid((*at, "start"), "a notice names no outage at the horizon or later")
+            if instant > start or (_freeze(event["cause"]), start) in begun:
                 raise _Invalid(at, "an outage's notice comes before its start")
             if "end" in event and amount(event["end"]) <= start:
                 raise _Invalid((*at, "end"), "an outage ends after its start")
@@ -938,7 +945,7 @@ def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
             ]
             if rosters.setdefault(field, roster) != roster:
                 raise _Invalid((*at, field), "the measured runs of a study keep the same groups and plans")
-        _notices(run, (*at, "events"))
+        _check_outages(run, (*at, "events"))
         end = amount(run["run"]["covered"][1])
         histories: dict[object, list[Object]] = {}
         for event in run["events"]:

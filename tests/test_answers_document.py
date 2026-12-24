@@ -348,7 +348,7 @@ def test_time_e1_replays_from_the_public_document(tmp_path: Path) -> None:
             "element": {"link": "B-D"},
             "cause": {
                 "cause": {"failure": "cut", "effect": "down", "element": {"link": "B-D"}},
-                "interval": [0, "1/10"],
+                "interval": [0, 100],
             },
             "change": {"down": {"nodes": [], "links": [{"link": "B-D"}], "edges": []}},
         }

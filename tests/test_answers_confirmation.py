@@ -229,7 +229,7 @@ def test_time_conversion_checks_change_identities_and_keeps_binary_amounts_exact
     with pytest.raises(ValueError, match="without floating-point"):
         n.build_answers(good)
 
-    request, row, _ = two_demand_capture(8, circuit_cut=True)
+    request, row, _ = two_demand_capture(8, circuit_cut=True, outage=True)
 
     def event(change: dict[str, Any]) -> dict[str, Any]:
         return {

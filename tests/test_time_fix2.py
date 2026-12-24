@@ -40,16 +40,19 @@ def healthy_result(request: n.Request) -> dict[str, Any]:
         "question": request.question,
         "case": 0,
     }
-    row["events"][0].update(kind="outage_start", cause=outage_cause())
+    if request.time is not None and request.time.outages:
+        row["events"][0].update(
+            kind="outage_start", cause=outage_cause(Fraction(request.time.outages[0].end))
+        )
     row["tasks"] = not_started(request)
     return row
 
 
-def outage_cause() -> dict[str, Any]:
-    """The diamond's outage `cut` of B-D from zero to the horizon, as an outage event names it."""
+def outage_cause(end: Fraction) -> dict[str, Any]:
+    """The diamond's outage `cut` of B-D from zero to `end`, as an outage event names it."""
     return {
         "cause": {"failure": "cut", "effect": "down", "element": {"link": "B-D"}},
-        "interval": [0, "1/10"],
+        "interval": [0, int(end) if end.denominator == 1 else str(end)],
     }
 
 
@@ -223,6 +226,7 @@ def test_domain_drop_remedy_covers_expanded_links_and_ignores_unreachable_drops(
 def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> None:
     doc, _, _ = diamond()
     doc["questions"]["q"]["horizon"] = 1
+    doc["questions"]["q"]["outages"][0]["end"] = 0.1234567890123456
     # The written decimal 0.8765432109876544 is exactly 1 - 0.1234567890123456.
     doc["questions"]["q"]["quiet_time"] = 0.8765432109876544
     request = n.ask(n.build_model(doc), "q")
@@ -254,7 +258,7 @@ def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> 
             "position": 1,
             "kind": "outage_end",
             "element": {"links": "B-D"},
-            "cause": outage_cause(),
+            "cause": outage_cause(time),
             "change": {},
         }
     )
@@ -279,7 +283,7 @@ def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> 
 
 
 def two_demand_capture(
-    capacity: int, circuit_cut: bool = False, *, expanded: bool = False
+    capacity: int, circuit_cut: bool = False, *, expanded: bool = False, outage: bool = False
 ) -> tuple[n.Request, dict[str, Any], dict[str, Any]]:
     doc = time_document()
     doc["units"] = {"rate": "Gb/s", "time": "s", "resolution": 1}
@@ -305,6 +309,11 @@ def two_demand_capture(
         doc["network"]["nodes"]["B"]["location"] = "pb"
         link.update(capacity=2 * capacity, via={"P": 1, "Q": 1})
         capture_case = {"circuits": [{"link": "ab", "carriers": {"P": 1}}]}
+    if outage:
+        for node in doc["network"]["nodes"].values():
+            node["detection_time"] = 0
+        doc["failures"] = {"cut": {"links": "ab", "any": "all"}}
+        doc["questions"]["q"]["outages"] = [{"failures": "cut", "start": 0, "end": 1}]
 
     model = n.build_model(doc)
     request = n.ask(model, "q")

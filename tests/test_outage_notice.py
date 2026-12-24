@@ -260,3 +260,79 @@ def test_the_reader_checks_the_times_of_a_notice(change: dict[str, Any], message
     events_of(answers)[0].update(change)
     with pytest.raises(ValueError, match=message):
         n.build_answers(answers)
+
+
+def with_ends(event: dict[str, Any]) -> dict[str, Any]:
+    """The same event with the ends of its only wire written out."""
+    wire = {"link": "y", "ends": ["S", "T"]}
+    cause = event["cause"]
+    inner = {**(cause["cause"] if "interval" in cause else cause), "element": wire}
+    return {**event, "element": wire, "cause": {**cause, "cause": inner} if "interval" in cause else inner}
+
+
+def test_a_wire_is_the_same_with_or_without_its_ends() -> None:
+    request = asked({"failures": "cut", "start": 5, "end": 9, "notice": 0})
+    short = export(request, notice(5), begins())
+    assert export(request, with_ends(notice(5)), begins()) == short
+    assert export(request, notice(5), with_ends(begins())) == short
+    late, early = notice(5, position=1), begins(position=0)
+    for start, told in ((with_ends(early), late), (early, with_ends(late))):
+        with pytest.raises(ValueError, match="events/1: an outage's notice comes before its start"):
+            attach(request, start, told)
+
+
+@pytest.mark.parametrize("form", [dict, with_ends])
+@pytest.mark.parametrize(
+    ("event", "place"),
+    [
+        (begins(start=4), "events/0"),
+        (begins(end=7), "events/0"),
+        (begins(instant=6), "events/0"),
+        ({**begins(instant=8), "kind": "outage_end"}, "events/0"),
+        ({**begins(), "kind": "outage_end"}, "events/0"),
+    ],
+)
+def test_an_outage_starts_and_ends_when_the_question_says(
+    form: Any, event: dict[str, Any], place: str
+) -> None:
+    request = asked({"failures": "cut", "start": 5, "end": 9})
+    attach(request, form(begins()), form({**begins(instant=9), "kind": "outage_end"}))
+    with pytest.raises(ValueError, match=f"{place}: no outage of the question"):
+        attach(request, form(event))
+
+
+def test_an_outage_starts_once() -> None:
+    request = asked({"failures": "cut", "start": 5, "end": 9})
+    again = {**begins(position=2), "batch": 1}
+    del again["change"]
+    with pytest.raises(ValueError, match="events/1: no outage of the question"):
+        attach(request, begins(), with_ends(again))
+
+
+@pytest.mark.parametrize("start", [100, 101])
+def test_the_reader_refuses_a_notice_of_what_the_run_never_reaches(start: int) -> None:
+    request = asked({"failures": "cut", "start": 5, "end": 9, "notice": 3})
+    answers = export(request, notice(2))
+    row = events_of(answers)[0]
+    del row["end"]
+    row["start"] = start
+    with pytest.raises(ValueError, match="events/0/start: a notice names no outage at the horizon or later"):
+        n.build_answers(answers)
+
+
+@pytest.mark.parametrize(("kind", "instant"), [("outage_start", 6), ("outage_end", 8)])
+def test_the_reader_checks_an_outage_against_its_interval(kind: str, instant: int) -> None:
+    request = asked({"failures": "cut", "start": 5, "end": 9})
+    at = 5 if kind == "outage_start" else 9
+    answers = export(request, {**begins(instant=at), "kind": kind})
+    events_of(answers)[0]["instant"] = instant
+    with pytest.raises(ValueError, match="events/0/instant: an outage starts and ends with its interval"):
+        n.build_answers(answers)
+
+
+def test_an_outage_event_is_about_the_element_of_its_cause() -> None:
+    request = asked({"failures": "cut", "start": 5, "end": 9})
+    with pytest.raises(
+        ValueError, match="events/0/element: an outage event is about the element of its cause"
+    ):
+        attach(request, {**begins(), "element": {"node": "S"}})
