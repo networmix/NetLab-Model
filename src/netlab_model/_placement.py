@@ -12,6 +12,7 @@ from fractions import Fraction
 from functools import cache, cached_property
 from heapq import heapify, heappop, heappush
 from itertools import chain, product
+from math import prod
 from types import MappingProxyType
 from typing import Generic, Literal, Self, SupportsIndex, TypeVar, cast, overload
 
@@ -301,6 +302,8 @@ class RequestDemands:
     destination_labels: tuple[EndLabels | None, ...] = ()
     drawn_scales: tuple[DrawnScale, ...] = ()
     drawn_by: tuple[tuple[int, ...], ...] = ()
+    drawn_range: tuple[tuple[Exact, Exact], ...] = ()
+    """The smallest and largest factor of each demand over every case of the question."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,6 +430,20 @@ class Request:
         factors = self.studies[study_index].demand_factors
         chosen = factors[case_index] if factors else ()
         return tuple(demand_amount(self, i, chosen) for i in range(len(self.demands.rows)))
+
+    def offer_range(self) -> tuple[tuple[Exact, Exact], ...]:
+        """The smallest and largest offer of each demand over every case of the question.
+
+        `for_case` keeps this range, so a solver that chooses its quantum from it measures one case in the
+        same units as the whole question.
+        """
+        ranges = self.demands.drawn_range
+        amounts = [demand_amount(self, i) for i in range(len(self.demands.rows))]
+        if not ranges:
+            return tuple((amount, amount) for amount in amounts)
+        return tuple(
+            (amount * least, amount * most) for amount, (least, most) in zip(amounts, ranges, strict=True)
+        )
 
     @contextmanager
     def answering(self) -> Generator[None]:
@@ -2096,6 +2113,8 @@ def _question_request(
         # A table installed before the fault still uses the original physical directions.
         if forwarding is None:
             studies = tuple(_open_r_adjacencies(network, study) for study in studies)
+    if drawn_scales:
+        demands = replace(demands, drawn_range=_drawn_range(demands.drawn_by, studies))
     if maintenance is not None:
         studies = tuple(replace(study, state=index) for index in range(len(bases)) for study in studies)
     request = Request(
@@ -2977,6 +2996,17 @@ def _check_replays(request: Request, study: ResultStudy, index: int, label: str)
             # The study's own grids are read once a case has a record to compare with them.
             failed = _placement_grids(request, study, label)
         _check_replay_case(request, study, item, counts, positions, bool(failed[case]), at, case)
+
+
+def _drawn_range(
+    drawn_by: tuple[tuple[int, ...], ...], studies: tuple[RequestStudy, ...]
+) -> tuple[tuple[Exact, Exact], ...]:
+    """The smallest and largest product of each demand's factors over every case."""
+    cases = tuple(factors for study in studies for factors in study.demand_factors)
+    if not cases:
+        return ()
+    products = ([prod(factors[i] for i in drawn) for factors in cases] for drawn in drawn_by)
+    return tuple((min(values), max(values)) for values in products)
 
 
 def _check_drawn_offers(request: Request, index: int, study: ResultStudy, q: Fraction) -> None:

@@ -380,6 +380,27 @@ def test_an_answer_cannot_lose_a_draw(kept: int) -> None:
         n.build_answers(document)
 
 
+def test_one_case_keeps_the_range_of_every_draw() -> None:
+    """A solver that chooses its quantum by the range measures one case as it measured the whole question."""
+    doc = triangle(iterations=9, failures="cut")
+    doc["demands"]["m"]["demands"]["ab"]["scale"] = {**SPREAD, "sigma": 4}
+    request = ask(doc)
+    offers = [request.case_amounts(0, case) for case in range(10)]
+    whole = tuple((min(column), max(column)) for column in zip(*offers, strict=True))
+    assert whole[0][1] > 1000 * whole[0][0]  # The draws of ab are far apart.
+    assert request.offer_range() == whole
+    for case in range(10):
+        assert request.for_case(0, case).offer_range() == whole
+    doubled = replace(request, scale=2)
+    assert doubled.offer_range() == tuple((2 * least, 2 * most) for least, most in whole)
+
+
+def test_constant_demand_has_one_offer() -> None:
+    doc = triangle(failures="cut")
+    doc["demands"]["m"]["scale"] = 1
+    assert ask(doc).offer_range() == ((80, 80), (40, 40))
+
+
 def test_an_answer_keeps_its_draws_in_order() -> None:
     _, document = drawn_answer()
     cases = document["answers"][0]["result"]["studies"][0]["cases"]
