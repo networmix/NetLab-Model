@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import operator
 from bisect import bisect_left
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -77,12 +77,13 @@ from ._given_table import BoundTable, CaptureTargets, TableBindings, table_opera
 from ._grammar import address_order
 from ._holding import with_amounts
 from ._installed import WidestPools, installed_plans
-from ._integer_text import exact_number, model_number, number_text
-from ._link_directions import Amount, DirectedLink, LinkColumn
+from ._integer_text import exact_number, model_number
+from ._link_directions import DirectedLink, LinkColumn
 from ._link_directions import pair as sending_pair
 from ._loads import LoadRoster, LoadSizeLimit, bind_loads, check_roster, check_series_types
 from ._maintenance import BASE, ActionTargets, PlanState, StateTask, plan_states
 from ._model import Model, Results, Stated
+from ._open_capacities import FullestReader, whole_amount
 from ._projections import placed_entry
 from ._question_reading import (
     DEMAND_BOUNDS,
@@ -196,10 +197,6 @@ _Counts = _Units | NDArray[np.object_]
 
 _CountGrid = tuple[tuple[int, ...], ...]
 _FlowPair = tuple[tuple[int, ...], tuple[int, ...]]
-
-
-def _whole_amount(value: Exact) -> Exact:
-    return value.numerator if isinstance(value, Fraction) and value.denominator == 1 else value
 
 
 def _count_grid(values: _CountGrid) -> _Counts:
@@ -819,7 +816,7 @@ class Study:
         return case
 
     def _amounts(self, counts: _Counts | Sequence[int]) -> list[Exact]:
-        return [_whole_amount(int(count) * self._q) for count in counts]
+        return [whole_amount(int(count) * self._q) for count in counts]
 
     @property
     def scopes(self) -> tuple[ScopeKey, ...]:
@@ -988,7 +985,7 @@ class Study:
         if name not in ("declared", "resolved", "discarded"):
             raise ValueError(f"no demand account {name!r}")
         values = cast(tuple[Number, ...], getattr(self._result, name))
-        return [_whole_amount(exact_number(amount)) for amount in values]
+        return [whole_amount(exact_number(amount)) for amount in values]
 
     @property
     def discard_reasons(self) -> tuple[str | None, ...]:
@@ -1119,7 +1116,7 @@ class Study:
             (
                 int(network.link_rows[i]),
                 int(node),
-                _whole_amount(int(counts[i]) * self._q),
+                whole_amount(int(counts[i]) * self._q),
                 model_number(capacity.value_at(i)),
             )
             for counts, ends, capacity in (
@@ -1410,151 +1407,6 @@ def _with_capacities(network: RequestNetwork, capacities: Iterable[tuple[int, Ex
     a, b = network.capacity.from_a, network.capacity.from_b
     left = with_amounts(a, changed)
     return replace(network, capacity=DirectionalColumns(left, left if a is b else with_amounts(b, changed)))
-
-
-def case_capacities(
-    model: Model,
-    network: RequestNetwork,
-    circuits: Sequence[tuple[int, int, int]],
-    capacities: Iterable[tuple[int, Exact]] = (),
-) -> dict[int, tuple[Amount, Amount]]:
-    """Effective capacities of the forwarding wires with fewer live circuits or another capacity.
-
-    Each is a pair, from the `a` end of the wire and from its `b` end.
-
-    `network` is that of a request, or `resolved_network(model)`. `capacities` are those of a time run's
-    state, which its request does not know. A question asked on a base has them in its `network` already.
-    """
-    links = model.links
-    remaining: dict[int, tuple[Amount, Amount]] = {row: (amount, amount) for row, amount in capacities}
-    losses: dict[int, int] = {}
-    for row, _, down in circuits:
-        losses[row] = losses.get(row, 0) + down
-    for row, down in losses.items():
-        index = bisect_left(network.link_rows, row)
-        if index == len(network.link_rows) or network.link_rows[index] != row:
-            continue
-        total = sum(item.count for item in links.circuit_carriers(row))
-        a, b = remaining.get(row) or (
-            model_number(network.capacity.from_a.value_at(index)),
-            model_number(network.capacity.from_b.value_at(index)),
-        )
-        share = Fraction(total - down, total)
-        remaining[row] = share * a, share * b
-    return remaining
-
-
-_NOTHING_DRAINED = ActionTargets()
-
-
-class _CaseCapacities:
-    """The whole units of q that each direction can carry in a case. Link i has the places 2i and 2i + 1."""
-
-    def __init__(self, model: Model, network: RequestNetwork, q: Fraction) -> None:
-        self.model, self.network, self.q = model, network, q
-        self.places: dict[tuple[int, int], int] = {}
-        self.of_link: dict[int, tuple[int, int]] = {}
-        self.of_node: defaultdict[int, list[int]] = defaultdict(list)
-        self.installed: list[Exact] = []
-        columns = network.capacity.from_a, network.capacity.from_b
-        for i, (link, a, b) in enumerate(zip(network.link_rows, network.a, network.b, strict=True)):
-            both = self.of_link[int(link)] = 2 * i, 2 * i + 1
-            for place, node, column in zip(both, (int(a), int(b)), columns, strict=True):
-                self.places[int(link), node] = place
-                self.of_node[node].extend(both)
-                self.installed.append(model_number(column.value_at(i)))
-        self.units = self._array([amount // q for amount in self.installed])
-
-    @staticmethod
-    def _array(units: list[int]) -> _Counts:
-        return np.array(units, dtype=np.int64 if max(units, default=0) < 2**63 else object)
-
-    def left(
-        self,
-        case: CaseRows,
-        drained: ActionTargets = _NOTHING_DRAINED,
-        capacities: Iterable[tuple[int, Exact]] = (),
-    ) -> _Counts:
-        """The units that a case and a hard drain leave. An open direction needs at least one."""
-        changed = {
-            place: amount
-            for link, pair in case_capacities(self.model, self.network, case.circuits, capacities).items()
-            for place, amount in zip(self.of_link[link], pair, strict=True)
-        }
-        units = self.units.copy()
-        if changed:
-            values = [amount // self.q for amount in changed.values()]
-            units = units if max(values) < 2**63 else units.astype(object)
-            units[list(changed)] = values
-        closed = [
-            *(
-                place
-                for node in (*case.nodes, *case.drop_nodes, *drained.nodes)
-                for place in self.of_node[node]
-            ),
-            *(
-                place
-                for link in (*case.links, *case.drop_links, *drained.links)
-                for place in self.of_link.get(link, ())
-            ),
-            *(
-                self.places[edge]
-                for edge in (*case.edges, *case.drop_edges, *drained.edges)
-                if edge in self.places
-            ),
-        ]
-        empty = units == 0
-        units[closed] = 0
-        empty[closed] = False
-        for place in map(int, empty.nonzero()[0]):
-            if amount := changed.get(place, self.installed[place]):
-                link = int(self.network.link_rows[place // 2])
-                sender = int((self.network.a, self.network.b)[place % 2][place // 2])
-                raise refuse(
-                    "range",
-                    f"link {self.model.links.identity(link)} has a capacity of {number_text(amount)} from "
-                    f"{self.model.nodes.addresses[sender]!r}, less than one unit of {number_text(self.q)}",
-                    self.model.link_capacity_place(link, sender),
-                    elements=(self.model.links.addresses[link],),
-                )
-        return units
-
-
-def open_capacities(
-    model: Model,
-    network: RequestNetwork,
-    case: CaseRows,
-    q: Exact,
-    *,
-    drained: ActionTargets | None = None,
-    capacities: Iterable[tuple[int, Exact]] = (),
-) -> tuple[tuple[Exact, Exact], ...]:
-    """Return the capacity that each forwarding link leaves to traffic in a case, as a placement counts it.
-
-    There is a pair for each of `network.link_rows`, from the `a` end of the link and from its `b` end.
-    `max_utilization` divides the load of a direction by this capacity. It has whole units of the quantum `q`,
-    rounded down. It is zero where the case takes down, or lets drop its traffic, the direction, its link or
-    one of its ends, and where a hard drain, `drained`, does.
-
-    `network` and `capacities` are those of `case_capacities`. An open direction with less than one unit is
-    refused.
-    """
-    amounts = tuple(capacities)
-    rows = row_positions([row for row, _ in amounts], len(model.links), "capacities")
-    if unknown := sorted(set(rows) - set(map(int, network.link_rows))):
-        raise ValueError(f"capacities: rows {unknown} are not forwarding links")
-    if len(set(rows)) != len(rows):
-        raise ValueError("capacities: give each link one capacity")
-    for _, amount in amounts:
-        if type(amount) not in (int, Fraction) or amount < 0:
-            raise ValueError(f"capacities: {amount!r} is no exact capacity of zero or more")
-    if q <= 0:
-        raise ValueError(f"q: a quantum must be positive, not {q}")
-    units = (
-        _CaseCapacities(model, network, Fraction(q)).left(case, drained or _NOTHING_DRAINED, amounts).tolist()
-    )
-    sides = [_whole_amount(count * Fraction(q)) for count in units]
-    return tuple(zip(sides[::2], sides[1::2], strict=True))
 
 
 def _check_written(
@@ -2290,7 +2142,7 @@ def planned_demands(model: Model, question: str) -> PlannedDemands:
 
     def rates() -> tuple[Exact, ...]:
         return tuple(
-            _whole_amount(Fraction(model_number(demands.rate.value_at(i))) * Fraction(scale))
+            whole_amount(Fraction(model_number(demands.rate.value_at(i))) * Fraction(scale))
             for i, scale in enumerate(demands.scale)
         )
 
@@ -3197,7 +3049,7 @@ def _bound_verdict(
                         sum(int(counts[case, i]) for i in bound.positions)
                         for counts in (study.offered, study.delivered, study.excused)
                     )
-                    value = _whole_amount(
+                    value = whole_amount(
                         late_share(delivered, offered)
                         if name == "max_loss_ratio"
                         else result.q * (excused if name == "max_excused" else offered - delivered)
@@ -3220,7 +3072,7 @@ def _bound_verdict(
                 if study.fullest is None:
                     raise ValueError("a utilization bound requires the fullest direction per case")
                 if (fullest := study.fullest[case]) is not None:
-                    value = _whole_amount(Fraction(fullest.load, fullest.capacity))
+                    value = whole_amount(Fraction(fullest.load, fullest.capacity))
                     if value > utilization:
                         violations.append(
                             Violation(
@@ -3627,67 +3479,21 @@ def _check_replays(request: Request, study: ResultStudy, index: int, label: str)
         _check_replay_case(request, study, item, counts, positions, bool(failed[case]), at, case)
 
 
-class _FullestReader:
-    """Find again the direction that each case of a request fills most.
-
-    Among equal shares the first direction in address order stands for the case.
-    """
-
-    def __init__(self, request: Request, q: Fraction) -> None:
-        self.request = request
-        self.capacities = _CaseCapacities(request.model, request.network, q)
-        self.places = self.capacities.places
-
-    @cached_property
-    def rank(self) -> NDArray[np.int64]:
-        links, nodes = self.request.model.links.addresses, self.request.model.nodes.addresses
-        orders = [(address_order(links[link]), address_order(nodes[node])) for link, node in self.places]
-        ranks = {order: i for i, order in enumerate(sorted(set(orders)))}
-        return np.array([ranks[order] for order in orders], dtype=np.int64)
-
-    def check(self, study: ResultStudy, index: int, label: str) -> None:
-        """Refuse a fullest direction that the loads and capacities of its case contradict."""
-        assert study.fullest is not None
-        if len(study.fullest) != len(study.status):
-            raise ValueError(f"{label} needs a fullest direction, or None, for each case")
-        for case, (status, stated) in enumerate(zip(study.status, study.fullest, strict=True)):
-            at = f"{label} case {case}"
-            if status != "ok":
-                if stated is not None:
-                    raise ValueError(f"{at} failed but has a fullest direction")
-                continue
-            planned = self.request.studies[index]
-            drained = self.request.states[planned.state].exclude
-            units = self.capacities.left(case_rows(planned.cases, case), drained)
-            if stated is None:
-                if units.any():
-                    raise ValueError(f"{at} has capacity but no fullest direction")
-                continue
-            place = self.places.get(stated.edge)
-            if place is None:
-                raise ValueError(f"{at} names a fullest direction that the request does not have")
-            if stated.capacity <= 0 or stated.capacity != units[place]:
-                raise ValueError(
-                    f"{at} gives {stated.capacity} units of capacity to its fullest direction, "
-                    f"which has {units[place]}"
-                )
-            loads = _case_loads(study, case)
-            if (
-                stated.load < 0
-                or loads is not None
-                and not self._is_fullest(place, stated.load, loads, units)
-            ):
-                raise ValueError(f"{at} has another load or another fullest direction than it states")
-
-    def _is_fullest(self, place: int, load: int, loads: _Counts, units: _Counts) -> bool:
-        if loads[place] != load:
-            return False
-        able = units.nonzero()[0]
-        shares = loads[able].astype(np.float64) / units[able]
-        near = able[shares >= shares.max() * (1 - 1e-9)].tolist()
-        keys = {i: (Fraction(int(loads[i]), int(units[i])), -int(self.rank[i])) for i in near}
-        # Wires that one link makes from a node to several others share an address and a sender.
-        return keys.get(place) == max(keys.values())
+def _check_fullest(
+    request: Request, study: ResultStudy, index: int, reader: FullestReader, label: str
+) -> None:
+    """Refuse fullest directions that the loads and capacities of their cases contradict."""
+    assert study.fullest is not None
+    if len(study.fullest) != len(study.status):
+        raise ValueError(f"{label} needs a fullest direction, or None, for each case")
+    planned = request.studies[index]
+    drained = request.states[planned.state].exclude
+    for case, (status, stated) in enumerate(zip(study.status, study.fullest, strict=True)):
+        at = f"{label} case {case}"
+        if status == "ok":
+            reader.check(stated, _case_loads(study, case), case_rows(planned.cases, case), drained, at)
+        elif stated is not None:
+            raise ValueError(f"{at} failed but has a fullest direction")
 
 
 def _case_loads(study: ResultStudy, case: int) -> _Counts | None:
@@ -4413,7 +4219,7 @@ def _check_failures(study: ResultStudy, label: str, kinds: tuple[str, ...]) -> N
 def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) -> Answer[Study]:
     scope_keys = request.scope_keys
     attached: list[ResultStudy] = []
-    fullest: _FullestReader | None = None
+    fullest: FullestReader | None = None
     for i, (study, expected_study) in enumerate(zip(result.studies, request.studies, strict=True)):
         label = f"result study {i} ({expected_study.name!r}, state {expected_study.state})"
         if type(study.state) is not int or not 0 <= study.state < len(request.states):
@@ -4477,8 +4283,10 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
     for i, study in enumerate(attached):
         _check_drawn_offers(request, i, study, result.q)
         if study.fullest is not None:
-            fullest = fullest or _FullestReader(request, result.q)
-            fullest.check(study, i, f"result study {i} ({study.name!r}, state {study.state})")
+            fullest = fullest or FullestReader(model, request.network, result.q)
+            _check_fullest(
+                request, study, i, fullest, f"result study {i} ({study.name!r}, state {study.state})"
+            )
     view = view_digest(model)
     document = model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
     readings = tuple(

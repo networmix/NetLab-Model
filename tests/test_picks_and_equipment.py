@@ -10,8 +10,8 @@ import pytest
 from _model_yaml import model_yaml
 
 import netlab_model as n
+from netlab_model import case_capacities
 from netlab_model._failures import FailureSet
-from netlab_model._placement import case_capacities
 from netlab_model._records import KeyPath
 from netlab_model._studies import StudyMode, StudyPlan, StudySet, check_ceiling
 

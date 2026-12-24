@@ -13,8 +13,8 @@ from _answer_inputs import zero_deliveries
 from _case_labels import case_labels, trace_labels
 
 import netlab_model as n
+from netlab_model import case_capacities
 from netlab_model._maintenance import BASE, plan_states
-from netlab_model._placement import case_capacities
 
 _DOC = Path(__file__).parents[1] / "docs" / "language.md"
 

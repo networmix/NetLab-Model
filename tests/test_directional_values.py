@@ -412,7 +412,7 @@ def test_expanded_wires_take_the_values_of_their_concrete_senders(tmp_path: Path
 
 
 def test_rules_and_live_circuits_apply_to_each_sending_end(tmp_path: Path) -> None:
-    from netlab_model._placement import case_capacities
+    from netlab_model import case_capacities
 
     doc = _link()
     wire = doc["network"]["links"]["ab"]

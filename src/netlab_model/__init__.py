@@ -132,6 +132,8 @@ from ._model import select as select
 from ._model import write_model as write_model
 from ._neighbors import VersionMismatch as VersionMismatch
 from ._neighbors import version_mismatch as version_mismatch
+from ._open_capacities import case_capacities as case_capacities
+from ._open_capacities import open_capacities as open_capacities
 from ._placement import Answer as Answer
 from ._placement import BoundRefused as BoundRefused
 from ._placement import CaseContext as CaseContext
@@ -155,9 +157,7 @@ from ._placement import Study as Study
 from ._placement import Violation as Violation
 from ._placement import ask as ask
 from ._placement import attach as attach
-from ._placement import case_capacities as case_capacities
 from ._placement import forwarding_records as forwarding_records
-from ._placement import open_capacities as open_capacities
 from ._placement import planned_demands as planned_demands
 from ._placement import question_dependencies as question_dependencies
 from ._placement import question_limits as question_limits
