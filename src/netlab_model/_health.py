@@ -28,7 +28,7 @@ from ._question_reading import written_field
 from ._records import Entry, Index, Number, Place, RecordValue, Refusal, Refused, refuse
 from ._selection import select_entry
 from ._tables import Table
-from ._time_facts import element_name, fact_place, stated_entry
+from ._time_facts import element_name, fact_place
 from ._traffic import group_label_reader
 from ._values import RankValue, name_rank, rank_value
 
@@ -294,7 +294,7 @@ def _written(table: Table, row: int, field: str, default: RecordValue) -> Record
 
 def written_statement(table: Table, row: int, field: str) -> Entry:
     """The stated field of a record with the places of its parts."""
-    entry = placed_entry(cast(ValueColumn, table.column(field)), row) or stated_entry(table, row, field)
+    entry = placed_entry(cast(ValueColumn, table.column(field)), row)
     assert entry is not None
     return entry
 

@@ -7,10 +7,10 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Literal, SupportsIndex, cast
 
-from ._columns import State
 from ._grammar import address_order, supplied_value
 from ._integer_text import decimal_text, exact_number
 from ._loads import LoadRoster, LoadSeries
+from ._question_reading import written_field
 from ._records import (
     Entry,
     Index,
@@ -607,15 +607,6 @@ def _site(entry: Entry, path: KeyPath) -> Place:
     return entry.place
 
 
-def _snapshot_field(snapshots: Table, row: int, field: str) -> RecordValue | None:
-    column = snapshots.get_column(field)
-    return (
-        cast(RecordValue, column.value_at(row))
-        if column is not None and column.state[row] == State.STATED
-        else None
-    )
-
-
 def capture_records(snapshots: Table, runs: tuple[TimeRunResult, ...]) -> Row:
     """Keep the resolved forwarding records actually named by the time runs."""
     names = {
@@ -630,7 +621,7 @@ def capture_records(snapshots: Table, runs: tuple[TimeRunResult, ...]) -> Row:
         records[name] = {
             field: value
             for field in ("model", "case", "forwarding", "offers")
-            if (value := _snapshot_field(snapshots, row, field)) is not None
+            if (value := written_field(snapshots, row, field)) is not None
         }
     return cast(Row, owned_value(records))
 
@@ -847,7 +838,7 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
                 f"No recorded forwarding table {name!r}",
                 _site(entry, ("tables_at", Index(i), "table")),
             ) from None
-        capture = cast(Row | None, _snapshot_field(snapshots, position, "model"))
+        capture = cast(Row | None, written_field(snapshots, position, "model"))
         if capture is None or capture.get("digest") != cast(Row, result.context["model"])["digest"]:
             bad(
                 "The recorded forwarding table belongs to a different model or lacks its digest",
@@ -855,9 +846,9 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
                 Index(i),
                 "table",
             )
-        if _snapshot_field(snapshots, position, "forwarding") is None:
+        if written_field(snapshots, position, "forwarding") is None:
             bad("The recorded table has no forwarding rows", "tables_at", Index(i), "table")
-        offers = cast(Row | None, _snapshot_field(snapshots, position, "offers"))
+        offers = cast(Row | None, written_field(snapshots, position, "offers"))
         if offers is None:
             bad(
                 "A timed forwarding table needs a capture quantum and source offers",

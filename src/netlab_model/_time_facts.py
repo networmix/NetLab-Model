@@ -7,11 +7,11 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Literal, Protocol, cast
 
-from ._columns import NumericColumn, State, ValueColumn
+from ._columns import NumericColumn, State
 from ._integer_text import model_number
-from ._question_reading import written_field
+from ._question_reading import written_entry, written_field
 from ._random import Distribution, Exact, Law, distribution_parameter
-from ._records import Entry, Index, KeyPath, Number, Place, RecordValue, Refused, refuse
+from ._records import Index, KeyPath, Number, Place, RecordValue, Refused, refuse
 from ._tables import LinkTable, Table
 
 ElementKind = Literal["nodes", "links", "physical"]
@@ -28,17 +28,8 @@ class Duration(Law):
     """A law for the time to failure or repair."""
 
 
-def stated_entry(table: Table, row: int, field: str) -> Entry | None:
-    column = table.get_column(field)
-    if isinstance(column, ValueColumn) and column.entries is not None:
-        codes, entries = column.entries
-        if (code := int(codes[row])) >= 0:
-            return entries[code]
-    return None
-
-
 def fact_place(model: Places, table: Table, row: int, field: str = "", path: KeyPath = ()) -> Place:
-    entry = stated_entry(table, row, field)
+    entry = written_entry(table, row, field)
     if entry is not None:
         for step in path:
             if isinstance(step, Index) and isinstance(entry.value, tuple):

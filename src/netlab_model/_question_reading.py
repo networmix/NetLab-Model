@@ -103,29 +103,6 @@ def unit_refusals(units: Mapping[str, Entry]) -> list[Refusal]:
     return refusals
 
 
-def _nested_place(body: Mapping[str, Entry], original: Place, path: tuple[str | int, ...]) -> Place:
-    from ._records import Index
-
-    entry: Entry | None = None
-    if path and isinstance(path[0], str):
-        entry = body.get(path[0])
-    for step in path[1:]:
-        if isinstance(step, str) and entry is not None and isinstance(entry.value, dict):
-            entry = entry.value.get(step)
-        elif isinstance(step, int) and entry is not None and isinstance(entry.value, tuple):
-            entry = entry.value[step] if step < len(entry.value) else None
-        else:
-            entry = None
-    if entry is not None:
-        return entry.place
-    return Place(
-        original.source,
-        original.line,
-        original.column,
-        (*original.key_path, *(Index(step) if isinstance(step, int) else step for step in path[1:])),
-    )
-
-
 def _table_ingress(
     tables: Mapping[str, Table],
     forwarding_entry: Entry | None,
@@ -265,7 +242,7 @@ def reference_place(questions: Table, row: int, field: str, place: Place) -> Pla
         if field == "forwarding" and isinstance(entry.value, dict) and "from" in entry.value:
             return entry.value["from"].place
         return entry.place
-    return _nested_place({}, place, (field, "from")) if field == "forwarding" else place
+    return replace(place, key_path=(*place.key_path, "from")) if field == "forwarding" else place
 
 
 LimitName: TypeAlias = Literal["max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay"]

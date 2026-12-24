@@ -269,14 +269,6 @@ def _map_write_paths(value: Entry, position: Cells, keys: FieldPath = ()) -> Ite
         yield keys
 
 
-def has_match(entry: Entry) -> bool:
-    if isinstance(entry.value, tuple):
-        return any(map(has_match, entry.value))
-    if isinstance(entry.value, dict):
-        return "match" in entry.value or any(has_match(x) for x in entry.value.values())
-    return False
-
-
 def _patterns(entry: Entry, kind: str, holder: Pattern) -> Iterator[Pattern]:
     for expression, pattern in addresses(entry, kind):
         absolute = (expression.address is not None and expression.address[0]) or (
@@ -782,19 +774,6 @@ class Dependencies:
             if overlaps(pattern, population)
         )
 
-    def _link_holders_at(self, population: Pattern) -> Iterator[Pattern]:
-        for record in self._link_records_at(population):
-            for kind, holder in record.holder_chain:
-                if kind == "links":
-                    if _fixed_names(population) is not None:
-                        prefix = population[: len(holder)]
-                        yield tuple(
-                            (name, selected if selected is not None else declared)
-                            for (name, declared), (_, selected) in zip(holder, prefix, strict=True)
-                        )
-                    else:
-                        yield holder
-
     def _read(self, reads: Reads, kind: str, path: str, population: Pattern) -> None:
         self._follow(reads, iter(((kind, path, population),)))
 
@@ -856,12 +835,7 @@ class Dependencies:
             for row in recipe:
                 scope = row["over"]
                 if scope == "holders" and _applies(row, kind):
-                    ancestors = (
-                        self._link_holders_at(population)
-                        if kind == "links" and spec == "effective_capacity"
-                        else (population[:length] for length in range(1, len(population)))
-                    )
-                    owners.extend(dict.fromkeys(ancestors))
+                    owners.extend(population[:length] for length in range(1, len(population)))
                     for owner in owners[1:]:
                         if row["field"] == "same":
                             reads.own.add(Access(kind, actual, owner))

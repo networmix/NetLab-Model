@@ -33,11 +33,11 @@ from ._columns import (
     references,
     source_kinds,
 )
-from ._dependencies import has_match
 from ._grammar import (
     address_order,
     address_parts,
     address_text,
+    conditional_selection,
     direction_key_variables,
     is_reference,
     selection_operand,
@@ -661,7 +661,7 @@ class Network:
         contexts = writer.size if writer is not None else 1 if holder is None else holder.size
         bindings = (
             check_bound_operands(entry, "nodes", writer, tables=self._end_tables, holder=holder)
-            if writer is not None or self._end_tables is not None and has_match(entry)
+            if writer is not None or self._end_tables is not None and conditional_selection(entry)
             else None
         )
         for selector in selectors:
@@ -900,7 +900,7 @@ class Network:
             check_bound_operands(
                 replace(entry, value=selectors), "nodes", writer, tables=self._end_tables, holder=holder
             )
-            if writer is not None or self._end_tables is not None and has_match(entry)
+            if writer is not None or self._end_tables is not None and conditional_selection(entry)
             else None
         )
         resolved: list[Ints] = []

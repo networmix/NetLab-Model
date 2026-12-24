@@ -63,7 +63,6 @@ from ._time_facts import (
     element_name,
     fact_place,
     required_fact,
-    stated_entry,
     written_duration,
 )
 from ._value_faults import (
@@ -862,7 +861,7 @@ def _processes(model: Model, row: int) -> tuple[FailureProcess, ...]:
     if raw is None:
         return ()
     place = fact_place(model, table, row, "random_failures")
-    entry = stated_entry(table, row, "random_failures")
+    entry = written_entry(table, row, "random_failures")
     if entry is None:
         issues: list[Refusal] = []
         entry = producer_entry(raw, place, issues)
