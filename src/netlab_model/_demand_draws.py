@@ -15,6 +15,7 @@ from ._tables import Table
 
 if TYPE_CHECKING:
     from ._forwarding import ForwardingModel
+    from ._model import Model
 
 Exact = int | Fraction
 
@@ -59,11 +60,29 @@ def drawn_scales(
     return tuple(scales), tuple(multiplied) if scales else ()
 
 
-def draw_factors(scales: tuple[DrawnScale, ...], iterations: int, seed: int) -> tuple[tuple[Exact, ...], ...]:
+def draw_factors(
+    model: Model, scales: tuple[DrawnScale, ...], iterations: int, seed: int
+) -> tuple[tuple[Exact, ...], ...]:
     """The factors by case: case 0 has the mean demand, and case i + 1 is draw i."""
+
+    def factor(scale: DrawnScale, draw: int) -> Exact:
+        value = scale.factor(seed, draw)
+        if not value:
+            demands = model.demands
+            row = int(demands.rows((scale.address,))[0])
+            raise refuse(
+                "range",
+                f"Draw {draw + 1} of the scale of demand {scale.address!r} is positive but too small for the "
+                f"64-bit calculation, which gives 0. The language sets no limit on sigma, now "
+                f"{float(scale.sigma):g}. This calculation does",
+                model.place(int(demands.column("scale").place[row])),
+                elements=(scale.address,),
+            )
+        return value
+
     return (
         (1,) * len(scales),
-        *(tuple(scale.factor(seed, draw) for scale in scales) for draw in range(iterations)),
+        *(tuple(factor(scale, draw) for scale in scales) for draw in range(iterations)),
     )
 
 
@@ -78,9 +97,12 @@ def _follows_offer(model: ForwardingModel) -> str | None:
     return None
 
 
-def check_drawn_forwarding(models: Iterable[ForwardingModel], scale: DrawnScale) -> None:
-    """Refuse forwarding for which the model does not say which demand its paths were computed for."""
-    for model in models:
+def check_drawn_forwarding(models: Iterable[tuple[ForwardingModel, DrawnScale]]) -> None:
+    """Refuse forwarding for which the model does not say which demand its paths were computed for.
+
+    Each forwarding comes with a drawn scale that can change the capacity it finds or the traffic it carries.
+    """
+    for model, scale in models:
         if model.routing == "centralized_te":
             if "traffic_matrix" not in model.options:
                 raise _refusal(

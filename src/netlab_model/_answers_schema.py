@@ -799,6 +799,8 @@ def _check_drawn(result: Object, roster: set[str], path: PathKey) -> None:
     if result["kind"] == "max_scale":
         return
     for i, study in enumerate(result["studies"]):
+        if drawn and study["kind"] != "drawn":
+            raise _Invalid((*path, "studies", i, "kind"), "drawn demand needs a drawn study")
         for j, case in enumerate(study["cases"]):
             factors = case.get("demand_factors", {})
             at = (*path, "studies", i, "cases", j, "demand_factors")
@@ -806,8 +808,19 @@ def _check_drawn(result: Object, roster: set[str], path: PathKey) -> None:
                 raise _Invalid(at, "a case needs one factor for each drawn scale")
             if j == 0 and any(amount(factor) != 1 for factor in factors.values()):
                 raise _Invalid(at, "case 0 has the mean demand")
-            if drawn and j and case["occurrences"] != 1:
-                raise _Invalid(at, "each draw of the demand is a case of its own")
+            if drawn and case["occurrences"] != (1 if j else 0):
+                raise _Invalid(
+                    (*path, "studies", i, "cases", j, "occurrences"),
+                    "case 0 is not a draw, and each draw of the demand is a case of its own",
+                )
+            if drawn and "trace" in case and case["trace"]["draw"] != j - 1:
+                raise _Invalid(
+                    (*path, "studies", i, "cases", j, "trace", "draw"), "the cases must follow the draws"
+                )
+        if drawn and len(study["cases"]) != study["iterations"] + 1:
+            raise _Invalid(
+                (*path, "studies", i, "cases"), "drawn demand needs case 0 and one case for each iteration"
+            )
 
 
 def _delay_bins(case: Object, path: PathKey, timed: bool) -> dict[str, list[tuple[Fraction, int]]] | None:

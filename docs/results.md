@@ -1063,7 +1063,9 @@ With [drawn demand](language.md#uncertain-demand) each draw is a case of its own
 draws have the same failures. Its `demand_factors` gives the factor of every record with a drawn scale by address, for example
 `{"matrix": "9/10"}`. The result lists those records in `drawn_scales`: the `address`, `distribution` and `sigma`, and the
 `demands` it multiplies. The offer of a demand in a draw, before exclusions, is its `declared` amount in `accounting` times its factors.
-Case 0 has factors of 1 and is not a draw, so count frequencies over the other cases. A `max_scale` result
+Case 0 has factors of 1 and is not a draw, so count frequencies over the other cases. There is one case for each of
+the `iterations`, in the order of the draws. `attach` refuses a result whose offered and excused units of a demand
+differ from the demand of that draw. A `max_scale` result
 writes `demand: mean` beside `drawn_scales`, and `traffic_matrix: measured` where the model writes `forecast`: its
 paths were computed for each demand it tried.
 

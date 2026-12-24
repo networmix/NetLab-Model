@@ -98,12 +98,14 @@ from ._records import (
 )
 from ._replay import (
     DemandTree,
+    DemandUnplaced,
     Leaf,
     ReplayPairs,
     check_pair_ranges,
     demand_amount,
     demand_end_rows,
     demand_leaves,
+    offer_units,
     prepare_demand_trees,
     prepare_pairs,
 )
@@ -1392,9 +1394,48 @@ def _check_exclusion_forwarding(
             )
 
 
+def _drawn_forwarding(
+    network: RequestNetwork, demands: RequestDemands, models: tuple[ForwardingModel, ...]
+) -> Iterator[tuple[ForwardingModel, DrawnScale]]:
+    """Each forwarding whose traffic, or the capacity left for it, changes with a drawn scale.
+
+    Drawn demand takes capacity from demand of its own priority and later ones, on links that both can reach.
+    """
+    parts = _connected_parts(network)
+    rows = range(len(demands.rows))
+    priority = tuple(cast(int, demands.priority.value_at(i)) for i in rows)
+    reach = tuple({parts[node] for node in map(int, demands.source.targets_at(i))} for i in rows)
+    drawn = tuple(i for i in rows if demands.drawn_by[i])
+    for index, policy in enumerate(models):
+        carried = tuple(i for i in rows if demands.forwarding[i] == index)
+        source = next((i for i in carried if demands.drawn_by[i]), None)
+        if source is None:
+            source = next(
+                (j for i in carried for j in drawn if priority[j] <= priority[i] and reach[j] & reach[i]),
+                None,
+            )
+        if source is not None:
+            yield policy, demands.drawn_scales[demands.drawn_by[source][0]]
+
+
+def _connected_parts(network: RequestNetwork) -> dict[int, int]:
+    """Name for each node one node of the part of the network that its links connect it to."""
+    parent = {node: node for node in map(int, network.leaves)}
+
+    def root(node: int) -> int:
+        while parent[node] != node:
+            parent[node] = node = parent[parent[node]]
+        return node
+
+    for a, b in zip(map(int, network.a), map(int, network.b), strict=True):
+        parent[root(a)] = root(b)
+    return {node: root(node) for node in parent}
+
+
 def _check_drawn_question(
     model: Model,
     row: int,
+    network: RequestNetwork,
     demands: RequestDemands,
     models: tuple[ForwardingModel, ...],
     iterations: int | None,
@@ -1429,7 +1470,7 @@ def _check_drawn_question(
             model.place(int(questions.column("forwarding").place[row])),
             elements=elements,
         )
-    check_drawn_forwarding(models, drawn)
+    check_drawn_forwarding(_drawn_forwarding(network, demands, models))
 
 
 def _check_headroom(
@@ -1911,7 +1952,7 @@ def _question_request(
         models, indices = scopes.resolve(demands.rows, demands.source)
         demands = replace(demands, forwarding=indices)
     if demands.drawn_scales:
-        _check_drawn_question(model, row, demands, models, iterations)
+        _check_drawn_question(model, row, network, demands, models, iterations)
     drawn_scales = demands.drawn_scales if question_type == "placement" else ()
     forwarding: ForwardingModel | BoundTable | InstalledBefore | Mapping[str, RecordValue] | None = None
     if operand is not None:
@@ -2151,6 +2192,7 @@ def _question_request(
 
 
 def _drawn_study(
+    model: Model,
     plan: StudyPlan | None,
     consequences: Consequences,
     resolve: Callable[[tuple[Picked, ...]], CaseRows],
@@ -2166,7 +2208,7 @@ def _drawn_study(
         iterations,
         seed,
         draw_cases_apart(plan, consequences, resolve, iterations, seed),
-        demand_factors=draw_factors(scales, iterations, seed),
+        demand_factors=draw_factors(model, scales, iterations, seed),
     )
 
 
@@ -2183,6 +2225,7 @@ def _failure_studies(
     if scales:
         return tuple(
             _drawn_study(
+                model,
                 plan,
                 consequences,
                 lambda picks, grouped=plan is not None and plan.expand_groups: consequences.resolve(
@@ -2232,7 +2275,7 @@ def _based_studies(
             return resolver._on_base(base, key, grouped=grouped)  # pyright: ignore[reportPrivateUsage]
 
         if scales:
-            studies.append(_drawn_study(plan, consequences, resolve, iterations, seed, scales))
+            studies.append(_drawn_study(model, plan, consequences, resolve, iterations, seed, scales))
             continue
         keyed = KeyedCases(consequences, resolve)
         name = None if plan is None else plan.name
@@ -2936,6 +2979,25 @@ def _check_replays(request: Request, study: ResultStudy, index: int, label: str)
         _check_replay_case(request, study, item, counts, positions, bool(failed[case]), at, case)
 
 
+def _check_drawn_offers(request: Request, index: int, study: ResultStudy, q: Fraction, label: str) -> None:
+    """Refuse a result that did not offer the demand of each draw."""
+    if not request.studies[index].demand_factors:
+        return
+    for case, status in enumerate(study.status):
+        if status == "failed":
+            continue
+        for i, amount in enumerate(request.case_amounts(index, case)):
+            # A demand with no flow offers nothing.
+            units = 0 if isinstance(request.demand_trees[i], DemandUnplaced) else offer_units(amount, q)
+            given = int(study.offered[case, i]) + int(study.excused[case, i])
+            if given != units:
+                name = request.model.demands.addresses[int(request.demands.rows[i])]
+                raise ValueError(
+                    f"{label} case {case} offers and excuses {given} units of demand {name!r}; "
+                    f"this draw has {units}. The solver must read each case's demand from the request"
+                )
+
+
 def _attach_leaves(request: Request, study: ResultStudy, label: str) -> ResultStudy:
     amounts = study.leaf_amounts
     if request.type != "placement":
@@ -3509,6 +3571,7 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         _check_replays(request, study, i, label)
         check_scale(request, expected_study, study, result.q, label)
         study = _attach_leaves(request, study, label)
+        _check_drawn_offers(request, i, study, result.q, label)
         if request.type == "max_flow":
             study = _attach_capacity(request, study, label)
         study = _attach_delay(request, expected_study, study, label)

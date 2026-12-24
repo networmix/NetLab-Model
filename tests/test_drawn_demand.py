@@ -3,7 +3,7 @@
 import json
 from copy import deepcopy
 from fractions import Fraction as F
-from math import log
+from math import ceil, log
 from pathlib import Path
 from statistics import fmean, stdev
 from typing import Any
@@ -327,9 +327,9 @@ def test_the_document_keeps_the_limits_and_checks_the_violations(tmp_path: Path)
 def test_the_document_keeps_every_draw_of_the_demand() -> None:
     model = n.build_model(triangle(max_loss_ratio=0.01, iterations=2, failures="cut"))
     request = n.ask(model, "q")
-    rows = [(80, 40), (81, 40), (77, 38)]
-    answer = n.attach(model, request, snapshot(request, rows, [(80, 40), (81, 40), (77, 28)], None))
-    assert verdict(answer) == [(2, "max_loss_ratio", None, F(10, 115), F(1, 100))]
+    rows = [(80, 40), (53, 27), (120, 60)]  # 52.46, 26.23, 119.80 and 59.90 rounded up.
+    answer = n.attach(model, request, snapshot(request, rows, [(80, 40), (53, 27), (120, 42)], None))
+    assert verdict(answer) == [(2, "max_loss_ratio", None, F(1, 10), F(1, 100))]
     document = n.project_answers(model, [answer], versions=VERSIONS)
     result = document["answers"][0]["result"]
     assert document["schema"] == "netlab-answers/7"
@@ -348,6 +348,119 @@ def test_the_document_keeps_every_draw_of_the_demand() -> None:
     bad["answers"][0]["result"]["studies"][0]["cases"][0]["demand_factors"]["m"] = 2
     with pytest.raises(ValueError, match="case 0 has the mean demand"):
         n.build_answers(bad)
+
+
+def drawn_answer() -> tuple[n.Request, dict[str, Any]]:
+    """Three draws of one demand with failures. Only the last draw breaks the limit."""
+    model = n.build_model(triangle(max_loss_ratio=0.01, iterations=3, failures="cut"))
+    request = n.ask(model, "q")
+    rows = whole_offers(request)
+    delivered = [*rows[:3], (rows[3][0], rows[3][1] - 10)]
+    answer = n.attach(model, request, snapshot(request, rows, delivered, None))
+    assert answer.verdict == "violated"
+    return request, n.project_answers(model, [answer], versions=VERSIONS)
+
+
+def whole_offers(request: n.Request) -> list[tuple[int, ...]]:
+    cases = range(len(request.studies[0].demand_factors))
+    return [tuple(map(ceil, request.case_amounts(0, case))) for case in cases]
+
+
+@pytest.mark.parametrize("kept", [0, 1, 2])
+def test_an_answer_cannot_lose_a_draw(kept: int) -> None:
+    _, document = drawn_answer()
+    (row,) = document["answers"]
+    cases = row["result"]["studies"][0]["cases"]
+    del cases[kept + 1 :]
+    # The weight of the lost draws moves to case 0, so the other totals of the study still agree.
+    cases[0].update(occurrences=3 - kept, cause_weights=[{"causes": [], "weight": f"{3 - kept}/1"}])
+    row.update(verdict="held", violations=[])
+    with pytest.raises(ValueError, match="case 0 is not a draw"):
+        n.build_answers(document)
+
+
+def test_an_answer_keeps_its_draws_in_order() -> None:
+    _, document = drawn_answer()
+    cases = document["answers"][0]["result"]["studies"][0]["cases"]
+    assert [case["trace"]["draw"] for case in cases[1:]] == [0, 1, 2]
+    cases[1]["trace"]["draw"], cases[2]["trace"]["draw"] = 1, 0
+    with pytest.raises(ValueError, match="the cases must follow the draws"):
+        n.build_answers(document)
+
+
+@pytest.mark.parametrize("change", ["mean", "nothing", "one unit less"])
+def test_a_solver_that_did_not_read_the_draw_gives_no_answer(change: str) -> None:
+    model = n.build_model(triangle(max_loss_ratio=0.5, iterations=2))
+    request = n.ask(model, "q")
+    rows = whole_offers(request)
+    n.attach(model, request, snapshot(request, rows, rows, None))
+    rows[2] = {"mean": (80, 40), "nothing": (0, 0), "one unit less": (rows[2][0], rows[2][1] - 1)}[change]
+    with pytest.raises(ValueError, match=r"case 2 offers and excuses \d+ units of demand 'm/a[bc]'"):
+        n.attach(model, request, snapshot(request, rows, rows, None))
+
+
+def test_a_demand_without_a_flow_offers_no_draw() -> None:
+    doc = triangle(iterations=2)
+    doc["demands"]["m"]["demands"]["ac"]["destination"] = "a"
+    model = n.build_model(doc)
+    request = n.ask(model, "q")
+    # Draws of 52.46 and 119.80 round up to whole units of ab. The demand from a to a has no flow.
+    sent = np.array([(80, 0), (53, 0), (120, 0)])
+    zero = np.zeros_like(sent)
+    leaves = {name: zero[:, :1] for name in ("lost_capacity", "lost_path", "excused")}
+    study = n.ResultStudy(
+        None,
+        ("ok",) * 3,
+        sent,
+        sent,
+        zero,
+        zero,
+        zero,
+        None,
+        None,
+        (80, 40),
+        (80, 0),
+        (0, 40),
+        (None, "self_pair"),
+        kind="drawn",
+        state=0,
+        leaves=request.leaves,
+        leaf_amounts={"offered": sent[:, :1], "delivered": sent[:, :1], **leaves},
+    )
+    answer = n.attach(model, request, n.Result(request.token, F(1), (study,)))
+    assert [answer.studies[0].value("offered", case) for case in range(3)] == sent.tolist()
+
+
+def test_a_factor_too_small_for_the_calculation_is_refused() -> None:
+    doc = triangle()
+    doc["demands"]["m"]["scale"] = {**SPREAD, "sigma": 50}
+    issue = refusal(doc)
+    assert (issue.rule, issue.places[0].key_path) == ("range", ("demands", "m", "scale"))
+    assert "The language sets no limit on sigma" in issue.message
+
+
+def two_domains() -> dict[str, Any]:
+    """Drawn demand on shortest paths, and constant demand on tunnels between two other nodes."""
+    doc = triangle()
+    doc["network"]["nodes"].update(d={}, e={})
+    doc["network"]["links"]["de"] = {"ends": ["d", "e"], "capacity": 30}
+    doc["domains"]["net"]["nodes"] = ["a", "b", "c"]
+    doc["domains"]["far"] = {"nodes": ["d", "e"], "forwarding": TE}
+    doc["demands"]["fixed"] = {"source": "d", "destination": "e", "rate": 10, "priority": 1}
+    doc["questions"]["q"]["demands"] = "**"
+    return doc
+
+
+def test_only_tunnels_that_a_draw_can_affect_need_the_traffic_matrix() -> None:
+    assert [p.routing for p in ask(two_domains()).forwarding_models] == ["shortest_paths", "centralized_te"]
+    joined = two_domains()
+    joined["network"]["links"]["cd"] = {"ends": ["c", "d"], "capacity": 30}
+    # The draw takes capacity from demand of its own priority and later ones.
+    issue = refusal(joined)
+    assert (issue.rule, issue.places[0].key_path[:2]) == ("missing-rule", ("domains", "far"))
+    joined["demands"]["m"]["demands"]["ab"]["priority"] = 2
+    joined["demands"]["m"]["demands"]["ac"]["priority"] = 2
+    ask(joined)
 
 
 def test_a_scale_search_says_that_it_read_the_mean() -> None:
@@ -402,11 +515,11 @@ def test_a_gate_can_judge_drawn_demand_by_class() -> None:
     model, time = gated({**gate, "iterations": 3, "seed": 1}, drawn)
     request = n.ask(model, "operating/g", base=n.TimeCaseResolver(model).resolve(()))
     assert request.studies[0].cases.occurrences == (0, 1, 1, 1)
-    offered = [(10,), (9,), (8,), (10,)]
-    answer = n.attach(model, request, snapshot(request, offered, [(10,), (9,), (8,), (5,)], None))
+    offered = [(10,), (10,), (10,), (9,)]  # 9.99, 9.58 and 8.51 rounded up.
+    answer = n.attach(model, request, snapshot(request, offered, [(10,), (10,), (10,), (5,)], None))
     check = n.gate_violations(answer)
     assert [(v["case"], v["bound"], v.get("key"), v["value"]) for v in check["violations"]] == [
-        (3, "max_loss_ratio", 0, "1/2")
+        (3, "max_loss_ratio", 0, "4/9")
     ]
     assert n.gate_reason((check,))["kind"] == "gate"
     assert time.type == "loss_over_time"

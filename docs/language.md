@@ -1454,20 +1454,23 @@ draws the demand of each case, together with its failures if the question has an
 of each demand's own, write the map on the demands, for example with a rule on `matrix/*`. For one of each pair of
 cities, give each pair a set. Maps on nested sets multiply. The seed, the number of the draw and the address of
 the record choose the random numbers, so another demand or another failure does not change them. A demand with
-several leaves at an end is drawn once and then divided.
+several leaves at an end is drawn once and then divided. The language sets no limit on `sigma`, but a very large
+one can give a factor that the 64-bit calculation rounds to 0. Such a draw is refused (`range`).
 
-**The paths.** A controller may have laid its tunnels before the traffic changed, so a `centralized_te`
-forwarding or mesh that carries drawn demand must say which demand they were laid for (`missing-rule`):
+**The paths.** A controller may have laid its tunnels before the traffic changed. So a `centralized_te`
+forwarding or mesh must say which demand they were laid for (`missing-rule`) if it carries drawn demand, or if drawn
+demand of the same or an earlier priority can take capacity from what it carries. Traffic in a part of the network
+that no link connects to the drawn demand needs no field.
 
 - `traffic_matrix: forecast`: the paths and their shares are computed for the mean demand in each failure
   state, and the drawn demand is sent over them. `headroom: 1.8` computes them for 1.8 times the mean. Demand that
-  did not fit then has no path and is lost. Demands are admitted in priority order.
+  did not fit then has no tunnel and is lost for lack of capacity. Demands are admitted in priority order.
 - `traffic_matrix: measured`: the paths are computed for the drawn demand of each case.
 
 `admission` still decides what happens to demand that does not fit on those paths. `shortest_paths` with equal or
 written weights, `pinned`, `bgp` and `open_r` do not read the volume and need no field. `distributed_te`,
-`wcmp_controller`, `allocation: optimized` and a `tie_break` by free capacity do, and refuse drawn demand
-(`release-1`). `headroom` above 1 needs one forwarding or one mesh to carry all the domain's demand in the question.
+`wcmp_controller`, `allocation: optimized` and a `tie_break` by free capacity do, and are refused in the same
+places (`release-1`). `headroom` above 1 needs one forwarding or one mesh to carry all the domain's demand in the question.
 
 **The questions.** Case 0 is the healthy network with the mean demand. Each draw is one more case. A placement
 without `iterations` is refused. `max_scale` searches the mean demand and says so in its answer; with `iterations`
