@@ -74,6 +74,7 @@ from ._forwarding_walk import (
 )
 from ._given_table import BoundTable, CaptureTargets, TableBindings, table_operand
 from ._grammar import address_order
+from ._holding import with_amounts
 from ._integer_text import exact_number, model_number
 from ._link_directions import Amount, DirectedLink, LinkColumn
 from ._link_directions import pair as sending_pair
@@ -1375,13 +1376,29 @@ def resolved_network(model: Model) -> RequestNetwork:
     )
 
 
+def _with_capacities(network: RequestNetwork, capacities: Iterable[tuple[int, Exact]]) -> RequestNetwork:
+    """The network with the capacities that work has installed."""
+    changed = {bisect_left(network.link_rows, row): amount for row, amount in capacities}
+
+    a, b = network.capacity.from_a, network.capacity.from_b
+    left = with_amounts(a, changed)
+    return replace(network, capacity=DirectionalColumns(left, left if a is b else with_amounts(b, changed)))
+
+
 def case_capacities(
-    request: Request, circuits: Sequence[tuple[int, int, int]]
+    request: Request,
+    circuits: Sequence[tuple[int, int, int]],
+    capacities: Iterable[tuple[int, Exact]] = (),
 ) -> dict[int, Amount | tuple[Amount, Amount]]:
-    """Effective capacities of the forwarding wires with fewer live circuits."""
+    """Effective capacities of the forwarding wires with fewer live circuits or another capacity.
+
+    `capacities` are those of a time run's state, which its request does not know. A question asked on a
+    base has them in its `network` already.
+    """
     links = request.model.links
     network = request.network
-    remaining: dict[int, Amount | tuple[Amount, Amount]] = {}
+    installed = dict(capacities)
+    remaining: dict[int, Amount | tuple[Amount, Amount]] = {**installed}
     losses: dict[int, int] = {}
     for row, _, down in circuits:
         losses[row] = losses.get(row, 0) + down
@@ -1390,8 +1407,11 @@ def case_capacities(
         if index == len(network.link_rows) or network.link_rows[index] != row:
             continue
         total = sum(item.count for item in links.circuit_carriers(row))
-        a = model_number(network.capacity.from_a.value_at(index))
-        b = model_number(network.capacity.from_b.value_at(index))
+        if row in installed:
+            a = b = installed[row]
+        else:
+            a = model_number(network.capacity.from_a.value_at(index))
+            b = model_number(network.capacity.from_b.value_at(index))
         share = Fraction(total - down, total)
         remaining[row] = share * a if a == b else (share * a, share * b)
     return remaining
@@ -2013,14 +2033,16 @@ def _check_base(model: Model, row: int, base: object) -> None:
             here,
         )
     try:
-        resolved = TimeCaseResolver(model).resolve(base.causes, tasks=base.tasks, drains=base.reactions)
+        resolved = TimeCaseResolver(model).resolve(
+            base.causes, tasks=base.tasks, drains=base.reactions, capacities=base.capacities
+        )
     except ValueError as error:
         raise refuse("invalid-question", f"ask: the base's {error}", here) from None
     if resolved != base:
         raise refuse(
             "invalid-question",
-            "ask: the base's failures or drains differ from the joint resolution of its causes, tasks and "
-            "reactions; build the base with TimeCaseResolver.resolve",
+            "ask: the base's failures, drains or capacities differ from the joint resolution of its causes, "
+            "tasks and reactions; build the base with TimeCaseResolver.resolve",
         )
 
 
@@ -2166,6 +2188,8 @@ def _question_request(
             table_case = bound.capture.down
         domain = cast(Mapping[str, RecordValue] | None, written_forwarding.get("domain"))
     network = resolved_network(model)
+    if base is not None and base.capacities:
+        network = _with_capacities(network, base.capacities)
     if scale_q is not None:
         resolution = network.units.resolution
         if resolution != "auto" and resolution != scale_q:

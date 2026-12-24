@@ -16,9 +16,10 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 
 from ._campaigns import BoundCampaigns
-from ._columns import State, ValueColumn, immutable
+from ._columns import Column, NumericColumn, State, ValueColumn, immutable
 from ._consequences import Picked
 from ._failures import FailureSet, pool_weights
+from ._holding import with_amounts
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure, SelectedDirections
 from ._random import Law, distribution_parameter, draw_value, log_weight, seeded_stream
@@ -359,6 +360,33 @@ class ValueReader:
                     place,
                     elements=(item.name,),
                 )
+        if item.pick.kind == "links" and "capacity" in _reads(item, self.bound):
+            self._check_bundles(item, written, place)
+
+    def _check_bundles(self, item: StudySet, written: Entry, place: Place) -> None:
+        """Refuse to match the capacity of a bundle that changes with the links in it."""
+        links = self.model.links
+        (field,) = (i for i, field in enumerate(self.bound.fields) if field.name == "capacity")
+        parents = cast(NumericColumn, links.column("held_by")).ints
+        bundles: set[int] = set()
+        for target, reach in zip(self.bound.targets, self.bound.reach[field], strict=True):
+            if target.kind == "links" and len(reach) > 1:
+                row = int(parents[target.row])
+                while row >= 0 and row not in bundles:
+                    bundles.add(row)
+                    row = int(parents[row])
+        body = cast(dict[str, Entry], written.value)
+        everywhere = replace(_selection(item.pick), value={"links": body["links"]})
+        if found := bundles.intersection(map(int, select_entry(self.model.tables(), "links", everywhere))):
+            bundle = links.identity(min(found))
+            raise refuse(
+                "release-1",
+                f"Failure set {item.name!r} matches the capacity of {bundle!r}, the sum of links that a "
+                f"campaign changes. Select those links, for example {links.addresses[min(found)] + '/**'!r}",
+                body["match"].place,
+                place,
+                elements=(item.name, bundle),
+            )
 
     def _table(self, kind: str, chosen: tuple[tuple[int, int], ...]) -> Mapping[str, Table]:
         """The tables of the model with the chosen values on every target of a kind."""
@@ -373,7 +401,10 @@ class ValueReader:
                 for i, value in chosen
                 if (held := fields[i].values[value]) is not None
             }
-            self._tables[key] = {**tables, kind: _with_attributes(tables[kind], rows, values)}
+            table = tables[kind]
+            if (amount := values.pop((), None)) is not None:
+                table = _with_capacity(table, rows, amount)
+            self._tables[key] = {**tables, kind: _with_attributes(table, rows, values)}
         return self._tables[key]
 
     def _pick(
@@ -450,6 +481,23 @@ def _selection(pick: FailureSet) -> Entry:
     body = cast(dict[str, Entry], pick.written.value)
     return replace(
         pick.written, value={key: item for key, item in body.items() if key not in ("from", "weight_by")}
+    )
+
+
+def _with_capacity(table: Table, rows: Iterable[int], amount: RecordValue) -> Table:
+    """The table of links whose listed rows have another capacity."""
+    held = table.effective("capacity")
+    column = held.value
+    if isinstance(column, ValueColumn):
+        codes = column.codes.copy()
+        codes[list(rows)] = len(column.pool)
+        changed: Column = replace(column, codes=immutable(codes, np.int32), pool=(*column.pool, amount))
+    else:
+        assert isinstance(column, NumericColumn) and isinstance(amount, (int, Fraction))
+        changed = with_amounts(column, dict.fromkeys(rows, amount))
+    bare = table._declaration("capacity", column=False, effective=False)  # pyright: ignore[reportPrivateUsage]
+    return bare._with_fields(  # pyright: ignore[reportPrivateUsage]
+        columns={"capacity": changed}, effective={"capacity": replace(held, value=changed)}
     )
 
 

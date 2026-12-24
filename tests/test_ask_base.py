@@ -500,22 +500,22 @@ def test_base_is_a_resolved_run_state_for_a_static_question() -> None:
         (
             replace(healthy, failures=n.CaseRows(links=(0,))),
             "invalid-question",
-            "ask: the base's failures or drains differ from the joint resolution of its causes, tasks and "
-            "reactions; build the base with TimeCaseResolver.resolve",
+            "ask: the base's failures, drains or capacities differ from the joint resolution of its "
+            "causes, tasks and reactions; build the base with TimeCaseResolver.resolve",
         ),
         # Drains no task gave: a healthy base with B's drain written in.
         (
             replace(healthy, drains=drained(model, "B").drains),
             "invalid-question",
-            "ask: the base's failures or drains differ from the joint resolution of its causes, tasks and "
-            "reactions; build the base with TimeCaseResolver.resolve",
+            "ask: the base's failures, drains or capacities differ from the joint resolution of its "
+            "causes, tasks and reactions; build the base with TimeCaseResolver.resolve",
         ),
         # A task's drains without the task.
         (
             replace(drained(model, "B"), tasks=()),
             "invalid-question",
-            "ask: the base's failures or drains differ from the joint resolution of its causes, tasks and "
-            "reactions; build the base with TimeCaseResolver.resolve",
+            "ask: the base's failures, drains or capacities differ from the joint resolution of its "
+            "causes, tasks and reactions; build the base with TimeCaseResolver.resolve",
         ),
         (
             n.EffectiveTimeCase(n.CaseRows(links=(0,)), n.PlanState()),

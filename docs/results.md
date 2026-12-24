@@ -328,7 +328,7 @@ rows number that model's nodes, links and physical records, so `ask` accepts it 
 (`==`, such as the same file read again) and refuses it on any other before reading its rows. Only the empty
 state fits every model. A time question, a question that writes
 `maintenance`, `forwarding.from` or `scale` from another question, a base from another model, a base whose rows
-differ from its causes, and anything other than an `EffectiveTimeCase` are refused. Two bases with equal rows and drains compare equal,
+differ from its causes, and anything other than an `EffectiveTimeCase` are refused. Two bases with equal rows, drains and capacities compare equal,
 but requests on them differ when their causes differ. A based answer is gate evidence for
 `gate_violations` and `gate_refusal_reason` below; `project_answers` refuses it.
 
@@ -361,11 +361,10 @@ pairs each task under way with the position of its phase, `drains` each drained 
 
 | Call | Returns |
 | --- | --- |
-| `resolve(active, tasks=, drains=)` | the `EffectiveTimeCase`: what is down and dropped, tasks in a `down` phase included, and what is drained |
+| `resolve(active, tasks=, drains=, capacities=)` | the `EffectiveTimeCase`: what is down and dropped, tasks in a `down` phase included, what is drained, and in `capacities` the links that no longer have the capacity of the model. Pass the rows of links in pairs with the capacity they have now |
 | `broken(active, tasks)` | for each of `time.groups`, a tuple of `Breach(bound, index, value, limit)`, empty when healthy. `index` is the item of the bound's list |
 | `usage(active, tasks, drains)` | for each of `time.limits`, how many elements use it |
 | `touched(task, active, tasks)` | positions of the groups with a member that the task takes and that neither the active faults nor the other `tasks` under way have taken |
-
 | `failed(task, active)` | whether failures already take down or drop all that the task works on, so that a gate is not asked about it |
 | `unmet(task, active, tasks, replacing=)` | the `Breach` records of the plan's own `require` if the task started now. `min_up` leaves out the faults in `replacing`, those of a value that waiting work replaces |
 
@@ -381,7 +380,9 @@ and `project_answers` check a time request's own `time` and planned runs the sam
 the study and run. A model with another seed is another model: its
 runs draw other histories. A model read again from the same document has the same identity, so its events, runs
 and time requests are accepted.
-`case_capacities(request, case.failures.circuits)` gives the remaining capacity on partially cut wires.
+`case_capacities(request, case.failures.circuits, case.capacities)` gives the capacity of the wires that are partially cut
+or that work gave [another capacity](language.md#capacity-in-a-campaign). All others have that of `request.network`. A
+question asked with `base=` has the capacities of the base in its `network` already, so leave them out there.
 The module does not decide when a task starts, how routing reacts or how much service is lost.
 
 A request hands capacities, demand rates and numeric forwarding options to solvers as exact model numbers.

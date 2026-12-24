@@ -124,6 +124,7 @@ class TimeRunResult:
                 {key: value for key, value in row.items() if cast(object, value) is not None}
                 for row in self.campaigns
             )
+        if self.campaigns or self.values:
             record["values"] = self.values
         return {key: _write_exact(value) for key, value in record.items()}
 

@@ -30,6 +30,7 @@ from ._answers_schema import (
     PathKey,
     answer_field,
     answers_version,
+    any_order,
     build_answers,
     check_gate_entry,
     check_time_answer,
@@ -1629,7 +1630,8 @@ def _time_run(
     for field, rows, expected in zip(
         ("health", "tasks", "campaigns", "values"), supplied, outcomes, strict=True
     ):
-        if (given := _encode(rows)) != (derived := _encode(expected)):
+        given, derived = _encode(rows), _encode(expected)
+        if any_order(given) != any_order(derived):
             with answer_field((*here, field)):
                 raise ValueError(f"recorded {given!r}, but the run's events give {derived!r}")
         if rows:

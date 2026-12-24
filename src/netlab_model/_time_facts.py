@@ -211,3 +211,12 @@ def steady_state(model: Places, table: Table, rows: Iterable[int]) -> tuple[Exac
         )
 
     return tuple(share(uptimes[row], repairs[row]) for row in rows)
+
+
+def link_capacity(links: LinkTable, row: int) -> RecordValue:
+    """The capacity of a link: one exact number, or one for each sending end where they differ."""
+    value = cast(RecordValue, links.effective("capacity").value.value_at(row))
+    if not isinstance(value, Mapping):
+        return model_number(cast(Number, value))
+    exact = {end: model_number(cast(Number, amount)) for end, amount in value.items()}
+    return next(iter(exact.values())) if len(set(exact.values())) == 1 else exact

@@ -21,7 +21,7 @@ from ._random import log_weight, seeded_stream
 from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, refuse, value_key
 from ._selection import leaf_rows, select_typed
 from ._tables import Table
-from ._time_facts import element_name, fact_place, required_fact
+from ._time_facts import element_name, fact_place, link_capacity, required_fact
 from ._time_results import CampaignWork, Exact, campaign_course, campaign_totals, campaign_work, field_values
 from ._traffic import group_label_reader
 from ._values import exact_value, form_key, rank_value, value_form, value_rank, value_text, written_key
@@ -264,13 +264,17 @@ class _Held:
                     always.update(ever.intersection(able))
             else:
                 # A target is taken unless the ones before it and the held ones after it fill the size.
-                sure, later = len(members & self.always), len(members & self.ever)
+                sure = len(members & self.always)
+                after = Counter(part_of[target] for target in members & self.ever)
+                later = sum(min(count, self._most[part][1]) for part, count in after.items())
                 for before, target in enumerate(able):
                     sure -= target in self.always
-                    later -= target in self.ever
+                    if target in self.ever:
+                        after[part_of[target]] -= 1
+                        later -= after[part_of[target]] < self._most[part_of[target]][1]
                     if before + sure < size:
                         ever.add(target)
-                    if before + min(later, most) < size:
+                    if before + later < size:
                         always.add(target)
             if size == len(members):
                 always |= members
@@ -314,7 +318,8 @@ class CampaignReader:
 
     def read(self, row: int) -> WrittenCampaign:
         table, name = self.table, self.table.addresses[row]
-        kind, rows = self._selected(self._required(row, "select"), name)
+        select = self._required(row, "select")
+        kind, rows = self._selected(select, name)
         if not rows:
             raise refuse(
                 "selection-finds-nothing",
@@ -323,6 +328,8 @@ class CampaignReader:
                 elements=(name,),
             )
         values = self._values(row, name)
+        if "capacity" in values:
+            self._check_capacity(row, name, kind, rows, select, values["capacity"])
         stages = self._required(row, "stages")
         healthy = written_field(table, row, "healthy")
         judges = self._judges(row, name, kind, rows) if healthy else ((),) * len(rows)
@@ -447,10 +454,11 @@ class CampaignReader:
         values = cast(Mapping[str, RecordValue], self.table.column("set").value_at(row))
         for path, entry in written.items():
             steps = path.split(".")
-            if steps[0] != "attrs" or not all(steps[1:]) or len(steps) < 2:
+            if path != "capacity" and (steps[0] != "attrs" or not all(steps[1:]) or len(steps) < 2):
                 raise refuse(
                     "release-1",
-                    f"Campaign {name!r} sets {path!r}. Only attributes can be set, such as attrs.version",
+                    f"Campaign {name!r} sets {path!r}. Only attributes, such as attrs.version, and the "
+                    "capacity of links can be set",
                     entry.place,
                     elements=(name,),
                 )
@@ -462,6 +470,64 @@ class CampaignReader:
                     elements=(name,),
                 )
         return {path: cast(RecordValue, exact_value(value)) for path, value in values.items()}
+
+    def _check_capacity(
+        self,
+        row: int,
+        name: str,
+        kind: Target,
+        rows: tuple[int, ...],
+        select: Entry,
+        amount: RecordValue,
+    ) -> None:
+        """Refuse a capacity that is not one positive number for each wire, before the work and after it."""
+        written = cast(dict[str, Entry], self._required(row, "set").value)["capacity"]
+        if kind != "links":
+            raise refuse(
+                "wrong-kind",
+                f"Campaign {name!r} sets capacity, which only links have. Select links",
+                written.place,
+                select.place,
+                elements=(name,),
+            )
+        if isinstance(amount, bool) or not isinstance(amount, (int, Fraction)) or amount <= 0:
+            raise refuse(
+                "range",
+                f"Campaign {name!r} must set capacity to one number above zero, the same in both directions",
+                written.place,
+                elements=(name,),
+            )
+        links = self.model.links
+        consequences = self.state.consequences
+        named = set(map(int, select_typed(self.tables, select).rows))
+        for holder in sorted(named):
+            if not consequences.forwards[holder] and not consequences.forwarding_links((holder,)) <= named:
+                bundle = links.identity(holder)
+                raise refuse(
+                    "rule-refused",
+                    f"Campaign {name!r} sets capacity on {bundle!r}, whose capacity is the sum of the links "
+                    f"it holds. Select those links, for example {links.addresses[holder] + '/**'!r}",
+                    select.place,
+                    written.place,
+                    elements=(name, bundle),
+                )
+        for link in rows:
+            now = link_capacity(links, link)
+            if isinstance(now, Mapping) or not now:
+                wire = links.identity(link)
+                raise refuse(
+                    "rule-refused",
+                    f"Campaign {name!r} sets capacity on {wire!r}, which has "
+                    + ("other capacities by direction" if now else "no capacity")
+                    + ". It must have one above zero, the same in both directions",
+                    written.place,
+                    *self._capacity_places(link),
+                    elements=(name, wire),
+                )
+
+    def _capacity_places(self, link: int) -> tuple[Place, ...]:
+        mark = int(self.model.links.column("capacity").place[link])
+        return (self.model.place(mark),) if mark >= 0 else ()
 
     def _judges(
         self, row: int, name: str, kind: Target, rows: tuple[int, ...]
@@ -790,8 +856,7 @@ def bind_campaigns(
                 pool.append(value)
             return known[key]
 
-        steps = path.split(".")[1:]
-        initial = tuple(number(attribute(_attrs(model.tables()[kind], row), steps)) for kind, row in ordered)
+        initial = tuple(number(_written_value(model, kind, row, path)) for kind, row in ordered)
         possible = [{value} for value in initial]
         for campaign in written:
             if path in campaign.values:
@@ -841,6 +906,13 @@ def bind_campaigns(
 
 def _position(field: TimedField, value: RecordValue) -> int:
     return list(map(form_key, field.forms)).index(written_key(value))
+
+
+def _written_value(model: Model, kind: str, row: int, path: str) -> RecordValue | None:
+    """What an element has at zero in a field that campaigns set."""
+    if path == "capacity":
+        return link_capacity(model.links, row) if kind == "links" else None
+    return attribute(_attrs(model.tables()[kind], row), path.split(".")[1:])
 
 
 def _attrs(table: Table, row: int) -> RecordValue | None:

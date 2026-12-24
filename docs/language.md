@@ -3756,7 +3756,7 @@ questions read only what an element has now.
 | Field | Value | Unwritten |
 | --- | --- | --- |
 | `select` | a selection of nodes, links, physical elements or domains | refused |
-| `set` | a map of attributes to values, such as `{attrs.version: 42}` | refused |
+| `set` | a map of fields to values: attributes, such as `{attrs.version: 42}`, and the [`capacity`](#capacity-in-a-campaign) of links | refused |
 | `start` | when the first stage begins | refused |
 | `stages` | a list of stages, below | refused |
 | `healthy` | names of [health policies](#health-policies) that judge the elements with the new values | the campaign is never sick |
@@ -3813,6 +3813,67 @@ lost, without it 12. In a gate and in `require`, `min_up` does not count a
 
 So an element can go back to the value of a campaign that is sick but not closed. Without `via`, `rollback` uses the plans
 that installed the values.
+
+#### Capacity in a campaign
+
+`set: {capacity: 20}` replaces the capacity of links, for example when faster ports go in. The value is one number above
+zero, the capacity of the whole link in each direction, and a link must have one number above zero before it too. A link
+that already has it needs no work. A link that holds links has their sum, so select the links in it: `bun/*` instead of
+`bun`.
+
+The value is what is installed. Lost circuits do not change it, only what the link can carry: a link that went from 10
+to 20 and has lost half of its circuits carries 10. A failure set with `match: {capacity: 20}` follows the installed
+value. It cannot match the sum of a bundle that changes.
+
+Two links of 10 carry a demand of 12. They get 20 one after another, and each is down for 4 seconds:
+
+```yaml
+# faster.yaml
+units: {time: s, resolution: 1}
+network:
+  nodes: {a: {}, b: {}}
+  links:
+    x: {ends: [a, b], capacity: 10}
+    y: {ends: [a, b], capacity: 10}
+rules:
+  - {nodes: '**', set: {detection_time: 0}}
+domains:
+  net: {nodes: '**', forwarding: {routing: shortest_paths, admission: none}}
+demands:
+  d: {source: a, destination: b, rate: 12}
+maintenance:
+  swap: {duration: 4, phases: [{effect: down}], max_parallel: 1}
+campaigns:
+  up: {select: {links: [x, y]}, set: {capacity: 20}, start: 0, stages: [{first: 100%, order: [name]}], via: [swap]}
+questions:
+  loss: {type: loss_over_time, demands: d, horizon: 60, campaigns: [up]}
+  fit: {type: placement, demands: d}
+```
+
+```python
+from netlab_model import TimeCaseResolver, ask, read_model
+
+model = read_model("faster.yaml")
+time = ask(model, "loss").time
+print(time.fields[0].name, time.fields[0].values)
+resolver = TimeCaseResolver(model)
+first, second = time.maintenance[0].tasks
+for state in (
+    resolver.resolve((), tasks=[(first, 0)]),
+    resolver.resolve((), tasks=[(second, 0)], capacities=[(time.targets[first.target].row, 20)]),
+):
+    capacity = ask(model, "fit", base=state).network.capacity.from_a
+    print("down", state.failures.links, "capacity", [capacity.value_at(i) for i in range(2)])
+```
+
+```text
+capacity (10, 20)
+down (0,) capacity [10, 10]
+down (1,) capacity [20, 10]
+```
+
+While `x` is down, `y` carries 10 of the 12, and 2 are lost for 4 seconds: 8 Gb. While `y` is down, `x` has 20 already and
+nothing is lost.
 
 #### Failures that follow a value
 

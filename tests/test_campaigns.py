@@ -212,6 +212,13 @@ def test_a_stage_after_a_random_one_is_sure_of_some_targets() -> None:
     # The second stage takes `a1` whichever leaf the first one drew, so `a1` needs no weight.
     request, time = timed(weighted({"a1": 0, "a2": 1, "a3": 1}, {"any": 1}, first, everyone))
     assert all(len(names(time, request.run_stages(0, run)[0])[2]) == 3 for run in range(1, 50))
+    # One of `a1` and `a2` and one of `b1` and `b2` are drawn, so the next stage takes `a2` in any case.
+    one_each = {"any": 1, "per": "attrs.hall"}
+    leaves = {"a1": 1, "a2": 0, "b1": 1, "b2": 1}
+    request, time = timed(
+        weighted(leaves, one_each, {"first": 3, "order": ["name"]}, {"any": 4, "weight_by": "attrs.w"})
+    )
+    assert all(len(names(time, request.run_stages(0, run)[0])[2]) == 4 for run in range(1, 50))
     # `a2` is left out when the first stage drew `a3`.
     assert refusals(weighted({"a1": 1, "a2": 0, "a3": 1}, {"any": 1}, first, everyone))
     # The first stage can only take the two with a weight, and the second adds the third.
@@ -444,7 +451,7 @@ def test_a_count_picks_among_all_that_can_get_the_value() -> None:
         ({"via": ["spine"]}, "rule-refused", ("via",)),
         ({"rollback": {"after": 5}}, "presence", ("rollback",)),
         ({"healthy": ["spine"]}, "rule-refused", ("healthy",)),
-        ({"set": {"capacity": 5}}, "release-1", ("set", "capacity")),
+        ({"set": {"metric": 5}}, "release-1", ("set", "metric")),
         ({"set": {}}, "presence", ("set",)),
         ({"stages": []}, "presence", ("stages",)),
         ({"stages": [{"first": 1}]}, "presence", ("stages", n.Index(0), "first")),
@@ -798,6 +805,26 @@ def test_attach_derives_what_campaigns_did_from_the_events() -> None:
     # A campaign that was closed is over, but it did not meet the deadline.
     (finish,) = answer.maintenance_finish()
     assert (finish.in_time, finish.unfinished) == (0, 0)
+
+
+def test_the_counts_of_values_may_come_in_any_order() -> None:
+    bound = attached(two_leaves())[0].studies[0].runs[0]
+
+    def counted(change: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -> tuple[Any, ...]:
+        rows: Any = bound.values
+        return tuple(
+            {**row, "steps": [{**step, "counts": change(list(step["counts"]))} for step in row["steps"]]}
+            for row in rows
+        )
+
+    turned = counted(lambda counts: counts[::-1])
+    assert turned != bound.values
+    _, document = attached(two_leaves(), campaigns=bound.campaigns, values=turned)
+    assert n.build_answers(document) == document
+    wrong = counted(lambda counts: [{**row, "count": row["count"] + 1} for row in counts])
+    for given in ({"values": wrong}, {"values": wrong, "campaigns": bound.campaigns}):
+        with pytest.raises(ValueError, match="but the run's events give"):
+            attached(two_leaves(), **given)
 
 
 def test_attach_refuses_rows_and_events_that_do_not_fit_the_request() -> None:

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from fractions import Fraction
 from heapq import merge
-from math import isfinite
+from math import inf, isfinite
 from random import Random
 from typing import cast
 
@@ -27,7 +27,7 @@ from ._consequences import (
 )
 from ._grammar import address_order
 from ._health import Breach, HealthGroup, StateReader
-from ._integer_text import exact_number
+from ._integer_text import exact_number, model_number
 from ._link_directions import DirectedFailure, LinkDirections
 from ._maintenance import DrainActions, ExpandedTask, Phase, PlanState, Target
 from ._model import Model
@@ -42,7 +42,7 @@ from ._time import (
     check_producer,
     model_identity,
 )
-from ._time_facts import Duration, fact_place, required_fact
+from ._time_facts import Duration, fact_place, link_capacity, required_fact
 from ._value_faults import TimedFault
 
 
@@ -161,7 +161,8 @@ class EffectiveTimeCase:
     Two cases with the same failures and drains are the same state: equality leaves out `causes`, the active
     faults, and the `tasks` and `reactions`, each with the position of its phase. The faults and the tasks
     that are down now give `failures`. The other tasks and the reactions, groups that automation drains,
-    give `drains`.
+    give `drains`. `capacities` has the row and the capacity of each link that work gave another one than
+    the model writes, whole, without what its lost circuits take.
     """
 
     failures: CaseRows
@@ -173,6 +174,7 @@ class EffectiveTimeCase:
     # the rows number. An equal model, such as the same file read again, reads them alike.
     # Only the empty state, which fits any model, needs none.
     model: str | None = dataclass_field(default=None, compare=False)
+    capacities: tuple[tuple[int, int | Fraction], ...] = ()
 
 
 class TimeCaseResolver:
@@ -356,14 +358,18 @@ class TimeCaseResolver:
         *,
         tasks: Iterable[tuple[TimedTask, int]] = (),
         drains: Iterable[tuple[HealthGroup, int]] = (),
+        capacities: Iterable[tuple[int, Number]] = (),
     ) -> EffectiveTimeCase:
         """Resolve active faults, tasks under way and groups that automation drains.
 
         Each task and group comes with the position of its phase, from 0. A task whose phase is `down` joins
         the failures. All other phases drain, and a hard drain wins over a soft one on the same element.
+        `capacities` pairs the rows of links with the capacity they have now. Those that the model writes
+        change nothing.
         """
         active, tasks, drains = tuple(active), tuple(tasks), tuple(drains)
         self._check_events(active, tasks, drains)
+        changed = self._changed(capacities)
         failures = self._failures(active, tasks)
         state = PlanState()
         if drains or any(task.phases for task, _ in tasks):
@@ -382,6 +388,25 @@ class TimeCaseResolver:
             tasks,
             drains,
             model_identity(self.model),
+            changed,
+        )
+
+    def _changed(self, capacities: Iterable[tuple[int, Number]]) -> tuple[tuple[int, int | Fraction], ...]:
+        changed: dict[int, int | Fraction] = {}
+        forwards = self._consequences.forwards
+        for row, written in capacities:
+            if type(row) is not int or not 0 <= row < len(forwards) or not forwards[row]:
+                raise ValueError(f"capacities: {row!r} is not the row of a link that carries traffic")
+            name = self.model.links.identity(row)
+            if type(written) not in (int, float, Fraction) or not 0 < written < inf:
+                raise ValueError(f"the capacity of {name!r} must be a number above zero, not {written!r}")
+            amount = model_number(written)
+            if changed.setdefault(row, amount) != amount:
+                raise ValueError(f"capacities give {name!r} two values")
+        return tuple(
+            (row, amount)
+            for row, amount in sorted(changed.items())
+            if amount != link_capacity(self.model.links, row)
         )
 
     def _phases(self, group: HealthGroup) -> tuple[Phase, ...]:

@@ -731,6 +731,20 @@ class _Campaigns:
                 yield identity[1:], campaign_work(history, end)
 
 
+def any_order(value: object) -> object:
+    """Rows to compare, with the counts of a field's values in one order."""
+    if isinstance(value, list):
+        return list(map(any_order, cast(list[object], value)))
+    if isinstance(value, dict):
+        return {
+            key: sorted(map(form_key, cast(list[object], item)))
+            if key == "counts" and isinstance(item, list)
+            else any_order(item)
+            for key, item in cast(Object, value).items()
+        }
+    return value
+
+
 def _exact_rows(value: object, key: str = "") -> object:
     """Compare rows by exact amounts, and the counts of a field's values in any order."""
     if key == "counts":

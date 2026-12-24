@@ -98,7 +98,8 @@ def holder_sum(capacity: NumericColumn, held: Ints, sums: Mapping[int, _Amount])
     return total
 
 
-def _with_sums(capacity: NumericColumn, sums: Mapping[int, _Amount]) -> NumericColumn:
+def with_amounts(capacity: NumericColumn, sums: Mapping[int, _Amount]) -> NumericColumn:
+    """The column with exact amounts on the given rows."""
     states, kinds, ints = capacity.state.copy(), capacity.path.copy(), capacity.ints.copy()
     codes = (
         capacity.exact.codes.copy()
@@ -173,7 +174,7 @@ def effective_capacity(
         known[row] = True
 
     if isinstance(capacity, NumericColumn):
-        value = _with_sums(capacity, sums) if sums else capacity
+        value = with_amounts(capacity, sums) if sums else capacity
     else:
         value = value_column(
             (
