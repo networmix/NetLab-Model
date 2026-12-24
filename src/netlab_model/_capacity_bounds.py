@@ -11,7 +11,7 @@ from ._columns import Ints, Relation
 from ._failures import drawn_rows
 from ._field_rules import condition_path
 from ._records import Entry, match_leaves
-from ._selection import _all_targets, filter_rows  # pyright: ignore[reportPrivateUsage]
+from ._selection import _all_targets, filter_rows, named_by  # pyright: ignore[reportPrivateUsage]
 from ._tables import Table
 
 Mask = np.ndarray[tuple[int], np.dtype[np.bool_]]
@@ -101,8 +101,7 @@ class CapacityBounds:
 
 def _related(relation: Relation, holders: Mask, size: int) -> Mask:
     """The elements that some of the holders name."""
-    sizes = relation.offsets[1:] - relation.offsets[:-1]
-    named = relation.targets[np.repeat(holders, sizes)]  # pyright: ignore[reportUnknownMemberType]
+    named = named_by(relation, holders)
     result = np.zeros(size, dtype=np.bool_)
     result[named[named >= 0]] = True
     return result

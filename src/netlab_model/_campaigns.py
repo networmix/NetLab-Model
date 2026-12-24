@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from fractions import Fraction
 from functools import cached_property
@@ -828,8 +828,8 @@ class BoundCampaigns:
     horizon: Number = 0
 
     @cached_property
-    def states(self) -> tuple[frozenset[Values], ...]:
-        """The values that each target can have together in a run, as positions in those of every field."""
+    def _views(self) -> tuple[tuple[tuple[CampaignOnElement, ...], Values], ...]:
+        """What the campaigns do with each target, and its values at the start."""
         views: list[list[CampaignOnElement]] = [[] for _ in self.targets]
         for campaign, taken in zip(self.campaigns, self.taken, strict=True):
             if campaign.start >= self.horizon:
@@ -854,18 +854,41 @@ class BoundCampaigns:
                             any(campaign.judges),
                         )
                     )
-        known: dict[tuple[tuple[CampaignOnElement, ...], Values], frozenset[Values]] = {}
-        states: list[frozenset[Values]] = []
-        for target, view in enumerate(views):
-            key = tuple(view), tuple(field.initial[target] for field in self.fields)
-            if key not in known:
-                known[key] = reachable_values(*key)
-            states.append(known[key])
-        return tuple(states)
+        return tuple(
+            (tuple(view), tuple(field.initial[target] for field in self.fields))
+            for target, view in enumerate(views)
+        )
+
+    @cached_property
+    def _known(self) -> dict[Values, tuple[frozenset[Values], ...]]:
+        return {}
+
+    def states(self, fields: Sequence[int]) -> tuple[frozenset[Values], ...]:
+        """The values of some fields that each target can have together in a run, as positions in theirs.
+
+        Every field has its own history, so what happens to the others does not matter to these.
+        """
+        asked = tuple(fields)
+        if asked not in self._known:
+            places = {field: i for i, field in enumerate(asked)}
+            found: dict[tuple[tuple[CampaignOnElement, ...], Values], frozenset[Values]] = {}
+            states: list[frozenset[Values]] = []
+            for campaigns, initial in self._views:
+                view: list[CampaignOnElement] = []
+                for campaign in campaigns:
+                    own = tuple((places[field], value) for field, value in campaign.set if field in places)
+                    if own:
+                        view.append(replace(campaign, set=own))
+                key = tuple(view), tuple(initial[field] for field in asked)
+                if key not in found:
+                    found[key] = reachable_values(*key)
+                states.append(found[key])
+            self._known[asked] = tuple(states)
+        return self._known[asked]
 
     def changes(self, target: int, field: int) -> bool:
         """Whether a target can have different values of a field in a run."""
-        return len({values[field] for values in self.states[target]}) > 1
+        return len(self.states((field,))[target]) > 1
 
 
 def bind_campaigns(

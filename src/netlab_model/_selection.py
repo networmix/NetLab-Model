@@ -27,6 +27,7 @@ from ._columns import (
     references,
 )
 from ._field_rules import (
+    Receiver,
     address_position,
     condition_path,
     end_position,
@@ -195,6 +196,34 @@ def _all_targets(relation: Relation, matches: Mask, condition: Entry) -> Mask:
     answer = failed[relation.offsets[1:]] == failed[relation.offsets[:-1]]
     answer[relation.state != State.STATED] = _missing_matches(condition)
     return answer
+
+
+def named_by(relation: Relation, holders: Mask) -> Ints:
+    """What some holders name in a relation."""
+    sizes = relation.offsets[1:] - relation.offsets[:-1]
+    return relation.targets[holders.repeat(sizes)]  # pyright: ignore[reportUnknownMemberType]
+
+
+def related_rows(
+    tables: Mapping[str, Table], kind: str, rows: Ints, relations: Sequence[tuple[str, Receiver]]
+) -> set[int] | None:
+    """The elements that some rows come to through relations, or `None` if this is not known."""
+    for head, receiver in relations:
+        if equipment_reference(field(kind, head)):
+            return None
+        table = tables[kind]
+        effective = table.get_effective(head)
+        column = table.get_column(head) if effective is None else effective.value
+        if isinstance(column, ReferenceColumn):
+            targets = column.targets[rows]
+        elif (relation := table.get_relation(head)) is not None:
+            holders = np.zeros(len(table), dtype=np.bool_)
+            holders[rows] = True
+            targets = named_by(relation, holders)
+        else:
+            return None
+        kind, rows = receiver.target, np.unique(targets[targets >= 0])  # pyright: ignore[reportUnknownMemberType]
+    return set(map(int, rows))
 
 
 def _inside(table: Table, roots: Ints) -> Mask:

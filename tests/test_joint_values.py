@@ -90,6 +90,25 @@ def test_values_that_a_state_has_together_match() -> None:
     assert [issue.rule for issue in error.value.refusals] == ["presence"]
 
 
+def test_a_pick_counts_only_links_that_have_the_values_together() -> None:
+    # `x` and `y` each have 20 and each have the old tag, but only `y` has both at one moment.
+    with pytest.raises(n.Refused) as error:
+        n.build_model(release({"any": 2}, TOGETHER))
+    (issue,) = error.value.refusals
+    assert (issue.rule, issue.elements) == ("range", ("bad",))
+    assert "picks 2 elements, but only 1 can get" in issue.message
+    assert taken(release({"any": 2}, *APART), range(1)) == {"x", "y"}
+
+
+def test_fields_that_nothing_reads_cost_nothing() -> None:
+    # Twelve releases that can go back, each of its own field. All their states together are far too many.
+    doc = release({}, *({"set": {f"attrs.v{i}": 1}, "start": i} for i in range(11)), TOGETHER)
+    doc["health"] = {"each": {"links": "**", "require": {"min_up": "100%"}}}
+    for body in doc["campaigns"].values():
+        body.update(healthy=["each"], rollback={"after": 1})
+    assert taken(doc, range(1)) == {"y"}
+
+
 def test_a_campaign_that_starts_after_the_run_gives_no_values() -> None:
     doc = release({}, {"set": {"capacity": 20}, "start": 100}, {"set": {"attrs.tag": "new"}})
     assert taken(doc, range(1)) == {"y"}

@@ -101,6 +101,72 @@ def test_a_gate_question_can_match_what_stays(failure: dict[str, Any]) -> None:
     assert time is not None and time.maintenance[0].gate == ("safe/fit",)
 
 
+def tagged(chosen: Any, **domains: Any) -> dict[str, Any]:
+    """The campaign changes the version of two leaves, and the gate fails domains by the versions in them."""
+    doc = gated({"domains": chosen, "match": {"nodes.attrs.version": 40}})
+    doc["campaigns"]["sw"]["select"] = {"nodes": ["leaf/a1", "leaf/a2"]}
+    for name, body in domains.items():
+        doc["domains"][name] = {"failure": {}, **body}
+    return doc
+
+
+STAYS = {"nodes": "leaf/b2", "attrs": {"keep": 1}}
+MOVES = {"nodes": ["leaf/b2", "leaf/a1"]}
+
+
+@pytest.mark.parametrize(
+    "chosen",
+    [
+        "stays",
+        {"domains": "**", "match": {"attrs.keep": 1}},
+        ["stays", {"domains": "stays", "match": {"nodes.attrs.version": 40}}],
+    ],
+)
+def test_a_gate_question_can_match_a_domain_whose_elements_stay(chosen: Any) -> None:
+    n.ask(n.build_model(tagged(chosen, stays=STAYS, moves=MOVES)), "q")
+
+
+@pytest.mark.parametrize("chosen", ["moves", ["stays", "moves"], "**"])
+def test_a_gate_question_cannot_match_a_domain_with_a_changing_element(chosen: Any) -> None:
+    issue = refusal(tagged(chosen, stays=STAYS, moves=MOVES))
+    assert issue.rule == "release-1" and "nodes.attrs.version" in issue.message
+
+
+def test_a_selection_that_can_grow_in_the_run_is_checked_with_all_it_can_have() -> None:
+    # At the start no domain has a link of 20, so the outer condition reads nothing. Later it reads `moves`.
+    doc = tagged({"domains": "**", "match": {"links.capacity": 20}}, moves={**MOVES, "links": "up-a1"})
+    doc["maintenance"]["swap"] = {"duration": 60, "phases": []}
+    ports = {"select": {"links": "up-a1"}, "set": {"capacity": 20}, "via": ["swap"]}
+    doc["campaigns"]["ports"] = {**doc["campaigns"]["sw"], **ports}
+    doc["questions"]["q"]["campaigns"] = ["sw", "ports"]
+    assert "nodes.attrs.version" in refusal(doc).message
+
+
+def test_a_bundle_whose_sum_grows_in_the_run_is_checked_too() -> None:
+    # The bundle has 20 at the start and 30 once `p` has 20.
+    doc = tagged({"domains": "**", "match": {"links.capacity": 30}}, moves={**MOVES, "links": "bun"})
+    links = doc["network"]["links"]
+    links["bun"] = {
+        "ends": links.pop("up-a1")["ends"],
+        "links": {"p": {"capacity": 10}, "q": {"capacity": 10}},
+    }
+    doc["maintenance"]["swap"] = {"duration": 60, "phases": []}
+    ports = {"select": {"links": "bun/p"}, "set": {"capacity": 20}, "via": ["swap"]}
+    doc["campaigns"]["ports"] = {**doc["campaigns"]["sw"], **ports}
+    doc["questions"]["q"]["campaigns"] = ["sw", "ports"]
+    assert "nodes.attrs.version" in refusal(doc).message
+
+
+def test_a_gate_question_can_select_traffic_by_an_end_that_stays() -> None:
+    doc = gated(demands={"demands": "e", "match": {"source.attrs.version": 40}})
+    doc["campaigns"]["sw"]["select"] = {"nodes": ["leaf/a1", "leaf/a2"]}
+    doc["network"]["nodes"]["leaf"]["nodes"]["a1"]["attrs"]["version"] = 40
+    doc["demands"]["e"] = {"source": "leaf/b2", "destination": "spine", "rate": 1}
+    n.ask(n.build_model(doc), "q")
+    doc["demands"]["e"]["source"] = "leaf/a1"
+    assert refusal(doc).rule == "release-1"
+
+
 def test_a_gate_question_can_match_a_field_that_the_campaigns_of_its_run_leave_alone() -> None:
     doc = gated({"nodes": "**", "match": {"attrs.tier": 1}})
     doc["network"]["nodes"]["leaf"]["nodes"]["a1"]["attrs"]["tier"] = 1

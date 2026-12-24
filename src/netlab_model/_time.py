@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from fractions import Fraction
-from functools import cache
+from functools import cache, partial
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -46,7 +46,7 @@ from ._records import (
     producer_entry,
     refuse,
 )
-from ._selection import select_typed
+from ._selection import select_demands, select_typed
 from ._studies import StudyPlan, StudySet, plans, study_plan, unique_pick
 from ._time_facts import (
     Duration,
@@ -449,6 +449,7 @@ def _check_gates(model: Model, question: int, plan_numbers: Iterable[int], bound
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     demands = model._followed_demands  # pyright: ignore[reportPrivateUsage]
     checked: set[str] = set()
+    drawn_demands = partial(select_demands, model.tables())
     for plan in plan_numbers:
         for i, name in enumerate(cast(tuple[str, ...], written_field(model.maintenance, plan, "gate") or ())):
             if name in checked or question_group(model.questions, name) is None:
@@ -466,7 +467,7 @@ def _check_gates(model: Model, question: int, plan_numbers: Iterable[int], bound
                     if (first := start_condition(model, bound, item.pick)) is not None
                 ]
                 for selection in demands.get(row, ()):
-                    found += followed_conditions({"demands": selection}, "demands", bound)
+                    found += followed_conditions(model, selection, "demands", bound, drawn_demands)
                 if found:
                     condition, read = found[0]
                     raise refuse(

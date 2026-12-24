@@ -3932,8 +3932,11 @@ one.
 
 A gate asks about the network of the moment, and it does not know what attributes the elements have by then. So a run is
 refused if a question of its gates has a failure set that would take other elements once a campaign of the run changes
-an attribute. The same holds if `demands` of such a question, or of its bounds, reads any field that these campaigns
-change. Select by name there, or by a field that stays.
+an attribute. Only elements that the selection can reach count: `domains: west` with `match: {nodes.attrs.version: 40}`
+reads the nodes in `west`, and a campaign on other nodes does not matter. But if one of the nodes in `west` changes its
+version, the run is refused even if `west` would be taken either way. The same holds if `demands` of such a question, or
+of its bounds, reads a field that these campaigns change on the demands it selects or on their ends. Select by name
+there, or by a field that stays.
 
 Every other selection is made once, with the values at the start, and keeps its elements for the whole run: `select` of
 campaigns, stages and plans, the members of domains and so what `max_unavailable` counts, the groups of health policies

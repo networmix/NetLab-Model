@@ -17,9 +17,9 @@ import numpy as np
 
 from ._campaigns import BoundCampaigns
 from ._capacity_bounds import CapacityBounds
-from ._columns import NumericColumn, State, ValueColumn, immutable
+from ._columns import Ints, NumericColumn, State, ValueColumn, immutable
 from ._consequences import Picked
-from ._failures import FailureSet, pool_on, pool_weights, selection_of
+from ._failures import FailureSet, drawn_rows, pool_on, pool_weights, selection_of
 from ._field_rules import ConditionPath
 from ._holding import with_capacities
 from ._integer_text import model_number
@@ -28,6 +28,7 @@ from ._random import Law, distribution_parameter, draw_value, log_weight, seeded
 from ._reachable import Values
 from ._records import Entry, Number, Place, RecordValue, Refused, plain_value, refuse
 from ._sections import changed_by, check_failure_pick, condition_reads, selection_conditions
+from ._selection import filter_rows, related_rows
 from ._size import admit
 from ._studies import StudyMode, StudyPlan, StudySet
 from ._tables import LinkTable, Table
@@ -277,7 +278,12 @@ def start_condition(
     if pick.written is None:
         return None
     kind, body = pick.kind, selection_of(pick)
-    found = followed_conditions(body, kind, bound, frozenset({"capacity"}))
+    entry = Entry(dict(body), body[kind].place)
+
+    def drawn(item: Entry) -> Ints:
+        return drawn_rows(kind, {kind: item}, model.tables())
+
+    found = followed_conditions(model, entry, kind, bound, drawn, frozenset({"capacity"}))
     for condition, read in found:
         # The elements that the condition reads can have different values at one time.
         if read.relations:
@@ -291,13 +297,14 @@ def start_condition(
         for name in changed_by(read, frozenset((kind, field.name) for field in bound.fields))
     }
     positions = [i for i, field in enumerate(bound.fields) if field.name in names]
+    states = bound.states(positions)
     # Whether the set takes a target with some values, compared with its attributes of the start.
     compared: list[tuple[int, Values, Values]] = []
     asked: defaultdict[Values, set[int]] = defaultdict(set)
     for number, target in enumerate(bound.targets):
         if target.kind != kind:
             continue
-        for values in sorted({tuple(state[i] for i in positions) for state in bound.states[number]}):
+        for values in sorted(states[number]):
             first = tuple(
                 value if bound.fields[i].name == "capacity" else bound.fields[i].initial[number]
                 for i, value in zip(positions, values, strict=True)
@@ -319,22 +326,72 @@ def start_condition(
 
 
 def followed_conditions(
-    body: Mapping[str, Entry], kind: str, bound: BoundCampaigns, without: frozenset[str] = frozenset()
+    model: Model,
+    selection: Entry,
+    kind: str,
+    bound: BoundCampaigns,
+    drawn: Callable[[Entry], Ints],
+    without: frozenset[str] = frozenset(),
 ) -> list[tuple[Entry, ConditionPath]]:
-    """The conditions of a selection that read a field which the run changes, each with what it reads."""
-    changing = frozenset(
-        (target.kind, field.name)
-        for i, field in enumerate(bound.fields)
-        if field.name not in without
-        for number, target in enumerate(bound.targets)
-        if bound.changes(number, i)
-    )
-    return [
-        (condition, read)
-        for condition in selection_conditions(body, kind)
-        for read in condition_reads(condition, kind)
-        if changed_by(read, changing)
-    ]
+    """The conditions of a selection that read a value which the run changes, each with what it reads.
+
+    Only the elements that a condition can come to are read. `drawn` gives those of a selection by address.
+    Fields in `without` do not count, but the elements that they let through can change.
+    """
+    tables = model.tables()
+    changed: defaultdict[tuple[str, str], set[int]] = defaultdict(set)
+    for i, field in enumerate(bound.fields):
+        for number, target in enumerate(bound.targets):
+            if bound.changes(number, i):
+                changed[target.kind, field.name].add(target.row)
+    if bundles := changing_bundles(model, bound):
+        changed["links", "capacity"] |= bundles
+    changing = frozenset(changed)
+    found: list[tuple[Entry, ConditionPath]] = []
+
+    def widest(entry: Entry) -> set[int]:
+        """Every element that the selection can take in the run."""
+        if isinstance(entry.value, tuple) and entry.value:
+            return set[int]().union(*map(widest, entry.value))
+        if not isinstance(entry.value, dict) or "match" not in entry.value and kind not in entry.value:
+            return set(map(int, drawn(entry)))
+        rows = widest(entry.value.get(kind, Entry("**", entry.place)))
+        if (condition := entry.value.get("match")) is None:
+            return rows
+        among: Ints = np.asarray(sorted(rows), dtype=np.int64)
+        follows = False
+        for read in condition_reads(condition, kind):
+            if not (names := changed_by(read, changing)):
+                continue
+            reached = related_rows(tables, kind, among, read.relations)
+            moving = {
+                name for name in names if reached is None or not changed[read.kind, name].isdisjoint(reached)
+            }
+            follows = follows or bool(moving)
+            if moving - without:
+                found.append((condition, read))
+        if follows:
+            return rows
+        return set(map(int, filter_rows(tables, tables[kind], among, {"match": condition})))
+
+    widest(selection)
+    return found
+
+
+def changing_bundles(model: Model, bound: BoundCampaigns) -> frozenset[int]:
+    """The bundles that hold a link whose capacity a campaign changes."""
+    parents = cast(NumericColumn, model.links.column("held_by")).ints
+    bundles: set[int] = set()
+    for i, field in enumerate(bound.fields):
+        if field.name != "capacity":
+            continue
+        for number, target in enumerate(bound.targets):
+            if target.kind == "links" and bound.changes(number, i):
+                row = int(parents[target.row])
+                while row >= 0 and row not in bundles:
+                    bundles.add(row)
+                    row = int(parents[row])
+    return frozenset(bundles)
 
 
 def unchanged_carriers(studies: Iterable[StudyPlan], bound: BoundCampaigns) -> set[tuple[str, int]]:
@@ -382,11 +439,11 @@ class ValueReader:
                 reads |= found
         positions = tuple(i for i, field in enumerate(fields) if field.name in reads)
         able: dict[Values, list[int]] = {}
-        for target, states in enumerate(self.bound.states):
-            for values in {tuple(state[i] for i in positions) for state in states}:
+        for target, states in enumerate(self.bound.states(positions)):
+            for values in states:
                 able.setdefault(values, []).append(target)
         admit(len(able), "combinations of values", place)
-        if bundles := self._changing_bundles():
+        if bundles := changing_bundles(self.model, self.bound):
             for mode in study.modes:
                 for item in mode.sets if mode.weight > 0 else ():
                     if item.pick.kind == "links" and "capacity" in _reads(item, self.bound):
@@ -469,21 +526,6 @@ class ValueReader:
                 place,
                 elements=(item.name, bundle),
             )
-
-    def _changing_bundles(self) -> frozenset[int]:
-        """The bundles that hold a link whose capacity a campaign changes."""
-        parents = cast(NumericColumn, self.model.links.column("held_by")).ints
-        bundles: set[int] = set()
-        for i, field in enumerate(self.bound.fields):
-            if field.name != "capacity":
-                continue
-            for number, target in enumerate(self.bound.targets):
-                if target.kind == "links" and self.bound.changes(number, i):
-                    row = int(parents[target.row])
-                    while row >= 0 and row not in bundles:
-                        bundles.add(row)
-                        row = int(parents[row])
-        return frozenset(bundles)
 
     def tables(
         self, kind: str, chosen: tuple[tuple[int, int], ...], rows: Iterable[int]
