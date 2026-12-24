@@ -103,6 +103,13 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   for each case. The writer already emits the order defined under [Bounds and the verdict](language.md#12-bounds-and-the-verdict).
   Swapping loss and utilization witnesses for the same case changes their display order, not the values or verdict.
 
+- **Answers put together from parts of others.** `build_answers` compares the counts of a document with each other and,
+  given the model, its limits and capacities with the network. A document assembled on purpose from parts of true
+  answers, with its sums written again, can still pass. Only a new computation tells it apart. Where that matters,
+  have NetLab compute the answer again. Worth doing when answers come from a party that is not trusted.
+- **One writer of values inside a map.** In `_facts.py`, `assign` and `assign_many` each write a field below a map
+  with code of their own. Give both one writer that keeps the order of the sources, the
+  conflicts and the places. Do it with the next change of either.
 - **The same families and coordinates for a blueprint and its inline form.** State and test that a network written
   with blueprints and the same network written inline, without blueprints, give equal `Table.families` and
   `Table.coordinates` for equal addresses: the family of a member within its holder, the order of axes, the index
