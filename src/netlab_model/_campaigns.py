@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from fractions import Fraction
+from functools import cached_property
 from math import ceil, inf, log
 from random import Random
 from typing import TYPE_CHECKING, Any, cast
@@ -18,6 +19,7 @@ from ._integer_text import exact_number, model_number
 from ._maintenance import DrainActions, Target, WireIdentity, named_rows, plan_rows
 from ._question_reading import written_entry, written_field
 from ._random import log_weight, seeded_stream
+from ._reachable import CampaignOnElement, Values, reachable_values
 from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, refuse, value_key
 from ._selection import leaf_rows, select_typed
 from ._tables import Table
@@ -217,6 +219,14 @@ class _Way:
 
 
 @dataclass(frozen=True, slots=True)
+class Taken:
+    """Which targets a stage itself takes in some draw, and which it holds in every one."""
+
+    enters: frozenset[int]
+    held: frozenset[int]
+
+
+@dataclass(frozen=True, slots=True)
 class _WrittenStage:
     done: Fraction
     hold: Number
@@ -224,6 +234,7 @@ class _WrittenStage:
     rollback: tuple[Number, _Way] | None
     ordered: bool
     pick: StagePick
+    taken: Taken
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,23 +262,31 @@ class _Held:
         # The groups of each stage with a size, and what some draw could hold after that stage.
         self._sized: list[tuple[list[tuple[set[int], int]], frozenset[int]]] = []
 
-    def add(self, pick: StagePick) -> None:
+    def add(self, pick: StagePick) -> Taken:
+        before = frozenset(self.always)
+        enters = self._add(pick)
+        return Taken(frozenset(enters - before), frozenset(self.always))
+
+    def _add(self, pick: StagePick) -> set[int]:
+        """Count a stage in and return what it can take itself."""
         candidates = pick.candidates
         if pick.sizes is None:
             chosen = set(candidates)
             self.always |= chosen
             self.ever |= chosen
             self._most = [(chosen, len(chosen)), *((part - chosen, most) for part, most in self._most)]
-            return
+            return chosen
         groups = _groups(pick)
         part_of = {target: i for i, (part, _) in enumerate(self._most) for target in part}
         always, ever, caps = set(self.always), set(self.ever), list[tuple[set[int], int]]()
+        taken: set[int] = set()
         for number, (members, size) in enumerate(groups):
             parts = Counter(part_of[target] for target in members)
             most = sum(min(count, self._most[part][1]) for part, count in parts.items())
             able = [target for target in candidates if pick.groups[target] == number]
             if pick.order is None:
                 if size > len(members & self.always):
+                    taken.update(able)
                     ever.update(able)
                 if len(members & ever) <= size:
                     always.update(ever.intersection(able))
@@ -282,15 +301,18 @@ class _Held:
                         after[part_of[target]] -= 1
                         later -= after[part_of[target]] < self._most[part_of[target]][1]
                     if before + sure < size:
+                        taken.add(target)
                         ever.add(target)
                     if before + later < size:
                         always.add(target)
             if size == len(members):
                 always |= members
                 ever |= members
+                taken |= members
             caps.append((members, max(size, most)))
         self.always, self.ever, self._most = always, ever, caps
         self._sized.append((groups, frozenset(ever)))
+        return taken
 
     def supply(self, pick: StagePick) -> Iterator[tuple[int, int]]:
         """For each group of a random stage, its size and how many the worst draw before leaves it."""
@@ -396,7 +418,7 @@ class CampaignReader:
                             stage["any"].place,
                             elements=(name,),
                         )
-            held.add(pick)
+            taken = held.add(pick)
             read.append(
                 _WrittenStage(
                     Fraction(1) if done is None else share(cast(str, done)),
@@ -405,6 +427,7 @@ class CampaignReader:
                     rollback,
                     "select" not in stage,
                     pick,
+                    taken,
                 )
             )
         return WrittenCampaign(
@@ -788,12 +811,12 @@ def campaign_rows(model: Model, question: int) -> tuple[int, ...]:
     return named_rows(model, model.campaigns, names, place, statement=entry)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class BoundCampaigns:
     """The campaigns of a question on numbered targets, fields and values.
 
     `rows` numbers the targets by kind and row. `work` gives, for each plan of the campaigns, the targets
-    that need a task of it, and `reach` the values of each field that each target can have in a run.
+    that need a task of it, and `taken` what each stage of a campaign can take.
     """
 
     campaigns: tuple[TimedCampaign, ...] = ()
@@ -801,7 +824,48 @@ class BoundCampaigns:
     fields: tuple[TimedField, ...] = ()
     rows: Mapping[tuple[str, int], int] = dataclass_field(default_factory=dict[tuple[str, int], int])
     work: Mapping[int, tuple[int, ...]] = dataclass_field(default_factory=dict[int, tuple[int, ...]])
-    reach: tuple[tuple[frozenset[int], ...], ...] = ()
+    taken: tuple[tuple[Taken, ...], ...] = ()
+    horizon: Number = 0
+
+    @cached_property
+    def states(self) -> tuple[frozenset[Values], ...]:
+        """The values that each target can have together in a run, as positions in those of every field."""
+        views: list[list[CampaignOnElement]] = [[] for _ in self.targets]
+        for campaign, taken in zip(self.campaigns, self.taken, strict=True):
+            if campaign.start >= self.horizon:
+                continue
+            for i, target in enumerate(campaign.targets):
+                plans = [
+                    stage.plans[i]
+                    for stage, own in zip(campaign.stages, taken, strict=True)
+                    if i in own.enters
+                ]
+                if plans:
+                    rollbacks = {
+                        stage.rollback.plans[i] for stage in campaign.stages if stage.rollback is not None
+                    }
+                    views[target].append(
+                        CampaignOnElement(
+                            campaign.start,
+                            campaign.set,
+                            tuple(dict.fromkeys(plans)),
+                            i in taken[0].held,
+                            tuple(sorted(rollbacks)),
+                            any(campaign.judges),
+                        )
+                    )
+        known: dict[tuple[tuple[CampaignOnElement, ...], Values], frozenset[Values]] = {}
+        states: list[frozenset[Values]] = []
+        for target, view in enumerate(views):
+            key = tuple(view), tuple(field.initial[target] for field in self.fields)
+            if key not in known:
+                known[key] = reachable_values(*key)
+            states.append(known[key])
+        return tuple(states)
+
+    def changes(self, target: int, field: int) -> bool:
+        """Whether a target can have different values of a field in a run."""
+        return len({values[field] for values in self.states[target]}) > 1
 
 
 def bind_campaigns(
@@ -809,6 +873,7 @@ def bind_campaigns(
     question: int,
     state: StateReader,
     own: Iterable[int],
+    horizon: Number,
     extra: Iterable[tuple[str, int]] = (),
 ) -> BoundCampaigns:
     """Number what the campaigns of a question change. `own` has the plans it names in `maintenance`.
@@ -851,7 +916,6 @@ def bind_campaigns(
     numbered = {plan: position for position, plan in enumerate(sorted((*work, *own)))}
     paths = sorted({path for campaign in written for path in campaign.values})
     fields: list[TimedField] = []
-    reach: list[tuple[frozenset[int], ...]] = []
     for path in paths:
         pool: list[RecordValue | None] = []
         known: dict[object, int] = {}
@@ -866,14 +930,10 @@ def bind_campaigns(
             return known[key]
 
         initial = tuple(number(_written_value(model, kind, row, path)) for kind, row in ordered)
-        possible = [{value} for value in initial]
         for campaign in written:
             if path in campaign.values:
-                value = number(campaign.values[path])
-                for row in campaign.rows:
-                    possible[numbers[campaign.kind, row]].add(value)
+                number(campaign.values[path])
         fields.append(TimedField(path, tuple(pool), initial, tuple(map(value_form, pool))))
-        reach.append(tuple(map(frozenset, possible)))
     positions = {field.name: i for i, field in enumerate(fields)}
     campaigns: list[TimedCampaign] = []
     for campaign in written:
@@ -909,7 +969,8 @@ def bind_campaigns(
         tuple(fields),
         numbers,
         {plan: tuple(sorted(numbers[element] for element in needed)) for plan, needed in work.items()},
-        tuple(reach),
+        tuple(tuple(stage.taken for stage in campaign.stages) for campaign in written),
+        horizon,
     )
 
 

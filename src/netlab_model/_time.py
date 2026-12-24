@@ -759,7 +759,7 @@ def _bind_values(
     model: Model, row: int, state: Callable[[], StateReader], own: Iterable[int], horizon: Number
 ) -> tuple[BoundCampaigns, tuple[ValueSource, ...]]:
     """Bind the campaigns of a question and the failures that follow their values."""
-    bound = bind_campaigns(model, row, state(), own)
+    bound = bind_campaigns(model, row, state(), own, horizon)
     if not bound.campaigns:
         return bound, ()
     chosen = [
@@ -769,7 +769,7 @@ def _bind_values(
     ]
     others = unchanged_carriers((study for _, studies, _ in chosen for study in studies), bound)
     if others:
-        bound = bind_campaigns(model, row, state(), own, others)
+        bound = bind_campaigns(model, row, state(), own, horizon, others)
     reader = ValueReader(model, bound)
     sources: list[ValueSource] = []
     for item, studies, form in chosen:

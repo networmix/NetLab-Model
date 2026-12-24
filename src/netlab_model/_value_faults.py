@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -25,6 +25,7 @@ from ._holding import with_capacities
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure, SelectedDirections
 from ._random import Law, distribution_parameter, draw_value, log_weight, seeded_stream
+from ._reachable import Values
 from ._records import Entry, Number, Place, RecordValue, Refused, plain_value, refuse
 from ._sections import changed_by, check_failure_pick, condition_reads, selection_conditions
 from ._size import admit
@@ -36,8 +37,6 @@ from ._values import form_key, value_text
 if TYPE_CHECKING:
     from ._model import Model
     from ._random import Distribution
-
-Values = tuple[int, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,25 +291,30 @@ def start_condition(
         for name in changed_by(read, frozenset((kind, field.name) for field in bound.fields))
     }
     positions = [i for i, field in enumerate(bound.fields) if field.name in names]
-    combinations = list(product(*(range(len(bound.fields[i].values)) for i in positions)))
-    place = found[0][0].place
-    admit(len(combinations), "combinations of values", place)
-    reader = ValueReader(model, bound)
-    taken = {
-        values: set(map(int, pool_on(pick, reader.tables(kind, tuple(zip(positions, values, strict=True))))))
-        for values in combinations
-    }
+    # Whether the set takes a target with some values, compared with its attributes of the start.
+    compared: list[tuple[int, Values, Values]] = []
+    asked: defaultdict[Values, set[int]] = defaultdict(set)
     for number, target in enumerate(bound.targets):
-        for values in combinations if target.kind == kind else ():
-            chosen = list(zip(positions, values, strict=True))
-            if any(value not in bound.reach[i][number] for i, value in chosen):
-                continue
+        if target.kind != kind:
+            continue
+        for values in sorted({tuple(state[i] for i in positions) for state in bound.states[number]}):
             first = tuple(
                 value if bound.fields[i].name == "capacity" else bound.fields[i].initial[number]
-                for i, value in chosen
+                for i, value in zip(positions, values, strict=True)
             )
-            if (target.row in taken[values]) != (target.row in taken[first]):
-                return found[0]
+            if values != first:
+                compared.append((target.row, values, first))
+                asked[values].add(target.row)
+                asked[first].add(target.row)
+    reader = ValueReader(model, bound)
+    taken = {
+        values: rows.intersection(
+            map(int, pool_on(pick, reader.tables(kind, tuple(zip(positions, values, strict=True)), rows)))
+        )
+        for values, rows in asked.items()
+    }
+    if any((row in taken[values]) != (row in taken[first]) for row, values, first in compared):
+        return found[0]
     return None
 
 
@@ -320,9 +324,10 @@ def followed_conditions(
     """The conditions of a selection that read a field which the run changes, each with what it reads."""
     changing = frozenset(
         (target.kind, field.name)
-        for field, reached in zip(bound.fields, bound.reach, strict=True)
-        for target, reach in zip(bound.targets, reached, strict=True)
-        if len(reach) > 1 and field.name not in without
+        for i, field in enumerate(bound.fields)
+        if field.name not in without
+        for number, target in enumerate(bound.targets)
+        if bound.changes(number, i)
     )
     return [
         (condition, read)
@@ -354,7 +359,7 @@ class ValueReader:
             f"{target.kind} {element_name(model.tables()[target.kind], target.row)}"
             for target in bound.targets
         )
-        self._tables: dict[tuple[str, tuple[tuple[int, int], ...]], Mapping[str, Table]] = {}
+        self._tables: dict[tuple[str, tuple[tuple[int, int], ...], tuple[int, ...]], Mapping[str, Table]] = {}
         self._directions: SelectedDirections | None = None
 
     def source(self, study: StudyPlan, form: OutageForm, place: Place) -> ValueSource:
@@ -376,11 +381,11 @@ class ValueReader:
                 self._check_reads(item, place)
                 reads |= found
         positions = tuple(i for i, field in enumerate(fields) if field.name in reads)
-        sizes = [len(fields[i].values) for i in positions]
-        count = 1
-        for size in sizes:
-            count *= size
-        admit(count, "combinations of values", place)
+        able: dict[Values, list[int]] = {}
+        for target, states in enumerate(self.bound.states):
+            for values in {tuple(state[i] for i in positions) for state in states}:
+                able.setdefault(values, []).append(target)
+        admit(len(able), "combinations of values", place)
         if bundles := self._changing_bundles():
             for mode in study.modes:
                 for item in mode.sets if mode.weight > 0 else ():
@@ -388,17 +393,10 @@ class ValueReader:
                         self._check_bundles(item, bundles, place)
         cases: list[_Case] = []
         weights = [Fraction(model_number(mode.weight)) for mode in study.modes if mode.weight > 0]
-        for combination in product(*map(range, sizes)):
-            able = tuple(
-                target
-                for target, reach in enumerate(zip(*(self.bound.reach[i] for i in positions), strict=True))
-                if all(value in values for value, values in zip(combination, reach, strict=True))
-            )
-            if not able:
-                continue
+        for combination in sorted(able):
             chosen = tuple(zip(positions, combination, strict=True))
             modes = tuple(
-                tuple(self._pick(mode, item, able, chosen, place) for item in mode.sets)
+                tuple(self._pick(mode, item, able[combination], chosen, place) for item in mode.sets)
                 for mode in study.modes
                 if mode.weight > 0
             )
@@ -476,23 +474,25 @@ class ValueReader:
         """The bundles that hold a link whose capacity a campaign changes."""
         parents = cast(NumericColumn, self.model.links.column("held_by")).ints
         bundles: set[int] = set()
-        for field, reached in zip(self.bound.fields, self.bound.reach, strict=True):
+        for i, field in enumerate(self.bound.fields):
             if field.name != "capacity":
                 continue
-            for target, reach in zip(self.bound.targets, reached, strict=True):
-                if target.kind == "links" and len(reach) > 1:
+            for number, target in enumerate(self.bound.targets):
+                if target.kind == "links" and self.bound.changes(number, i):
                     row = int(parents[target.row])
                     while row >= 0 and row not in bundles:
                         bundles.add(row)
                         row = int(parents[row])
         return frozenset(bundles)
 
-    def tables(self, kind: str, chosen: tuple[tuple[int, int], ...]) -> Mapping[str, Table]:
-        """The tables of the model with the chosen values on every target of a kind."""
-        key = kind, chosen
+    def tables(
+        self, kind: str, chosen: tuple[tuple[int, int], ...], rows: Iterable[int]
+    ) -> Mapping[str, Table]:
+        """The tables of the model with the chosen values on some rows of a kind."""
+        rows = tuple(sorted(rows))
+        key = kind, chosen, rows
         if key not in self._tables:
             tables = self.model.tables()
-            rows = [target.row for target in self.bound.targets if target.kind == kind]
             fields = self.bound.fields
             # A target that can lack a value lacks it in the model, whatever else stands in its place.
             values = {
@@ -510,21 +510,18 @@ class ValueReader:
         self,
         mode: StudyMode,
         item: StudySet,
-        able: tuple[int, ...],
+        able: Sequence[int],
         chosen: tuple[tuple[int, int], ...],
         place: Place,
     ) -> _Pick:
         pick, model = item.pick, self.model
-        tables = self.tables(pick.kind, chosen)
+        own = {self.bound.targets[i].row: i for i in able if self.bound.targets[i].kind == pick.kind}
+        tables = self.tables(pick.kind, chosen, own)
         table = tables[pick.kind]
         assert pick.written is not None
         written = cast(dict[str, Entry], pick.written.value)
         rows = set(map(int, pool_on(pick, tables)))
-        targets = [
-            target
-            for target in able
-            if self.bound.targets[target].kind == pick.kind and self.bound.targets[target].row in rows
-        ]
+        targets = [target for row, target in own.items() if row in rows]
         pool = np.asarray([self.bound.targets[target].row for target in targets], dtype=np.int64)
         directed: Mapping[int, DirectedFailure] | None = None
         if (sender := written.get("from")) is not None:

@@ -4061,7 +4061,20 @@ elements only while they have version 42. Its item in `outages` says when:
 | `while: matches, start: 7200` | from this instant, or from the installation if that is later, until the value changes |
 | `start: 7200, end: 9000` | in this interval if it has the value at 7200 |
 
-A set without `any` or `probability` is refused if more than one element can have a matching value in the run.
+A set without `any` or `probability` is refused if more than one element can match in the run. An element can match if
+the campaigns that take it can give it all the values that the set reads at the same moment, in an order that they
+allow:
+
+- Campaigns open in the order of `start`, and one that starts at the horizon or later gives nothing. Any job and any
+  stage after the first can come late.
+- One job sets everything that its plan has to set on the element then, also for several campaigns. So if a campaign
+  takes a link from 10 Gb/s and version 1 to 20 Gb/s and version 2, the link never has 20 Gb/s with version 1. If two
+  campaigns with different plans do it, it can.
+- A campaign with `rollback` can close, and the element gets the values from before it. Work of a campaign with
+  `healthy` can stand still while it is sick.
+
+This looks at one element at a time. It does not weigh how long work takes or how other elements do, so an element can
+count although no run gets that far. `any: k` can then pick it, and in such a run it does not fail.
 
 `after` and `time_to_repair` are laws as for [random failures](#faults-and-random-draws). A repaired element does not fail again until
 a value is installed on it again. Each installation of a value that matches starts `after` anew, also on an element
