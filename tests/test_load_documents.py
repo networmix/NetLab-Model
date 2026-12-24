@@ -61,7 +61,7 @@ def reference() -> dict[str, Any]:
     return n.project_answers(model, [attached(model, request, study)], versions=VERSIONS)
 
 
-def test_the_reference_case_is_written_and_read_as_version_3(tmp_path: Path) -> None:
+def test_the_reference_case_is_written_and_read(tmp_path: Path) -> None:
     # Both sides of A-B, A-C, B-D and C-D, in this order.
     idle = level(0)
     control = series(*(side for _ in range(4) for side in (level(5), idle)), loops=())
@@ -79,7 +79,6 @@ def test_the_reference_case_is_written_and_read_as_version_3(tmp_path: Path) -> 
     assert [run.loads for run in answer.studies[0].runs] == [control, cut]
 
     document = n.project_answers(model, [answer], versions=VERSIONS)
-    assert document["schema"] == "netlab-answers/3"
     (written,) = document["answers"][0]["result"]["studies"]
     scope = {"kind": "domain", "address": "net"}
     assert written["load_basis"] == "traffic"
@@ -106,6 +105,7 @@ def test_the_reference_case_is_written_and_read_as_version_3(tmp_path: Path) -> 
             "scope": scope,
             "directions": [{"intervals": [[0, "1/10", 5, 11]]}, unused] * 4,
             "loop_intervals": [],
+            "loss": None,
         }
     ]
     assert written["runs"][1]["loads"] == [
@@ -122,6 +122,7 @@ def test_the_reference_case_is_written_and_read_as_version_3(tmp_path: Path) -> 
                 unused,
             ],
             "loop_intervals": [[0, "1/40"], ["1/20", "1/10"]],
+            "loss": None,
         }
     ]
     path = tmp_path / "answers.json"
@@ -156,7 +157,6 @@ def test_empty_coverage_keeps_the_roster_and_no_interval() -> None:
     )
     answer = attached(model, request, replace(study, runs=stopped))
     document = n.project_answers(model, [answer], versions=VERSIONS)
-    assert document["schema"] == "netlab-answers/3"
     (written,) = document["answers"][0]["result"]["studies"]
     assert len(written["scopes"][0]["directions"]) == 2
     assert [run["loads"][0]["directions"] for run in written["runs"]] == [[{"intervals": []}] * 2] * 2
@@ -165,7 +165,7 @@ def test_empty_coverage_keeps_the_roster_and_no_interval() -> None:
         attached(model, request, replace(study, runs=loaded))
 
 
-def test_a_version_3_document_can_hold_an_answer_without_series() -> None:
+def test_a_document_can_hold_answers_with_and_without_series() -> None:
     authored: Any = n.model_document(e1_model())
     authored["questions"]["again"] = authored["questions"]["loss"]
     model = n.build_model(authored)
@@ -174,18 +174,12 @@ def test_a_version_3_document_can_hold_an_answer_without_series() -> None:
     loaded = attached(model, first, n.TimeStudy(runs, scopes=first.network.bind_loads(("A-C",))))
     plain = attached(model, second, n.TimeStudy(e1_rows(second)))
     mixed = n.project_answers(model, [plain, loaded], versions=VERSIONS)
-    assert mixed["schema"] == "netlab-answers/3"
     assert n.build_answers(mixed) == mixed
     alone = n.project_answers(model, [plain], versions=VERSIONS)
-    assert alone["schema"] == "netlab-answers/2"
     assert mixed["answers"][0] == alone["answers"][0]
     (study,) = alone["answers"][0]["result"]["studies"]
     assert not {"load_basis", "scopes"} & study.keys()
     assert not any("loads" in run for run in study["runs"])
-    with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/2'"):
-        n.build_answers({**alone, "schema": "netlab-answers/3"})
-    with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/3'"):
-        n.build_answers({**mixed, "schema": "netlab-answers/2"})
 
 
 def test_every_study_of_a_question_has_series_or_none_has() -> None:
@@ -429,21 +423,17 @@ def test_a_results_document_does_not_take_a_series() -> None:
         n.build_results({"time_runs": [row]})
 
 
-def test_measured_zero_is_distinct_from_an_older_document(tmp_path: Path) -> None:
-    model, request, study = supplied()
-    old = n.project_answers(model, [attached(model, request, study)], versions=VERSIONS)
-    runs = tuple(replace(run, loads=(replace(run.loads[0], loss=()),)) for run in study.runs if run.loads)
-    fresh = n.project_answers(model, [attached(model, request, replace(study, runs=runs))], versions=VERSIONS)
+def test_measured_zero_is_distinct_from_a_loss_that_was_not_recorded(tmp_path: Path) -> None:
+    model, request, study = supplied(loads=((replace(CONTROL[0], loss=()),), CUT))
+    doc = n.project_answers(model, [attached(model, request, study)], versions=VERSIONS)
     path = tmp_path / "answers.json"
-    for doc, version, measured in [(old, 3, False), (fresh, 4, True)]:
-        path.write_text(json.dumps(doc), encoding="utf-8")
-        saved = n.read_answers(path)
-        assert saved["schema"] == f"netlab-answers/{version}"
-        rounds = saved["answers"][0]["result"]["studies"][0]["runs"]
-        for run in rounds:
-            assert ("loss" in run["loads"][0]) is measured
-            if measured:
-                assert run["loads"][0]["loss"] == []
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    assert n.read_answers(path) == doc
+    first, second = (run["loads"][0] for run in doc["answers"][0]["result"]["studies"][0]["runs"])
+    assert first["loss"] == [] and second["loss"] is None
+    del second["loss"]
+    with pytest.raises(ValueError, match=r"runs/1/loads/0/loss: required field is missing"):
+        n.build_answers(doc)
 
 
 def loss_document() -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -524,30 +514,6 @@ def test_blocked_direction_cannot_carry_on_any_part_of_a_loss_interval(cause: st
     n.build_answers(doc)
 
 
-def test_the_document_version_must_match_the_loss_fields() -> None:
-    doc, _ = loss_document()
-    with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/4'"):
-        n.build_answers({**doc, "schema": "netlab-answers/3"})
-    del doc["answers"][0]["result"]["studies"][0]["runs"][0]["loads"][0]["loss"]
-    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 7 require"):
-        n.build_answers(doc)
-
-
-def test_runs_with_and_without_recorded_loss_keep_the_difference() -> None:
-    model, request, study = supplied(loads=((replace(CONTROL[0], loss=()),), CUT))
-    doc = n.project_answers(model, [attached(model, request, study)], versions=VERSIONS)
-    assert doc["schema"] == "netlab-answers/4"
-    first, second = (run["loads"][0] for run in doc["answers"][0]["result"]["studies"][0]["runs"])
-    assert first["loss"] == [] and second["loss"] is None
-    first["loss"] = None
-    with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/3'"):
-        n.build_answers(doc)
-    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: version 3 omits"):
-        n.build_answers({**doc, "schema": "netlab-answers/3"})
-    del first["loss"], second["loss"]
-    assert n.build_answers({**doc, "schema": "netlab-answers/3"})["answers"] == doc["answers"]
-
-
 @pytest.mark.parametrize("loss", [None, ()], ids=["not recorded", "zero"])
 def test_unrecorded_loss_stays_unrecorded_beside_a_static_answer(
     loss: tuple[()] | None, tmp_path: Path
@@ -569,11 +535,11 @@ def test_unrecorded_loss_stays_unrecorded_beside_a_static_answer(
         document = n.project_answers(timed.model, order, versions=versions)
         path = tmp_path / "answers.json"
         path.write_text(json.dumps(document), encoding="utf-8")
-        assert n.read_answers(path) == document and document["schema"] == "netlab-answers/6"
+        assert n.read_answers(path) == document
         results = {answer["question"]: answer["result"]["studies"][0] for answer in document["answers"]}
         assert results["replay"]["cases"][0]["cause_weights"] == [{"causes": [], "weight": "1/1"}]
         (saved,) = results["q"]["runs"][0]["loads"]
         assert saved["loss"] == (None if loss is None else [])
         del saved["loss"]
-        with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 7 require"):
+        with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: required field is missing"):
             n.build_answers(document)

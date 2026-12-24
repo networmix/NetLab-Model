@@ -69,6 +69,7 @@ class Cases:
     drop_links: Relation
     circuits: tuple[tuple[_Circuit, ...], ...]
     causes: tuple[tuple[Cause, ...], ...]
+    cause_weights: tuple[CauseWeights, ...]
     chances: tuple[Fraction, ...] | None = None
     occurrences: tuple[int, ...] | None = None
     traces: tuple[CaseTrace | None, ...] | None = None
@@ -76,7 +77,6 @@ class Cases:
     drop_edges: tuple[tuple[DirectedRow, ...], ...] = ()
     cause_rows: tuple[tuple[Picked, ...], ...] = ()
     trace_rows: tuple[CaseTraceRows | None, ...] = ()
-    cause_weights: tuple[CauseWeights, ...] = ()
 
 
 def pick_order(pick: Picked) -> tuple[object, ...]:
@@ -96,12 +96,12 @@ def pack_cases(
     rows: Sequence[CaseRows],
     causes: Sequence[tuple[Cause, ...]],
     *,
+    cause_weights: tuple[CauseWeights, ...],
     chances: tuple[Fraction, ...] | None = None,
     occurrences: tuple[int, ...] | None = None,
     traces: tuple[CaseTrace | None, ...] | None = None,
     cause_rows: tuple[tuple[Picked, ...], ...] = (),
     trace_rows: tuple[CaseTraceRows | None, ...] = (),
-    cause_weights: tuple[CauseWeights, ...] = (),
 ) -> Cases:
     places: list[tuple[int, ...]] = [()] * len(rows)
     return Cases(
@@ -111,6 +111,7 @@ def pack_cases(
         relation([case.drop_links for case in rows], places, "links"),
         tuple(case.circuits for case in rows),
         tuple(causes),
+        cause_weights,
         chances,
         occurrences,
         traces,
@@ -118,7 +119,6 @@ def pack_cases(
         tuple(case.drop_edges for case in rows),
         cause_rows,
         trace_rows,
-        cause_weights,
     )
 
 

@@ -506,7 +506,7 @@ def _load_series(
         reached = end
         loops.append((start, end))
 
-    if series.get("loss") is not None:
+    if series["loss"] is not None:
         _load_losses(series["loss"], directions, loops, first, last, q, (*here, "loss"))
 
 
@@ -1374,8 +1374,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 raise _Invalid((*at, "index"), f"expected case index {j}")
             coordinates[(*identity, j)] = (i, case)
             mass = amount(case.get("chance", case.get("occurrences", 0)))
-            if "cause_weights" in case:
-                _cause_weights(case, mass, (*at, "cause_weights"))
+            _cause_weights(case, mass, (*at, "cause_weights"))
             if "selected_loads" in case:
                 _selected_loads(case, result["kind"], (*at, "selected_loads"))
             if "chance" in case and not 0 <= mass <= 1:
@@ -1709,88 +1708,21 @@ def _cause_weights(case: Object, mass: Fraction, path: PathKey) -> None:
         raise _Invalid(path, "cause weights must sum to the case's weight")
 
 
-def time_series(answers: Sequence[Object]) -> Iterator[tuple[PathKey, Object]]:
-    """Give every load series of the time answers with its place."""
-    for i, answer in enumerate(answers):
-        if answer["solver"] == "netlab-sim":
-            for j, study in enumerate(answer["result"]["studies"]):
-                for k, run in enumerate(study["runs"]):
-                    for s, series in enumerate(run.get("loads", ())):
-                        yield ("answers", i, "result", "studies", j, "runs", k, "loads", s), series
-
-
-def _check_loss_fields(answers: Sequence[Object], schema: str) -> None:
-    """Tell a loss that was not recorded, written as null, from a field that was removed."""
-    omitted = schema in ("netlab-answers/2", "netlab-answers/3")
-    for here, series in time_series(answers):
-        if omitted and series.get("loss", ()) is None:
-            raise _Invalid((*here, "loss"), "version 3 omits a loss that was not recorded")
-        if not omitted and "loss" not in series:
-            raise _Invalid(
-                (*here, "loss"),
-                "versions 4 through 7 require loss on every load series, null if it was not recorded",
-            )
-
-
-def _bound_places(violations: Sequence[Object]) -> bool:
-    """Whether a violation is of a ratio or of excused traffic, or names its limit by place in the list."""
-    return any("key" in entry or entry["bound"] in ("max_loss_ratio", "max_excused") for entry in violations)
-
-
-def answers_version(answers: Sequence[Object]) -> str:
-    """Name the newest kind of reading that the answers hold."""
-    version = 2
-    for answer in answers:
-        if answer["solver"] != "netlab-sim":
-            result = answer["result"]
-            if (
-                result.keys() & {"drawn_scales", "loss_bounds", "traffic_matrix"}
-                or any(isinstance(bound["key"], int) for bound in result.get("delay_bounds", ()))
-                or _bound_places(answer.get("violations", ()))
-                or any(
-                    len(task) > 3 or task[1] == "physical"
-                    for study in result["studies"]
-                    for task in study.get("state", ())
-                )
-            ):
-                version = 7
-            elif any(
-                "cause_weights" in case or "selected_loads" in case
-                for study in answer["result"]["studies"]
-                for case in study["cases"]
-            ):
-                version = max(version, 6)
-            continue
-        if answer["result"].keys() & {"drawn_scales", "campaigns"}:
-            version = 7
-        for study in answer["result"]["studies"]:
-            for run in study["runs"]:
-                if "controller" in run["run"]:
-                    version = max(version, 5)
-                if any(event["kind"] == "outage_notice" for event in run["events"]):
-                    version = 7
-                if "health" in run or "tasks" in run or run["context"].get("task", ("", ""))[1] == "physical":
-                    version = 7
-                if any(
-                    _bound_places(check.get("violations", ()))
-                    for record in (
-                        run["run"],
-                        run["convergence"],
-                        *run["events"],
-                        *run.get("tables_at", ()),
-                    )
-                    if isinstance(reason := record.get("reason"), Mapping)
-                    for check in cast(Object, reason).get("checks", ())
-                ):
-                    version = 7
-                for series in run.get("loads", ()):
-                    version = max(version, 3 if series.get("loss") is None else 4)
-    return f"netlab-answers/{version}"
+def answers_version() -> str:
+    """The version of the answers documents that this package reads and writes."""
+    return cast(str, _schema()["properties"]["schema"]["const"])
 
 
 def build_answers(document: Mapping[str, object]) -> Object:
     """Check and copy a detached answers document, keeping exact numbers in wire form."""
     data = cast(Object, _plain(document))
+    version = answers_version()
+    if data.get("schema", version) != version:
+        raise _Invalid(
+            ("schema",),
+            f"the document is {data['schema']!r}, and this NetLab-Model reads {version!r} only. "
+            "Compute the answers again",
+        )
     _validate(data, _schema(), ())
     digest: str = data["provenance"]["view_digest"]
     needed = {"netlab-model"}
@@ -1815,10 +1747,6 @@ def build_answers(document: Mapping[str, object]) -> Object:
             if "q" in report and amount(report["q"]) != amount(answer["q"]):
                 raise _Invalid((*here, "units_report", "q"), "units report quantum differs from answer")
             _static(answer, result, digest, here)
-    _check_loss_fields(data["answers"], data["schema"])
-    version = answers_version(data["answers"])
-    if data["schema"] != version:
-        raise _Invalid(("schema",), f"expected {version!r} for the document's readings")
     if needed != data["provenance"]["versions"].keys():
         raise _Invalid(("provenance", "versions"), f"expected exactly {', '.join(sorted(needed))}")
     return data

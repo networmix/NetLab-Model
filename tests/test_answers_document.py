@@ -411,19 +411,41 @@ def test_bad_public_fields_are_refused(field: str, value: Any) -> None:
         n.build_answers(broken)
 
 
+@pytest.mark.parametrize("version", [None, 7, "netlab-answers/6", "netlab-answers/8"])
+def test_another_version_of_the_document_is_named_and_refused(version: object) -> None:
+    model, request, result = static()
+    document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
+    assert document["schema"] == "netlab-answers/7"
+    document["schema"] = version
+    with pytest.raises(ValueError) as error:
+        n.build_answers(document)
+    assert str(error.value) == (
+        f"answers /schema: the document is {version!r}, and this NetLab-Model reads 'netlab-answers/7' only. "
+        "Compute the answers again"
+    )
+
+
+@pytest.mark.parametrize("case", [0, 1])
+def test_every_static_case_states_the_weight_of_its_causes(case: int) -> None:
+    model, request, result = static()
+    document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
+    cases = document["answers"][0]["result"]["studies"][0]["cases"]
+    assert cases[0]["cause_weights"] == [] and cases[0]["chance"] == 0
+    assert cases[1]["cause_weights"] == [{"causes": [0], "weight": "1/4"}]
+    del cases[case]["cause_weights"]
+    with pytest.raises(ValueError, match=rf"/cases/{case}/cause_weights: required field is missing"):
+        n.build_answers(document)
+
+
 def test_same_schema_checks_projector_and_reader(tmp_path: Path) -> None:
     model, request, result = static()
     answer = n.attach(model, request, result)
     document = n.project_answers(model, [answer], versions=VERSIONS)
-    document["schema"] = "netlab-answers/1"
-    with pytest.raises(ValueError, match=r"/schema"):
-        n.build_answers(document)
-    document["schema"] = "netlab-answers/2"
     document["answers"][0]["result"]["studies"][0]["cases"][1]["down"]["links"][0]["alias"] = "wrong"
     with pytest.raises(ValueError, match=r"/down/links/0/alias"):
         n.build_answers(document)
     path = tmp_path / "duplicate.json"
-    path.write_text('{"schema":"netlab-answers/1","schema":"netlab-answers/2"}', encoding="utf-8")
+    path.write_text('{"schema":"netlab-answers/7","schema":"netlab-answers/7"}', encoding="utf-8")
     with pytest.raises(ValueError, match=r"duplicate JSON member 'schema'"):
         n.read_answers(path)
     evidence = units(result.q)

@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://netgraph.dev/schemas/netlab-answers/7",
-  "title": "NetLab answers versions 2 through 7",
-  "description": "The version names the newest kind of reading in the document: 7 for drawn demand, loss_bounds, a bound's place in its list, the traffic matrix of a scale search, or the health and tasks of a time run, 6 for cause_weights or selected_loads of a static case, 5 for the tunnel controller of a time run, 4 for a load series with recorded loss, 3 for a load series without it, and 2 for none of these. Versions 4 through 7 need loss on every load series, null where it was not recorded. Version 3 omits the field. build_answers and read_answers also check that the version matches the fields.",
+  "title": "NetLab answers",
+  "description": "Every document has the version in `schema`, whatever readings it holds. build_answers and read_answers also check what the schema cannot say: that totals, weights, limits and references agree.",
   "type": "object",
   "properties": {
-    "schema": {"enum": ["netlab-answers/2", "netlab-answers/3", "netlab-answers/4", "netlab-answers/5", "netlab-answers/6", "netlab-answers/7"]},
+    "schema": {"const": "netlab-answers/7"},
     "provenance": {"$ref": "#/$defs/Provenance"},
     "answers": {"type": "array", "items": {"$ref": "#/$defs/Answer"}}
   },
@@ -936,7 +936,7 @@
           }
         }
       },
-      "required": ["index", "down", "drop", "circuits", "causes"]
+      "required": ["index", "down", "drop", "circuits", "causes", "cause_weights"]
     },
     "ExactWeight": {"type": "object", "properties": {"chance": {"$ref": "#/$defs/Rational"}}, "required": ["chance"]},
     "DrawnWeight": {
@@ -2725,7 +2725,7 @@
         "loop_intervals": {"type": "array", "items": {"$ref": "#/$defs/TimePeriod"}},
         "loss": {"anyOf": [{"type": "array", "items": {"$ref": "#/$defs/LoadLoss"}}, {"type": "null"}]}
       },
-      "required": ["scope", "directions", "loop_intervals"],
+      "required": ["scope", "directions", "loop_intervals", "loss"],
       "additionalProperties": false
     },
     "TimeRun": {

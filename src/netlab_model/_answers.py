@@ -35,7 +35,6 @@ from ._answers_schema import (
     check_gate_entry,
     check_time_answer,
     check_time_reason,
-    time_series,
 )
 from ._campaigns import campaign_outcomes, stated_fields
 from ._columns import Absent
@@ -521,11 +520,10 @@ class _Projector:
             }
             if sources.chances is not None:
                 info["chance"] = sources.chances[case]
-            if sources.cause_weights:
-                info["cause_weights"] = [
-                    {"causes": list(indices), "weight": _ratio_text(weight)}
-                    for indices, weight in sources.cause_weights[case]
-                ]
+            info["cause_weights"] = [
+                {"causes": list(indices), "weight": _ratio_text(weight)}
+                for indices, weight in sources.cause_weights[case]
+            ]
             if sources.occurrences is not None:
                 info["occurrences"] = sources.occurrences[case]
                 if sources.trace_rows and (trace := sources.trace_rows[case]) is not None:
@@ -1703,7 +1701,7 @@ def _time_run(
                 "scope": _load_scope(series.scope),
                 "directions": [{"intervals": intervals} for intervals in series.directions],
                 "loop_intervals": series.loop_intervals,
-                **({"loss": [_project_loss(row) for row in series.loss]} if series.loss is not None else {}),
+                "loss": None if series.loss is None else [_project_loss(row) for row in series.loss],
             }
             for series in run.loads
         ]
@@ -2127,16 +2125,12 @@ def project_answers(
         if request.model is not model or answer.view_digest != digest or request.question != answer.question:
             raise ValueError("answers: answer belongs to a different model or question")
         parts.append(projector.answer(_unbased(request), answer, ("answers", i)))
-    schema = answers_version(parts)
-    if schema not in ("netlab-answers/2", "netlab-answers/3"):
-        for _, series in time_series(parts):
-            series.setdefault("loss", None)
     return build_answers(
         cast(
             Object,
             _encode(
                 {
-                    "schema": schema,
+                    "schema": answers_version(),
                     "provenance": {
                         "view_digest": digest,
                         "versions": {"netlab-model": __version__, **versions},

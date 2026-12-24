@@ -1256,12 +1256,10 @@ interval}`; both parts are required. For example, a failure `cut: {links: B-D}` 
 }
 ```
 
-A static study combines picks with equal consequences into one case and lists all their causes. In
-`netlab-answers/6`, its `cause_weights` array records the exact weight of each combination. Each entry
-has sorted zero-based `causes` indices into that case's list and a reduced `weight` fraction. The
-weights add up to the case's chance or occurrence count. A combination can have no causes. A case
-with zero weight has an empty array. Every static case has the field. NetLab-Model 0.4.1 omits it for a
-question that replays one recorded table without `failures`, whose single case has chance 1 and no causes. A
+A static study combines picks with equal consequences into one case and lists all their causes. Its `cause_weights` array
+records the exact weight of each combination. Each entry has sorted zero-based `causes` indices into that case's list and
+a reduced `weight` fraction. The weights add up to the case's chance or occurrence count. A combination can have no causes. A case
+with zero weight has an empty array. Every static case has the field. A
 placement or scale search can also include `selected_loads` with scoped load readings or an `unavailable` reason.
 
 With [drawn demand](language.md#uncertain-demand) each draw is a case of its own with `occurrences: 1`, also when two
@@ -1347,10 +1345,10 @@ the direction from A to C carries 5 and then 10 of a capacity of 11. The directi
  "runs": [{"loads": [{"scope": {"kind": "domain", "address": "net"},
                       "directions": [{"intervals": [[0, 50, 5, 11], [50, 100, 10, 11]]},
                                      {"intervals": [[0, 100, 0, 11]]}],
-                      "loop_intervals": []}]}]}
+                      "loop_intervals": [], "loss": null}]}]}
 ```
 
-A load series can also have `loss` rows by cause and demand priority. For a direction A→B
+The `loss` rows of a load series give the loss by cause and demand priority. For a direction A→B
 that carries 100 Gb/s out of 130 over 10 seconds, with all 30 Gb/s of loss in priority 1, the series includes
 `{"out": 0, "cause": "capacity", "priority": 1, "intervals": [[0, 10, 30]]}` if A→B is direction 0.
 That is 37.5 GB lost. Each `LoadLoss` locates the loss with one of `out` (sending side), `in_` (receiving
@@ -1362,31 +1360,18 @@ A recorded `loop` loss falls within a `loop_intervals` mark. A direction carries
 each interval of `out` loss caused by `down` or `drop`.
 
 An empty `loss` array records zero for the selected directions and all routers over the run's coverage.
-Python `None` says that the loss was not recorded. Versions 4 through 7 write it as `"loss": null` and refuse a
-series without the field, so a removed reading does not pass for one that was never taken. In `netlab-answers/3`
-no loss was recorded, and the series omit the field.
+Python `None` says that the loss was not recorded, and the document writes it as `"loss": null`. A series without the
+field is refused, so a removed reading does not pass for one that was never taken.
 
 A time run that used tunnels writes `run.controller` and the two tunnel events.
 
-The version names the newest kind of reading in the document. The first row that applies gives it:
-
-| `schema` | The document has |
-| --- | --- |
-| `netlab-answers/7` | drawn demand, `loss_bounds`, the `key` of a limit in a list, `traffic_matrix` in a scale search, `health`, `tasks`, `campaigns` or an `outage_notice` of a time run, a state that names the effect of a task, or work on a physical element |
-| `netlab-answers/6` | a static case with `cause_weights` or `selected_loads` |
-| `netlab-answers/5` | a time run with `run.controller` |
-| `netlab-answers/4` | a load series with recorded `loss`, an empty array included |
-| `netlab-answers/3` | a load series |
-| `netlab-answers/2` | none of these |
-
-NetLab-Model 0.4.1 and earlier refuse a document with `"loss": null`.
+Every document has the version `netlab-answers/7`, whatever readings it holds. Reading refuses any other version and names
+it: compute the answers again.
 
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references.
-Neither needs a model or engine. They read versions 2 through 7, where a document before version 7 names the demand address of a limit instead of its place. A gate entry needs its `at` and a wait for `limits` its fields in every version, so a document
-of 0.4.1 with such a wait does not read. They refuse a version that disagrees with the
-fields present, missing or unexpected fields, and floating-point values. `read_answers` refuses a JSON object that repeats a member name at that
-member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
+Neither needs a model or engine. They refuse missing or unexpected fields and floating-point values. `read_answers`
+refuses a JSON object that repeats a member name at that member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 
 ## Other exported types
 

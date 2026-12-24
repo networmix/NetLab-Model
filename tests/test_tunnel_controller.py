@@ -239,10 +239,9 @@ def answer(
 CONTROLLER = {"controller": {"period": 30000, "delay": 1000, "phase": 30000, "mode": "worst"}}
 
 
-def test_a_run_with_tunnels_is_written_as_version_5(tmp_path: Path) -> None:
+def test_a_run_with_tunnels_is_written_and_read(tmp_path: Path) -> None:
     bound = model()
     document = n.project_answers(bound, [answer(bound, CONTROLLER, EVENTS)], versions={"netlab-sim": "0"})
-    assert document["schema"] == "netlab-answers/5"
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     _, run = n.read_answers(path)["answers"][0]["result"]["studies"][0]["runs"]
@@ -250,19 +249,17 @@ def test_a_run_with_tunnels_is_written_as_version_5(tmp_path: Path) -> None:
     down, installed = run["events"][1:]
     assert down["element"]["tunnel"]["links"] == [{"link": "R-E1"}]
     assert installed["added"][0]["links"] == [{"link": "R-E2"}, {"link": "E1-E2"}]
-    with pytest.raises(ValueError, match=r"/schema: expected 'netlab-answers/5'"):
-        n.build_answers({**document, "schema": "netlab-answers/2"})
 
 
 def test_a_run_with_tunnels_can_leave_the_loss_of_its_load_series_unrecorded() -> None:
     bound = model()
     recorded = answer(bound, CONTROLLER, EVENTS, loads=True)
     document = n.project_answers(bound, [recorded], versions={"netlab-sim": "0"})
-    assert document["schema"] == "netlab-answers/5" and n.build_answers(document) == document
+    assert n.build_answers(document) == document
     for run in document["answers"][0]["result"]["studies"][0]["runs"]:
         assert run["loads"][0]["loss"] is None
         del run["loads"][0]["loss"]
-    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: versions 4 through 7 require"):
+    with pytest.raises(ValueError, match=r"runs/0/loads/0/loss: required field is missing"):
         n.build_answers(document)
 
 

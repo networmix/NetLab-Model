@@ -307,7 +307,6 @@ def test_excused_traffic_has_its_own_limit(tmp_path: Path) -> None:
     answer = n.attach(model, request, idle)
     assert verdict(answer) == [(0, "max_excused", 0, 100, 50), (0, "max_excused", 1, 25, 0)]
     document = n.project_answers(model, [answer], versions=VERSIONS)
-    assert document["schema"] == "netlab-answers/7"
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     assert n.read_answers(path) == document
@@ -335,7 +334,6 @@ def test_the_document_keeps_the_limits_and_checks_the_violations(tmp_path: Path)
     request = n.ask(model, "q")
     answer = n.attach(model, request, snapshot(request, [(40, 60, 25)], [(40, 40, 0)], None))
     document = n.project_answers(model, [answer], versions=VERSIONS)
-    assert document["schema"] == "netlab-answers/7"
     (row,) = document["answers"]
     assert row["result"]["loss_bounds"] == [
         {"bound": "max_loss_ratio", "key": 0, "limit": "1/10", "demands": ["m/gold", "m/web"]}
@@ -420,7 +418,6 @@ def test_the_document_keeps_every_draw_of_the_demand() -> None:
     assert verdict(answer) == [(2, "max_loss_ratio", None, F(1, 10), F(1, 100))]
     document = n.project_answers(model, [answer], versions=VERSIONS)
     result = document["answers"][0]["result"]
-    assert document["schema"] == "netlab-answers/7"
     assert result["drawn_scales"] == [
         {"address": "m", "distribution": "lognormal", "sigma": "3/10", "demands": ["m/ab", "m/ac"]}
     ]

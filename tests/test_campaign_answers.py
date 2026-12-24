@@ -102,7 +102,6 @@ def document(
     doc = deepcopy(projected(request, row))
     (answer,) = doc["answers"]
     (run,) = answer["result"]["studies"][0]["runs"]
-    doc["schema"] = "netlab-answers/7"
     run["events"] = events
     run.update(campaigns=campaigns, values=values, tasks=tasks)
     answer["result"].update(
@@ -602,7 +601,6 @@ def test_a_withdrawal_needs_a_campaign_even_without_a_table_of_tasks() -> None:
     doc = deepcopy(closed())
     result, run = doc["answers"][0]["result"], run_of(doc)
     del result["campaigns"], result["fields"], run["campaigns"], run["values"], run["tasks"]
-    doc["schema"] = "netlab-answers/2"
     run["events"] = rows((7200, A, "task_withdrawn"))
     with pytest.raises(ValueError, match="only the work of a campaign"):
         n.build_answers(doc)

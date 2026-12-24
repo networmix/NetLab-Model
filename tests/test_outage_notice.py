@@ -142,7 +142,6 @@ def test_a_notice_is_kept_in_the_answers_document(tmp_path: Path) -> None:
     sent = notice(2, cause={"failure": "cut", "effect": "down", "element": {"links": "/y"}})
     answers = export(request, sent, begins())
     assert events_of(answers)[0] == notice(2)
-    assert answers["schema"] == "netlab-answers/7"
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(answers), encoding="utf-8")
     assert n.read_answers(path) == answers

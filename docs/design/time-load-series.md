@@ -216,36 +216,15 @@ The limit is a constant of the implementation. It is chosen from measurements be
   of the limit, the coordinates of the question and of the place where the limit was exceeded, and the advice to list
   fewer links. If the roster alone exceeds the limit, only the coordinates known by then are given.
 
-A damaged record is refused on reading. A later writer's limit never turns a correct older record into a partial
-series.
+A damaged record is refused on reading.
 
-## Format versions
+## Keeping the reason when there is no series
 
-The version is chosen separately for each document and for the record that holds it, by what was published.
-
-| Published | NetLab-Model document | NetLab record |
-| --- | --- | --- |
-| no time series: static answers only, collection off, or the limit exceeded for every question that asked | `netlab-answers/2` | `netlab-run/3` |
-| at least one question with a series and no loss readings | `netlab-answers/3` | `netlab-run/4` for NetLab versions that publish it |
-| at least one question with a series that includes loss readings, even if its `loss` array is empty | `netlab-answers/4` | requires NetLab support for the updated answers document |
-
-A document with series may also hold answers without a series. Readers accept the older versions and published
-documents keep their original format. See [the results reference](../results.md#answers-documents) for the loss rows.
-
-### Keeping the reason when there is no series
-
-The `netlab-answers/2` schema is closed, so the document cannot say why a series is absent. The diagnostic travels
-beside it:
+An answers document can hold answers with and without series. It does not say why a series is absent. The diagnostic
+travels beside it:
 
 - Python returns the diagnostic together with the publication's result.
-- NetLab stores it in the record's `provenance.loads`, by question, with the original selection and the link to the
-  document. The record's integrity check covers it.
-- A `/3` record of a run that asked for loads always keeps the selection in `provenance.loads.selection`, also when
-  no time question was answered. The diagnostics are beside it in `provenance.loads.questions`, by question, and may
-  be empty. Without `provenance.loads`, a `/3` record did not ask for loads. `settings.time_outputs` keeps its earlier
-  form in `/3`. A `/4` record holds the selection in `settings.time_outputs.loads`, and has `provenance.loads` only
-  when a question exceeded the limit.
-- A `/3` record with a diagnostic also sets `reuse_refusal`, because the reuse key does not cover the selection.
+- NetLab stores it in the record of the run, by question, with the original selection.
 - The record does not store the advice. It is constant text that `LoadSizeLimit` gives on reading.
 - A record that has both a series and a refusal for one question is refused on reading.
 
@@ -255,7 +234,7 @@ reason as unknown unless accompanying metadata establishes it.
 ## Reading a series
 
 A reading at offset `t` has one of these outcomes: `observed` (0 included), `not_requested`, `not_selected`,
-`outside_coverage`, `size_limit`, no answer, or an old format that does not say. A series is never derived from
+`outside_coverage`, `size_limit` or no answer. A series is never derived from
 `delivery`, a static answer, `peak` or `tables_at`. The user interface gets its data through the Python API.
 
 ### A larger roster answers a smaller request

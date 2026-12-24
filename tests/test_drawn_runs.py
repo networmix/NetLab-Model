@@ -171,7 +171,6 @@ def test_the_answer_keeps_the_factors_of_each_run(tmp_path: Path) -> None:
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     assert n.read_answers(path) == document
-    assert document["schema"] == "netlab-answers/7"
     body = document["answers"][0]["result"]
     (scale,) = body["drawn_scales"]
     assert scale["address"] == "m" and scale["demands"] == ["m/ab", "m/ac"]

@@ -157,7 +157,6 @@ def test_an_answer_names_the_effect_of_each_task(tmp_path: Path, drawn: dict[str
     assert broken.state == (("os", "nodes", "R1", "down"),)
     assert request.studies[2].cases.causes[broken.case] == (("cut", "a2"),)
     document = n.project_answers(model, [answer], versions={"ngraph": "0", "netgraph-core": "0"})
-    assert document["schema"] == "netlab-answers/7"
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     assert n.read_answers(path) == document

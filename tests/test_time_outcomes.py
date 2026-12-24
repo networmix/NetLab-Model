@@ -156,7 +156,6 @@ def test_a_run_keeps_its_automation_and_work_through_the_document(tmp_path: Path
     assert n.build_results({"time_runs": [run.record()]}).time_runs == (run,)
 
     document = export(request, row)
-    assert document["schema"] == "netlab-answers/7"
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     assert n.read_answers(path) == document
