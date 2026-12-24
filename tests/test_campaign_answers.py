@@ -279,7 +279,7 @@ DAMAGE: list[tuple[Change, str]] = [
     ),
     (
         lambda _, result: result["fields"][0]["initial"][0].update(targets=[["nodes", "A"], ["nodes", "C"]]),
-        "no campaign sets 'attrs.version' on",
+        "no campaign of the result has this target",
     ),
     (
         lambda _, result: result["fields"][0]["initial"].append(
@@ -439,5 +439,103 @@ def test_an_interrupted_job_also_sets_a_field_of_a_target() -> None:
     )
     for i, event in enumerate(run["events"], 1):
         event["position"] = i
-    with pytest.raises(ValueError, match="no campaign sets 'attrs.version' on"):
+    with pytest.raises(ValueError, match="no campaign of the result has this target"):
         n.build_answers(doc)
+
+
+def test_a_campaign_hurts_no_new_target_while_another_has_them_all() -> None:
+    taken = [
+        (0, "sw", "campaign_stage", {"stage": 0}),
+        (20, "sw", "campaign_displaced"),
+        (30, "sw", "campaign_affected", {"affected": 1}),
+        (40, "sw", "campaign_restored"),
+        (50, "sw", "campaign_affected", {"affected": 1}),
+    ]
+
+    def course(events: list[tuple[Any, ...]]) -> list[list[int]]:
+        return campaign_course("sw", 0, 1, 2, rows(*events), 100)["affected"]
+
+    before = [taken[0], (20, *taken[2][1:]), *taken[1:2], taken[3]]
+    assert course(before) == [[20, 1]]
+    assert course([*taken[:2], *taken[3:]]) == [[50, 1]]
+    for late in (taken[:3], [*taken[:2], (20, *taken[2][1:])]):
+        with pytest.raises(ValueError, match="campaign_affected at .* does not follow"):
+            course(late)
+
+
+def test_campaigns_have_all_the_targets_that_their_work_changes() -> None:
+    doc = deepcopy(closed())
+    result = doc["answers"][0]["result"]
+    run = run_of(doc)
+    result["campaigns"][0]["targets"] = 1
+    for event in run["events"]:
+        if event["kind"] == "campaign_sick":
+            event["of"] = 1
+    run["campaigns"][0]["sick"] = [[3600, 7200, 1, 1]]
+    with pytest.raises(ValueError, match="more targets than the campaigns have"):
+        n.build_answers(doc)
+    # Another campaign has the second target, but not the plan that works on it.
+    late = {"campaign": "late", "start": 12000, "stages": 1, "targets": 1, "plans": ["x"]}
+    result["campaigns"].append(late)
+    row: dict[str, Any] = {
+        "campaign": "late",
+        "stages": [],
+        "sick": [],
+        "affected": [],
+        "displaced": [],
+        "finished": None,
+    }
+    run["campaigns"].append({**row, "outcome": "not_started", "end": None})
+    run["tasks"].append({"plan": "x", "done": 0, "not_started": 0, "not_finished": 0, "end": 0})
+    with pytest.raises(ValueError, match="plan 'reload' works on more targets than its campaigns have"):
+        n.build_answers(doc)
+    late["plans"] = ["reload", "urgent", "x"]
+    assert n.build_answers(doc) == doc
+
+
+@pytest.mark.parametrize(
+    ("events", "fits"),
+    [
+        # The campaign is closed at 7200, and the target no longer needs the work it waits for.
+        ([(4000, A, "task_wait", HELD), (7200, A, "task_withdrawn")], True),
+        # Nothing happens at 4500 that could change what the target needs.
+        ([(4000, A, "task_wait", HELD), (4500, A, "task_withdrawn")], False),
+        # Work through another plan of the same target ends then, and gives it what it needs.
+        ([(8000, A, "task_wait", {"reason": {"kind": "busy"}}), (10800, A, "task_withdrawn")], True),
+    ],
+)
+def test_a_target_leaves_the_queue_when_its_need_ends(events: list[tuple[Any, ...]], fits: bool) -> None:
+    doc = waiting(*events)
+    if fits:
+        assert n.build_answers(doc) == doc
+        run = run_of(doc)
+        left = next(event for event in run["events"] if event["kind"] == "task_withdrawn")
+        run["events"].remove(left)
+        first = next(i for i, event in enumerate(run["events"]) if event["instant"] == left["instant"])
+        run["events"].insert(first, left)
+        for i, event in enumerate(run["events"], 1):
+            event["position"] = i
+    with pytest.raises(ValueError, match="a target leaves the queue when"):
+        n.build_answers(doc)
+
+
+def test_work_of_a_campaign_names_its_plan_and_target() -> None:
+    foreign = ["reload", "nodes", "Z"]
+    with pytest.raises(ValueError, match="no campaign of the result has this target"):
+        n.build_answers(waiting((4000, foreign, "task_wait", HELD), (7200, foreign, "task_withdrawn")))
+    doc = waiting((4000, A, "task_wait", HELD), (7200, A, "task_withdrawn"))
+    next(event for event in run_of(doc)["events"] if event["kind"] == "task_withdrawn")["cause"] = "urgent"
+    with pytest.raises(ValueError, match="the cause of a task's event is its plan"):
+        n.build_answers(doc)
+
+
+def test_a_withdrawal_needs_a_campaign_even_without_a_table_of_tasks() -> None:
+    doc = deepcopy(closed())
+    result, run = doc["answers"][0]["result"], run_of(doc)
+    del result["campaigns"], result["fields"], run["campaigns"], run["values"], run["tasks"]
+    doc["schema"] = "netlab-answers/2"
+    run["events"] = rows((7200, A, "task_withdrawn"))
+    with pytest.raises(ValueError, match="only the work of a campaign"):
+        n.build_answers(doc)
+    run["events"] = []
+    assert n.build_answers(doc) == doc

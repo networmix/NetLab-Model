@@ -1007,7 +1007,7 @@ These events have the element `{campaign: sw}`:
 | `campaign_stage` | a stage begins, the first at the start of the campaign | `stage` from 0 |
 | `campaign_sick` | the campaign becomes unhealthy, or the number of unhealthy targets changes | `ill`, `of` |
 | `campaign_well` | it is healthy again | |
-| `campaign_affected` | a target is unhealthy with the campaign's values for the first time, even if too few are for the campaign to be sick. It stands before the `campaign_sick` of the same instant | `affected`, how many different targets were so far |
+| `campaign_affected` | a target is unhealthy with the campaign's values for the first time, even if too few are for the campaign to be sick. It stands before the `campaign_sick` of the same instant | `affected`, how many different targets were so far. It does not grow while the campaign is displaced or after it is closed |
 | `campaign_displaced`, `campaign_restored` | later campaigns take all its targets, or give some back | |
 | `campaign_closed` | it was sick for as long as its `rollback` allows, and its targets go back | `stage` |
 | `campaign_finished` | its last stage is done, again after `campaign_restored` | `stage` |
@@ -1015,8 +1015,9 @@ These events have the element `{campaign: sw}`:
 A job is a task of a plan that the campaign uses. Its `task_start` and `task_end` carry `set`, the values it installs,
 for example `{"attrs.version": {"value": 41}}`. `task_interrupt` says that a failure of the target ended the job without
 installing them. The same target can start another job after an end or an interruption. `task_withdrawn` ends a wait
-because the target needs no job any more: its campaign was closed or displaced, or it already has the value wanted. A
-target that needs one again waits anew. A `task_wait` of a job has these further reasons:
+because the target needs no job any more: its campaign was closed or displaced, or it already has the value wanted. It
+follows the event that changed this, of a campaign or of another job on the target, at the same instant. A target that
+needs a job again waits anew. A `task_wait` of a job has these further reasons:
 
 | Reason | What holds the job |
 | --- | --- |

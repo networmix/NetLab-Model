@@ -386,7 +386,7 @@ def campaign_course(
             known = affected[-1][1] if affected else 0
             follows &= 0 < event["ill"] <= min(event["of"], known) and event["of"] <= targets
         elif kind == "campaign_affected":
-            follows &= (affected[-1][1] if affected else 0) < event["affected"] <= targets
+            follows &= not gone and (affected[-1][1] if affected else 0) < event["affected"] <= targets
         if not follows:
             raise ValueError(f"{kind} at {instant} does not follow from the campaign's earlier events")
         if kind == "campaign_stage":

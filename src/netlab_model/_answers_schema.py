@@ -593,6 +593,12 @@ def _load_losses(
                 instant, delta = next(events, (last, 0))
 
 
+# The events after which a target can want another value than before.
+_MOVES = frozenset(
+    {"campaign_stage", "campaign_closed", "campaign_displaced", "campaign_restored", "campaign_well"}
+)
+
+
 class _Campaigns:
     """The campaigns and fields of a time answer, as its result states them."""
 
@@ -618,10 +624,12 @@ class _Campaigns:
             if len(set(targets)) != len(targets) or len({_json(form) for form, _ in groups}) != len(groups):
                 raise _Invalid((*at, "initial"), "each target has one initial value, and each value one row")
             self.fields[row["field"]] = groups
-        everyone = {target for groups in self.fields.values() for _, group in groups for target in group}
+        self.targets = {target for groups in self.fields.values() for _, group in groups for target in group}
         for i, row in enumerate(self.rows):
-            if row["targets"] > len(everyone):
+            if row["targets"] > len(self.targets):
                 raise _Invalid((*here, "campaigns", i, "targets"), "the fields name fewer targets")
+        if len(self.targets) > sum(row["targets"] for row in self.rows):
+            raise _Invalid((*here, "fields"), "the fields name more targets than the campaigns have")
 
     def check(
         self, run: Object, histories: Mapping[object, list[Object]], end: Fraction, at: PathKey
@@ -650,9 +658,35 @@ class _Campaigns:
             raise _Invalid((*at, "values"), "the values disagree with the initial ones and the run's events")
 
     def _events(self, events: list[Object], at: PathKey) -> None:
-        """Check that events name stated campaigns, and that one said to hold a job is sick then."""
+        """Check that events name what the result states, and that campaigns explain waits and their ends."""
         sick: set[str] = set()
+        worked: dict[str, set[object]] = {plan: set() for plan in sorted(self.plans)}
+        # What happened at the present instant that can leave a waiting target without need for its work.
+        now: Fraction | None = None
+        moved = False
+        freed: dict[object, set[str]] = {}
         for j, event in enumerate(events):
+            if (instant := amount(event["instant"])) != now:
+                now, moved, freed = instant, False, {}
+            if (task := event["element"].get("task")) is not None:
+                plan, target, kind = task[0], _freeze(task[1:]), event["kind"]
+                if isinstance(event.get("cause"), str) and event["cause"] != plan:
+                    raise _Invalid((*at, j, "cause"), "the cause of a task's event is its plan")
+                if plan in self.plans:
+                    if target not in self.targets:
+                        raise _Invalid((*at, j, "element"), "no campaign of the result has this target")
+                    worked[plan].add(target)
+                elif "set" in event or kind in ("task_interrupt", "task_withdrawn"):
+                    raise _Invalid((*at, j), "only the work of a campaign sets values or is interrupted")
+                if kind in ("task_end", "task_interrupt", "task_return"):
+                    freed.setdefault(target, set()).add(plan)
+                elif kind == "task_withdrawn" and not moved and not freed.get(target, set()) - {plan}:
+                    raise _Invalid(
+                        (*at, j),
+                        "a target leaves the queue when a campaign changes or other work on it ends, "
+                        "and the event of that comes first at the same instant",
+                    )
+            moved |= event["kind"] in _MOVES
             name = event["element"].get("campaign")
             if name is not None:
                 if name not in self.uses:
@@ -670,6 +704,9 @@ class _Campaigns:
                 raise _Invalid(
                     (*at, j, "reason"), "only a campaign that is sick and uses the plan can hold the job"
                 )
+        for plan, targets in worked.items():
+            if len(targets) > sum(row["targets"] for row in self.rows if plan in self.uses[row["campaign"]]):
+                raise _Invalid(at, f"plan {plan!r} works on more targets than its campaigns have")
 
     def _works(
         self, histories: Mapping[object, list[Object]], end: Fraction
