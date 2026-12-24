@@ -21,7 +21,7 @@ from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSe
 from ._delay_bounds import delay_counts, late_share
 from ._grammar import AddressOrder, address_order
 from ._integer_text import decimal_integer
-from ._model import Results, build_results
+from ._model import Model, Results, build_results
 from ._question_reading import LOSS_BOUNDS, QUESTION_LIMITS
 from ._records import Index, Place, Refused
 from ._replay import flow_excused
@@ -43,7 +43,7 @@ Object: TypeAlias = dict[str, Any]
 PathKey: TypeAlias = tuple[str | int, ...]
 
 
-class _Invalid(ValueError):
+class Invalid(ValueError):
     def __init__(self, path: PathKey, message: str, *, matched: bool = True) -> None:
         self.rank = len(path), matched
         location = "/".join(str(key).replace("~", "~0").replace("/", "~1") for key in path)
@@ -66,7 +66,7 @@ class answer_field:
     def __exit__(
         self, _kind: type[BaseException] | None, error: BaseException | None, _traceback: TracebackType | None
     ) -> None:
-        if isinstance(error, _Invalid):
+        if isinstance(error, Invalid):
             return
         if isinstance(error, Refused):
             if any(place.source == "answers" for issue in error.refusals for place in issue.places):
@@ -76,9 +76,9 @@ class answer_field:
                 tuple(replace(issue, places=(place, *issue.places)) for issue in error.refusals)
             ) from error
         if isinstance(error, KeyError):
-            raise _Invalid((*self.path, str(error.args[0])), "required field is missing") from error
+            raise Invalid((*self.path, str(error.args[0])), "required field is missing") from error
         if isinstance(error, (ValueError, TypeError)):
-            raise _Invalid(self.path, str(error).removeprefix("answers: ")) from error
+            raise Invalid(self.path, str(error).removeprefix("answers: ")) from error
 
 
 @cache
@@ -129,7 +129,7 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
         if name in {"Rational", "NonnegativeAmount", "PositiveAmount", "Decimal"} and isinstance(value, str):
             n, d = map(decimal_integer, value.split("/"))
             if d == 1 or gcd(n, d) != 1:
-                raise _Invalid(path, "write a whole integer or reduced fraction")
+                raise Invalid(path, "write a whole integer or reduced fraction")
         if name == "PoolIngress":
             edge = cast(Object, value)
             with answer_field((*path, "sources")):
@@ -142,12 +142,12 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
             _path_costs(cast(Object, value), (*path, "cost_distribution", "bins"))
         return members
     if options := shape.get("anyOf"):
-        errors: list[_Invalid] = []
+        errors: list[Invalid] = []
         try:
             for option in options:
                 try:
                     return _validate(value, option, path)
-                except _Invalid as error:
+                except Invalid as error:
                     errors.append(error)
             raise max(errors, key=lambda error: error.rank)
         finally:
@@ -160,22 +160,22 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
         if shape.get("unevaluatedProperties") is False and isinstance(value, dict):
             for key in cast(Object, value):
                 if key not in members:
-                    raise _Invalid((*path, key), "unknown field")
+                    raise Invalid((*path, key), "unknown field")
         return members
     if "const" in shape and not _same(value, shape["const"]):
-        raise _Invalid(path, f"expected {shape['const']!r}")
+        raise Invalid(path, f"expected {shape['const']!r}")
     if "enum" in shape and not any(_same(value, item) for item in shape["enum"]):
-        raise _Invalid(path, f"expected one of {shape['enum']!r}")
+        raise Invalid(path, f"expected one of {shape['enum']!r}")
     if (kind := shape.get("type")) and type(value) is not _KINDS[kind]:
-        raise _Invalid(path, f"expected {kind}")
+        raise Invalid(path, f"expected {kind}")
     if isinstance(value, dict):
         record = cast(Object, value)
         if len(record) < shape.get("minProperties", 0):
-            raise _Invalid(path, "write at least one field")
+            raise Invalid(path, "write at least one field")
         properties: Object = shape.get("properties", {})
         for key in shape.get("required", ()):
             if key not in record:
-                raise _Invalid(
+                raise Invalid(
                     (*path, key),
                     "required field is missing",
                     matched=not properties.keys().isdisjoint(record),
@@ -184,7 +184,7 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
             if key in record:
                 for dependency in dependencies:
                     if dependency not in record:
-                        raise _Invalid((*path, dependency), f"required field when {key!r} is present")
+                        raise Invalid((*path, dependency), f"required field when {key!r} is present")
         extra = shape.get("additionalProperties", True)
         members: set[str] = set()
         for key, item in record.items():
@@ -193,7 +193,7 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
                 _validate(item, properties[key], here)
                 members.add(key)
             elif extra is False:
-                raise _Invalid(here, "unknown field")
+                raise Invalid(here, "unknown field")
             elif isinstance(extra, dict):
                 _validate(item, cast(Object, extra), here)
                 members.add(key)
@@ -201,7 +201,7 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
     elif isinstance(value, list):
         values = cast(list[object], value)
         if not shape.get("minItems", 0) <= len(values) <= shape.get("maxItems", len(values)):
-            raise _Invalid(path, "wrong array length")
+            raise Invalid(path, "wrong array length")
         per_position = shape.get("prefixItems", ())
         for index, item in enumerate(values):
             subshape = per_position[index] if index < len(per_position) else shape.get("items")
@@ -209,11 +209,11 @@ def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
                 _validate(item, subshape, (*path, index))
     elif isinstance(value, str):
         if len(value) < shape.get("minLength", 0):
-            raise _Invalid(path, "text must not be empty")
+            raise Invalid(path, "text must not be empty")
         if (pattern := shape.get("pattern")) and not re.fullmatch(pattern, value):
-            raise _Invalid(path, "text has the wrong format")
+            raise Invalid(path, "text has the wrong format")
     elif type(value) is int and "minimum" in shape and value < shape["minimum"]:
-        raise _Invalid(path, f"expected at least {shape['minimum']}")
+        raise Invalid(path, f"expected at least {shape['minimum']}")
     return set()
 
 
@@ -225,7 +225,7 @@ def _pool_amounts(readings: Sequence[Object], path: PathKey) -> None:
             continue
         key = frozenset(cast(list[str], edge["sources"])), edge["source"], edge["tail"]
         if key in seen:
-            raise _Invalid((*path, i, "edge"), "duplicate pool entrance")
+            raise Invalid((*path, i, "edge"), "duplicate pool entrance")
         seen.add(key)
 
 
@@ -258,11 +258,11 @@ def _path_costs(row: Object, path: PathKey) -> None:
     bins: list[Object] = row["cost_distribution"]["bins"]
     for i, entry in enumerate(bins):
         if i and entry["cost"] <= bins[i - 1]["cost"]:
-            raise _Invalid((*path, i, "cost"), "path costs must be distinct and ascending")
+            raise Invalid((*path, i, "cost"), "path costs must be distinct and ascending")
         if entry["delivered_units"] == 0:
-            raise _Invalid((*path, i, "delivered_units"), "a path cost bin must deliver units")
+            raise Invalid((*path, i, "delivered_units"), "a path cost bin must deliver units")
     if sum(entry["delivered_units"] for entry in bins) != row["result"]["delivered_units"]:
-        raise _Invalid(path, "path cost bins must add up to the row's delivered units")
+        raise Invalid(path, "path cost bins must add up to the row's delivered units")
 
 
 def _validate_by_kind(record: Object, shape: Object, path: PathKey, name: str) -> set[str]:
@@ -273,11 +273,11 @@ def _validate_by_kind(record: Object, shape: Object, path: PathKey, name: str) -
         if "const" in tag and _same(kind, tag["const"]) or kind in tag.get("enum", ()):
             return _validate(record, candidate, path)
     if "kind" not in record:
-        raise _Invalid((*path, "kind"), "required field is missing")
+        raise Invalid((*path, "kind"), "required field is missing")
     if name == "TimeReason":
-        raise _Invalid((*path, "kind"), "unknown reason kind")
+        raise Invalid((*path, "kind"), "unknown reason kind")
     kinds = [kind for candidate in shape["anyOf"] for kind in candidate["properties"]["kind"]["enum"]]
-    raise _Invalid((*path, "kind"), f"expected one of {kinds!r}")
+    raise Invalid((*path, "kind"), f"expected one of {kinds!r}")
 
 
 class _Members(dict[str, object]):
@@ -300,16 +300,16 @@ def _plain(value: object, path: PathKey = ()) -> object:
         return value
     if isinstance(value, Mapping):
         if isinstance(value, _Members) and value.repeated is not None:
-            raise _Invalid((*path, value.repeated), f"duplicate JSON member {value.repeated!r}")
+            raise Invalid((*path, value.repeated), f"duplicate JSON member {value.repeated!r}")
         result: Object = {}
         for key, item in cast(Mapping[object, object], value).items():
             if not isinstance(key, str):
-                raise _Invalid(path, "object keys must be strings")
+                raise Invalid(path, "object keys must be strings")
             result[key] = _plain(item, (*path, key))
         return result
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         return [_plain(item, (*path, i)) for i, item in enumerate(cast(Sequence[object], value))]
-    raise _Invalid(path, "expected JSON data without floating-point values")
+    raise Invalid(path, "expected JSON data without floating-point values")
 
 
 def _freeze(value: object) -> object:
@@ -322,7 +322,7 @@ def _freeze(value: object) -> object:
 
 def _violation(witness: Object, path: PathKey) -> object:
     if not 0 <= amount(witness["limit"]) < amount(witness["value"]):
-        raise _Invalid((*path, "value"), "a violation needs a value above its nonnegative limit")
+        raise Invalid((*path, "value"), "a violation needs a value above its nonnegative limit")
     return (
         _freeze(witness["state"]),
         witness["study"],
@@ -340,7 +340,7 @@ def _reason(reason: object, path: PathKey, since: object = None) -> None:
     if record.get("kind") == "order":
         stated, other = ("instant", "at") if since is None else ("at", "instant")
         if stated not in record or other in record:
-            raise _Invalid(
+            raise Invalid(
                 (*path, stated),
                 "a stop records the `instant` of a disputed order, and a wait records it as `at`",
             )
@@ -351,7 +351,7 @@ def _reason(reason: object, path: PathKey, since: object = None) -> None:
         ]
         for at, instant in forecasts:
             if amount(instant) < amount(cast(int | str, since)):
-                raise _Invalid(at, "a forecast cannot precede the event that records it")
+                raise Invalid(at, "a forecast cannot precede the event that records it")
     if record.get("kind") != "gate":
         return
     questions: set[str] = set()
@@ -359,7 +359,7 @@ def _reason(reason: object, path: PathKey, since: object = None) -> None:
         at = (*path, "checks", i)
         question = check["question"]
         if question in questions:
-            raise _Invalid((*at, "question"), "duplicate gate question")
+            raise Invalid((*at, "question"), "duplicate gate question")
         questions.add(question)
         _gate_check(check, at)
 
@@ -374,22 +374,22 @@ def _gate_check(record: Object, path: PathKey) -> None:
                 with answer_field(at):
                     within, _, offered = delay_counts(entry["within"], entry["delivered"], entry["offered"])
                 if amount(entry["value"]) != late_share(within, offered):
-                    raise _Invalid((*at, "value"), "violation contradicts the gate delay counts")
+                    raise Invalid((*at, "value"), "violation contradicts the gate delay counts")
             if key in seen_breaks:
-                raise _Invalid(at, "duplicate gate violation")
+                raise Invalid(at, "duplicate gate violation")
             seen_breaks.add(key)
         return
     places: set[object] = set()
     for i, place in enumerate(record.get("places", ())):
         if (key := tuple(place)) in places:
-            raise _Invalid((*path, "places", i), "duplicate refusal place")
+            raise Invalid((*path, "places", i), "duplicate refusal place")
         places.add(key)
     seen: set[object] = set()
     for i, case in enumerate(record.get("cases", ())):
         at = (*path, "cases", i)
         key = _freeze(case["state"]), case["study"], case["case"]
         if key in seen:
-            raise _Invalid(at, "duplicate refused gate case")
+            raise Invalid(at, "duplicate refused gate case")
         seen.add(key)
 
 
@@ -435,17 +435,17 @@ def _case_weight(case: Object, context: Object, run: PathKey, drawn: bool) -> Fr
     """Read a run's exact chance or draw count, which follows from the run's coordinates."""
     here = (*run, "case")
     if ("count" in case) != drawn:
-        raise _Invalid(here, "do not mix exact case chances and draw counts")
+        raise Invalid(here, "do not mix exact case chances and draw counts")
     weight = Fraction(case["count"]) if drawn else amount(case["chance"])
     if not drawn and not 0 <= weight <= 1:
-        raise _Invalid((*here, "chance"), "case chance must be in [0, 1]")
+        raise Invalid((*here, "chance"), "case chance must be in [0, 1]")
     if context.get("control") and weight:
-        raise _Invalid(here, "an undrawn control must have zero weight")
+        raise Invalid(here, "an undrawn control must have zero weight")
     if "occurrence" in context:
         if not drawn:
-            raise _Invalid((*run, "context", "occurrence"), "an occurrence belongs to a drawn study")
+            raise Invalid((*run, "context", "occurrence"), "an occurrence belongs to a drawn study")
         if weight != 1:
-            raise _Invalid((*here, "count"), "a drawn occurrence counts once")
+            raise Invalid((*here, "count"), "a drawn occurrence counts once")
     return weight
 
 
@@ -456,11 +456,11 @@ def _load_roster(roster: Object, here: PathKey) -> None:
     for i, direction in enumerate(roster["directions"]):
         key = direction["link"], direction["from"], direction["to"]
         if key in seen:
-            raise _Invalid((*here, "directions", i), "duplicate load direction")
+            raise Invalid((*here, "directions", i), "duplicate load direction")
         seen.add(key)
         order = tuple(map(address_order, key))
         if previous is not None and order < previous:
-            raise _Invalid((*here, "directions", i), "load directions must be in address order")
+            raise Invalid((*here, "directions", i), "load directions must be in address order")
         previous = order
 
 
@@ -474,10 +474,10 @@ def _load_series(
 ) -> None:
     """Check one run's series against the study's roster, the run's coverage and the answer's quantum."""
     if series["scope"] != roster["scope"]:
-        raise _Invalid((*here, "scope"), "load scope differs from the study's")
+        raise Invalid((*here, "scope"), "load scope differs from the study's")
     directions: list[Object] = series["directions"]
     if len(directions) != len(roster["directions"]):
-        raise _Invalid((*here, "directions"), "loads need one entry for each direction of the study's scope")
+        raise Invalid((*here, "directions"), "loads need one entry for each direction of the study's scope")
     first, last = map(_exact, covered)
     for i, direction in enumerate(directions):
         reached, previous = first, None
@@ -493,15 +493,15 @@ def _load_series(
             elif previous == (value, capacity):
                 wrong = "neighbouring load intervals with equal amounts must be merged"
             if wrong is not None:
-                raise _Invalid((*here, "directions", i, "intervals", j), wrong)
+                raise Invalid((*here, "directions", i, "intervals", j), wrong)
             reached, previous = end, (value, capacity)
         if reached != last:
-            raise _Invalid((*here, "directions", i, "intervals"), "load intervals must cover the run exactly")
+            raise Invalid((*here, "directions", i, "intervals"), "load intervals must cover the run exactly")
     reached = None
     loops: list[tuple[int | Fraction, int | Fraction]] = []
     for i, (start, end) in enumerate(map(_exact, period) for period in series["loop_intervals"]):
         if start < first or end <= start or end > last or (reached is not None and start <= reached):
-            raise _Invalid(
+            raise Invalid(
                 (*here, "loop_intervals", i),
                 "loop intervals must be ordered, nonempty, merged and inside the run's coverage",
             )
@@ -529,11 +529,11 @@ def _load_losses(
         at = (*here, i)
         locations = [(order, key) for order, key in enumerate(("out", "in", "at")) if key in row]
         if len(locations) != 1:
-            raise _Invalid(at, "write exactly one of out, in or at")
+            raise Invalid(at, "write exactly one of out, in or at")
         ((order, side),) = locations
         place, cause = row[side], row["cause"]
         if side != "at" and place >= len(directions):
-            raise _Invalid((*at, side), "loss names no direction in this scope")
+            raise Invalid((*at, side), "loss names no direction in this scope")
         if (
             cause in {"capacity", "down"}
             and side != "out"
@@ -542,10 +542,10 @@ def _load_losses(
             or cause == "loop"
             and side != "in"
         ):
-            raise _Invalid((*at, side), f"{cause} loss cannot occur at {side}")
+            raise Invalid((*at, side), f"{cause} loss cannot occur at {side}")
         key = (order, address_order(place) if side == "at" else place, cause, row["priority"])
         if previous is not None and key <= previous:
-            raise _Invalid(at, "loss rows must be unique and in location, cause and priority order")
+            raise Invalid(at, "loss rows must be unique and in location, cause and priority order")
         previous = key
         reached, last_value = first, None
         changes = None
@@ -558,15 +558,15 @@ def _load_losses(
             start, end, value = map(_exact, interval)
             point = (*at, "intervals", j)
             if start < reached or end <= start or end > last:
-                raise _Invalid(point, "loss intervals must be ordered, nonempty and inside the run coverage")
+                raise Invalid(point, "loss intervals must be ordered, nonempty and inside the run coverage")
             if start == reached and value == last_value:
-                raise _Invalid(point, "neighbouring loss intervals with equal rates must be merged")
+                raise Invalid(point, "neighbouring loss intervals with equal rates must be merged")
             if value % q:
-                raise _Invalid((*point, 2), "loss rates must be multiples of the answer's quantum")
+                raise Invalid((*point, 2), "loss rates must be multiples of the answer's quantum")
             if cause == "loop":
                 mark = bisect_right(loop_starts, start) - 1
                 if mark < 0 or end > loops[mark][1]:
-                    raise _Invalid(point, "loop loss must be inside a loop interval")
+                    raise Invalid(point, "loop loss must be inside a loop interval")
             reached, last_value = end, value
             if changes is not None:
                 changes[start] += value
@@ -583,11 +583,11 @@ def _load_losses(
                 instant, delta = next(events, (last, 0))
             while True:
                 if kind == "in" and rate > carried:
-                    raise _Invalid(paths[bound], f"input loss exceeds the load of direction {direction}")
+                    raise Invalid(paths[bound], f"input loss exceeds the load of direction {direction}")
                 if kind == "capacity" and rate and carried != capacity:
-                    raise _Invalid(paths[bound], f"capacity loss requires full direction {direction}")
+                    raise Invalid(paths[bound], f"capacity loss requires full direction {direction}")
                 if kind == "blocked" and rate and carried:
-                    raise _Invalid(
+                    raise Invalid(
                         paths[bound], f"down or drop loss requires zero load on direction {direction}"
                     )
                 if instant >= end:
@@ -611,11 +611,11 @@ class _Campaigns:
         self.uses = {row["campaign"]: set(cast(list[str], row["plans"])) for row in self.rows}
         self.plans = {plan for plans in self.uses.values() for plan in plans}
         if len({row["campaign"] for row in self.rows}) != len(self.rows):
-            raise _Invalid((*here, "campaigns"), "duplicate campaign")
+            raise Invalid((*here, "campaigns"), "duplicate campaign")
         for i, row in enumerate(cast(list[Object], result.get("fields", []))):
             at = (*here, "fields", i)
             if row["field"] in self.fields:
-                raise _Invalid((*at, "field"), "duplicate field")
+                raise Invalid((*at, "field"), "duplicate field")
             groups = [
                 (
                     {key: value for key, value in group.items() if key != "targets"},
@@ -627,12 +627,12 @@ class _Campaigns:
             if len(set(targets)) != len(targets) or len({form_key(form) for form, _ in groups}) != len(
                 groups
             ):
-                raise _Invalid((*at, "initial"), "each target has one initial value, and each value one row")
+                raise Invalid((*at, "initial"), "each target has one initial value, and each value one row")
             if row["field"] == "capacity":
                 for j, (form, group) in enumerate(groups):
                     self._capacity(form, (*at, "initial", j))
                     if any(cast(tuple[str, str], target)[0] != "links" for target in group):
-                        raise _Invalid((*at, "initial", j, "targets"), "only links have a capacity")
+                        raise Invalid((*at, "initial", j, "targets"), "only links have a capacity")
             self.fields[row["field"]] = groups
         # The values that each target can get: its own at zero, and what campaigns set.
         self.initial = {
@@ -643,25 +643,25 @@ class _Campaigns:
         for i, row in enumerate(self.rows):
             for name, form in cast(dict[str, Object], row["set"]).items():
                 if name not in self.sets:
-                    raise _Invalid((*here, "campaigns", i, "set", name), "the result states no such field")
+                    raise Invalid((*here, "campaigns", i, "set", name), "the result states no such field")
                 if "absent" in form:
-                    raise _Invalid((*here, "campaigns", i, "set", name), "a campaign gives a value")
+                    raise Invalid((*here, "campaigns", i, "set", name), "a campaign gives a value")
                 if name == "capacity":
                     self._capacity(form, (*here, "campaigns", i, "set", name))
                 self.sets[name].add(form_key(form))
         self.targets = {target for groups in self.fields.values() for _, group in groups for target in group}
         for i, row in enumerate(self.rows):
             if row["targets"] > len(self.targets):
-                raise _Invalid((*here, "campaigns", i, "targets"), "the fields name fewer targets")
+                raise Invalid((*here, "campaigns", i, "targets"), "the fields name fewer targets")
         if len(self.targets) > sum(row["targets"] for row in self.rows):
-            raise _Invalid((*here, "fields"), "the fields name more targets than the campaigns have")
+            raise Invalid((*here, "fields"), "the fields name more targets than the campaigns have")
 
     @staticmethod
     def _capacity(form: Object, at: PathKey) -> None:
         value = form.get("value", form.get("number"))
         number = type(value) is int if "value" in form else "number" in form
         if not number or amount(cast(int | str, value)) <= 0:
-            raise _Invalid(at, "a capacity is a number above zero")
+            raise Invalid(at, "a capacity is a number above zero")
 
     def check(
         self, run: Object, histories: Mapping[object, list[Object]], end: Fraction, at: PathKey
@@ -683,11 +683,11 @@ class _Campaigns:
                 for row in self.rows
             ]
         if _exact_rows(run["campaigns"]) != _exact_rows(derived):
-            raise _Invalid((*at, "campaigns"), "the campaigns disagree with the run's events")
+            raise Invalid((*at, "campaigns"), "the campaigns disagree with the run's events")
         with answer_field((*at, "values")):
             values = field_values(self.fields, self._works(histories, end), end)
         if _exact_rows(run["values"]) != _exact_rows(values):
-            raise _Invalid((*at, "values"), "the values disagree with the initial ones and the run's events")
+            raise Invalid((*at, "values"), "the values disagree with the initial ones and the run's events")
 
     def _events(self, events: list[Object], at: PathKey) -> None:
         """Check that events name what the result states, and that campaigns explain waits and their ends."""
@@ -705,20 +705,20 @@ class _Campaigns:
             if (task := event["element"].get("task")) is not None:
                 plan, target, kind = task[0], _freeze(task[1:]), event["kind"]
                 if isinstance(event.get("cause"), str) and event["cause"] != plan:
-                    raise _Invalid((*at, j, "cause"), "the cause of a task's event is its plan")
+                    raise Invalid((*at, j, "cause"), "the cause of a task's event is its plan")
                 if plan in self.plans:
                     if target not in self.targets:
-                        raise _Invalid((*at, j, "element"), "no campaign of the result has this target")
+                        raise Invalid((*at, j, "element"), "no campaign of the result has this target")
                     worked[plan].add(target)
                     for name, form in cast(dict[str, Object], event.get("set", {})).items():
                         own = self.initial.get(name, {})
                         if target in own and form_key(form) not in {own[target], *self.sets[name]}:
-                            raise _Invalid(
+                            raise Invalid(
                                 (*at, j, "set", name),
                                 "no campaign gives this value, and the target did not have it at zero",
                             )
                 elif "set" in event or kind in ("task_interrupt", "task_withdrawn"):
-                    raise _Invalid((*at, j), "only the work of a campaign sets values or is interrupted")
+                    raise Invalid((*at, j), "only the work of a campaign sets values or is interrupted")
                 if kind in ("task_end", "task_interrupt", "task_return"):
                     freed.setdefault(target, set()).add(plan)
                     if kind == "task_return":
@@ -729,7 +729,7 @@ class _Campaigns:
                     and (plan, target) not in returned
                     and not freed.get(target, set()) - {plan}
                 ):
-                    raise _Invalid(
+                    raise Invalid(
                         (*at, j),
                         "a target leaves the queue when a campaign changes, other work on it ends or its own "
                         "is returned, and the event of that comes first at the same instant",
@@ -738,9 +738,9 @@ class _Campaigns:
             name = event["element"].get("campaign")
             if name is not None:
                 if name not in self.uses:
-                    raise _Invalid((*at, j), "the event names a campaign that the result does not state")
+                    raise Invalid((*at, j), "the event names a campaign that the result does not state")
                 if any(_freeze(target) not in self.targets for target in event.get("targets", ())):
-                    raise _Invalid((*at, j, "targets"), "no campaign of the result has this target")
+                    raise Invalid((*at, j, "targets"), "no campaign of the result has this target")
                 if event["kind"] == "campaign_sick":
                     sick.add(name)
                 elif event["kind"] in ("campaign_well", "campaign_closed"):
@@ -751,12 +751,12 @@ class _Campaigns:
                 continue
             holder = cast(Object, reason)["campaign"]
             if holder not in sick or event["element"]["task"][0] not in self.uses[holder]:
-                raise _Invalid(
+                raise Invalid(
                     (*at, j, "reason"), "only a campaign that is sick and uses the plan can hold the job"
                 )
         for plan, targets in worked.items():
             if len(targets) > sum(row["targets"] for row in self.rows if plan in self.uses[row["campaign"]]):
-                raise _Invalid(at, f"plan {plan!r} works on more targets than its campaigns have")
+                raise Invalid(at, f"plan {plan!r} works on more targets than its campaigns have")
 
     def _works(
         self, histories: Mapping[object, list[Object]], end: Fraction
@@ -809,7 +809,7 @@ def _time(
     records: Object = study["records"]
     scopes: list[Object] | None = study.get("scopes")
     if metadata.setdefault("scopes", scopes is not None) != (scopes is not None):
-        raise _Invalid((*here, "scopes"), "all studies of a question have load series, or none has")
+        raise Invalid((*here, "scopes"), "all studies of a question have load series, or none has")
     for i, roster in enumerate(scopes or ()):
         _load_roster(roster, (*here, "scopes", i))
     quantum = _exact(answer["q"])
@@ -825,11 +825,11 @@ def _time(
         meta: Object = row["run"]
         for field in ("horizon", "quiet_time", "rate_unit", "time_unit", "precision"):
             if metadata.setdefault(field, meta[field]) != meta[field]:
-                raise _Invalid((*at, "run", field), "runs of a question must share their metadata")
+                raise Invalid((*at, "run", field), "runs of a question must share their metadata")
         if metadata.setdefault("controller", meta.get("controller")) != meta.get("controller"):
-            raise _Invalid((*at, "run", "controller"), "runs of a question must share their metadata")
+            raise Invalid((*at, "run", "controller"), "runs of a question must share their metadata")
         if ("loads" in row) != (scopes is not None):
-            raise _Invalid((*at, "loads"), "a run has load series exactly when its study has their scopes")
+            raise Invalid((*at, "loads"), "a run has load series exactly when its study has their scopes")
         for j, (series, roster) in enumerate(zip(row.pop("loads", ()), scopes or (), strict=True)):
             _load_series(series, roster, meta["covered"], quantum, (*at, "loads", j))
         case: Object = row.pop("case")
@@ -837,13 +837,13 @@ def _time(
         weights.append(_case_weight(case, context, at, "count" in study["runs"][0]["case"]))
         source = _freeze({key: value for key, value in case.items() if key not in ("chance", "count")})
         if initial.setdefault(context["case"], source) != source:
-            raise _Invalid((*at, "case"), "occurrences of one case must share its causes and consequences")
+            raise Invalid((*at, "case"), "occurrences of one case must share its causes and consequences")
         if context["model"]["digest"] != digest or context["question"] != answer["question"]:
-            raise _Invalid((*at, "context"), "run belongs to a different question or view")
+            raise Invalid((*at, "context"), "run belongs to a different question or view")
         model_key = context["model"]["document_digest"], context.get("study"), _freeze(context.get("task"))
         context_keys.add(model_key)
         if meta["rate_unit"] != answer["rate_unit"]:
-            raise _Invalid((*at, "run", "rate_unit"), "run rate unit differs from answer")
+            raise Invalid((*at, "run", "rate_unit"), "run rate unit differs from answer")
         convergence: Object = {**row["convergence"]}
         for field in ("run", "convergence"):
             _reason(row[field].get("reason"), (*at, field, "reason"))
@@ -852,11 +852,11 @@ def _time(
             if stopped.get("kind") != "gate" or not any(
                 check.get("kind") == "gate_refused" for check in stopped["checks"]
             ):
-                raise _Invalid((*at, "run", "reason"), "a refused gate needs an identified refused question")
+                raise Invalid((*at, "run", "reason"), "a refused gate needs an identified refused question")
         if meta["status"] == "disputed":
             stopped = cast(Object, meta["reason"]) if isinstance(meta.get("reason"), dict) else {}
             if stopped.get("kind") != "order" or amount(stopped["instant"]) != amount(meta["covered"][1]):
-                raise _Invalid(
+                raise Invalid(
                     (*at, "run", "reason"),
                     "a disputed run needs the order that stopped it at the end of coverage",
                 )
@@ -864,9 +864,9 @@ def _time(
             point = (*at, "events", j, "reason")
             reason = cast(object, event.get("reason"))
             if event["kind"] in {"task_wait", "task_return", "health_wait"} and not isinstance(reason, dict):
-                raise _Invalid(point, "a wait or a return needs its typed reason")
+                raise Invalid(point, "a wait or a return needs its typed reason")
             if event["kind"] == "health_wait" and cast(Object, reason)["kind"] != "limits":
-                raise _Invalid(point, "a health policy waits only for limits")
+                raise Invalid(point, "a health policy waits only for limits")
             _reason(cast(object, reason), point, event["instant"])
         if "tasks" in row:
             # A result row leaves out the end of an unfinished plan.
@@ -877,7 +877,7 @@ def _time(
             ]
         if convergence["start"] is None:
             if "reason" not in convergence:
-                raise _Invalid((*at, "convergence", "reason"), "unestablished convergence needs a reason")
+                raise Invalid((*at, "convergence", "reason"), "unestablished convergence needs a reason")
             del convergence["start"]
         row["convergence"] = convergence
         if "tables_at" in row:
@@ -891,41 +891,39 @@ def _time(
                 if tag == "recorded":
                     name: str = capture["table"]
                     if not inside or name not in records:
-                        raise _Invalid(
-                            point, "recorded capture needs an in-coverage snapshot from this study"
-                        )
+                        raise Invalid(point, "recorded capture needs an in-coverage snapshot from this study")
                     if amount(records[name]["offers"]["q"]) != amount(answer["q"]):
-                        raise _Invalid(point, "capture quantum differs from answer")
+                        raise Invalid(point, "capture quantum differs from answer")
                     used.add(name)
                 elif inside != (tag == "not_replayable"):
-                    raise _Invalid(point, "capture status disagrees with coverage")
+                    raise Invalid(point, "capture status disagrees with coverage")
                 captures.append(body)
             row["tables_at"] = captures
         runs.append(row)
     if len(context_keys) != 1:
-        raise _Invalid((*here, "runs"), "a time study needs runs of one model, study and task")
+        raise Invalid((*here, "runs"), "a time study needs runs of one model, study and task")
     if used != records.keys():
-        raise _Invalid((*here, "records"), "snapshot records must be referenced by this study")
+        raise Invalid((*here, "records"), "snapshot records must be referenced by this study")
     read_time_study(runs, records, here)
     drawn = "count" in study["runs"][0]["case"]
     if ("seed" in study) != drawn:
-        raise _Invalid(
+        raise Invalid(
             (*here, "seed"), "a drawn time study states its seed and iterations; an exact one, neither"
         )
     if drawn and sum(weights) != study["iterations"]:
-        raise _Invalid((*here, "iterations"), "iterations differ from the runs' draw counts")
+        raise Invalid((*here, "iterations"), "iterations differ from the runs' draw counts")
     if not drawn and sum(weights) != 1:
-        raise _Invalid((*here, "runs"), "exact run probabilities must total one")
+        raise Invalid((*here, "runs"), "exact run probabilities must total one")
     contexts = [row["context"] for row in runs]
     _outcomes(study, campaigns, here)
     _finish(study, answer["result"].get("finish_by"), weights, here)
     if any("occurrence" in ctx for ctx in contexts):
         if not contexts[0].get("control") or contexts[0]["case"] != 0:
-            raise _Invalid((*here, "runs", 0), "the undrawn control must precede the occurrences")
+            raise Invalid((*here, "runs", 0), "the undrawn control must precede the occurrences")
         if [ctx.get("occurrence") for ctx in contexts[1:]] != list(range(len(contexts) - 1)):
-            raise _Invalid((*here, "runs"), "occurrences must be in draw order")
+            raise Invalid((*here, "runs"), "occurrences must be in draw order")
     elif [ctx["case"] for ctx in contexts] != list(range(len(contexts))):
-        raise _Invalid((*here, "runs"), "runs must be in case order")
+        raise Invalid((*here, "runs"), "runs must be in case order")
     return next(iter(context_keys))
 
 
@@ -939,23 +937,23 @@ def _check_outages(run: Object, here: PathKey) -> None:
         if event["kind"] in ("outage_start", "outage_end"):
             cause = event["cause"]
             if event["element"] != cause["cause"]["element"]:
-                raise _Invalid((*at, "element"), "an outage event is about the element of its cause")
+                raise Invalid((*at, "element"), "an outage event is about the element of its cause")
             if instant != amount(cause["interval"][event["kind"] == "outage_end"]):
-                raise _Invalid((*at, "instant"), "an outage starts and ends with its interval")
+                raise Invalid((*at, "instant"), "an outage starts and ends with its interval")
             if event["kind"] == "outage_start":
                 begun.add((_freeze(cause["cause"]), instant))
         elif event["kind"] == "outage_notice":
             start = amount(event["start"])
             if event["element"] != event["cause"]["element"]:
-                raise _Invalid((*at, "element"), "a notice is about the element of its cause")
+                raise Invalid((*at, "element"), "a notice is about the element of its cause")
             if start >= horizon:
-                raise _Invalid((*at, "start"), "a notice names no outage at the horizon or later")
+                raise Invalid((*at, "start"), "a notice names no outage at the horizon or later")
             if instant > start or (_freeze(event["cause"]), start) in begun:
-                raise _Invalid(at, "an outage's notice comes before its start")
+                raise Invalid(at, "an outage's notice comes before its start")
             if "end" in event and amount(event["end"]) <= start:
-                raise _Invalid((*at, "end"), "an outage ends after its start")
+                raise Invalid((*at, "end"), "an outage ends after its start")
             if "end" in event and amount(event["end"]) >= horizon:
-                raise _Invalid((*at, "end"), "a notice names no repair at the horizon or later")
+                raise Invalid((*at, "end"), "a notice names no repair at the horizon or later")
 
 
 def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
@@ -980,7 +978,7 @@ def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
                 for row in rows
             ]
             if rosters.setdefault(field, roster) != roster:
-                raise _Invalid((*at, field), "the measured runs of a study keep the same groups and plans")
+                raise Invalid((*at, field), "the measured runs of a study keep the same groups and plans")
         _check_outages(run, (*at, "events"))
         end = amount(run["run"]["covered"][1])
         histories: dict[object, list[Object]] = {}
@@ -995,7 +993,7 @@ def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
         if "tasks" in kept:
             _task_rows(run.get("tasks", []), histories, end, (*at, "tasks"), campaigns.plans)
         if ("campaigns" in run) != bool(campaigns.rows):
-            raise _Invalid((*at, "campaigns"), "a run has campaigns exactly when its result states them")
+            raise Invalid((*at, "campaigns"), "a run has campaigns exactly when its result states them")
         campaigns.check(run, histories, end, at)
 
 
@@ -1004,12 +1002,12 @@ def _health_rows(
 ) -> None:
     keys = [("group", _freeze(row["group"])) for row in rows]
     if any(key not in keys for key in histories if cast(tuple[str, object], key)[0] == "group"):
-        raise _Invalid(at, "an event names a group without a row")
+        raise Invalid(at, "an event names a group without a row")
     for j, (row, key) in enumerate(zip(rows, keys, strict=True)):
         for field, derived in zip(("broken", "drained"), group_intervals(histories.get(key, ()), end)):
             stated = [[amount(start), amount(stop), *phase] for start, stop, *phase in row[field]]
             if stated != derived:
-                raise _Invalid((*at, j, field), "the intervals of a group disagree with the run's events")
+                raise Invalid((*at, j, field), "the intervals of a group disagree with the run's events")
 
 
 def _task_rows(
@@ -1022,9 +1020,9 @@ def _task_rows(
     """Check the totals of each plan against the course of each of its tasks. Campaigns use `shared` plans."""
     counts = {row["plan"]: {"done": 0, "not_started": 0, "not_finished": 0} for row in rows}
     if len(counts) != len(rows):
-        raise _Invalid(at, "duplicate plan")
+        raise Invalid(at, "duplicate plan")
     if not shared <= counts.keys():
-        raise _Invalid(at, "a plan of a campaign has no row")
+        raise Invalid(at, "a plan of a campaign has no row")
     ends: dict[str, Fraction] = {}
     works: dict[str, list[CampaignWork]] = {plan: [] for plan in shared}
     for key, history in histories.items():
@@ -1034,7 +1032,7 @@ def _task_rows(
         identity = history[0]["element"]["task"]
         plan = identity[0]
         if plan not in counts:
-            raise _Invalid(at, "an event names a plan without a row")
+            raise Invalid(at, "an event names a plan without a row")
         try:
             if plan in shared:
                 works[plan].append(campaign_work(history, end))
@@ -1045,7 +1043,7 @@ def _task_rows(
                 raise ValueError("only the work of a campaign sets values or is interrupted")
             start, ended, reported = task_course(history, end)
         except ValueError as error:
-            raise _Invalid(at, f"task {identity!r}: {error}") from error
+            raise Invalid(at, f"task {identity!r}: {error}") from error
         counts[plan]["not_started" if start is None else "not_finished" if reported else "done"] += 1
         ends[plan] = max(ends.get(plan, Fraction(0)), end if ended is None else Fraction(ended))
     for j, row in enumerate(rows):
@@ -1053,7 +1051,7 @@ def _task_rows(
         stated = None if row.get("end") is None else amount(row["end"])
         if plan in shared:
             if {**row, "end": stated} != {"plan": plan, **campaign_totals(works[plan], end)}:
-                raise _Invalid(
+                raise Invalid(
                     (*at, j), "the totals of a plan disagree with the events and reports of the run"
                 )
             continue
@@ -1062,10 +1060,10 @@ def _task_rows(
         if (row["done"], row["not_finished"]) != (known["done"], known["not_finished"]) or (
             row["not_started"] < known["not_started"]
         ):
-            raise _Invalid((*at, j), "the totals of a plan disagree with the events and reports of the run")
+            raise Invalid((*at, j), "the totals of a plan disagree with the events and reports of the run")
         complete = row["not_started"] == row["not_finished"] == 0
         if stated != (ends.get(plan) if complete else None):
-            raise _Invalid(
+            raise Invalid(
                 (*at, j, "end"), "a plan ends with its last task, and has no end while one is not done"
             )
 
@@ -1073,7 +1071,7 @@ def _task_rows(
 def _finish(study: Object, deadline: int | str | None, weights: Sequence[Fraction], here: PathKey) -> None:
     """Derive again in how many runs the maintenance met its deadline."""
     if ("finish" in study) != (deadline is not None):
-        raise _Invalid((*here, "finish"), "a study says how work finished exactly when it has a deadline")
+        raise Invalid((*here, "finish"), "a study says how work finished exactly when it has a deadline")
     if deadline is None:
         return
     weighed = [
@@ -1091,21 +1089,21 @@ def _finish(study: Object, deadline: int | str | None, weights: Sequence[Fractio
     derived = maintenance_finish(weighed, amount(deadline))
     stated = study["finish"]
     if (amount(stated["in_time"]), amount(stated["unfinished"])) != (derived.in_time, derived.unfinished):
-        raise _Invalid((*here, "finish"), "the finish of maintenance disagrees with the tasks of the runs")
+        raise Invalid((*here, "finish"), "the finish of maintenance disagrees with the tasks of the runs")
 
 
 def _run_factors(factors: Object, addresses: set[str], context: Object, at: PathKey) -> None:
     """Match a run's factors with the drawn scales of its answer."""
     path = (*at, "demand_factors")
     if factors.keys() != addresses:
-        raise _Invalid(path, "a run needs one factor for each drawn scale")
+        raise Invalid(path, "a run needs one factor for each drawn scale")
     if not addresses:
         return
     if context.get("control") is True:
         if any(amount(factor) != 1 for factor in factors.values()):
-            raise _Invalid(path, "the control has the mean demand")
+            raise Invalid(path, "the control has the mean demand")
     elif "occurrence" not in context:
-        raise _Invalid((*at, "context", "occurrence"), "each draw of the demand is a run of its own")
+        raise Invalid((*at, "context", "occurrence"), "each draw of the demand is a run of its own")
 
 
 def _time_answer(answer: Object, digest: str, here: PathKey, document_digest: str | None) -> str | None:
@@ -1117,10 +1115,10 @@ def _time_answer(answer: Object, digest: str, here: PathKey, document_digest: st
         path = (*here, "result", "studies", j)
         doc, name, task = _time(study, answer, digest, path, metadata, campaigns)
         if (name, task) in studies:
-            raise _Invalid(path, "duplicate time study and task")
+            raise Invalid(path, "duplicate time study and task")
         studies.add((name, task))
         if document_digest is not None and doc != document_digest:
-            raise _Invalid(path, "time studies belong to different model documents")
+            raise Invalid(path, "time studies belong to different model documents")
         document_digest = doc
     return document_digest
 
@@ -1136,14 +1134,14 @@ def _sum(row: Object, path: PathKey, whole: str, *parts: str) -> None:
     """Refuse a count that is not the sum of its parts. A null count was not measured."""
     counts = [row.get(name) for name in (whole, *parts)]
     if None not in counts and counts[0] != sum(cast(list[int], counts[1:])):
-        raise _Invalid((*path, whole), f"{whole} must be the sum of {' and '.join(parts)}")
+        raise Invalid((*path, whole), f"{whole} must be the sum of {' and '.join(parts)}")
 
 
 def _same_counts(stated: Object, derived: Mapping[str, int], path: PathKey, what: str) -> None:
     for field, units in derived.items():
         if stated[field] != units:
             name = field.removesuffix("_units").replace("_", " ")
-            raise _Invalid((*path, field), f"{name} units disagree with {what}, which give {units}")
+            raise Invalid((*path, field), f"{name} units disagree with {what}, which give {units}")
 
 
 def _add_up(rows: Sequence[Object], fields: Sequence[str]) -> dict[str, int]:
@@ -1166,7 +1164,7 @@ def _delivery_counts(result: Object, path: PathKey) -> None:
         for i, entry in enumerate(accounts):
             _sum(entry, (*path, field, i), whole, *parts)
         if sum(entry["delivered_units"] for entry in accounts) != result["delivered_units"]:
-            raise _Invalid((*path, field), "the delivered units must add up to those of the row")
+            raise Invalid((*path, field), "the delivered units must add up to those of the row")
 
 
 _DROPS = ("unadmitted_units", "source_drop_units", "edge_drop_units")
@@ -1184,15 +1182,15 @@ def _placed_rows(rows: list[Object], down: frozenset[str], path: PathKey) -> Non
         _delivery_counts(result, (*at, "result"))
         requested, reference = result.get("requested_units"), row["reference_request_units"]
         if requested is not None and requested > reference:
-            raise _Invalid(
+            raise Invalid(
                 (*at, "result", "requested_units"), f"a row that asked {reference} units sends more"
             )
         shortfall = reference - result["delivered_units"]
         if row["reference_shortfall_units"] != shortfall:
-            raise _Invalid((*at, "reference_shortfall_units"), f"the row falls short by {shortfall} units")
+            raise Invalid((*at, "reference_shortfall_units"), f"the row falls short by {shortfall} units")
         offered = 0 if flow_excused(row["sources"], row["destinations"], down) else reference
         if row["offered_units"] != offered:
-            raise _Invalid((*at, "offered_units"), f"the case offers {offered} units of this row")
+            raise Invalid((*at, "offered_units"), f"the case offers {offered} units of this row")
 
 
 def _placed_totals(rows: list[Object], totals: Object, path: PathKey) -> None:
@@ -1210,13 +1208,13 @@ def _check_totals(totals: Object, path: PathKey) -> None:
     lost = sum(totals[field] for field in _DROPS)
     _sum(totals, path, "reference_request_units", "delivered_units", "reference_shortfall_units")
     if lost > totals["reference_shortfall_units"]:
-        raise _Invalid(
+        raise Invalid(
             (*path, "reference_shortfall_units"), f"the case loses {lost} units and cannot lack fewer"
         )
     if amount(totals["delivery_ratio"]) != (Fraction(delivered, request) if request else 1):
-        raise _Invalid((*path, "delivery_ratio"), "the ratio must be the delivered share of the request")
+        raise Invalid((*path, "delivery_ratio"), "the ratio must be the delivered share of the request")
     if totals["feasible"] != (totals["reference_shortfall_units"] == 0):
-        raise _Invalid((*path, "feasible"), "a placement is feasible exactly when nothing falls short")
+        raise Invalid((*path, "feasible"), "a placement is feasible exactly when nothing falls short")
 
 
 def _placed_case(case: Object, resolved: Mapping[str, Fraction] | None, q: Fraction, path: PathKey) -> None:
@@ -1241,53 +1239,63 @@ def _placed_case(case: Object, resolved: Mapping[str, Fraction] | None, q: Fract
         if resolved is not None:
             units = ceil(resolved[name] / q)
             if demand["offered_units"] + demand["excused_units"] != units:
-                raise _Invalid((*at, "excused_units"), f"the demand must offer or excuse {units} units")
+                raise Invalid((*at, "excused_units"), f"the demand must offer or excuse {units} units")
     fields = ("offered_units", "delivered_units", "lost_capacity_units", "lost_path_units")
     for i, scope in enumerate(case["scopes"]):
         _sum(scope, (*path, "scopes", i), *fields)
     if _add_up(case["scopes"], fields) != _add_up(case["demands"], fields):
-        raise _Invalid((*path, "scopes"), "the scopes must add up to the demands")
+        raise Invalid((*path, "scopes"), "the scopes must add up to the demands")
     _placed_loads(case, q, path)
 
 
-def _placed_loads(case: Object, q: Fraction, path: PathKey) -> None:
-    """Compare the traffic on each direction, as rows, scopes and the whole case give it.
+def case_traffic(case: Object, q: Fraction, path: PathKey) -> dict[Direction, int | Fraction] | None:
+    """The units on each direction that carries traffic, or None if the case does not say.
 
-    The best placement of a scale search has rows, and the loads of its scopes if the run kept them.
+    Rows, scopes, the whole case and a replay can each give them, and must agree.
     """
-    whole = _loaded(case["edge_flows"]) if "edge_flows" in case else None
-    flows = [row.get("edge_flows", {"unavailable": ""}) for row in case["rows"]]
+    traffic: dict[Direction, int | Fraction] | None = None
+    if "most_loaded_wires" in case:
+        traffic = {direction_key(wire): wire["load_units"] for wire in case["most_loaded_wires"]}
+    if "edge_flows" in case:
+        traffic = _loaded(case["edge_flows"])
+    flows = [row.get("edge_flows", {"unavailable": ""}) for row in case.get("rows", ({},))]
     if not any(isinstance(flow.get("unavailable"), str) for flow in flows):
         rows = _add_loads(_loaded(flow["links"]) for flow in flows)
-        if whole is not None and whole != rows:
-            raise _Invalid((*path, "edge_flows"), "the flows of the rows must add up to those of the case")
-        whole = rows
+        if traffic is not None and traffic != rows:
+            raise Invalid((*path, "edge_flows"), "the flows of the rows must add up to those of the case")
+        traffic = rows
     if "scopes" in case and all("loads" in scope for scope in case["scopes"]):
         loads = _add_loads(_loaded(scope["loads"], q) for scope in case["scopes"])
-        if whole is not None and whole != loads:
-            raise _Invalid((*path, "scopes"), "the loads of the scopes must add up to the flows of the rows")
-        whole = loads
+        if traffic is not None and traffic != loads:
+            raise Invalid((*path, "scopes"), "the loads of the scopes must add up to the flows of the rows")
+        traffic = loads
+    return traffic
+
+
+def _placed_loads(case: Object, q: Fraction, path: PathKey) -> None:
+    """Compare the traffic on each direction, as rows, scopes and the whole case give it."""
+    traffic = case_traffic(case, q, path)
     # Without a reading of the loads nothing here can contradict the fullest direction.
-    if whole is None or "fullest" not in case:
+    if traffic is None or "fullest" not in case:
         return
     fullest: Object | None = case["fullest"]
     load = fullest["load_units"] if fullest else 0
-    if load != (whole.get(_direction(fullest), 0) if fullest else 0):
-        raise _Invalid((*path, "fullest", "load_units"), "the fullest direction carries another load")
-    if whole and not load:
-        raise _Invalid((*path, "fullest"), "a case that carries traffic has a fullest direction with a load")
+    if load != (traffic.get(direction_key(fullest), 0) if fullest else 0):
+        raise Invalid((*path, "fullest", "load_units"), "the fullest direction carries another load")
+    if traffic and not load:
+        raise Invalid((*path, "fullest"), "a case that carries traffic has a fullest direction with a load")
 
 
-_Direction: TypeAlias = tuple[str, str, str | None]
+Direction: TypeAlias = tuple[str, str, str | None]
 
 
-def _direction(wire: Object) -> _Direction:
+def direction_key(wire: Object) -> Direction:
     return wire["link"], wire["from"], wire.get("to")
 
 
-def _loaded(links: Object, q: Fraction | None = None) -> dict[_Direction, int | Fraction]:
+def _loaded(links: Object, q: Fraction | None = None) -> dict[Direction, int | Fraction]:
     """The directions that carry traffic, in units. A quantum `q` converts rates into units."""
-    loads: dict[_Direction, int | Fraction] = {}
+    loads: dict[Direction, int | Fraction] = {}
     for link, entry in links.items():
         rows = (
             [(sender, None, units) for sender, units in cast(Object, entry).items()]
@@ -1300,8 +1308,8 @@ def _loaded(links: Object, q: Fraction | None = None) -> dict[_Direction, int | 
     return loads
 
 
-def _add_loads(parts: Iterable[Mapping[_Direction, int | Fraction]]) -> dict[_Direction, int | Fraction]:
-    total: defaultdict[_Direction, int | Fraction] = defaultdict(int)
+def _add_loads(parts: Iterable[Mapping[Direction, int | Fraction]]) -> dict[Direction, int | Fraction]:
+    total: defaultdict[Direction, int | Fraction] = defaultdict(int)
     for part in parts:
         for direction, load in part.items():
             total[direction] += load
@@ -1320,16 +1328,16 @@ def _replayed(case: Object, path: PathKey) -> None:
         admission = tuple(field for field in ("admitted_units", "unadmitted_units") if field in demand)
         _same_counts(demand, _add_up(by_demand[demand["demand"]], fields + admission), at, "the pairs")
         _replayed_counts(demand, at)
-    loads: list[tuple[_Direction, int | Fraction]] = [
-        (_direction(wire), wire["load_units"]) for wire in case["most_loaded_wires"]
+    loads: list[tuple[Direction, int | Fraction]] = [
+        (direction_key(wire), wire["load_units"]) for wire in case["most_loaded_wires"]
     ]
     at = (*path, "most_loaded_wires")
     if any(first[1] < second[1] for first, second in zip(loads, loads[1:])):
-        raise _Invalid(at, "the most loaded wires come first")
+        raise Invalid(at, "the most loaded wires come first")
     if "edge_flows" in case and sorted(loads, key=str) != sorted(
         _loaded(case["edge_flows"]).items(), key=str
     ):
-        raise _Invalid(at, "the loads must be the flows of the directions that carry traffic")
+        raise Invalid(at, "the loads must be the flows of the directions that carry traffic")
 
 
 def _replayed_counts(row: Object, path: PathKey) -> None:
@@ -1345,9 +1353,9 @@ def _accounts(accounts: list[Object], path: PathKey) -> dict[str, Fraction]:
     for i, row in enumerate(accounts):
         declared, resolved, discarded = (amount(row[name]) for name in ("declared", "resolved", "discarded"))
         if declared != resolved + discarded:
-            raise _Invalid((*path, i, "declared"), "declared must be the sum of resolved and discarded")
+            raise Invalid((*path, i, "declared"), "declared must be the sum of resolved and discarded")
         if (row["reason"] is None) != (discarded == 0):
-            raise _Invalid((*path, i, "reason"), "a reason stands exactly where something was discarded")
+            raise Invalid((*path, i, "reason"), "a reason stands exactly where something was discarded")
     return {row["demand"]: amount(row["resolved"]) for row in accounts}
 
 
@@ -1355,7 +1363,7 @@ def _roster(rows: list[Object], path: PathKey) -> set[str]:
     demands: set[str] = set()
     for i, row in enumerate(rows):
         if row["demand"] in demands:
-            raise _Invalid((*path, i, "demand"), "duplicate demand")
+            raise Invalid((*path, i, "demand"), "duplicate demand")
         demands.add(row["demand"])
     return demands
 
@@ -1365,9 +1373,9 @@ def _leaf_rows(rows: list[Object], roster: set[str], path: PathKey) -> None:
     for i, row in enumerate(rows):
         demand, expansion = row["demand"], row["expansion"]
         if demand not in roster:
-            raise _Invalid((*path, i, "demand"), "leaf demand is missing from its roster")
+            raise Invalid((*path, i, "demand"), "leaf demand is missing from its roster")
         if (demand, expansion) in seen:
-            raise _Invalid((*path, i), "duplicate delivery leaf")
+            raise Invalid((*path, i), "duplicate delivery leaf")
         seen.add((demand, expansion))
 
 
@@ -1375,12 +1383,12 @@ def _delay_settings(result: Object, roster: set[str], path: PathKey) -> tuple[li
     groups: list[Object] = result.get("delay_bounds", [])
     stated = "delay_percentile" in result
     if bool(groups) != stated or groups and "time_unit" not in result:
-        raise _Invalid(path, "delay bounds need a percentile, time unit and groups")
+        raise Invalid(path, "delay bounds need a percentile, time unit and groups")
     if not groups:
         return groups, None
     percentile = amount(result["delay_percentile"])
     if not 0 < percentile <= 100:
-        raise _Invalid((*path, "delay_percentile"), "delay percentile must be above 0 and at most 100")
+        raise Invalid((*path, "delay_percentile"), "delay percentile must be above 0 and at most 100")
     _bound_groups(tuple(enumerate(groups)), roster, (*path, "delay_bounds"))
     return groups, 1 - percentile / 100
 
@@ -1392,14 +1400,14 @@ def _bound_groups(groups: Sequence[tuple[int, Object]], roster: set[str], path: 
         key = group["key"]
         names = set(group["demands"])
         if len(names) != len(group["demands"]) or not names <= roster:
-            raise _Invalid((*at, "demands"), "a bound must name distinct demands from the answer roster")
+            raise Invalid((*at, "demands"), "a bound must name distinct demands from the answer roster")
         if key is None:
             if len(groups) != 1 or names != roster:
-                raise _Invalid(at, "a single bound must cover the whole roster")
+                raise Invalid(at, "a single bound must cover the whole roster")
         elif key != place:
-            raise _Invalid((*at, "key"), f"the bounds of a list name their places in order, here {place}")
+            raise Invalid((*at, "key"), f"the bounds of a list name their places in order, here {place}")
         elif not names:
-            raise _Invalid(at, "a bound in a list must cover at least one demand")
+            raise Invalid(at, "a bound in a list must cover at least one demand")
 
 
 def _loss_breaks(
@@ -1424,7 +1432,7 @@ def _loss_breaks(
 def _distinct_scales(drawn: Sequence[Object], path: PathKey) -> set[str]:
     addresses = {scale["address"] for scale in drawn}
     if len(addresses) != len(drawn):
-        raise _Invalid((*path, "drawn_scales"), "duplicate drawn scale")
+        raise Invalid((*path, "drawn_scales"), "duplicate drawn scale")
     return addresses
 
 
@@ -1434,7 +1442,7 @@ def _check_drawn(result: Object, roster: set[str], path: PathKey) -> None:
     addresses = _distinct_scales(drawn, path)
     for i, scale in enumerate(drawn):
         if len(set(scale["demands"])) != len(scale["demands"]) or not roster.issuperset(scale["demands"]):
-            raise _Invalid(
+            raise Invalid(
                 (*path, "drawn_scales", i, "demands"),
                 "a drawn scale must name distinct demands from the answer roster",
             )
@@ -1442,28 +1450,28 @@ def _check_drawn(result: Object, roster: set[str], path: PathKey) -> None:
         return
     for i, study in enumerate(result["studies"]):
         if drawn and study["kind"] != "drawn":
-            raise _Invalid((*path, "studies", i, "kind"), "drawn demand needs a drawn study")
+            raise Invalid((*path, "studies", i, "kind"), "drawn demand needs a drawn study")
         for j, case in enumerate(study["cases"]):
             factors = case.get("demand_factors", {})
             at = (*path, "studies", i, "cases", j, "demand_factors")
             if factors.keys() != addresses:
-                raise _Invalid(at, "a case needs one factor for each drawn scale")
+                raise Invalid(at, "a case needs one factor for each drawn scale")
             if j == 0 and any(amount(factor) != 1 for factor in factors.values()):
-                raise _Invalid(at, "case 0 has the mean demand")
+                raise Invalid(at, "case 0 has the mean demand")
             if drawn and case["occurrences"] != (1 if j else 0):
-                raise _Invalid(
+                raise Invalid(
                     (*path, "studies", i, "cases", j, "occurrences"),
                     "case 0 is not a draw, and each draw of the demand is a case of its own",
                 )
             if drawn and not j and "trace" in case:
-                raise _Invalid((*path, "studies", i, "cases", 0, "trace"), "case 0 is not a draw")
+                raise Invalid((*path, "studies", i, "cases", 0, "trace"), "case 0 is not a draw")
             if drawn and j and ("trace" not in case or case["trace"]["draw"] != j - 1):
-                raise _Invalid(
+                raise Invalid(
                     (*path, "studies", i, "cases", j, "trace"),
                     f"the cases must follow the draws, so this trace must name draw {j - 1}",
                 )
         if drawn and len(study["cases"]) != study["iterations"] + 1:
-            raise _Invalid(
+            raise Invalid(
                 (*path, "studies", i, "cases"), "drawn demand needs case 0 and one case for each iteration"
             )
 
@@ -1474,26 +1482,26 @@ def _delay_bins(case: Object, path: PathKey, timed: bool) -> dict[str, list[tupl
     if not any("delay_distribution" in row for row in rows):
         return None
     if not timed:
-        raise _Invalid(path, "a delay distribution needs the placement time unit")
+        raise Invalid(path, "a delay distribution needs the placement time unit")
     by_demand: dict[str, list[tuple[Fraction, int]]] = {}
     for i, row in enumerate(rows):
         at = (*path, field, i, "delay_distribution")
         if "delay_distribution" not in row:
-            raise _Invalid(at, "a delay distribution must cover each delivery leaf")
+            raise Invalid(at, "a delay distribution must cover each delivery leaf")
         values: list[tuple[Fraction, int]] = []
         for j, entry in enumerate(row["delay_distribution"]["bins"]):
             delay = amount(entry["delay"])
             if values and delay <= values[-1][0]:
-                raise _Invalid((*at, "bins", j, "delay"), "path delays must be distinct and ascending")
+                raise Invalid((*at, "bins", j, "delay"), "path delays must be distinct and ascending")
             values.append((delay, entry["delivered_units"]))
         delivery = row["result"]["delivered_units"] if field == "rows" else row["delivered_units"]
         if sum(units for _, units in values) != delivery:
-            raise _Invalid(at, "delay bins must sum to the leaf's delivered units")
+            raise Invalid(at, "delay bins must sum to the leaf's delivered units")
         by_demand.setdefault(row["demand"], []).extend(values)
     if field == "pairs":
         for row in case["demands"]:
             if sum(units for _, units in by_demand.get(row["demand"], ())) != row["delivered_units"]:
-                raise _Invalid(path, "delay bins must sum to the demand's delivered units")
+                raise Invalid(path, "delay bins must sum to the demand's delivered units")
     return by_demand
 
 
@@ -1505,10 +1513,10 @@ def _delay_breaks(
     at = (*path, "delay_within")
     if entries is None:
         if groups and eligible:
-            raise _Invalid(at, "a delay bound needs a reading for each judged case")
+            raise Invalid(at, "a delay bound needs a reading for each judged case")
         return []
     if limit is None or len(entries) != len(groups):
-        raise _Invalid(at, "delay readings must match the bound groups")
+        raise Invalid(at, "delay readings must match the bound groups")
     demand_rows: list[Object] = case["demands"]
     demands = {row["demand"]: row for row in demand_rows}
     breaks: list[tuple[object, Fraction]] = []
@@ -1524,19 +1532,19 @@ def _delay_breaks(
                 or demand >= len(demand_rows)
                 or demand_rows[demand]["demand"] not in names
             ):
-                raise _Invalid(here, "invalid delay refusal for this case and group")
+                raise Invalid(here, "invalid delay refusal for this case and group")
             continue
         if entry["key"] != group["key"]:
-            raise _Invalid((*here, "key"), "delay readings must be in bound group order")
+            raise Invalid((*here, "key"), "delay readings must be in bound group order")
         with answer_field(here):
             within, delivered, offered = delay_counts(entry["within"], entry["delivered"], entry["offered"])
         for field, measured in (("delivered", delivered), ("offered", offered)):
             if sum(demands[name][f"{field}_units"] for name in names) != measured:
-                raise _Invalid((*here, field), f"delay {field} units disagree with the demands")
+                raise Invalid((*here, field), f"delay {field} units disagree with the demands")
         if bins is not None and within != sum(
             units for name in names for delay, units in bins.get(name, ()) if delay <= amount(group["limit"])
         ):
-            raise _Invalid((*here, "within"), "delay counts disagree with the bins")
+            raise Invalid((*here, "within"), "delay counts disagree with the bins")
         value = late_share(within, offered)
         if eligible and value > limit:
             breaks.append((entry["key"], value))
@@ -1545,14 +1553,14 @@ def _delay_breaks(
 
 def _utilization_break(
     case: Object, limit: Fraction | None, q: Fraction, path: PathKey
-) -> tuple[_Direction, Fraction] | None:
+) -> tuple[Direction, Fraction] | None:
     """The direction that breaks a utilization limit in this case, with its share.
 
     The capacities of a replay are those before the failures of the case, so they only bound the ones in
     force: no loaded direction can be less full than it would be with all of its capacity.
     """
     if ("fullest" in case) != (limit is not None and "failed" not in case):
-        raise _Invalid(
+        raise Invalid(
             (*path, "fullest"), "each measured case needs its fullest direction for a utilization limit"
         )
     if limit is None or "failed" in case:
@@ -1561,24 +1569,21 @@ def _utilization_break(
     share = Fraction(fullest["load_units"], fullest["capacity_units"]) if fullest else Fraction(0)
     load = fullest["load_units"] if fullest else 0
     if not load and any(demand["delivered_units"] for demand in case["demands"]):
-        raise _Invalid((*path, "fullest"), "a case that delivers traffic has a loaded fullest direction")
+        raise Invalid((*path, "fullest"), "a case that delivers traffic has a loaded fullest direction")
     if "most_loaded_wires" in case:
-        loaded = {_direction(wire): wire for wire in case["most_loaded_wires"]}
-        if load != (
-            loaded[_direction(fullest)]["load_units"] if fullest and _direction(fullest) in loaded else 0
-        ):
-            raise _Invalid((*path, "fullest", "load_units"), "the fullest direction carries another load")
+        loaded = {direction_key(wire): wire for wire in case["most_loaded_wires"]}
+        key = direction_key(fullest) if fullest else None
+        if load != (loaded[key]["load_units"] if key in loaded else 0):
+            raise Invalid((*path, "fullest", "load_units"), "the fullest direction carries another load")
         for direction, wire in loaded.items():
             capacity = amount(wire["configured"]) // q
-            if fullest and direction == _direction(fullest) and fullest["capacity_units"] > capacity:
-                raise _Invalid(
-                    (*path, "fullest", "capacity_units"), "the fullest direction has less capacity"
-                )
+            if fullest and direction == key and fullest["capacity_units"] > capacity:
+                raise Invalid((*path, "fullest", "capacity_units"), "the fullest direction has less capacity")
             if wire["load_units"] > share * capacity:
-                raise _Invalid((*path, "fullest"), f"{direction[0]!r} from {direction[1]!r} is fuller")
+                raise Invalid((*path, "fullest"), f"{direction[0]!r} from {direction[1]!r} is fuller")
     if share > limit:
         assert fullest is not None
-        return _direction(fullest), share
+        return direction_key(fullest), share
     return None
 
 
@@ -1591,17 +1596,17 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     resolved = _accounts(result.get("accounting", []), (*here, "result", "accounting"))
     groups, delay_limit = _delay_settings(result, roster, (*here, "result"))
     if groups and not verdict:
-        raise _Invalid(here, "delay bounds need a verdict")
+        raise Invalid(here, "delay bounds need a verdict")
     _check_drawn(result, roster, (*here, "result"))
     loss_bounds: list[Object] = result.get("loss_bounds", [])
     if loss_bounds and not verdict:
-        raise _Invalid(here, "loss bounds need a verdict")
+        raise Invalid(here, "loss bounds need a verdict")
     for name in LOSS_BOUNDS:
         chosen = [(i, bound) for i, bound in enumerate(loss_bounds) if bound["bound"] == name]
         _bound_groups(chosen, roster, (*here, "result", "loss_bounds"))
     utilization = amount(result["max_utilization"]) if "max_utilization" in result else None
     if utilization is not None and (not verdict or utilization < 0):
-        raise _Invalid(
+        raise Invalid(
             (*here, "result", "max_utilization"), "a utilization limit needs a verdict and cannot be negative"
         )
     fill_breaks: list[tuple[object, ...]] = []
@@ -1611,32 +1616,32 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         location = (*here, "result", "studies", i)
         identity = _freeze(study["state"]), study["name"]
         if identity in seen_studies:
-            raise _Invalid(location, "duplicate study and plan state")
+            raise Invalid(location, "duplicate study and plan state")
         seen_studies.add(identity)
         if not study["cases"]:
-            raise _Invalid((*location, "cases"), "study has no base case")
+            raise Invalid((*location, "cases"), "study has no base case")
         weight: Fraction = Fraction()
         for j, case in enumerate(study["cases"]):
             at = (*location, "cases", j)
             if case["index"] != j:
-                raise _Invalid((*at, "index"), f"expected case index {j}")
+                raise Invalid((*at, "index"), f"expected case index {j}")
             coordinates[(*identity, j)] = (i, case)
             mass = amount(case.get("chance", case.get("occurrences", 0)))
             _cause_weights(case, mass, (*at, "cause_weights"))
             if "selected_loads" in case:
                 _selected_loads(case, result["kind"], (*at, "selected_loads"))
             if "chance" in case and not 0 <= mass <= 1:
-                raise _Invalid((*at, "chance"), "chance is outside [0, 1]")
+                raise Invalid((*at, "chance"), "chance is outside [0, 1]")
             weight += mass
             eligible = j == 0 or mass > 0
             if verdict and eligible:
                 if "failed" in case:
-                    raise _Invalid((*at, "failed"), "a verdict needs a measured eligible case")
+                    raise Invalid((*at, "failed"), "a verdict needs a measured eligible case")
             names = roster
             if "demands" in case:
                 names = _roster(case["demands"], (*at, "demands"))
                 if names != roster:
-                    raise _Invalid((*at, "demands"), "case demands differ from the answer roster")
+                    raise Invalid((*at, "demands"), "case demands differ from the answer roster")
                 if "rows" in case:
                     _leaf_rows(case["rows"], names, (*at, "rows"))
                     _placed_case(
@@ -1652,10 +1657,10 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
             if "digest_check" in case:
                 check = case["digest_check"]
                 if check["actual_view"] != digest or check["verified"] != (check["recorded_view"] == digest):
-                    raise _Invalid((*at, "digest_check"), "replay verification contradicts the view digests")
+                    raise Invalid((*at, "digest_check"), "replay verification contradicts the view digests")
                 for k, pair in enumerate(case["pairs"]):
                     if pair["demand"] not in names:
-                        raise _Invalid((*at, "pairs", k, "demand"), "pair demand is missing from its roster")
+                        raise Invalid((*at, "pairs", k, "demand"), "pair demand is missing from its roster")
             if loss_bounds and eligible:
                 loss_breaks.extend(
                     ((*identity, j), *entry) for entry in _loss_breaks(case, loss_bounds, amount(answer["q"]))
@@ -1670,14 +1675,14 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 factor = case.get("scale")
                 scales.append((case.get("stop_reason"), None if factor is None else amount(factor)))
             if result["kind"] != "max_scale" and case.get("failed", {}).get("kind") == "search":
-                raise _Invalid((*at, "failed", "kind"), "only a max_scale case fails its search")
+                raise Invalid((*at, "failed", "kind"), "only a max_scale case fails its search")
             for k, pair in enumerate(case.get("pairs", ()) if result["kind"] == "max_flow" else ()):
                 pair_at = (*at, "pairs", k)
                 _delivery_counts(pair["result"], (*pair_at, "result"))
                 sources = set(cast(list[str], pair["sources"]))
                 destinations = set(cast(list[str], pair["destinations"]))
                 if len(sources) != len(pair["sources"]) or len(destinations) != len(pair["destinations"]):
-                    raise _Invalid(pair_at, "capacity pair ends must be distinct")
+                    raise Invalid(pair_at, "capacity pair ends must be distinct")
                 if sources != destinations:
                     _validate(pair["result"], _schema()["$defs"]["Delivery"], (*pair_at, "result"))
                     row_fields = _schema()["$defs"]["PlacementRow"]["properties"]
@@ -1701,7 +1706,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                         if isinstance(reading, Mapping) and isinstance(
                             cast(Mapping[str, object], reading).get("unavailable"), str
                         ):
-                            raise _Invalid(
+                            raise Invalid(
                                 (*pair_at, field), "only a diagonal pair has this inapplicable output"
                             )
                     continue
@@ -1716,7 +1721,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                     "total_cost",
                 ):
                     if pair["result"][field] not in (0, None):
-                        raise _Invalid(
+                        raise Invalid(
                             (*pair_at, "result", field),
                             "a diagonal pair has zero capacity and no nonzero delivery data",
                         )
@@ -1753,28 +1758,28 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 ):
                     for field in fields:
                         if field in record and record[field] != {"unavailable": "inapplicable"}:
-                            raise _Invalid((*record_at, field), "a diagonal pair has no such measurement")
+                            raise Invalid((*record_at, field), "a diagonal pair has no such measurement")
         expected_weight = 1 if study["kind"] == "exact" else study["iterations"]
         if weight != expected_weight:
-            raise _Invalid((*location, "cases"), f"case weights must total {expected_weight}")
+            raise Invalid((*location, "cases"), f"case weights must total {expected_weight}")
     if result["kind"] == "max_scale":
         actual = result["scale"]
         try:
             expected = least_scale(scales)
         except NoLimit as error:
-            raise _Invalid((*here, "result", "scale"), str(error)) from None
+            raise Invalid((*here, "result", "scale"), str(error)) from None
         if (None if actual is None else amount(actual)) != expected:
-            raise _Invalid((*here, "result", "scale"), "answer scale must be the least judged case scale")
+            raise Invalid((*here, "result", "scale"), "answer scale must be the least judged case scale")
     has_loads = any(
         "most_loaded_wires" in case
         or any("loads" in row for field in ("scopes", "pairs") for row in case.get(field, ()))
         for _, case in coordinates.values()
     )
     if has_loads != ("load_basis" in answer):
-        raise _Invalid((*here, "load_basis"), "write the traffic basis exactly when the answer carries loads")
+        raise Invalid((*here, "load_basis"), "write the traffic basis exactly when the answer carries loads")
     violations: list[Object] = answer.get("violations", [])
     if "verdict" in answer and bool(violations) != (answer["verdict"] == "violated"):
-        raise _Invalid((*here, "violations"), "breaks must agree with the verdict")
+        raise Invalid((*here, "violations"), "breaks must agree with the verdict")
     previous = (-1, -1, -1)
     used: set[object] = set()
     stated_delay: list[tuple[object, object, Fraction, Fraction]] = []
@@ -1786,33 +1791,33 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         key = _freeze(witness["state"]), witness["study"], case_index
         match = coordinates.get(key)
         if match is None or "failed" in match[1]:
-            raise _Invalid(at, "violation must name a measured case of this answer")
+            raise Invalid(at, "violation must name a measured case of this answer")
         measured = match[1]
         if case_index != 0 and not amount(measured.get("chance", measured.get("occurrences", 0))):
-            raise _Invalid(at, "violation must name an eligible case")
+            raise Invalid(at, "violation must name an eligible case")
         limits = amount(witness["value"]), amount(witness["limit"])
         if witness["bound"] in LOSS_BOUNDS:
             stated_loss.append((key, witness["bound"], witness.get("key"), *limits))
         elif witness["bound"] == "max_delay":
             stated_delay.append((key, witness.get("key"), *limits))
         else:
-            stated_fill.append((key, _direction(witness["edge"]), *limits))
+            stated_fill.append((key, direction_key(witness["edge"]), *limits))
         order = match[0], case_index, QUESTION_LIMITS.index(witness["bound"])
         if order < previous:
-            raise _Invalid(at, "violations are not in the order of studies, cases and limits")
+            raise Invalid(at, "violations are not in the order of studies, cases and limits")
         witness_key = _violation(witness, at)
         if witness_key in used:
-            raise _Invalid(at, "duplicate violation")
+            raise Invalid(at, "duplicate violation")
         used.add(witness_key)
         previous = order
     if stated_loss != loss_breaks:
-        raise _Invalid((*here, "violations"), "loss violations disagree with the measured losses")
+        raise Invalid((*here, "violations"), "loss violations disagree with the measured losses")
     if stated_fill != fill_breaks:
-        raise _Invalid(
+        raise Invalid(
             (*here, "violations"), "utilization violations disagree with the fullest directions of the cases"
         )
     if stated_delay != delay_breaks:
-        raise _Invalid((*here, "violations"), "delay violations disagree with the measured delay counts")
+        raise Invalid((*here, "violations"), "delay violations disagree with the measured delay counts")
 
 
 def _directions(links: Object) -> dict[tuple[str, str, str | None], int] | None:
@@ -1920,29 +1925,29 @@ def _search(case: Object, q: Fraction, at: PathKey) -> None:
             demand=None,
         )
     except SearchRefusal as error:
-        raise _Invalid((*at, *error.path), str(error)) from None
+        raise Invalid((*at, *error.path), str(error)) from None
     for j, probe in enumerate(case["history"]):
         if probe["totals"] is not None:
             _check_totals(probe["totals"], (*at, "history", j, "totals"))
     # A published best probe carries its placement.
     if search.best_probe is not None and ("rows" not in case or "totals" not in case):
-        raise _Invalid(at, "the best probe's placement needs its rows and totals")
+        raise Invalid(at, "the best probe's placement needs its rows and totals")
     down = frozenset[str](case["down"]["nodes"])
     if "rows" in case:
         _placed_rows(case["rows"], down, (*at, "rows"))
         _placed_totals(case["rows"], case["totals"], (*at, "totals"))
         _placed_loads(case, q, at)
     elif "scopes" in case:
-        raise _Invalid((*at, "scopes"), "a case without a scale has no placement and no loads")
+        raise Invalid((*at, "scopes"), "a case without a scale has no placement and no loads")
     seen: set[int] = set()
     for j, row in enumerate(case.get("probe_rows", ())):
         i: int = row["index"]
         if i >= len(probes):
-            raise _Invalid((*at, "probe_rows", j, "index"), "no probe at this index")
+            raise Invalid((*at, "probe_rows", j, "index"), "no probe at this index")
         if i == search.best_probe and not _agree_rows(case["rows"], row["rows"]):
-            raise _Invalid((*at, "probe_rows", j), "retained rows disagree with the best placement")
+            raise Invalid((*at, "probe_rows", j), "retained rows disagree with the best placement")
         if i in seen or probes[i].outcome not in {"feasible", "infeasible", "below_resolution"}:
-            raise _Invalid((*at, "probe_rows"), "probe rows must identify distinct measured probes")
+            raise Invalid((*at, "probe_rows"), "probe rows must identify distinct measured probes")
         totals = case["history"][i]["totals"]
         _placed_rows(row["rows"], down, (*at, "probe_rows", j, "rows"))
         _placed_totals(row["rows"], totals, (*at, "history", i, "totals"))
@@ -1951,19 +1956,19 @@ def _search(case: Object, q: Fraction, at: PathKey) -> None:
 
 def _selected_loads(case: Object, kind: str, path: PathKey) -> None:
     if kind not in {"placement", "max_scale"}:
-        raise _Invalid(path, "selected loads need a measured placement")
+        raise Invalid(path, "selected loads need a measured placement")
     readings = case["selected_loads"]
     if isinstance(readings, dict):
         return
     if "failed" in case or "rows" not in case:
-        raise _Invalid(path, "selected loads need a measured placement")
+        raise Invalid(path, "selected loads need a measured placement")
     names = [(row["scope"]["kind"], row["scope"]["address"]) for row in readings]
     if len(set(names)) != len(names):
-        raise _Invalid(path, "selected load scopes must be distinct")
+        raise Invalid(path, "selected load scopes must be distinct")
     if "scopes" in case:
         scopes = [(row["scope"]["kind"], row["scope"]["address"]) for row in case["scopes"]]
         if names != scopes or any("loads" in row for row in case["scopes"]):
-            raise _Invalid(path, "selected loads must correspond to the placement's scopes")
+            raise Invalid(path, "selected loads must correspond to the placement's scopes")
 
 
 def _cause_weights(case: Object, mass: Fraction, path: PathKey) -> None:
@@ -1972,16 +1977,16 @@ def _cause_weights(case: Object, mass: Fraction, path: PathKey) -> None:
     for i, group in enumerate(case["cause_weights"]):
         indices = tuple(group["causes"])
         if indices != tuple(sorted(set(indices))) or (previous is not None and indices <= previous):
-            raise _Invalid((*path, i, "causes"), "cause sets and their indices must be sorted and distinct")
+            raise Invalid((*path, i, "causes"), "cause sets and their indices must be sorted and distinct")
         if indices and indices[-1] >= len(case["causes"]):
-            raise _Invalid((*path, i, "causes"), "cause index is outside the case's causes")
+            raise Invalid((*path, i, "causes"), "cause index is outside the case's causes")
         previous = indices
         numerator, denominator = map(decimal_integer, group["weight"].split("/"))
         if gcd(numerator, denominator) != 1 or ("occurrences" in case and denominator != 1):
-            raise _Invalid((*path, i, "weight"), "expected a reduced fraction or a whole occurrence count")
+            raise Invalid((*path, i, "weight"), "expected a reduced fraction or a whole occurrence count")
         total += Fraction(numerator, denominator)
     if total != mass:
-        raise _Invalid(path, "cause weights must sum to the case's weight")
+        raise Invalid(path, "cause weights must sum to the case's weight")
 
 
 def answers_version() -> str:
@@ -1989,12 +1994,16 @@ def answers_version() -> str:
     return cast(str, _schema()["properties"]["schema"]["const"])
 
 
-def build_answers(document: Mapping[str, object]) -> Object:
-    """Check and copy a detached answers document, keeping exact numbers in wire form."""
+def build_answers(document: Mapping[str, object], *, model: Model | None = None) -> Object:
+    """Check and copy a detached answers document, keeping exact numbers in wire form.
+
+    With the `model` that the answers are for, their limits and the capacities of their fullest directions
+    must be those of the model.
+    """
     data = cast(Object, _plain(document))
     version = answers_version()
     if data.get("schema", version) != version:
-        raise _Invalid(
+        raise Invalid(
             ("schema",),
             f"the document is {data['schema']!r}, and this NetLab-Model reads {version!r} only. "
             "Compute the answers again",
@@ -2007,10 +2016,10 @@ def build_answers(document: Mapping[str, object]) -> Object:
     for i, answer in enumerate(data["answers"]):
         here: PathKey = ("answers", i)
         if answer["question"] in questions:
-            raise _Invalid((*here, "question"), "duplicate question")
+            raise Invalid((*here, "question"), "duplicate question")
         questions.add(answer["question"])
         if amount(answer["q"]) <= 0:
-            raise _Invalid((*here, "q"), "quantum must be positive")
+            raise Invalid((*here, "q"), "quantum must be positive")
         if (solver := answer["solver"]) == "netgraph":
             needed.update(("ngraph", "netgraph-core"))
         elif solver == "netlab-sim":
@@ -2021,16 +2030,20 @@ def build_answers(document: Mapping[str, object]) -> Object:
         else:
             report = answer["units_report"]
             if "q" in report and amount(report["q"]) != amount(answer["q"]):
-                raise _Invalid((*here, "units_report", "q"), "units report quantum differs from answer")
+                raise Invalid((*here, "units_report", "q"), "units report quantum differs from answer")
             _static(answer, result, digest, here)
     if needed != data["provenance"]["versions"].keys():
-        raise _Invalid(("provenance", "versions"), f"expected exactly {', '.join(sorted(needed))}")
+        raise Invalid(("provenance", "versions"), f"expected exactly {', '.join(sorted(needed))}")
+    if model is not None:
+        from ._answers_model import check_model
+
+        check_model(model, data)
     return data
 
 
-def read_answers(path: str | PathLike[str]) -> Object:
-    """Read and validate a JSON answers document without loading a model or solver."""
+def read_answers(path: str | PathLike[str], *, model: Model | None = None) -> Object:
+    """Read a JSON answers document and check it as `build_answers` does."""
     data = json.loads(
         Path(path).read_text(encoding="utf-8"), object_pairs_hook=_pairs, parse_int=decimal_integer
     )
-    return build_answers(data)
+    return build_answers(data, model=model)

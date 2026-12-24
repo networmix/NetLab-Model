@@ -45,7 +45,7 @@ language reference](language.md) says how to write the model each example reads.
 | `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers` document |
 | `project_placement_case(answer, study, case)` | an attached computed placement and the indices of its study and case | that case as the answers document writes it, also for an answer to `request.for_case(study, case)`, JSON-ready |
 | `project_study(study)` | an attached static study asked without `base` | its plan state and cases as that document writes them, without readings, JSON-ready |
-| `read_answers(path)`, `build_answers(document)` | a JSON file or a mapping in the same format | a checked, detached document, with exact amounts in their written form |
+| `read_answers(path, *, model=None)`, `build_answers(document, *, model=None)` | a JSON file or a mapping in the same format, and the model that its answers are for | a checked, detached document, with exact amounts in their written form |
 
 Pass a positive integer as `max_rows` to set the [build limit](limits.md#rows-per-build).
 `with_vars` and `with_seed` use the limit of their input model. Equality, digests and saved models
@@ -1240,7 +1240,7 @@ stop reason `unbounded` has no greatest feasible probe and imposes no limit; its
 nothing. A case is unbounded only when every positive-rate share is discarded or excused. Otherwise the counted
 demand eventually exceeds any finite capacity.
 `attach` refuses a search that proves nothing, such as one whose next probe failed. `project_answers` runs the
-same check on every study it publishes, and `build_answers`, which has no model, checks what the document's own
+same check on every study it publishes, and `build_answers` checks what the document's own
 fields show: the evidence of each outcome, totals that agree with outcomes and never fall as the scale grows, no
 measured probe at or above one that cannot be offered, the best probe, the bound, a stop reason with its probe above
 the scale, a stop `up_to` with a scale and no probe above it, one outcome for the measured probes at one scale, and
@@ -1420,10 +1420,18 @@ totals, demands and scopes are the sums of their rows, as is the traffic on each
 differ on purpose. `reference_request_units` is what it asked, `offered_units` what the case still offers of that, and
 `requested_units` what the row sends once a failure has dropped traffic, so the losses of a case can be less than its
 `reference_shortfall_units`. A row whose sources or destinations are all down offers nothing, and the totals leave it
-out. The capacity in `fullest` is taken as stated, since the document does not have the capacities of the network.
+out.
+
+A document alone shows only that its verdicts follow from the limits and capacities that it states. Pass the `model`
+that the answers are for to compare these too. The network must have the `view_digest` in the document. The limits of each
+answer must be those of its question, with the same demands and percentile and none missing, and so must the limits
+that a gate found broken. With `max_utilization`, `fullest` must name a direction that the case leaves open, with its
+capacity in whole units, or be `null` when no direction is open. When the document has the loads, it must also be the
+fullest one. The model does not show whether the engine placed the traffic correctly.
+
 Both check time answers less closely, since a simulator can write rounded numbers: a volume or a downtime that
 disagrees with the recorded delivery is not refused.
-Neither needs a model or engine. They refuse missing or unexpected fields and floating-point values. `read_answers`
+Neither needs an engine. They refuse missing or unexpected fields and floating-point values. `read_answers`
 refuses a JSON object that repeats a member name at that member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 
 ## Other exported types
