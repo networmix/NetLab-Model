@@ -4,6 +4,8 @@ from fractions import Fraction
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+
 from netlab_model import FailureAction, FailureChoice, FailureEffects, ask, build_model
 from netlab_model._consequences import Consequences
 
@@ -260,3 +262,44 @@ def test_declared_pool_includes_a_zero_probability_rule_and_zero_weight_siblings
     assert {c.cause["element"]["link"] for c in matches} == {"ab", "other"}
     assert not list(effects.choices("q", "policy", like=never))
     assert ask(model, "q").studies[0].cases.causes == ((), (("pick", "ab"),))
+
+
+@pytest.mark.parametrize("failing", [False, True], ids=["plain", "failure domain"])
+@pytest.mark.parametrize("form", ["held", "named"])
+def test_a_group_fails_with_the_same_elements_whatever_fails_it(form: str, failing: bool) -> None:
+    # g has a itself, b through inner, and c and the line over q through what inner holds. h follows inner.
+    doc = _document()
+    line = {"ends": ["a", "b"], "capacity": 20}
+    doc["failures"]["pick"]["links"] = "other"
+    doc["physical"] = {"p": {}, "q": {}, "x": {}, "y": {}, "over": {"ends": ["x", "y"]}}
+    doc["network"] = {
+        "nodes": {"a": {"location": "x"}, "b": {"location": "y"}},
+        "links": {name: dict(line) for name in ("a1", "b1", "c1", "h1", "other")}
+        | {"q1": line | {"via": "over"}},
+    }
+    inner: dict[str, Any] = {"links": "b1", "domains": {"deep": {"links": "c1", "physical": ["q", "over"]}}}
+    if failing:
+        inner["failure"] = {}
+    group: dict[str, Any] = {"links": "a1", "physical": "p", "failure": {}}
+    name = "g/inner" if form == "held" else "inner"
+    if form == "held":
+        group["domains"] = {"inner": inner}
+    else:
+        group["domains"] = ["inner"]
+        doc["domains"]["inner"] = inner
+    doc["domains"] |= {"g": group, "h": {"links": "h1", "domains": [name], "failure": {}}}
+    effects = FailureEffects(build_model(doc))
+
+    def links(element: dict[str, str], effect: str = "down", expand: bool = True) -> list[str]:
+        found = effects.resolve(_cause(**element) | {"effect": effect}, expand_groups=expand)
+        assert found is not None
+        return [link for link, *_ in found.action.links]
+
+    whole = ["a1", "b1", "c1", "h1", "q1"]
+    for element in ({"domain": "g"}, {"link": "a1"}, {"physical": "p"}, {"domain": name}, {"domain": "h"}):
+        for effect in ("down", "drop"):
+            assert links(element, effect) == whole, (element, effect)
+    # A member of inner is no direct member of g, so it fails inner alone, if that is a failure domain.
+    assert links({"link": "b1"}) == (whole if failing else ["b1"])
+    assert links({"link": "other"}) == ["other"]
+    assert links({"domain": "g"}, expand=False) == ["a1", "b1", "c1", "q1"]

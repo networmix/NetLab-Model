@@ -1937,8 +1937,10 @@ Derived column: `failure_kind` (`set`, `policy` or `group`).
 **A policy** is a failure record with `modes`: alternatives, each `{weight: <number>, effect: <down or drop>,
 failures: [...]}`. Its sets fail together. A set's own effect wins over its mode's effect. A mode without an
 effect uses `down`. A weight is not negative, and at least one is above zero.
-`expand_groups: true` on a policy also fails, in turn, every failure domain a failed thing is a direct member of. A
-record that holds `failures` is a group of sets.
+`expand_groups: true` on a policy also fails, in turn, every failure domain a failed thing is a direct member of.
+Such a domain fails with all it contains, as when a set selects it. A domain that another holds or names is its direct
+member, and what lies deeper is not. The elements that a set selects start the expansion, and shared fate comes after
+it: a link that goes down with its node or cable fails no domain. A record that holds `failures` is a group of sets.
 
 **What a case is.** A case lists the nodes, whole links and individual directions down or dropped after resolving
 their consequences. A down element is removed from routing. A dropped element is still used for routing and

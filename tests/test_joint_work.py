@@ -293,3 +293,35 @@ def test_work_on_a_group_of_cables_is_the_work_on_each_of_them() -> None:
         whole = resolver.resolve((), tasks=[(tasks["trench"], phase)])
         assert (each.failures, each.drains.soft) == (whole.failures, whole.drains.soft)
         assert model.links.address((whole.drains.soft if phase == 0 else whole.failures).links) == ["ab"]
+
+
+def test_a_nested_group_fails_whole_in_time_and_goes_whole_into_work() -> None:
+    doc = cables({"ab": ["c1"], "bare": ["c2"], "spare": ["c3"]}, physical=["c1", "c2"])
+    doc["domains"]["trench"] = {"physical": "c1", "failure": {}, "domains": {"duct": {"physical": "c2"}}}
+    doc["failures"] = {
+        "cable": {"physical": "c1"},
+        "trench": {"domains": "trench"},
+        "shared": {"expand_groups": True, "modes": [{"weight": 1, "failures": ["cable"]}]},
+    }
+    doc["maintenance"] = {
+        "dig": {
+            "select": {"domains": "trench"},
+            "duration": 10,
+            "phases": [{"drain": "soft"}, {"after": 5, "effect": "down"}],
+        }
+    }
+    doc["questions"]["t"] |= {
+        "failures": ["shared"],
+        "outages": [{"failures": "trench", "start": 10}],
+        "maintenance": ["dig"],
+    }
+    del doc["questions"]["states"]
+    request = n.ask(n.build_model(doc), "t")
+    assert request.time is not None
+    ((task,),) = (plan.tasks for plan in request.time.maintenance)
+    (initial,) = {run.initial for study in request.studies for run in study.time_runs if run.initial.causes}
+    resolver, links = n.TimeCaseResolver(request.model), request.model.links
+    for faults, tasks in (((initial,), ()), (request.time.outages, ()), ((), ((task, 1),))):
+        state = resolver.resolve(faults, tasks=tasks)
+        assert links.address(state.failures.links) == ["ab", "bare"]
+    assert links.address(resolver.resolve((), tasks=((task, 0),)).drains.soft.links) == ["ab", "bare"]
