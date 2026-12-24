@@ -389,7 +389,7 @@ def test_partial_circuit_drop_refused_while_down_reduces_capacity(tmp_path: Path
         request = n.ask(model, "fit")
         circuits = request.studies[0].cases.circuits
         assert circuits == ((), ((1, 2, 2),))
-        assert case_capacities(request, circuits[1]) == {1: 25}
+        assert case_capacities(request.model, request.network, circuits[1]) == {1: 25}
     failures["both"] = {"modes": [{"weight": 1, "failures": [{"physical": "P", "effect": "drop"}, "cut"]}]}
     doc["questions"]["fit"]["failures"] = ["both"]
     request = n.ask(n.build_model(doc), "fit")
@@ -402,7 +402,7 @@ def test_partial_circuit_drop_refused_while_down_reduces_capacity(tmp_path: Path
         assert study.cases.links.targets.size == 0
         assert study.cases.drop_links.targets_at(1).tolist() == [1]
         assert study.cases.circuits == ((), ((1, 2, 2),))
-        assert case_capacities(request, study.cases.circuits[1]) == {1: 25}
+        assert case_capacities(request.model, request.network, study.cases.circuits[1]) == {1: 25}
     doc["questions"]["fit"]["failures"] = ["cut"]
     failures["cut"] = {"physical": ["P", "Q"], "any": "all", "effect": "drop"}
     request = n.ask(n.build_model(doc), "fit")

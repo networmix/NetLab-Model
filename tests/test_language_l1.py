@@ -467,7 +467,7 @@ def test_total_capacity_yields_the_live_share_of_a_circuit_link(
         request = n.ask(model, "q")
         (study,) = request.studies
         assert study.cases is not None
-        assert case_capacities(request, study.cases.circuits[1]) == {0: live}
+        assert case_capacities(request.model, request.network, study.cases.circuits[1]) == {0: live}
 
 
 def test_bound_hardware_addresses_and_carriers_survive_storage(tmp_path: Path) -> None:

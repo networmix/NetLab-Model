@@ -49,7 +49,9 @@ COMPUTED_ROW = mapping(_REGISTRY["row"])
 _SECTION_NAMES = {str(mapping(kind)["section"]).split(".")[-1]: name for name, kind in _KINDS.items()}
 ASK = mapping(_SCHEMA["ask"])
 SECTION_PATHS = tuple(str(mapping(kind)["section"]) for kind in _KINDS.values())
-TOP_LEVEL = frozenset(path.split(".")[0] for path in SECTION_PATHS)
+MODEL_SECTIONS = tuple(dict.fromkeys(path.split(".")[0] for path in SECTION_PATHS))
+"""The sections that a model document can have."""
+TOP_LEVEL = frozenset(MODEL_SECTIONS)
 CONTAINERS = frozenset(path.split(".")[0] for path in SECTION_PATHS if "." in path)
 UNDECLARED_KEY_REFUSAL = cast(str, mapping(READING["undeclared_key"])["refusal"])
 BLUEPRINT_INSTANCE_FIELDS = frozenset(

@@ -269,6 +269,24 @@ def reference_place(questions: Table, row: int, field: str, place: Place) -> Pla
 
 
 DEMAND_BOUNDS = ("max_loss", "max_loss_ratio", "max_excused", "max_delay")
+QUESTION_LIMITS = ("max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay")
+"""The fields of a question that state a limit, in the order in which an answer lists the broken ones."""
+
+
+@dataclass(frozen=True, slots=True)
+class QuestionLimit:
+    """One limit that a question states.
+
+    `bound` is its field. `key` is its place in the written list, and `demands` the selection written there.
+    Both are `None` for a single number. `rows` has the demand rows of the question that the limit covers,
+    or `None` for `max_utilization`, which is a limit on links.
+    """
+
+    bound: str
+    key: int | None
+    limit: int | Fraction
+    demands: RecordValue | None
+    rows: tuple[int, ...] | None
 
 
 @dataclass(frozen=True, slots=True)

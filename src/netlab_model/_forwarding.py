@@ -69,7 +69,11 @@ class WCMPController:
 
 @dataclass(frozen=True, slots=True)
 class ForwardingModel:
-    """One forwarding scope with the places of its authored fields."""
+    """One forwarding scope with the places of its authored fields.
+
+    `options` has the fields that the routing reads. A field that is not written has its default there, and
+    is missing if the language gives it none.
+    """
 
     domain: int | None
     mesh: str | None
@@ -139,6 +143,15 @@ _FORWARDING_FIELDS = {
 _MESH_FIELDS = {
     "centralized_te": frozenset({"source_allocation", "prefer_headroom"}) | _PLANNED,
     "distributed_te": _COMMON_PATHS | {"max_metric", "max_stretch", "min_unreserved_bandwidth"},
+}
+# What an option is when the forwarding does not write it. The others have no value unless written.
+_DEFAULTS: Mapping[str, str | int] = {
+    "allocation": "equal",
+    "tie_break": "fewer_hops",
+    "multipath": True,
+    "parallel_edges": True,
+    "prefer_headroom": False,
+    "min_unreserved_bandwidth": 0,
 }
 
 
@@ -509,7 +522,14 @@ class ForwardingReader:
                 "scope",
             }
         }
-        if routing in {"shortest_paths", "centralized_te"}:
+        # Only a support has several next hops to split over, so routes by nodes or links have no allocation.
+        read = allowed if routing != "pinned" or supports else allowed - {"allocation"}
+        for field, default in _DEFAULTS.items():
+            if field in read:
+                options.setdefault(field, default)
+        if options.get("traffic_matrix") == "forecast":
+            options.setdefault("headroom", 1)
+        if "source_allocation" in allowed:
             options.setdefault(
                 "source_allocation",
                 "optimized" if routing == "centralized_te" or allocation == "optimized" else "equal",

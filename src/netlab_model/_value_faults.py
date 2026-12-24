@@ -94,7 +94,7 @@ class OutageForm:
 
 
 @dataclass(frozen=True, slots=True)
-class _Pick:
+class ValuePick:
     """A failure set on the elements that can have one combination of values.
 
     `chances` has the chance of each, 0 or 1 where nothing is drawn. `count` of them are picked instead when
@@ -116,13 +116,13 @@ class _Pick:
 
 
 @dataclass(frozen=True, slots=True)
-class _Case:
+class ValueCase:
     """One combination of the values that a policy reads."""
 
     label: tuple[str, ...]
     carriers: frozenset[Values]
     bounds: tuple[Fraction, ...]
-    modes: tuple[tuple[_Pick, ...], ...]
+    modes: tuple[tuple[ValuePick, ...], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +132,7 @@ class ValueSource:
     name: str
     form: OutageForm
     expand_groups: bool
-    cases: tuple[_Case, ...]
+    cases: tuple[ValueCase, ...]
     names: tuple[str, ...]
 
     @property
@@ -191,7 +191,7 @@ class ValueSource:
 
 
 def _picked(
-    pick: _Pick, key: tuple[str, ...], names: tuple[str, ...], stream: Callable[..., Random] | None
+    pick: ValuePick, key: tuple[str, ...], names: tuple[str, ...], stream: Callable[..., Random] | None
 ) -> Iterable[int]:
     if pick.count is not None:
         if pick.certain:
@@ -448,7 +448,7 @@ class ValueReader:
                 for item in mode.sets if mode.weight > 0 else ():
                     if item.pick.kind == "links" and "capacity" in _reads(item, self.bound):
                         self._check_bundles(item, bundles, place)
-        cases: list[_Case] = []
+        cases: list[ValueCase] = []
         weights = [Fraction(model_number(mode.weight)) for mode in study.modes if mode.weight > 0]
         for combination in sorted(able):
             chosen = tuple(zip(positions, combination, strict=True))
@@ -460,7 +460,7 @@ class ValueReader:
             if not any(pick.targets for picks in modes for pick in picks):
                 continue
             cases.append(
-                _Case(
+                ValueCase(
                     tuple(f"{fields[i].name}={form_key(fields[i].forms[value])}" for i, value in chosen),
                     self._carriers(dict(chosen)),
                     tuple(accumulate(weights)),
@@ -555,7 +555,7 @@ class ValueReader:
         able: Sequence[int],
         chosen: tuple[tuple[int, int], ...],
         place: Place,
-    ) -> _Pick:
+    ) -> ValuePick:
         pick, model = item.pick, self.model
         own = {self.bound.targets[i].row: i for i in able if self.bound.targets[i].kind == pick.kind}
         tables = self.tables(pick.kind, chosen, own)
@@ -576,15 +576,15 @@ class ValueReader:
             for row in pool
         )
         if pick.pick is None or not targets:
-            return _Pick(item.name, tuple(targets), causes, (Fraction(1),) * len(targets))
+            return ValuePick(item.name, tuple(targets), causes, (Fraction(1),) * len(targets))
         if pick.pick == "probability":
             if pick.amount == "steady_state":
                 chances = tuple(map(Fraction, steady_state(model, table, map(int, pool))))
             else:
                 chances = (Fraction(model_number(cast(Number, pick.amount))),) * len(targets)
-            return _Pick(item.name, tuple(targets), causes, chances)
+            return ValuePick(item.name, tuple(targets), causes, chances)
         if not isinstance(pick.amount, int):
-            return _Pick(item.name, tuple(targets), causes, (Fraction(1),) * len(targets))
+            return ValuePick(item.name, tuple(targets), causes, (Fraction(1),) * len(targets))
         weights: Sequence[Number] = (1,) * len(targets)
         if (by := written.get("weight_by")) is not None:
             # The values at the start weigh the elements, also in the field that they are matched by.
@@ -612,7 +612,7 @@ class ValueReader:
                 place,
                 elements=(item.name,),
             )
-        return _Pick(
+        return ValuePick(
             item.name,
             tuple(targets[i] for i in kept),
             tuple(causes[i] for i in kept),

@@ -8,11 +8,12 @@ from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from fractions import Fraction
 from functools import cached_property
+from itertools import product
 from math import ceil, inf, log
 from random import Random
 from typing import TYPE_CHECKING, Any, cast
 
-from ._columns import State
+from ._columns import FlagColumn, State
 from ._grammar import share
 from ._health import StateReader, written_statement
 from ._integer_text import exact_number, model_number
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     from ._time import TimeRequest
 
 _PICKS = ("select", "first", "any")
+_SECTIONS = ("nodes", "links", "physical", "domains")
 
 
 @dataclass(frozen=True, slots=True)
@@ -931,32 +933,12 @@ def bind_campaigns(
     elements.update(extra)
     ordered = sorted(elements)
     numbers = {element: i for i, element in enumerate(ordered)}
-    actions = DrainActions(model)
-    targets = tuple(
-        TimedTarget(cast(Target, kind), actions.expand("", cast(Target, kind), row).identity[2], row)
-        for kind, row in ordered
-    )
     numbered = {plan: position for position, plan in enumerate(sorted((*work, *own)))}
-    paths = sorted({path for campaign in written for path in campaign.values})
-    fields: list[TimedField] = []
-    for path in paths:
-        pool: list[RecordValue | None] = []
-        known: dict[object, int] = {}
-
-        def number(
-            value: RecordValue | None, pool: list[RecordValue | None] = pool, known: dict[object, int] = known
-        ) -> int:
-            key = written_key(value)
-            if key not in known:
-                known[key] = len(pool)
-                pool.append(value)
-            return known[key]
-
-        initial = tuple(number(_written_value(model, kind, row, path)) for kind, row in ordered)
-        for campaign in written:
-            if path in campaign.values:
-                number(campaign.values[path])
-        fields.append(TimedField(path, tuple(pool), initial, tuple(map(value_form, pool))))
+    values: dict[str, list[RecordValue]] = {}
+    for campaign in written:
+        for path, value in campaign.values.items():
+            values.setdefault(path, []).append(value)
+    fields = _numbered_fields(model, ordered, values)
     positions = {field.name: i for i, field in enumerate(fields)}
     campaigns: list[TimedCampaign] = []
     for campaign in written:
@@ -988,13 +970,121 @@ def bind_campaigns(
         )
     return BoundCampaigns(
         tuple(campaigns),
-        targets,
-        tuple(fields),
+        _numbered_targets(model, ordered),
+        fields,
         numbers,
         {plan: tuple(sorted(numbers[element] for element in needed)) for plan, needed in work.items()},
         tuple(tuple(stage.taken for stage in campaign.stages) for campaign in written),
         horizon,
     )
+
+
+def _numbered_targets(model: Model, elements: Iterable[tuple[str, int]]) -> tuple[TimedTarget, ...]:
+    actions = DrainActions(model)
+    return tuple(
+        TimedTarget(cast(Target, kind), actions.expand("", cast(Target, kind), row).identity[2], row)
+        for kind, row in elements
+    )
+
+
+def _numbered_fields(
+    model: Model, elements: Iterable[tuple[str, int]], values: Mapping[str, Iterable[RecordValue]]
+) -> tuple[TimedField, ...]:
+    """Number the values of each field: those that the elements have at zero, then the given ones."""
+    ordered = tuple(elements)
+    fields: list[TimedField] = []
+    for path, given in sorted(values.items()):
+        pool: list[RecordValue | None] = []
+        known: dict[object, int] = {}
+
+        def number(
+            value: RecordValue | None, pool: list[RecordValue | None] = pool, known: dict[object, int] = known
+        ) -> int:
+            key = written_key(value)
+            if key not in known:
+                known[key] = len(pool)
+                pool.append(value)
+            return known[key]
+
+        initial = tuple(number(_written_value(model, kind, row, path)) for kind, row in ordered)
+        for value in given:
+            number(value)
+        fields.append(TimedField(path, tuple(pool), initial, tuple(map(value_form, pool))))
+    return tuple(fields)
+
+
+@dataclass(frozen=True)
+class GivenValues(BoundCampaigns):
+    """Elements that can have some values at any time, without campaigns that say how.
+
+    `given` has the positions of those values by target and field. The value of the start is always possible.
+    """
+
+    given: Mapping[tuple[int, int], frozenset[int]] = dataclass_field(
+        default_factory=dict[tuple[int, int], frozenset[int]]
+    )
+
+    def states(self, fields: Sequence[int]) -> tuple[frozenset[Values], ...]:
+        return tuple(
+            frozenset(
+                product(
+                    *(
+                        {self.fields[field].initial[target], *self.given.get((target, field), ())}
+                        for field in fields
+                    )
+                )
+            )
+            for target in range(len(self.targets))
+        )
+
+
+def bind_values(
+    model: Model,
+    reach: Mapping[tuple[str, str], tuple[Iterable[str], Iterable[RecordValue]]],
+    extra: Iterable[tuple[str, int]] = (),
+) -> GivenValues:
+    """Number elements and values by section and field, each element with every value given for the field."""
+    chosen: dict[tuple[str, str], tuple[tuple[int, ...], tuple[RecordValue, ...]]] = {}
+    for (kind, path), (addresses, values) in reach.items():
+        if path != "capacity" and not path.startswith("attrs.") or kind not in _SECTIONS:
+            raise ValueError(f"No campaign sets {path!r} of {kind}")
+        table = model.tables()[kind]
+        rows = tuple(sorted({int(row) for address in addresses for row in table.rows((address,))}))
+        if path == "capacity":
+            _check_wires(model, rows)
+        chosen[kind, path] = rows, tuple(cast(RecordValue, exact_value(value)) for value in values)
+    elements = {(kind, row) for (kind, _), (rows, _) in chosen.items() for row in rows}
+    ordered = sorted(elements.union(extra))
+    numbers = {element: i for i, element in enumerate(ordered)}
+    written: dict[str, list[RecordValue]] = {}
+    for (_, path), (_, values) in chosen.items():
+        written.setdefault(path, []).extend(values)
+    fields = _numbered_fields(model, ordered, written)
+    positions = {field.name: i for i, field in enumerate(fields)}
+    given = {
+        (numbers[kind, row], positions[path]): frozenset(
+            _position(fields[positions[path]], value) for value in values
+        )
+        for (kind, path), (rows, values) in chosen.items()
+        for row in rows
+    }
+    return GivenValues((), _numbered_targets(model, ordered), fields, numbers, given=given)
+
+
+def _check_wires(model: Model, rows: Iterable[int]) -> None:
+    """Refuse links whose capacity is not one number that a campaign could change."""
+    links = model.links
+    forwards = cast(FlagColumn, links.column("forwards")).values
+    for row in rows:
+        now = link_capacity(links, row)
+        if not forwards[row] or not now or isinstance(now, Mapping):
+            wire = links.identity(row)
+            raise refuse(
+                "rule-refused",
+                f"No campaign can set the capacity of {wire!r}, which is not one number above zero",
+                fact_place(model, links, row, "capacity"),
+                elements=(wire,),
+            )
 
 
 def _position(field: TimedField, value: RecordValue) -> int:

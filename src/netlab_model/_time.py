@@ -11,7 +11,15 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Literal, cast
 
 from ._availability import Limit
-from ._campaigns import BoundCampaigns, TimedCampaign, TimedField, TimedTarget, bind_campaigns, campaign_rows
+from ._campaigns import (
+    BoundCampaigns,
+    TimedCampaign,
+    TimedField,
+    TimedTarget,
+    bind_campaigns,
+    bind_values,
+    campaign_rows,
+)
 from ._columns import NumericColumn, State, ValueColumn
 from ._consequences import CauseRow, Consequences, Picked
 from ._demand_draws import has_drawn_scale
@@ -28,7 +36,7 @@ from ._integer_text import model_number
 from ._link_directions import DirectedFailure
 from ._maintenance import DrainActions, Phase, Target, TaskIdentity, plan_rows, selected_kind
 from ._question_reading import (
-    DEMAND_BOUNDS,
+    QUESTION_LIMITS,
     question_group,
     question_reference,
     reference_place,
@@ -278,7 +286,7 @@ def _gate_questions(model: Model, name: str, place: Place) -> tuple[str, ...]:
     for member in members:
         row = table.addresses.index(member)
         if written_field(table, row, "type") == "loss_over_time" or all(
-            written_field(table, row, field) is None for field in (*DEMAND_BOUNDS, "max_utilization")
+            written_field(table, row, field) is None for field in QUESTION_LIMITS
         ):
             raise refuse(
                 "invalid-question",
@@ -670,7 +678,7 @@ def _outage_period(model: Model, row: int, item: _Outage, horizon: Number) -> tu
 def _follows(model: Model, item: _Outage, bound: BoundCampaigns) -> bool:
     """Whether an outage depends on the values that the question's campaigns set."""
     if stated := [field for field in ("while", "after", "time_to_repair") if field in item.body]:
-        if not bound.campaigns:
+        if not bound.fields:
             raise refuse(
                 "rule-refused",
                 f"Outage {item.name!r}: {stated[0]} follows the values that campaigns set. "
@@ -679,7 +687,7 @@ def _follows(model: Model, item: _Outage, bound: BoundCampaigns) -> bool:
                 elements=(item.name,),
             )
         return True
-    if not bound.campaigns:
+    if not bound.fields:
         return False
     try:
         studies = _outage_studies(model, item)
@@ -760,8 +768,29 @@ def _bind_values(
     model: Model, row: int, state: Callable[[], StateReader], own: Iterable[int], horizon: Number
 ) -> tuple[BoundCampaigns, tuple[ValueSource, ...]]:
     """Bind the campaigns of a question and the failures that follow their values."""
-    bound = bind_campaigns(model, row, state(), own, horizon)
-    if not bound.campaigns:
+    own = tuple(own)
+    bound, sources = _value_sources(
+        model, row, lambda extra: bind_campaigns(model, row, state(), own, horizon, extra), horizon
+    )
+    if bound.campaigns:
+        _check_draws(model, row, bound, sources)
+    return bound, sources
+
+
+def sources_over(
+    model: Model, row: int, reach: Mapping[tuple[str, str], tuple[Iterable[str], Iterable[RecordValue]]]
+) -> tuple[ValueSource, ...]:
+    """The failures by value of a time question for elements that can have each of the given values."""
+    horizon = model_number(cast(Number, required_fact(model, model.questions, row, "horizon")))
+    return _value_sources(model, row, lambda extra: bind_values(model, reach, extra), horizon)[1]
+
+
+def _value_sources(
+    model: Model, row: int, bind: Callable[[Iterable[tuple[str, int]]], BoundCampaigns], horizon: Number
+) -> tuple[BoundCampaigns, tuple[ValueSource, ...]]:
+    """Read the outages that follow values. `bind` numbers the elements, with the ones it is given."""
+    bound = bind(())
+    if not bound.fields:
         return bound, ()
     chosen = [
         (item, _outage_studies(model, item), _outage_form(model, row, item, horizon))
@@ -770,7 +799,7 @@ def _bind_values(
     ]
     others = unchanged_carriers((study for _, studies, _ in chosen for study in studies), bound)
     if others:
-        bound = bind_campaigns(model, row, state(), own, horizon, others)
+        bound = bind(others)
     reader = ValueReader(model, bound)
     sources: list[ValueSource] = []
     for item, studies, form in chosen:
@@ -786,7 +815,6 @@ def _bind_values(
             for cause in source.causes():
                 check_drop_target(model, cause, item.place("failures"))
             sources.append(source)
-    _check_draws(model, row, bound, sources)
     return bound, tuple(sources)
 
 

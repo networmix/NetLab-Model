@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from types import MappingProxyType
 from typing import cast
 
 import numpy as np
@@ -239,7 +240,8 @@ class _PhysicalConsequences:
             return row
         return tuple(self.courses.get(row, ()))
 
-    def physical_closure(self, down: set[int]) -> None:
+    def physical_closure(self, down: set[int]) -> dict[int, int]:
+        """Add what falls with these elements. Return how many carriers each holder of carriers lost."""
         pending = list(down)
         down_courses: dict[int, int] = {}
 
@@ -259,6 +261,11 @@ class _PhysicalConsequences:
                 down_courses[parent] = count
                 if count == self.course_children[parent]:
                     fail(parent)
+        return down_courses
+
+    def held_carriers(self, holder: int) -> tuple[int, ...]:
+        """The carriers in a holder that fails when all of them have failed."""
+        return tuple(row for row in self.children[holder] if self.has_ends[row])
 
     def placed_nodes(self, physical: set[int], nodes: set[int]) -> None:
         for row in physical:
@@ -282,6 +289,21 @@ class _PhysicalConsequences:
             elif lost:
                 partial[row] = lost
         return partial
+
+
+@dataclass(frozen=True, slots=True)
+class SharedFailure:
+    """What fails together with some elements, before the nodes and links over the physical ones.
+
+    `members` has the rows of each kind that fail through domains, the elements themselves included.
+    `physical` has every physical row that then fails, with those of `members`. `partial` has the holders that
+    lose only some of the carriers they hold, each with all of those carriers. Such a holder fails when the
+    last of them does.
+    """
+
+    members: Mapping[str, tuple[int, ...]]
+    physical: tuple[int, ...]
+    partial: Mapping[int, tuple[int, ...]]
 
 
 @dataclass(slots=True)
@@ -320,6 +342,36 @@ class Consequences:
         if self.physical is None:
             self.physical = _PhysicalConsequences(self.model)
         return self.physical
+
+    def _add_contents(self, target: Mapping[str, set[int]]) -> None:
+        """Add what the domains in `target` contain."""
+        for kind in _NETWORK_KINDS if target["domains"] else ():
+            contains = self.model.domains.relation(f"contains_{kind}")
+            for domain in target["domains"]:
+                target[kind].update(map(int, contains.targets_at(domain)))
+
+    def _expand_groups(self, target: Mapping[str, set[int]]) -> None:
+        if self.failure_groups is None:
+            self.failure_groups = _FailureGroups(self.model.domains)
+        self.failure_groups.expand(target)
+
+    def shared(self, elements: Iterable[tuple[str, int]], expand_groups: bool) -> SharedFailure:
+        members: dict[str, set[int]] = {kind: set() for kind in _MEMBER_KINDS}
+        for kind, row in elements:
+            members[kind].add(row)
+        self._add_contents(members)
+        if expand_groups:
+            self._expand_groups(members)
+        physical, partial = set(members["physical"]), dict[int, tuple[int, ...]]()
+        if physical:
+            index = self.physical_index()
+            lost = index.physical_closure(physical)
+            partial = {row: index.held_carriers(row) for row in sorted(lost) if row not in physical}
+        return SharedFailure(
+            MappingProxyType({kind: tuple(sorted(rows)) for kind, rows in members.items()}),
+            tuple(sorted(physical)),
+            MappingProxyType(partial),
+        )
 
     def forwarding_links(self, rows: Iterable[int]) -> set[int]:
         """Expand named holding links to the wires that forward."""
@@ -367,24 +419,15 @@ class Consequences:
                     directed.update((edge.link, edge.from_) for edge in row.wires)
                 else:
                     target[kind].add(row)
-            if target["domains"]:
-                for kind in _NETWORK_KINDS:
-                    contains = self.model.domains.relation(f"contains_{kind}")
-                    for domain in target["domains"]:
-                        target[kind].update(map(int, contains.targets_at(domain)))
-
-        def expand(target: dict[str, set[int]]) -> None:
-            if self.failure_groups is None:
-                self.failure_groups = _FailureGroups(self.model.domains)
-            self.failure_groups.expand(target)
+            self._add_contents(target)
 
         collect(picked, selected)
         if expand_groups:
-            expand(selected)
+            self._expand_groups(selected)
         if group_picks:
             grouped: dict[str, set[int]] = {kind: set() for kind in _MEMBER_KINDS}
             collect(group_picks, grouped)
-            expand(grouped)
+            self._expand_groups(grouped)
             for kind, members in grouped.items():
                 selected[kind].update(members)
 

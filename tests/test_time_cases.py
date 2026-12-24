@@ -262,7 +262,7 @@ def test_physical_process_only_cuts_two_of_three_circuits() -> None:
             cut = resolver.resolve((fault,))
             assert cut.failures == n.CaseRows(circuits=((0, row, 2),))
             assert cut.drains == n.PlanState()
-            assert n.case_capacities(request, cut.failures.circuits) == {0: 25}
+            assert n.case_capacities(request.model, request.network, cut.failures.circuits) == {0: 25}
         assert resolver.resolve(()).failures == n.CaseRows()
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cached_property
@@ -13,7 +13,7 @@ from typing import cast
 from ._answers import _ELEMENT, _element, _encode, _Projector  # pyright: ignore[reportPrivateUsage]
 from ._answers_schema import Object
 from ._columns import Ints, NumericColumn, ReferenceColumn
-from ._consequences import Picked
+from ._consequences import Picked, SharedFailure
 from ._failures import FailureEffect
 from ._grammar import address_order
 from ._link_directions import DirectedFailure, LinkDirections, SelectedDirections, pair
@@ -129,6 +129,13 @@ class FailureEffects:
             return False
         policy = self._records.policies.get(int(rows[0])) if len(rows) == 1 else None
         return policy is not None and policy.expand_groups
+
+    def shared(self, elements: Iterable[tuple[str, int]], *, expand_groups: bool = False) -> SharedFailure:
+        """What fails when these elements, pairs of a section and a row, fail at the same time.
+
+        Ask with all of them at once: a holder can lose its last carrier only to several failures together.
+        """
+        return self._view.consequences.shared(elements, expand_groups)
 
     @cached_property
     def _directions(self) -> SelectedDirections:

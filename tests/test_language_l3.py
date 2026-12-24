@@ -191,7 +191,11 @@ questions: {{fit: {{type: placement, demands: {"b" if left else "a"}}}}}
     ("written", "rule", "hint"),
     [
         ("routing: {}", "unknown-key", "domains 'left': undeclared field 'routing'"),
-        ("forwarding: {routing: shortest_paths, source_allocation: weighted}", "release-1", "source weights"),
+        (
+            "forwarding: {routing: shortest_paths, source_allocation: weighted}",
+            "release-1",
+            "source weights",
+        ),
         ("forwarding: {routing: centralized_te, prefer_headroom: true}", "unknown-key", "mesh"),
         ("forwarding: {routing: pinned, allocation: optimized}", "unknown-key", "equal or weighted"),
     ],

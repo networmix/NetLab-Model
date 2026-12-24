@@ -63,6 +63,7 @@ from ._columns import State as State
 from ._columns import ValueColumn as ValueColumn
 from ._consequences import CaseRows as CaseRows
 from ._consequences import Cases as Cases
+from ._consequences import SharedFailure as SharedFailure
 from ._controller import TopologyEdge as TopologyEdge
 from ._controller import Tunnel as Tunnel
 from ._controller import TunnelController as TunnelController
@@ -125,6 +126,8 @@ from ._model import read_model as read_model
 from ._model import read_results as read_results
 from ._model import select as select
 from ._model import write_model as write_model
+from ._neighbors import VersionMismatch as VersionMismatch
+from ._neighbors import version_mismatch as version_mismatch
 from ._placement import Answer as Answer
 from ._placement import BoundRefused as BoundRefused
 from ._placement import CaseContext as CaseContext
@@ -135,6 +138,7 @@ from ._placement import Fullest as Fullest
 from ._placement import InstalledBefore as InstalledBefore
 from ._placement import Load as Load
 from ._placement import LoadBasis as LoadBasis
+from ._placement import PlannedDemands as PlannedDemands
 from ._placement import Request as Request
 from ._placement import RequestDemands as RequestDemands
 from ._placement import RequestNetwork as RequestNetwork
@@ -149,9 +153,14 @@ from ._placement import ask as ask
 from ._placement import attach as attach
 from ._placement import case_capacities as case_capacities
 from ._placement import forwarding_records as forwarding_records
+from ._placement import planned_demands as planned_demands
 from ._placement import question_dependencies as question_dependencies
+from ._placement import question_limits as question_limits
 from ._placement import question_order as question_order
 from ._placement import resolved_network as resolved_network
+from ._placement import value_sources as value_sources
+from ._question_reading import QUESTION_LIMITS as QUESTION_LIMITS
+from ._question_reading import QuestionLimit as QuestionLimit
 from ._records import Document as Document
 from ._records import Index as Index
 from ._records import MissingInput as MissingInput
@@ -184,6 +193,7 @@ from ._result_outputs import TunnelHead as TunnelHead
 from ._result_outputs import TunnelPlan as TunnelPlan
 from ._result_outputs import TunnelSource as TunnelSource
 from ._routing import routing_mask as routing_mask
+from ._schema import MODEL_SECTIONS as MODEL_SECTIONS
 from ._session import BuildMismatch as BuildMismatch
 from ._session import build_session as build_session
 from ._stored import load_model as load_model
@@ -203,8 +213,12 @@ from ._time_facts import Duration as Duration
 from ._time_results import MaintenanceFinish as MaintenanceFinish
 from ._time_results import TimeRunResult as TimeRunResult
 from ._time_results import TimeStudy as TimeStudy
+from ._value_faults import OutageForm as OutageForm
 from ._value_faults import TimedFault as TimedFault
+from ._value_faults import ValueCase as ValueCase
 from ._value_faults import ValueFault as ValueFault
+from ._value_faults import ValuePick as ValuePick
+from ._value_faults import ValueSource as ValueSource
 from ._view import view_digest as view_digest
 from ._warnings import UnpairedEnd as UnpairedEnd
 from ._warnings import UnpairedLinkEnds as UnpairedLinkEnds
@@ -418,4 +432,18 @@ __all__ = [
     "valid_name",
     "view_digest",
     "write_model",
+    "SharedFailure",
+    "VersionMismatch",
+    "version_mismatch",
+    "PlannedDemands",
+    "planned_demands",
+    "question_limits",
+    "value_sources",
+    "QUESTION_LIMITS",
+    "QuestionLimit",
+    "MODEL_SECTIONS",
+    "OutageForm",
+    "ValueCase",
+    "ValuePick",
+    "ValueSource",
 ]

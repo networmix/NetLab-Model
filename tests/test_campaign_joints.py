@@ -122,7 +122,9 @@ def test_a_node_without_power_keeps_the_capacity_of_its_links() -> None:
     # Power is back: the new capacity is still there, and a cut circuit takes half of it.
     lit = run.resolver.resolve((run.cable,), tasks=[(run.feed, 0)], capacities=fast)
     assert run.names(lit) == ([], [])
-    assert n.case_capacities(run.request, lit.failures.circuits, lit.capacities) == {run.links["ax"]: 10}
+    assert n.case_capacities(
+        run.request.model, run.request.network, lit.failures.circuits, lit.capacities
+    ) == {run.links["ax"]: 10}
 
 
 def test_a_gate_question_adds_its_failures_to_the_power_and_the_capacity_of_the_state() -> None:
@@ -136,7 +138,10 @@ def test_a_gate_question_adds_its_failures_to_the_power_and_the_capacity_of_the_
             if causes:
                 circuits = study.cases.circuits[case]
                 nodes = run.model.nodes.address(study.cases.nodes.targets_at(case))
-                found[str(study.name)] = nodes, dict(n.case_capacities(request, circuits))
+                found[str(study.name)] = (
+                    nodes,
+                    dict(n.case_capacities(request.model, request.network, circuits)),
+                )
     # With B under work the loss of A alone takes `x`. The cable takes half of the 20.
     assert found == {"a-out": (["x"], {}), "cable": ([], {run.links["ax"]: 10})}
 

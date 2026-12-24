@@ -28,7 +28,12 @@ language reference](language.md) says how to write the model each example reads.
 | `model.vars` | — | the top-level [named values](language.md#2-records-families-and-blueprints) as `model_document` writes them, libraries' included, after `with_vars`; read-only |
 | `model.sources`, `results.sources` | — | a `Source(name, data, library, part, overrides)` for each input read, the model document first: its name, the bytes parsed (`None` for a producer's mapping), whether it is a library, the part read, and each value `with_vars` or `with_seed` supplied, by key path |
 | `model.places` | — | every `Place` the declarations were read from, in the order the model numbers them |
-| `failure_policy(model, name)` | a failure policy's address | its modes in written order: `PolicyMode(weight, effect, failures)`, each failed set a `PolicySet(members, pick, amount, effect, chances)` with its members as `Rows` (a new read-only array on each call), `pick` `"any"`, `"probability"` or `None` when every member fails, an exact `amount` or its word, `effect` `None` when the set takes its mode's, and `chances` the exact chance of each member in the order of `members` under `probability: steady_state`, otherwise `None` |
+| `failure_policy(model, name)` | a failure policy's address | its modes in written order: `PolicyMode(weight, effect, failures)`, each failed set a `PolicySet(members, pick, amount, effect, chances, name)` with its members as `Rows` (a new read-only array on each call), `pick` `"any"`, `"probability"` or `None` when every member fails, an exact `amount` or its word, `effect` `None` when the set takes its mode's, and `chances` the exact chance of each member in the order of `members` under `probability: steady_state`, otherwise `None`. `name` is the address of a set that the mode names, `None` for one written in the mode |
+| `question_limits(model, question)` | a question's address | its limits as `QuestionLimit(bound, key, limit, demands, rows)`, in the order of `QUESTION_LIMITS` and of each written list. `key` is the place in the list and `demands` the selection written there, both `None` for a single number. `rows` has the demand rows that the limit covers, `None` for `max_utilization` |
+| `planned_demands(model, question)` | a question's address | `PlannedDemands(demands, rates, timeline)`: the demand at the mean of an uncertain scale, before the question's own `scale`, exclusions and rounding, so it needs no answer that gives the `scale`. `rates` follows the rows of `demands`, a `RequestDemands`, at the time of the question. For a time question that is the start, and `timeline`, a `DemandTimeline`, has the rates of the run |
+| `value_sources(model, question, reach)` | a time question's address; by section and field, such as `("nodes", "attrs.version")`, addresses and the values that each of them can have | the [failures by value](language.md#failures-that-follow-a-value) of the question as `ValueSource` records, whatever its own campaigns reach. With one `reach` two models can be compared. A request's `time.value_sources` has those of its own campaigns |
+| `version_mismatch(package, neighbor)` | the names of two importable packages | `VersionMismatch(version, needed, installed)` if the installed neighbor is outside the bounds that the metadata of the installed package writes, otherwise `None`, also for a source tree |
+| `MODEL_SECTIONS` | — | the sections that a model document can have |
 | `address_order(address)`, `task_order(identity)` | a resolved address; a maintenance task's identity | sort keys: addresses step by step with numeric indices before names; tasks by plan, kind and target, as a plan state lists them |
 | `routing_mask(domains)` | `model.domains` | a boolean per domain row, true for a routing domain: one that states forwarding, meshes, drain or transit |
 | `view_digest(model)` | a model | the digest of its network and domains, `sha256:` and 64 hex digits |
@@ -223,7 +228,7 @@ reference, `Absent()` where nothing is stated.
 
 **`column` or `effective`.** `column(name)` is the stated value: what a record or a rule writes, and where. Read it to
 see or edit what is written. `effective(name)` is the value the model uses: the stated value, or what a holder gives,
-a default or a holder link's sum. For a partial cut, use `case_capacities` on the request and its circuit losses.
+a default or a holder link's sum. For a partial cut, use `case_capacities` with its circuit losses.
 An `Effective` has `value` (a column), `source` (the row whose statement gives the value, `-1`
 for a default, an absent value or a value resting on several statements), `source_kind` (the table that row is in, by its
 position from 0 in `model.kinds`; `-1` with no source) and `places` (a relation: every statement the value
@@ -385,7 +390,8 @@ and `project_answers` check a time request's own `time` and planned runs the sam
 the study and run. A model with another seed is another model: its
 runs draw other histories. A model read again from the same document has the same identity, so its events, runs
 and time requests are accepted.
-`case_capacities(request, case.failures.circuits, case.capacities)` gives the capacity of the wires that are partially cut
+`case_capacities(model, network, case.failures.circuits, case.capacities)`, with the `network` of the request or
+`resolved_network(model)`, gives the capacity of the wires that are partially cut
 or that work gave [another capacity](language.md#capacity-in-a-campaign). All others have that of `request.network`. A
 question asked with `base=` has the capacities of the base in its `network` already, so leave them out there.
 The module does not decide when a task starts, how routing reacts or how much service is lost.
@@ -503,6 +509,14 @@ the selected element, and `cut.action.links` holds one entry
   including elements with zero selection weight and rules with zero
   probability or count. Modes with zero weight stay excluded. This option
   also works with `like` and leaves the study and its probabilities unchanged.
+- `effects.shared(elements, expand_groups=False)` says what fails when several
+  elements fail at the same time, before the nodes and links that stand on the
+  physical ones. Each element is a pair of a section and a row. The
+  `SharedFailure` has `members`, the rows of each section that fail through
+  domains, and `physical`, every physical row that then fails. A holder of
+  carriers fails with the last of them, so `partial` gives each holder that
+  loses only some, with all of its carriers. Ask with all failed elements at
+  once: the answers for each alone do not add up.
 
 A `FailureAction` compares and hashes by `effect` (down or drop), `nodes`
 (sorted addresses) and `links` (sorted tuples of link address, two node
@@ -762,7 +776,7 @@ of both kinds of identifiers when translating to and from the solver.
 | `RequestDemands` | Model rows `rows` are ordered by priority then by address. `source` and `destination` relate each demand position to node rows. `forwarding` indexes `Request.forwarding_models`. `scale` is the exact product of stated scales on the demand and its sets, with the `mean` of a drawn one. `drawn_scales` lists each record with a drawn scale as `DrawnScale(address, sigma)`, and `drawn_by` gives for each demand position the indices of those that multiply it; it is empty without drawn demand. `drawn_range` gives for each demand position its smallest and largest factor over every case. Each label tuple follows its end’s rows. The required `exclude` tuple gives one resolved `ActionTargets` per demand position. |
 | `Request.demand_trees` | One healthy tree per row of `RequestDemands`. A `DemandFlow` gives source and target model rows and its branch. The engine front end uses a shared head only for optimized sources of a counted centralized TE mesh. Each flow supplies its own endpoints for transit. A `DemandSplit` divides whole units over its ordered children. A `DemandUnplaced` accounts for the share under its reason. |
 | `Request.leaves` | Delivery keys, in request-tree order. Each `Leaf(demand, expansion, source, destination)` identifies a demand position, its zero-based leaf expansion and both groups of model node rows. |
-| `ForwardingModel` | The carrying domain row `domain` and optional local mesh name `mesh`, `routing`, `options`, `admission`, and mesh `count` and `up_to`. `routes`, `supports`, `weights` and `forwarding_groups` use local names. A `DirectedLink` holds a model link row and the sending node row `from_`. A route gives nodes, links or a support name, with `head` only where needed. `wcmp_controller` gives scope and the two selected device sets. `place(path)` gives the written field’s place. |
+| `ForwardingModel` | The carrying domain row `domain` and optional local mesh name `mesh`, `routing`, `options`, `admission`, and mesh `count` and `up_to`. `options` has each field that the routing reads, with its default if it is not written. A field without a default is there only if it is written. `routes`, `supports`, `weights` and `forwarding_groups` use local names. A `DirectedLink` holds a model link row and the sending node row `from_`. A route gives nodes, links or a support name, with `head` only where needed. `wcmp_controller` gives scope and the two selected device sets. `place(path)` gives the written field’s place. |
 | `RequestStudy` and `Cases` | `name`, `kind`, `iterations`, `seed`, `cases` and `state` identify the study, its settings, its materialized cases and its position in `Request.states`. With [drawn demand](language.md#uncertain-demand) every draw is a case after case 0, and `demand_factors` gives for each case the factor of each of `demands.drawn_scales`, 1 in case 0. `Request.case_amounts(study, case)` gives the exact offers of the case, before exclusions and rounding. In a time question every draw is a run instead: the factors follow `time_runs`, and `Request.run_amounts(study, run)` gives the offers. `Request.offer_range()` gives the smallest and largest offer of each demand over every case or run of the question. `Request.for_case` keeps this range, so a solver that chooses its quantum from it measures one case in the units of the whole question. `Cases` contains the failure consequences and causes described under [A study](#a-study). |
 | `FlowRequest` | `source` and `destination` are model node rows. `mode` is `combine` or `pairwise`. With grouping, `pairs` gives the ordered pairs of source and destination row tuples; otherwise it is `None`. The required `exclude: ActionTargets` applies to every pair and case, including the native healthy reading. |
 | `TableReplay` | The recorded table one case replays: `table` is the `BoundTable`, `target` walks it in this case, and the capture's injections come from `offers` or else from `capture`, the table walked in its capture case. |
@@ -835,7 +849,16 @@ position:
 `request.run_stages(study, run)` gives the targets of each stage of each campaign in a run, the earlier ones first, and
 `request.run_value_faults(study, run)` a `ValueFault` for each failure by value: its `target`, its `carriers`, the
 values at which it holds, and its `start`, `after` and `lasts`, drawn already. `fault.at(start, end)` gives the
-`TimedFault` for the resolver. A simulator records the [events](#campaigns-in-a-time-answer) and the `tasks`. `attach`
+`TimedFault` for the resolver.
+
+`time.value_sources` says what these failures are drawn from: a `ValueSource` for each policy or set under an item of
+`outages`. Its `form`, an `OutageForm`, has `start`, `after` and `lasts` as numbers or laws, and `expand_groups` is
+that of the policy. Each `ValueCase` in `cases` is one combination of values, named in `label`, with the `modes` of the
+policy and their cumulated weights in `bounds`. A mode has a `ValuePick` for each of its sets: `name`, the `targets`
+and `causes` it can take, and either `chances`, one for each, or `count`, how many are picked, with `weights`, the
+logarithms of their weights.
+
+A simulator records the [events](#campaigns-in-a-time-answer) and the `tasks`. `attach`
 derives `campaigns` and `values` from them if they are left out, and refuses rows that differ.
 
 ### Demand timelines
@@ -1390,7 +1413,7 @@ below are the records the calls above take or return.
 | `ResultEdge`, `EdgeDrops`, `OutputPosition` | a `DirectedEdge` or `PoolIngress`; drops by edge; a (demand or pair position, expansion) key of an optional output |
 | `TimeRequest`, `TimedRun`, `TimedFault`, `TimedTask`, `TimedPlan`, `FailureProcess`, `Duration` | a [time request](#asking-a-question) and its runs, faults, tasks, plans, failure processes and their duration laws |
 | `MaintenanceFinish` | the share of runs whose maintenance met its deadline, and the runs left unfinished |
-| `TimedCampaign`, `CampaignStage`, `Rollback`, `TimedTarget`, `TimedField`, `ValueFault` | the [campaigns of a time request](#campaigns-of-a-time-request): their stages and way back, the elements and fields they change, and the failures that follow a value |
+| `TimedCampaign`, `CampaignStage`, `Rollback`, `TimedTarget`, `TimedField`, `ValueFault`, `ValueSource`, `ValueCase`, `ValuePick`, `OutageForm` | the [campaigns of a time request](#campaigns-of-a-time-request): their stages and way back, the elements and fields they change, the failures that follow a value and what these are drawn from |
 | `Phase`, `Window` | what a task or a policy does from `after` on: `drain` or `down`; when tasks may run |
 | `HealthPolicy`, `HealthGroup`, `Breach`, `Limit` | a health policy; one element it selects; one broken bound of a group; one limit of a domain, as a whole number |
 | `StaticEvidence`, `UnitsReport`, `InputBound`, `SplitBound`, `RangeConstraint`, `RangeRefusal`, `WeightApproximation`, `QuestionReference`, `RosterReference` | a static solver's question-wide evidence: how it chose `q` and what bounded it |

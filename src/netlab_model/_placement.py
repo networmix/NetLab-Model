@@ -86,6 +86,8 @@ from ._model import Model, Results, Stated
 from ._projections import placed_entry
 from ._question_reading import (
     DEMAND_BOUNDS,
+    QUESTION_LIMITS,
+    QuestionLimit,
     question_reference,
     reference_place,
     resolve_question,
@@ -160,12 +162,14 @@ from ._time import (
     check_producer,
     check_time_routing,
     model_identity,
+    sources_over,
     time_request,
 )
 from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
+from ._time_facts import required_fact
 from ._time_results import MaintenanceFinish, TimeRunResult, TimeStudy, leaf_key, maintenance_finish
 from ._traffic import EndLabels, group_label_reader
-from ._value_faults import ValueFault, run_value_faults
+from ._value_faults import ValueFault, ValueSource, run_value_faults
 from ._view import view_digest
 
 _AMOUNTS = ("offered", "delivered", "lost_capacity", "lost_path", "excused")
@@ -1397,17 +1401,17 @@ def _with_capacities(network: RequestNetwork, capacities: Iterable[tuple[int, Ex
 
 
 def case_capacities(
-    request: Request,
+    model: Model,
+    network: RequestNetwork,
     circuits: Sequence[tuple[int, int, int]],
     capacities: Iterable[tuple[int, Exact]] = (),
 ) -> dict[int, Amount | tuple[Amount, Amount]]:
     """Effective capacities of the forwarding wires with fewer live circuits or another capacity.
 
-    `capacities` are those of a time run's state, which its request does not know. A question asked on a
-    base has them in its `network` already.
+    `network` is that of a request, or `resolved_network(model)`. `capacities` are those of a time run's
+    state, which its request does not know. A question asked on a base has them in its `network` already.
     """
-    links = request.model.links
-    network = request.network
+    links = model.links
     installed = dict(capacities)
     remaining: dict[int, Amount | tuple[Amount, Amount]] = {**installed}
     losses: dict[int, int] = {}
@@ -2104,6 +2108,118 @@ def _flow_request(model: Model, row: int) -> FlowRequest:
     return FlowRequest(*ends.rows, ends.mode, exclusion, pairs)
 
 
+def _demands_at(
+    model: Model, row: int, rows: _Units, instant: Exact | None, *, before: bool = False
+) -> tuple[RequestDemands, bool, tuple[Exact, ...]]:
+    """The demand of a question at its time, whether it has exclusions, and its constant scales.
+
+    A time question keeps its constant scales, since its means follow the clock of the run.
+    """
+    table = model.questions
+    demands, has_exclusions = _demands(model, rows)
+    profiles, constant = demands.profiles, demands.scale
+    if profiles is not None and table.column("type").decode((row,))[0] != "loss_over_time":
+        question = table.addresses[row]
+        if instant is None:
+            raise refuse(
+                "presence",
+                f"Question {question!r} selects demand that changes with time. Supply at",
+                _record_place(model, table, row),
+                elements=(question,),
+            )
+        profiles.check_coverage(model, instant, before=before)
+        if profiles.means:
+            means = profiles.mean_factors(instant, before=before)
+            demands = replace(demands, scale=profiles.with_means(demands.scale, means))
+    return demands, has_exclusions, constant
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedDemands:
+    """The demand of a question before its own `scale`, exclusions and rounding.
+
+    `rates` has the exact rate of each row of `demands` at the mean of an uncertain scale: at the instant of a
+    static question, or at the start of a time question. `timeline` has those of the run.
+    """
+
+    demands: RequestDemands
+    rates: tuple[Exact, ...]
+    timeline: DemandTimeline | None
+
+
+def planned_demands(model: Model, question: str) -> PlannedDemands:
+    """Read the demand that a question plans. It needs no answer that the question takes its `scale` from."""
+    row = _question_row(model, question)
+    table = model.questions
+    if table.relation("demands").state[row] != State.STATED:
+        raise refuse(
+            "wrong-kind",
+            f"planned_demands: question {question!r} states no demands",
+            _record_place(model, table, row),
+            elements=(question,),
+        )
+    at = cast(Number | None, written_field(table, row, "at"))
+    demands, _, _ = _demands_at(
+        model, row, table.relation("demands").targets_at(row), None if at is None else model_number(at)
+    )
+
+    def rates() -> tuple[Exact, ...]:
+        return tuple(
+            _whole_amount(Fraction(model_number(demands.rate.value_at(i))) * Fraction(scale))
+            for i, scale in enumerate(demands.scale)
+        )
+
+    if table.column("type").decode((row,))[0] != "loss_over_time":
+        return PlannedDemands(demands, rates(), None)
+    horizon = model_number(cast(Number, required_fact(model, table, row, "horizon")))
+    profiles = demands.profiles or DemandScales()
+    if demands.profiles is not None:
+        profiles.check_coverage(model, 0, horizon)
+    timeline = DemandTimeline(model, horizon, rates, profiles, None)
+    return PlannedDemands(demands, timeline.amounts(0), timeline)
+
+
+def value_sources(
+    model: Model,
+    question: str,
+    reach: Mapping[tuple[str, str], tuple[Iterable[str], Iterable[RecordValue]]],
+) -> tuple[ValueSource, ...]:
+    """The failures by value of a time question, for elements and values that its campaigns need not reach.
+
+    `reach` gives addresses and values by section and field, such as `("nodes", "attrs.version")`. Each of
+    those elements can have each of the values, as well as its own. A request's `time.value_sources` has only
+    what its campaigns can bring. With one `reach`, the failures of two models can be compared.
+    """
+    row = _question_row(model, question)
+    if model.questions.column("type").decode((row,))[0] != "loss_over_time":
+        raise refuse(
+            "wrong-kind",
+            f"value_sources: {question!r} is not a time question",
+            _record_place(model, model.questions, row),
+            elements=(question,),
+        )
+    return sources_over(model, row, reach)
+
+
+def question_limits(model: Model, question: str) -> tuple[QuestionLimit, ...]:
+    """List the limits that a question states, in the order of `QUESTION_LIMITS` and of each written list."""
+    row = _question_row(model, question)
+    found: list[QuestionLimit] = []
+    for field in QUESTION_LIMITS:
+        value = written_field(model.questions, row, field)
+        if value is None:
+            continue
+        if field not in DEMAND_BOUNDS:
+            found.append(QuestionLimit(field, None, model_number(cast(Number, value)), None, None))
+            continue
+        for bound in written_bounds(model.tables(), row, field) or ():
+            demands = None
+            if bound.key is not None:
+                demands = cast(tuple[Mapping[str, RecordValue], ...], value)[bound.key]["demands"]
+            found.append(QuestionLimit(field, bound.key, bound.limit, demands, bound.rows))
+    return tuple(found)
+
+
 def _question_request(
     model: Model,
     row: int,
@@ -2223,21 +2339,8 @@ def _question_request(
         delay_percentile = _delay_percentile(table, row)
         network.require_delay()
     flow = _flow_request(model, row) if question_type == "max_flow" else None
-    demands, has_exclusions = _demands(model, demand_rows)
+    demands, has_exclusions, constant_scales = _demands_at(model, row, demand_rows, instant, before=before)
     profiles = demands.profiles
-    constant_scales = demands.scale
-    if profiles is not None and question_type != "loss_over_time":
-        if instant is None:
-            raise refuse(
-                "presence",
-                f"Question {question!r} selects demand that changes with time. Supply at",
-                question_place,
-                elements=(question,),
-            )
-        profiles.check_coverage(model, instant, before=before)
-        if profiles.means:
-            means = profiles.mean_factors(instant, before=before)
-            demands = replace(demands, scale=profiles.with_means(demands.scale, means))
     if demands.drawn_scales:
         if base is not None and iterations is None and question_type == "placement":
             demands = replace(demands, drawn_scales=(), drawn_by=())

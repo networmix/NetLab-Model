@@ -434,7 +434,9 @@ def test_rules_and_live_circuits_apply_to_each_sending_end(tmp_path: Path) -> No
         assert request.network.metric.from_b.decode([0]) == [40]
         assert request.network.capacity.from_a.decode([0]) == [10]
         assert request.network.capacity.from_b.decode([0]) == [6]
-        assert case_capacities(request, request.studies[0].cases.circuits[1]) == {0: (5, 3)}
+        assert case_capacities(request.model, request.network, request.studies[0].cases.circuits[1]) == {
+            0: (5, 3)
+        }
 
 
 def test_both_failures_of_one_wire_stay_distinct_until_the_whole_wire_fails(tmp_path: Path) -> None:

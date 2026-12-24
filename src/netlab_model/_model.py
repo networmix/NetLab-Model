@@ -1306,7 +1306,8 @@ class PolicySet:
 
     `pick` is `"any"` or `"probability"` with its `amount`, or `None` when every member fails. `effect` is
     `None` when the set takes its mode's effect. `chances` gives each member's own chance in the order of
-    `members` when `amount` is `"steady_state"`.
+    `members` when `amount` is `"steady_state"`. `name` is the address of a set that the mode names, or
+    `None` for one written in the mode.
     """
 
     members: Rows
@@ -1314,6 +1315,7 @@ class PolicySet:
     amount: int | Fraction | str | None
     effect: str | None
     chances: tuple[int | Fraction, ...] | None = None
+    name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1340,12 +1342,20 @@ def failure_policy(model: Model, name: str) -> tuple[PolicyMode, ...]:
         )
 
     def resolved(written: int | FailureSet) -> PolicySet:
-        failure = records.sets[written] if isinstance(written, int) else written
+        named = isinstance(written, int)
+        failure = records.sets[written] if named else written
         amount = failure.amount
         exact = model_number(amount) if isinstance(amount, (int, float, Fraction)) else amount
         # A fresh read-only array each time: the caller cannot reshape the model's own pool.
         members = immutable(np.array(failure.pool, dtype=np.int64), np.int64)
-        return PolicySet(Rows(failure.kind, members), failure.pick, exact, failure.effect, failure.chances)
+        return PolicySet(
+            Rows(failure.kind, members),
+            failure.pick,
+            exact,
+            failure.effect,
+            failure.chances,
+            table.addresses[written] if named else None,
+        )
 
     return tuple(
         PolicyMode(model_number(mode.weight), mode.effect, tuple(resolved(item) for item in mode.failures))

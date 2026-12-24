@@ -1,0 +1,329 @@
+"""Queries that other packages use instead of repeating a rule of the model."""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from copy import deepcopy
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import netlab_model as n
+
+
+def _document(**sections: Any) -> dict[str, Any]:
+    return {
+        "network": {"nodes": {"a": {}, "b": {}}, "links": {"ab": {"ends": ["a", "b"], "capacity": 10}}},
+        "domains": {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths"}}},
+        "demands": {"d": {"source": "a", "destination": "b", "rate": 3}},
+        "questions": {"q": {"type": "placement", "demands": "**"}},
+        **sections,
+    }
+
+
+def _refusal(call: Any) -> n.Refusal:
+    with pytest.raises(n.Refused) as error:
+        call()
+    (issue,) = error.value.refusals
+    return issue
+
+
+# What fails together
+
+
+def _shared_plant() -> n.Model:
+    """A conduit with two cables, a course over the conduit, and a domain of one cable and the link."""
+    cables = {"one": {"ends": ["/W", "/E"]}, "two": {"ends": ["/W", "/E"]}}
+    document = _document(
+        physical={
+            "W": {},
+            "E": {},
+            "conduit": {"ends": ["W", "E"], "physical": cables},
+            "course": {"segments": ["conduit"]},
+        }
+    )
+    document["domains"]["pair"] = {"links": "ab", "physical": "conduit/one", "failure": {}}
+    return n.build_model(document)
+
+
+@pytest.mark.parametrize(
+    ("chosen", "expand", "links", "fallen", "partial"),
+    [
+        # A conduit outlives one of its cables, and falls with the last. The course over it falls then.
+        (["conduit/one"], False, [], ["conduit/one"], {"conduit": ["conduit/one", "conduit/two"]}),
+        (
+            ["conduit/one", "conduit/two"],
+            False,
+            [],
+            ["conduit", "conduit/one", "conduit/two", "course"],
+            {},
+        ),
+        (["conduit"], False, [], ["conduit", "conduit/one", "conduit/two", "course"], {}),
+        # The domain takes the link along, but not what the conduit loses.
+        (["conduit/one"], True, ["ab"], ["conduit/one"], {"conduit": ["conduit/one", "conduit/two"]}),
+        (["conduit"], True, [], ["conduit", "conduit/one", "conduit/two", "course"], {}),
+        ([], True, [], [], {}),
+    ],
+)
+def test_elements_that_fail_together_take_a_holder_only_with_its_last_carrier(
+    chosen: list[str], expand: bool, links: list[str], fallen: list[str], partial: dict[str, list[str]]
+) -> None:
+    model = _shared_plant()
+    physical = model.physical
+
+    def names(rows: tuple[int, ...]) -> list[str]:
+        return [physical.addresses[row] for row in rows]
+
+    elements = [("physical", int(row)) for name in chosen for row in physical.rows((name,))]
+    found = n.FailureEffects(model).shared(elements, expand_groups=expand)
+    assert [model.links.addresses[row] for row in found.members["links"]] == links
+    assert found.members["nodes"] == ()
+    assert names(found.members["physical"]) == chosen
+    assert names(found.physical) == fallen
+    assert {physical.addresses[holder]: names(rows) for holder, rows in found.partial.items()} == partial
+
+
+def test_a_failed_domain_names_all_that_it_contains() -> None:
+    model = _shared_plant()
+    pair = int(model.domains.rows(("pair",))[0])
+    found = n.FailureEffects(model).shared([("domains", pair)])
+    assert found.members["domains"] == (pair,)
+    assert [model.links.addresses[row] for row in found.members["links"]] == ["ab"]
+    assert [model.physical.addresses[row] for row in found.members["physical"]] == ["conduit/one"]
+
+
+def test_a_policy_names_the_sets_that_its_modes_name() -> None:
+    policy = {"modes": [{"weight": 1, "failures": ["cut", {"links": "ab"}]}]}
+    model = n.build_model(
+        _document(failures={"group": {"failures": {"cut": {"links": "ab"}, "all": policy}}})
+    )
+    (mode,) = n.failure_policy(model, "group/all")
+    assert [item.name for item in mode.failures] == ["group/cut", None]
+
+
+# Limits
+
+
+def test_the_limits_of_a_question_stand_in_the_order_of_its_answer() -> None:
+    document = _document()
+    document["demands"] = {
+        name: {"source": "a", "destination": "b", "rate": 3, "priority": i, "attrs.gold": i == 0}
+        for i, name in enumerate(("x", "y"))
+    }
+    document["questions"]["q"] |= {
+        "max_utilization": 0.9,
+        "max_excused": 1,
+        "max_loss": [{"demands": "y", "limit": 0.1}, {"demands": {"match": {"priority": 0}}, "limit": 0}],
+        "max_loss_ratio": 0.25,
+    }
+    model = n.build_model(document)
+    x, y = (int(model.demands.rows((name,))[0]) for name in ("x", "y"))
+    assert n.question_limits(model, "q") == (
+        n.QuestionLimit("max_loss", 0, Fraction(1, 10), "y", (y,)),
+        n.QuestionLimit("max_loss", 1, 0, {"match": {"priority": 0}}, (x,)),
+        n.QuestionLimit("max_loss_ratio", None, Fraction(1, 4), None, (x, y)),
+        n.QuestionLimit("max_excused", None, 1, None, (x, y)),
+        n.QuestionLimit("max_utilization", None, Fraction(9, 10), None, None),
+    )
+    assert n.QUESTION_LIMITS == ("max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay")
+    assert n.question_limits(n.build_model(_document()), "q") == ()
+
+
+# Demand
+
+
+STEPS = {"values": [1, 2, 1], "every": 5}
+
+
+def test_planned_demand_needs_no_answer_for_the_scale_of_the_question() -> None:
+    document = _document()
+    document["demands"]["d"]["scale"] = {"distribution": "lognormal", "mean": 0.5, "sigma": 0.4}
+    document["questions"] = {
+        "most": {"type": "max_scale", "demands": "**", "resolution": 0.1},
+        "q": {"type": "placement", "demands": "**", "scale": "most", "iterations": 2, "seed": 1},
+    }
+    model = n.build_model(document)
+    with pytest.raises(n.MissingInput):
+        n.ask(model, "q")
+    planned = n.planned_demands(model, "q")
+    # The rate 3 at the mean 0.5 of its scale, whatever multiplies the whole question.
+    assert planned.rates == (Fraction(3, 2),) and planned.timeline is None
+    assert [scale.address for scale in planned.demands.drawn_scales] == ["d"]
+
+
+def test_planned_demand_has_the_mean_of_its_time() -> None:
+    document = _document()
+    document["demands"]["d"]["scale"] = {"distribution": "lognormal", "mean": STEPS, "sigma": 0.4}
+    draws = {"iterations": 2, "seed": 1}
+    document["questions"] = {
+        "early": {"type": "placement", "demands": "**", "at": 1, **draws},
+        "late": {"type": "placement", "demands": "**", "at": 6, **draws},
+        "none": {"type": "placement", "demands": "**", **draws},
+        "run": {"type": "loss_over_time", "demands": "**", "horizon": 15, **draws},
+        "flow": {"type": "max_flow", "source": "a", "destination": "b"},
+    }
+    model = n.build_model(document)
+    assert n.planned_demands(model, "early").rates == (3,)
+    assert n.planned_demands(model, "late").rates == (6,)
+    planned = n.planned_demands(model, "run")
+    timeline = planned.timeline
+    assert planned.rates == (3,) and timeline is not None
+    steps: list[tuple[Any, Any]] = []
+    at: Any = 0
+    while at is not None:
+        steps.append((at, timeline.amounts(at)))
+        at = timeline.next_change(at)
+    assert steps == [(0, (3,)), (5, (6,)), (10, (3,))]
+    assert "Supply at" in _refusal(lambda: n.planned_demands(model, "none")).message
+    assert _refusal(lambda: n.planned_demands(model, "flow")).rule == "wrong-kind"
+
+
+# Failures that follow values
+
+
+def _release(**fields: Any) -> n.Model:
+    document = _document()
+    document["network"]["nodes"] = {name: {"attrs": {"version": 40}} for name in ("a", "b", "c")}
+    document["network"]["links"] |= {
+        "bc": {"ends": ["b", "c"], "capacity": 5},
+        "ac": {"ends": ["a", "c"], "capacity": {"a": 5, "c": 6}},
+    }
+    document["maintenance"] = {"push": {"duration": 1, "phases": []}}
+    document["campaigns"] = {
+        "up": {
+            "select": {"nodes": "a"},
+            "set": {"attrs.version": 41},
+            "start": 0,
+            "via": ["push"],
+            "stages": [{"first": "100%", "order": ["name"]}],
+        }
+    }
+    document["failures"] = {"defect": {"nodes": "**", "match": {"attrs.version": 41}, "any": "all"}}
+    document["questions"]["t"] = {
+        "type": "loss_over_time",
+        "demands": "**",
+        "horizon": 10,
+        "campaigns": ["up"],
+        "outages": [{"failures": "defect", "start": 2, "while": "matches"}],
+        **fields,
+    }
+    return n.build_model(document)
+
+
+def _taken(model: n.Model, sources: tuple[n.ValueSource, ...]) -> dict[tuple[str, ...], list[str]]:
+    return {
+        case.label: [
+            model.nodes.addresses[row]
+            for (pick,) in case.modes
+            for _, (_, _, row) in pick.causes
+            if isinstance(row, int)
+        ]
+        for source in sources
+        for case in source.cases
+    }
+
+
+def test_failures_by_value_can_be_read_beyond_what_the_campaigns_reach() -> None:
+    model = _release()
+    request = n.ask(model, "t")
+    assert request.time is not None
+    (label,) = _taken(model, request.time.value_sources)
+    assert _taken(model, request.time.value_sources) == {label: ["a"]}
+    # The own values of the elements stay possible, so 40 takes nobody and 41 takes both.
+    key = "nodes", "attrs.version"
+    wide = n.value_sources(model, "t", {key: (["a", "c"], [41, 42])})
+    assert _taken(model, wide) == {label: ["a", "c"]}
+    assert n.value_sources(model, "t", {}) == ()
+    # Nothing was changed in the model or in what its own question reads.
+    again = n.ask(model, "t").time
+    assert again is not None and _taken(model, again.value_sources) == {label: ["a"]}
+
+
+def test_values_that_no_campaign_can_set_are_refused() -> None:
+    model = _release()
+    issue = _refusal(lambda: n.value_sources(model, "t", {("nodes", "attrs.version"): (["z"], [41])}))
+    assert issue.rule == "name-does-not-resolve" and "z" in issue.message
+    issue = _refusal(lambda: n.value_sources(model, "t", {("links", "capacity"): (["ac"], [3])}))
+    assert issue.rule == "rule-refused" and issue.elements == ("ac (a, c)",)
+    with pytest.raises(ValueError, match="No campaign sets 'metric' of links"):
+        n.value_sources(model, "t", {("links", "metric"): (["ab"], [3])})
+    assert _refusal(lambda: n.value_sources(model, "q", {})).rule == "wrong-kind"
+
+
+# Sections and versions
+
+
+def test_every_listed_section_is_one_that_a_model_can_have() -> None:
+    document = _document()
+    for section in n.MODEL_SECTIONS:
+        assert n.build_model({section: [] if section == "rules" else {}, **deepcopy(document)})
+    assert len(n.MODEL_SECTIONS) == len(set(n.MODEL_SECTIONS))
+    assert _refusal(lambda: n.build_model({"device": {}, **document})).rule == "unknown-key"
+
+
+def _install(
+    site: Path, module: str, version: str, *requires: str, record: bool = True, files: bool = True
+) -> None:
+    """Write the metadata that pip leaves, and the package beside it."""
+    info = site / f"{module}-{version}.dist-info"
+    info.mkdir()
+    lines = ["Metadata-Version: 2.1", f"Name: {module.replace('_', '-')}", f"Version: {version}"]
+    lines += [f"Requires-Dist: {requirement}" for requirement in requires]
+    (info / "METADATA").write_text("\n".join(lines) + "\n")
+    if record:
+        (info / "RECORD").write_text(f"{module}/__init__.py,,\n")
+    if files:
+        (site / module).mkdir()
+        (site / module / "__init__.py").write_text("")
+
+
+NEEDED = 'asked-one<0.8,>=0.7.2; extra == "more"'
+OTHER = 'ruff==0.11.13; extra == "dev"'
+
+
+@pytest.mark.parametrize("version", ["0.6.9", "0.7.1", "0.8", "0.8.0", "0.10.0"])
+def test_an_installed_package_of_another_version_is_named(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: str
+) -> None:
+    _install(tmp_path, "asking_one", "0.99.0", OTHER, NEEDED)
+    _install(tmp_path, "asked_one", version)
+    monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
+    importlib.invalidate_caches()
+    assert n.version_mismatch("asking_one", "asked_one") == n.VersionMismatch(
+        "0.99.0", ">=0.7.2,<0.8", version
+    )
+
+
+@pytest.mark.parametrize(
+    ("version", "needed", "asking", "asked"),
+    [
+        ("0.7.2", NEEDED, {}, {}),
+        ("0.7.2.dev3", NEEDED, {}, {}),  # A build before the release it leads to.
+        ("0.7.10", NEEDED, {}, {}),
+        # The metadata is not that of the code that runs, as with a source tree.
+        ("0.6.9", NEEDED, {"files": False}, {}),
+        ("0.6.9", NEEDED, {}, {"files": False}),
+        ("0.6.9", NEEDED, {}, {"record": False}),
+        ("0.6.9", OTHER, {}, {}),
+    ],
+)
+def test_a_fitting_or_unknown_version_is_no_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    version: str,
+    needed: str,
+    asking: dict[str, bool],
+    asked: dict[str, bool],
+) -> None:
+    _install(tmp_path, "asking_one", "0.99.0", needed, **asking)
+    _install(tmp_path, "asked_one", version, **asked)
+    monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
+    importlib.invalidate_caches()
+    assert n.version_mismatch("asking_one", "asked_one") is None
+
+
+def test_a_package_that_is_not_installed_is_no_mismatch() -> None:
+    assert n.version_mismatch("asking_one", "asked_one") is None
