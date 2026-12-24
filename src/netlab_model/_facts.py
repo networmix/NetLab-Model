@@ -135,6 +135,16 @@ def _empty(table: Table, path: str) -> Column:
     return ValueColumn(state, marks, codes, (), (codes, ()) if position.get("distinct") else None)
 
 
+def _record_column(table: Table, head: str) -> Column:
+    """The column of the record that a rule writes a part of. A rule can be first to state the record."""
+    column = table.get_column(head)
+    if column is not None:
+        return column
+    codes = constant(-1, len(table), np.int32)
+    state = constant(State.ABSENT, len(table), np.uint8)
+    return ValueColumn(state, constant(-1, len(table), np.int64), codes, (), (codes, ()))
+
+
 class _PlaceSets:
     """The statement places of a column's rows while statements are added to it.
 
@@ -488,7 +498,7 @@ def assign_many(
     bundle_index = {bundle: i for i, bundle in enumerate(bundles)}
 
     head, *tail = field_steps(path)
-    root = table.get_column(head) if tail else None
+    root = _record_column(table, head) if tail else None
     root_columns: dict[str, Column] = {}
     root_change = None
     root_entries = None
@@ -895,8 +905,8 @@ def assign(
 
     columns = {path: written}
     head, *tail = field_steps(path)
-    root = table.get_column(head)
-    if tail and isinstance(root, ValueColumn):
+    root = _record_column(table, head) if tail else None
+    if isinstance(root, ValueColumn):
         _check_map_path(table, path, rows, statement, places)
         leaf = tuple(tail)
         entries = _MapEntries(root.entries) if root.entries is not None else None

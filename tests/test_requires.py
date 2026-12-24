@@ -245,6 +245,57 @@ def test_members_of_a_family_and_rules_name_their_own_feeds() -> None:
     ]
 
 
+def ruled(form: str, *needs: dict[str, Any]) -> dict[str, Any]:
+    """The network whose needs only rules state, one rule per need."""
+    doc = network()
+    del doc["network"]["nodes"]["x"]["requires"]
+    for need in needs:
+        value = {"min_up": [need]}
+        stated = {"requires": value} if form == "record" else {"requires.min_up": value["min_up"]}
+        doc["rules"].append({"nodes": need["node"], "set": stated})
+        del need["node"]
+    return doc
+
+
+@pytest.mark.parametrize("form", ["record", "field"])
+def test_a_need_that_only_rules_state_holds(form: str) -> None:
+    doc = ruled(form, {"node": "x", "physical": ["A", "B"], "limit": 1})
+    model = n.build_model(doc)
+    direct, stated = (m.nodes.column("requires") for m in (n.build_model(network()), model))
+    assert stated.state.tolist() == direct.state.tolist() == [0, 0, 1]
+    assert stated.value_at(2) == direct.value_at(2)
+    time, resolver = time_of(model)
+    assert resolver.resolve(time.outages[:1]).failures.nodes == ()
+    assert model.nodes.address(resolver.resolve(time.outages).failures.nodes) == ["x"]
+    # Two rules in one pass, each for its own node.
+    doc = ruled(
+        form,
+        {"node": "x", "physical": ["A", "B"], "limit": 2},
+        {"node": "b", "physical": "B", "limit": 1},
+    )
+    model = n.build_model(doc)
+    time, resolver = time_of(model)
+    down = [model.nodes.address(resolver.resolve((fault,)).failures.nodes) for fault in time.outages]
+    assert down == [["x"], ["b", "x"]]
+
+
+@pytest.mark.parametrize("form", ["record", "field"])
+@pytest.mark.parametrize(
+    ("need", "rule", "last"),
+    [
+        ({"physical": ["A", "B"], "limit": 3}, "range", ("limit",)),
+        ({"physical": "missing", "limit": 1}, "name-does-not-resolve", ("physical",)),
+    ],
+)
+def test_a_wrong_need_of_a_rule_is_refused_in_the_rule(
+    form: str, need: dict[str, Any], rule: str, last: tuple[str, ...]
+) -> None:
+    doc = ruled(form, {"node": "x", **need})
+    ((found, (place,)),) = refusals(doc)
+    assert found == rule
+    assert place[:3] == ("rules", n.Index(1), "set") and place[-2:] == (n.Index(0), *last)
+
+
 def test_a_named_value_sets_the_limit(tmp_path: Path) -> None:
     doc = network("$k")
     doc["vars"] = {"k": 1}
