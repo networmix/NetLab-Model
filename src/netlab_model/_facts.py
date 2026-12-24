@@ -275,7 +275,7 @@ def _write_values(
     pool = list(column.pool)
     indices = {model_value_key(value): i for i, value in enumerate(pool)}
     codes = column.codes.copy()
-    entries = column.entries
+    entries = bind_placed_entries(column).entries
     entry_codes = None if entries is None else entries[0].copy()
     for rows, raw in groups:
         code = indices.setdefault(model_value_key(raw), len(pool))
@@ -313,7 +313,9 @@ def _check_map_path(table: Table, path: str, rows: Ints, statement: Entry, place
 
 
 class _MapEntries:
-    def __init__(self, entries: tuple[NDArray[np.int32], tuple[Entry, ...]]) -> None:
+    def __init__(self, column: ValueColumn) -> None:
+        entries = bind_placed_entries(column).entries
+        assert entries is not None
         self.codes = entries[0].copy()
         self.pool = list(entries[1])
 
@@ -494,7 +496,7 @@ def assign_many(
     root_entries = None
     if isinstance(root, ValueColumn):
         if root.entries is not None:
-            root_entries = _MapEntries(root.entries)
+            root_entries = _MapEntries(root)
         root_values = list(root.pool)
         root_change = (
             root.codes.copy(),
@@ -505,7 +507,7 @@ def assign_many(
         )
     leaf = tuple(tail)
     equipment = head in equipment_fields(kind)
-    kept = column.entries if isinstance(column, ValueColumn) else None
+    kept = bind_placed_entries(column).entries if isinstance(column, ValueColumn) else None
     entry_codes = None if kept is None else kept[0].copy()
     entries = [] if kept is None else list(kept[1])
 
@@ -620,8 +622,7 @@ class _ComposedValues:
 
     def __init__(self, table: Table, path: str, column: ValueColumn) -> None:
         self._table, self._path = table, path
-        if field(table.kind, path).get("combine") == "deferred_union":
-            column = bind_placed_entries(column)
+        column = bind_placed_entries(column)
         self._values = list(column.pool)
         self._indexes = {model_value_key(value): index for index, value in enumerate(self._values)}
         self._codes = column.codes.copy()
@@ -899,7 +900,7 @@ def assign(
     if tail and isinstance(root, ValueColumn):
         _check_map_path(table, path, rows, statement, places)
         leaf = tuple(tail)
-        entries = _MapEntries(root.entries) if root.entries is not None else None
+        entries = _MapEntries(root) if root.entries is not None else None
         marks_by_entry = root.entry_places
         if merge_map and isinstance(written, ValueColumn):
             for code, affected in _by_code(rows, written.codes):

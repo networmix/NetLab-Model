@@ -581,6 +581,57 @@ def test_what_a_question_must_say_about_its_draws_and_work() -> None:
     assert [rule for rule, _ in refusals(doc)] == ["presence"]
 
 
+@pytest.mark.parametrize("ruled", [("one",), ("one", "two")])
+@pytest.mark.parametrize(
+    ("field", "own", "other"),
+    [
+        ("require", {"min_up": [{"links": "up[$i]", "limit": 1}]}, {"min_up": "100%"}),
+        ("phases", [{"drain": "soft"}, {"after": "$i", "effect": "down"}], [{"effect": "down"}]),
+        ("windows", [{"start": "$i", "end": 90}], [{"start": 3, "end": 90}]),
+    ],
+)
+def test_a_rule_on_one_plan_leaves_the_variables_of_another_bound(
+    ruled: tuple[str, ...], field: str, own: Any, other: Any
+) -> None:
+    """The plans `two` and `one` get the field from rules or write it themselves, and `own` reads its `$i`."""
+
+    def document(rules: bool) -> dict[str, Any]:
+        doc = network(maintenance=["own", *ruled])
+        doc["network"]["nodes"]["leaf"] = {"count": 2}
+        doc["network"]["links"] = {
+            "up": {"expand": {"vars": [{"m": [1, 2]}]}, "ends": ["leaf[$m]", "spine"], "capacity": 10}
+        }
+        doc["demands"]["d"].update(source="leaf[1]", destination="leaf[2]")
+        down = [{"effect": "down"}]
+        doc["maintenance"] = {
+            "own": {
+                "expand": {"vars": [{"i": [1, 2]}]},
+                "select": {"nodes": "leaf[$i]"},
+                "duration": 60,
+                "phases": down,
+                field: own,
+            }
+        }
+        for name in ruled:
+            plan = {"select": {"nodes": "spine"}, "duration": 60, "phases": down, "attrs": {"id": name}}
+            doc["maintenance"][name] = plan if rules else {**plan, field: other}
+            if rules:
+                if field == "phases":
+                    del plan["phases"]
+                target = {"maintenance": "**", "match": {"attrs.id": name}}
+                doc["rules"].append({"maintenance": target, "set": {field: other}})
+        del doc["campaigns"], doc["questions"]["q"]["campaigns"], doc["health"]
+        return doc
+
+    _, written = timed(document(False))
+    _, set_by_rules = timed(document(True))
+    assert [(p.name, p.windows, p.tasks) for p in set_by_rules.maintenance] == [
+        (p.name, p.windows, p.tasks) for p in written.maintenance
+    ]
+    first, second = set_by_rules.maintenance[0].tasks[0], set_by_rules.maintenance[1].tasks[0]
+    assert (first.phases, first.bounds) != (second.phases, second.bounds) or field == "windows"
+
+
 def test_the_resolver_on_work_for_campaigns() -> None:
     doc = bad(**{"while": "matches"})
     doc["campaigns"]["sw"]["via"] = ["reload"]
