@@ -25,7 +25,7 @@ from ._consequences import (
 )
 from ._failures import FailureEffect, FailureRecords, FailureSet
 from ._integer_text import decimal_text, model_number
-from ._random_stream import seeded_stream
+from ._random import seeded_stream
 from ._records import Number, Place, refuse
 from ._schema import ASK, mapping
 from ._tables import Table

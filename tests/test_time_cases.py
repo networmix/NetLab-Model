@@ -8,9 +8,10 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from fractions import Fraction
-from math import log1p, sqrt
+from math import exp, log, log1p, sqrt
 from pathlib import Path
 from random import Random
+from statistics import NormalDist
 from typing import Any, TypeVar
 
 import pytest
@@ -369,6 +370,21 @@ def test_shape_one_draws_exactly_the_exponential_up_times() -> None:
     _, exp = draw(link_process({"mean": 100}, repair))
     _, weibull = draw(link_process({"mean": 100, "distribution": "weibull", "shape": 1}, repair))
     assert weibull == exp
+
+
+def test_lognormal_uses_arithmetic_means_in_both_streams() -> None:
+    uptime = {"mean": 30, "distribution": "lognormal", "sigma": 1.1}
+    repair = {"mean": 10, "distribution": "lognormal", "sigma": 0.8}
+    _, histories = draw(link_process(uptime, repair))
+    for i, history in enumerate(histories):
+        ups, repairs = streams(3, i)
+        normal = NormalDist()
+        expected = renewals(
+            lambda: exp(log(30) - 1.1 * 1.1 / 2 + 1.1 * normal.inv_cdf(ups.random())),
+            lambda: exp(log(10) - 0.8 * 0.8 / 2 + 0.8 * normal.inv_cdf(repairs.random())),
+            250,
+        )
+        assert expected and [(fault.start, fault.end) for fault in history] == expected
 
 
 def test_sampled_uptime_and_repair_accumulate_binary64_times() -> None:

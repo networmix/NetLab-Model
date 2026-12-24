@@ -4,9 +4,10 @@ import json
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction as F
-from math import ceil, log
+from math import ceil, exp, log
 from pathlib import Path
-from statistics import fmean, stdev
+from random import Random
+from statistics import NormalDist, fmean, stdev
 from typing import Any
 
 import numpy as np
@@ -85,6 +86,12 @@ def test_factors_have_the_written_mean_and_spread() -> None:
 
 def test_a_draw_depends_only_on_seed_number_and_address() -> None:
     expected = factors(ask(triangle()))
+    normal = NormalDist()
+    sigma = 0.3
+    for i, row in enumerate(expected[1:]):
+        uniform = Random(f'[11,{i},["demands","m"]]'.encode()).random()
+        factor = exp(sigma * normal.inv_cdf(uniform) - sigma * sigma / 2)
+        assert row == (F(repr(factor)),)
     doc = triangle(iterations=9, failures="cut")
     doc["demands"]["m"]["demands"]["bc"] = {"source": "b", "destination": "c", "rate": 1, "priority": 2}
     doc["demands"]["other"] = {"source": "a", "destination": "b", "rate": 1, "priority": 3, "scale": SPREAD}

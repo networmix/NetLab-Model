@@ -7,9 +7,8 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from fractions import Fraction
 from heapq import merge
-from math import exp, gamma, isfinite, log, log1p
+from math import isfinite
 from random import Random
-from statistics import NormalDist
 from typing import cast
 
 from ._consequences import (
@@ -31,7 +30,7 @@ from ._integer_text import exact_number
 from ._link_directions import LinkDirections
 from ._maintenance import DrainActions, ExpandedTask, Phase, PlanState, Target
 from ._model import Model
-from ._random_stream import seeded_stream
+from ._random import draw_value, seeded_stream
 from ._records import Number, refuse
 from ._studies import StudyPlan, draw_picks, exact_picks
 from ._time import (
@@ -44,8 +43,6 @@ from ._time import (
     model_identity,
 )
 from ._time_facts import Duration, fact_place, required_fact
-
-_NORMAL = NormalDist()
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,27 +102,6 @@ def _identity(model: Model, process: FailureProcess) -> tuple[str, str] | tuple[
     return process.kind, name
 
 
-def _draw(spec: Duration, stream: Random) -> float:
-    mean = float(spec.mean)
-    if not isfinite(mean) or spec.mean > 0 and not mean:
-        raise ValueError("unrepresentable mean")
-    if spec.distribution == "constant" or not mean:
-        return mean
-    uniform = stream.random()
-    while not uniform:
-        uniform = stream.random()
-    if spec.distribution == "lognormal":
-        assert spec.parameter is not None
-        sigma = float(spec.parameter)
-        return exp(log(mean) - sigma * sigma / 2 + sigma * _NORMAL.inv_cdf(uniform))
-    e = -log1p(-uniform)
-    if spec.distribution == "weibull":
-        assert spec.parameter is not None
-        shape = float(spec.parameter)
-        return (mean / gamma(1 + 1 / shape)) * e ** (1 / shape)
-    return e * mean
-
-
 def _process_faults(
     model: Model,
     process: FailureProcess,
@@ -149,14 +125,14 @@ def _process_faults(
     def advance(offset: Number, duration: Duration, field: str, stream: Random) -> Number:
         binary_offset = float(offset)
         try:
-            draw = _draw(duration, stream)
-            end = binary_offset + draw
+            step = draw_value(duration, stream)
+            end = binary_offset + step
             # The binary64 clock must advance even when the published time is exact.
             if isfinite(end) and (end > binary_offset or duration.mean == 0):
                 if not exact_clock:
                     return end
-                step = duration.mean if duration.distribution == "constant" else draw
-                exact_end = exact_number(offset) + exact_number(step)
+                exact_step = duration.mean if duration.distribution == "constant" else step
+                exact_end = exact_number(offset) + exact_number(exact_step)
                 if isfinite(exact_end):
                     return exact_end
         except (OverflowError, ValueError, ZeroDivisionError):

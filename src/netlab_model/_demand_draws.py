@@ -4,20 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from fractions import Fraction
 from typing import TYPE_CHECKING, cast
 
 from ._columns import ReferenceColumn, State, ValueColumn
 from ._integer_text import model_number
-from ._random_stream import seeded_stream, unit_lognormal
+from ._random import Exact, Law, draw_value, seeded_stream
 from ._records import Number, Refused, refuse
 from ._tables import Table
 
 if TYPE_CHECKING:
     from ._forwarding import ForwardingModel
     from ._model import Model
-
-Exact = int | Fraction
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +27,7 @@ class DrawnScale:
     def factor(self, seed: int, draw: int) -> Exact:
         """The factor of one draw. Its stream reads the seed, the draw and this address only."""
         stream = seeded_stream((seed, draw, ("demands", self.address)))
-        return model_number(unit_lognormal(stream, float(self.sigma)))
+        return model_number(draw_value(Law(1, "lognormal", self.sigma), stream))
 
 
 def drawn_scales(
