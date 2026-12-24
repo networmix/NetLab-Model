@@ -215,5 +215,5 @@ def test_the_limits_that_a_gate_quotes_are_those_of_its_question() -> None:
     reason = result(document)["studies"][0]["runs"][0]["events"][-1]["reason"]
     reason["checks"][0]["violations"][0]["limit"] = 1
     n.build_answers(document)
-    with pytest.raises(ValueError, match=r"/events/1/reason/checks/0/violations/0/limit: "):
+    with pytest.raises(ValueError, match=r"/events/1/reason/checks/0/violations/0/limit: .*max_loss"):
         n.build_answers(document, model=request.model)

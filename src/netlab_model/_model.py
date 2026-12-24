@@ -1307,11 +1307,19 @@ def failure_pool(model: Model, selection: object, *, allow_empty: bool = False) 
         try:
             rows = member_selection("failures", kind, None, body, body[kind], model.tables(), {}, {})
         except Refused as error:
-            if allow_empty and [issue.rule for issue in error.refusals] == ["selection-finds-nothing"]:
-                return Rows(kind, immutable(np.empty(0, np.int64), np.int64))
-            raise
+            if not allow_empty or [issue.rule for issue in error.refusals] != ["selection-finds-nothing"]:
+                raise
+            rows = np.empty(0, np.int64)
         if sender := body.get("from"):
             SelectedDirections(model.links, model.nodes).resolve(rows, sender, operands["from"])
+            if not len(rows):
+                # No link is there to refuse a sender that is not its end.
+                try:
+                    model.nodes.row(cast(str, operands["from"]))
+                except Refused as error:
+                    raise Refused(
+                        [replace(issue, places=(sender.place,)) for issue in error.refusals]
+                    ) from error
         return Rows(kind, immutable(rows, np.int64))
     except Refused as error:
         issues = ordered_refusals(error.refusals, source_names)

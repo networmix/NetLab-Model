@@ -101,7 +101,7 @@ class _Written:
                 # A broken delay limit compares the late share of the traffic with the share that may be late.
                 limit = 1 - self.percentile(question) / 100
             if limit != amount(broken["limit"]):
-                raise Invalid((*path, "violations", i, "limit"), f"question {question!r} has another limit")
+                raise Invalid((*path, "violations", i, "limit"), f"question {question!r} has another {bound}")
 
 
 def _gate_checks(result: Object, path: PathKey) -> Iterator[tuple[PathKey, Object]]:

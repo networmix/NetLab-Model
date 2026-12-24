@@ -357,6 +357,10 @@ def test_an_empty_pool_is_refused_unless_it_is_allowed(
     [
         ({"nodes": "P/missing"}, "name-does-not-resolve"),
         ({"nodes": "A", "match": {"bogus": 1}}, "invalid-condition"),
+        ({"links": "**", "match": {"attrs.kind": "nowhere"}, "from": "Typo"}, "name-does-not-resolve"),
+        # Two nodes, each of which could be the sender.
+        ({"links": "**", "match": {"attrs.kind": "nowhere"}, "from": "P/**"}, "names-two"),
+        ({"links": "**", "match": {"attrs.kind": "nowhere"}, "from": 1}, "type"),
     ],
 )
 def test_a_mistake_in_a_selection_is_no_empty_pool(
