@@ -1,0 +1,91 @@
+"""Publish and read answers of cases that release demand or lose traffic after admission."""
+
+from copy import deepcopy
+from typing import Any
+
+import pytest
+from _netgraph import netgraph_document
+
+import netlab_model as n
+
+COUNTS = ("reference_request_units", "delivered_units", "reference_shortfall_units")
+LOSSES = ("unadmitted_units", "source_drop_units", "edge_drop_units")
+
+
+def _model(rates: dict[str, int], failed: dict[str, Any], question: dict[str, Any]) -> n.Model:
+    """Demands from a and from c to b. The link of a carries 4 and that of c carries 10."""
+    links = {"ab": {"ends": ["a", "b"], "capacity": 4}, "cb": {"ends": ["c", "b"], "capacity": 10}}
+    return n.build_model(
+        {
+            "units": {"resolution": 1},
+            "network": {"nodes": {"a": {}, "b": {}, "c": {}}, "links": links},
+            "domains": {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths"}}},
+            "demands": {name: {"source": name[0], "destination": "b", "rate": rates[name]} for name in rates},
+            "failures": {"dead": failed},
+            "questions": {"q": {"demands": "**", "failures": "dead", **question}},
+        }
+    )
+
+
+def _counts(row: dict[str, Any], fields: tuple[str, ...]) -> list[int]:
+    return [row[field] for field in fields]
+
+
+PLACED = {"type": "placement"}
+SCALED = {"type": "max_scale", "resolution": 1, "up_to": 1}
+
+
+def test_a_drop_after_admission_leaves_the_request_and_the_repeated_offer_apart() -> None:
+    # The link admits 4 of the 10, and the drop loses these 4. Nothing of the 10 arrives.
+    model = _model({"a": 10}, {"links": "ab", "effect": "drop"}, PLACED)
+    document = netgraph_document(model, "q")
+    _, case = document["answers"][0]["result"]["studies"][0]["cases"]
+    (row,) = case["rows"]
+    assert _counts(case["totals"], COUNTS) == [10, 0, 10]
+    assert _counts(case["totals"], LOSSES) == [0, 0, 4]
+    assert row["reference_request_units"] == 10 and row["result"]["requested_units"] == 4
+    assert n.build_answers(document)["answers"] == document["answers"]
+
+
+def test_the_totals_leave_out_released_demand() -> None:
+    # The 3 units of the dead source are excused. Its row still states them, and the totals count only c.
+    model = _model({"a": 3, "c": 5}, {"nodes": "a"}, PLACED)
+    document = netgraph_document(model, "q")
+    _, case = document["answers"][0]["result"]["studies"][0]["cases"]
+    assert [row["reference_request_units"] for row in case["rows"]] == [3, 5]
+    assert [_counts(row, ("offered_units", "excused_units")) for row in case["demands"]] == [[0, 3], [5, 0]]
+    assert _counts(case["totals"], COUNTS) == [5, 5, 0]
+    assert case["totals"]["feasible"] is True
+    for field in LOSSES:
+        # What the released row lost is not a loss of the case.
+        bad = deepcopy(document)
+        bad["answers"][0]["result"]["studies"][0]["cases"][1]["totals"][field] += 3
+        with pytest.raises(ValueError, match=rf"totals/{field}"):
+            n.build_answers(bad)
+
+
+@pytest.mark.parametrize("failed", [{"nodes": "a", "effect": effect} for effect in ("down", "drop")])
+@pytest.mark.parametrize("question", [PLACED, SCALED])
+@pytest.mark.parametrize("rate", [3, 7])
+def test_a_failed_source_is_published(failed: dict[str, Any], question: dict[str, Any], rate: int) -> None:
+    document = netgraph_document(_model({"a": rate, "c": 5}, failed, question), "q")
+    assert n.build_answers(document)["answers"] == document["answers"]
+
+
+@pytest.mark.parametrize(
+    "outputs", [{}, {"edge_flows": True}, {"loads": True}, {"edge_flows": True, "loads": True}]
+)
+@pytest.mark.parametrize("fullest", [None, {"link": "ab", "from": "b", "load_units": 0, "capacity_units": 4}])
+def test_a_case_that_carries_traffic_has_a_loaded_fullest_direction(
+    outputs: dict[str, bool], fullest: dict[str, Any] | None
+) -> None:
+    model = _model({"a": 3}, {"nodes": "c"}, {**PLACED, "max_utilization": 0.5})
+    document = netgraph_document(model, "q", **outputs)
+    (answer,) = document["answers"]
+    assert answer["verdict"] == "violated"
+    for case in answer["result"]["studies"][0]["cases"]:
+        assert case["fullest"] == {"link": "ab", "from": "a", "load_units": 3, "capacity_units": 4}
+        case["fullest"] = fullest
+    answer.update(verdict="held", violations=[])
+    with pytest.raises(ValueError, match="fullest"):
+        n.build_answers(document)

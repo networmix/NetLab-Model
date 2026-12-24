@@ -1402,9 +1402,13 @@ it: compute the answers again.
 The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
 `read_answers` and `build_answers` also check relationships such as case indices and capture references. The counts of
 a static answer must add up: a request is what was admitted and refused, an offer what was delivered and lost, and
-totals, demands and scopes are the sums of their rows, as is the traffic on each direction. Both check time
-answers less closely, since a simulator can write rounded numbers: a volume or a downtime that disagrees with the
-recorded delivery is not refused.
+totals, demands and scopes are the sums of their rows, as is the traffic on each direction. Two counts of a row differ
+on purpose. `reference_request_units` is what it asked, and `requested_units` what it sends once a failure has dropped
+traffic, so the losses of a case can be less than its `reference_shortfall_units`. The totals leave out the rows of
+excused demand. The document of a scale search does not say which rows these are, so there the rows only bound the
+losses in the totals. The capacity in `fullest` is taken as stated, since the document does not have the capacities of
+the network. Both check time answers less closely, since a simulator can write rounded numbers: a volume or a downtime
+that disagrees with the recorded delivery is not refused.
 Neither needs a model or engine. They refuse missing or unexpected fields and floating-point values. `read_answers`
 refuses a JSON object that repeats a member name at that member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
 

@@ -1,13 +1,13 @@
-"""Answer recorded-table requests with NetGraph's replay, skipping where NetGraph is not installed."""
+"""Answer requests with NetGraph, skipping where it is not installed."""
 
 from collections.abc import Callable
 from dataclasses import replace
 from fractions import Fraction
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
-from netlab_model import Request, Result, ResultStudy
+from netlab_model import Model, Request, Result, ResultStudy, ask, attach, project_answers
 
 
 def netgraph_replay(request: Request, q: int | Fraction | None = None) -> Result[ResultStudy]:
@@ -18,3 +18,13 @@ def netgraph_replay(request: Request, q: int | Fraction | None = None) -> Result
         units = replace(request.network.units, resolution=Fraction(q))
         request = replace(request, network=replace(request.network, units=units))
     return run(request)
+
+
+def netgraph_document(model: Model, question: str, **outputs: bool) -> dict[str, Any]:
+    """The answers document of one question, as `ngraph run` publishes it."""
+    ngraph = pytest.importorskip("ngraph")
+    run = cast(Callable[..., Result[Any]], pytest.importorskip("ngraph.frontend").run)
+    request = ask(model, question)
+    result = run(request, outputs=ngraph.Outputs(**outputs), workers=1, evidence=True)
+    versions = {"ngraph": "fixture", "netgraph-core": "fixture"}
+    return project_answers(model, [attach(model, request, result)], versions=versions)

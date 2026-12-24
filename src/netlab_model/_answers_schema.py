@@ -1171,27 +1171,63 @@ def _delivery_counts(result: Object, path: PathKey) -> None:
 _DROPS = ("unadmitted_units", "source_drop_units", "edge_drop_units")
 
 
-def _placed_rows(rows: list[Object], totals: Object, path: PathKey, totals_at: PathKey) -> None:
-    """Check the counts of placement rows and the totals over them."""
+def _placed_rows(rows: list[Object], path: PathKey) -> None:
+    """Check the counts of each placement row.
+
+    `reference_request_units` is what the row asked before the failures of its case. `requested_units` is what
+    it still sends: a failure that drops traffic leaves the paths of the healthy case, and only what these
+    admitted is sent again.
+    """
     for i, row in enumerate(rows):
-        at = (*path, i)
-        _delivery_counts(row["result"], (*at, "result"))
-        requested = row["result"].get("requested_units")
-        if requested is not None and row["reference_request_units"] != requested:
-            raise _Invalid((*at, "reference_request_units"), "the reference request is the row's request")
-        shortfall = row["reference_request_units"] - row["result"]["delivered_units"]
+        at, result = (*path, i), row["result"]
+        _delivery_counts(result, (*at, "result"))
+        requested, reference = result.get("requested_units"), row["reference_request_units"]
+        if requested is not None and requested > reference:
+            raise _Invalid(
+                (*at, "result", "requested_units"), f"a row that asked {reference} units sends more"
+            )
+        shortfall = reference - result["delivered_units"]
         if row["reference_shortfall_units"] != shortfall:
             raise _Invalid((*at, "reference_shortfall_units"), f"the row falls short by {shortfall} units")
-    derived = _add_up([row["result"] for row in rows], ("delivered_units", *_DROPS))
-    derived |= _add_up(rows, ("reference_request_units", "reference_shortfall_units"))
-    _same_counts(totals, derived, totals_at, "the rows")
-    _check_totals(totals, totals_at)
+
+
+def _placed_totals(
+    rows: list[Object], totals: Object, demands: Mapping[str, Object] | None, path: PathKey
+) -> None:
+    """Compare the totals of a case with its rows. The totals leave out the rows of released demand.
+
+    `demands` says how much of each demand is excused. A search does not write that, and a demand excused in
+    part does not say which of its rows are: such rows only bound the totals.
+    """
+    _same_counts(
+        totals, {"delivered_units": sum(row["result"]["delivered_units"] for row in rows)}, path, "the rows"
+    )
+    least, most = dict.fromkeys(_DROPS, 0), dict.fromkeys(_DROPS, 0)
+    for row in rows:
+        demand = None if demands is None else demands[row["demand"]]
+        if demand is not None and demand["excused_units"] and not demand["offered_units"]:
+            continue
+        for field in _DROPS:
+            units = row["result"][field] or 0
+            most[field] += units
+            if demand is not None and not demand["excused_units"]:
+                least[field] += units
+    for field in _DROPS:
+        if not least[field] <= totals[field] <= most[field]:
+            name, low, high = field.removesuffix("_units").replace("_", " "), least[field], most[field]
+            given = f"give {low}" if low == high else f"allow {low} to {high}"
+            raise _Invalid((*path, field), f"{name} units disagree with the rows, which {given}")
+    _check_totals(totals, path)
 
 
 def _check_totals(totals: Object, path: PathKey) -> None:
     request, delivered = totals["reference_request_units"], totals["delivered_units"]
-    _sum(totals, path, "reference_shortfall_units", *_DROPS)
+    lost = sum(totals[field] for field in _DROPS)
     _sum(totals, path, "reference_request_units", "delivered_units", "reference_shortfall_units")
+    if lost > totals["reference_shortfall_units"]:
+        raise _Invalid(
+            (*path, "reference_shortfall_units"), f"the case loses {lost} units and cannot lack fewer"
+        )
     if amount(totals["delivery_ratio"]) != (Fraction(delivered, request) if request else 1):
         raise _Invalid((*path, "delivery_ratio"), "the ratio must be the delivered share of the request")
     if totals["feasible"] != (totals["reference_shortfall_units"] == 0):
@@ -1203,23 +1239,28 @@ def _placed_case(case: Object, resolved: Mapping[str, Fraction] | None, q: Fract
 
     `resolved` has the rate that each demand asks, None where each case draws its own.
     """
-    _placed_rows(case["rows"], case["totals"], (*path, "rows"), (*path, "totals"))
+    _placed_rows(case["rows"], (*path, "rows"))
+    demands = {demand["demand"]: demand for demand in case["demands"]}
+    _placed_totals(case["rows"], case["totals"], demands, (*path, "totals"))
     by_demand: defaultdict[str, list[Object]] = defaultdict(list)
     for row in case["rows"]:
         by_demand[row["demand"]].append(row)
     for i, demand in enumerate(case["demands"]):
         at, name = (*path, "demands", i), demand["demand"]
         rows = by_demand[name]
-        derived = {
-            "delivered_units": sum(row["result"]["delivered_units"] for row in rows),
-            "offered_units": sum(row["reference_request_units"] for row in rows),
-        }
-        _same_counts(demand, derived, at, "the leaves")
+        delivered = sum(row["result"]["delivered_units"] for row in rows)
+        _same_counts(demand, {"delivered_units": delivered}, at, "the leaves")
+        asked, offered = sum(row["reference_request_units"] for row in rows), demand["offered_units"]
+        # A row of released demand may state what it asked, or nothing.
+        if not offered <= asked <= offered + demand["excused_units"]:
+            raise _Invalid((*at, "offered_units"), f"the rows of the demand ask {asked} units")
         _sum(demand, at, "offered_units", "delivered_units", "lost_capacity_units", "lost_path_units")
         if resolved is not None:
             units = ceil(resolved[name] / q)
-            if demand["offered_units"] + demand["excused_units"] != units:
+            if offered + demand["excused_units"] != units:
                 raise _Invalid((*at, "excused_units"), f"the demand must offer or excuse {units} units")
+    asked = sum(demand["offered_units"] for demand in case["demands"])
+    _same_counts(case["totals"], {"reference_request_units": asked}, (*path, "totals"), "the demands")
     fields = ("offered_units", "delivered_units", "lost_capacity_units", "lost_path_units")
     for i, scope in enumerate(case["scopes"]):
         _sum(scope, (*path, "scopes", i), *fields)
@@ -1230,19 +1271,25 @@ def _placed_case(case: Object, resolved: Mapping[str, Fraction] | None, q: Fract
 
 def _placed_loads(case: Object, q: Fraction, path: PathKey) -> None:
     """Compare the traffic on each direction, as rows, scopes and the whole case give it."""
-    whole = _loaded(case["edge_flows"], Fraction(1)) if "edge_flows" in case else None
+    whole = _loaded(case["edge_flows"]) if "edge_flows" in case else None
     flows = [row.get("edge_flows", {"unavailable": ""}) for row in case["rows"]]
     if whole is not None and not any(isinstance(flow.get("unavailable"), str) for flow in flows):
-        if whole != _add_loads(_loaded(flow["links"], Fraction(1)) for flow in flows):
+        if whole != _add_loads(_loaded(flow["links"]) for flow in flows):
             raise _Invalid((*path, "edge_flows"), "the flows of the rows must add up to those of the case")
-    if not all("loads" in scope for scope in case["scopes"]):
+    if all("loads" in scope for scope in case["scopes"]):
+        loads = _add_loads(_loaded(scope["loads"], q) for scope in case["scopes"])
+        if whole is not None and whole != loads:
+            raise _Invalid((*path, "scopes"), "the loads of the scopes must add up to the flows of the case")
+        whole = loads
+    # Without a reading of the loads nothing here can contradict the fullest direction.
+    if whole is None or "fullest" not in case:
         return
-    loads = _add_loads(_loaded(scope["loads"], 1 / q) for scope in case["scopes"])
-    if whole is not None and whole != loads:
-        raise _Invalid((*path, "scopes"), "the loads of the scopes must add up to the flows of the case")
-    fullest = case.get("fullest")
-    if fullest is not None and loads.get(_direction(fullest), 0) != fullest["load_units"]:
+    fullest: Object | None = case["fullest"]
+    load = fullest["load_units"] if fullest else 0
+    if load != (whole.get(_direction(fullest), 0) if fullest else 0):
         raise _Invalid((*path, "fullest", "load_units"), "the fullest direction carries another load")
+    if whole and not load:
+        raise _Invalid((*path, "fullest"), "a case that carries traffic has a fullest direction with a load")
 
 
 _Direction: TypeAlias = tuple[str, str, str | None]
@@ -1252,9 +1299,9 @@ def _direction(wire: Object) -> _Direction:
     return wire["link"], wire["from"], wire.get("to")
 
 
-def _loaded(links: Object, unit: Fraction) -> dict[_Direction, Fraction]:
-    """The directions that carry traffic, in units."""
-    loads: dict[_Direction, Fraction] = {}
+def _loaded(links: Object, q: Fraction | None = None) -> dict[_Direction, int | Fraction]:
+    """The directions that carry traffic, in units. A quantum `q` converts rates into units."""
+    loads: dict[_Direction, int | Fraction] = {}
     for link, entry in links.items():
         rows = (
             [(sender, None, units) for sender, units in cast(Object, entry).items()]
@@ -1262,13 +1309,13 @@ def _loaded(links: Object, unit: Fraction) -> dict[_Direction, Fraction]:
             else [(row["from"], row["to"], row.get("units", row.get("value"))) for row in entry]
         )
         for sender, receiver, units in rows:
-            if load := amount(units) * unit:
+            if load := units if q is None else amount(units) / q:
                 loads[link, sender, receiver] = load
     return loads
 
 
-def _add_loads(parts: Iterable[Mapping[_Direction, Fraction]]) -> dict[_Direction, Fraction]:
-    total: defaultdict[_Direction, Fraction] = defaultdict(Fraction)
+def _add_loads(parts: Iterable[Mapping[_Direction, int | Fraction]]) -> dict[_Direction, int | Fraction]:
+    total: defaultdict[_Direction, int | Fraction] = defaultdict(int)
     for part in parts:
         for direction, load in part.items():
             total[direction] += load
@@ -1287,12 +1334,14 @@ def _replayed(case: Object, path: PathKey) -> None:
         admission = tuple(field for field in ("admitted_units", "unadmitted_units") if field in demand)
         _same_counts(demand, _add_up(by_demand[demand["demand"]], fields + admission), at, "the pairs")
         _replayed_counts(demand, at)
-    loads = [(_direction(wire), Fraction(wire["load_units"])) for wire in case["most_loaded_wires"]]
+    loads: list[tuple[_Direction, int | Fraction]] = [
+        (_direction(wire), wire["load_units"]) for wire in case["most_loaded_wires"]
+    ]
     at = (*path, "most_loaded_wires")
     if any(first[1] < second[1] for first, second in zip(loads, loads[1:])):
         raise _Invalid(at, "the most loaded wires come first")
     if "edge_flows" in case and sorted(loads, key=str) != sorted(
-        _loaded(case["edge_flows"], Fraction(1)).items(), key=str
+        _loaded(case["edge_flows"]).items(), key=str
     ):
         raise _Invalid(at, "the loads must be the flows of the directions that carry traffic")
 
@@ -1525,6 +1574,8 @@ def _utilization_break(
     fullest: Object | None = case["fullest"]
     share = Fraction(fullest["load_units"], fullest["capacity_units"]) if fullest else Fraction(0)
     load = fullest["load_units"] if fullest else 0
+    if not load and any(demand["delivered_units"] for demand in case["demands"]):
+        raise _Invalid((*path, "fullest"), "a case that delivers traffic has a loaded fullest direction")
     if "most_loaded_wires" in case:
         loaded = {_direction(wire): wire for wire in case["most_loaded_wires"]}
         if load != (
@@ -1891,7 +1942,8 @@ def _search(case: Object, q: Fraction, at: PathKey) -> None:
     if search.best_probe is not None and ("rows" not in case or "totals" not in case):
         raise _Invalid(at, "the best probe's placement needs its rows and totals")
     if "rows" in case:
-        _placed_rows(case["rows"], case["totals"], (*at, "rows"), (*at, "totals"))
+        _placed_rows(case["rows"], (*at, "rows"))
+        _placed_totals(case["rows"], case["totals"], None, (*at, "totals"))
     seen: set[int] = set()
     for j, row in enumerate(case.get("probe_rows", ())):
         i: int = row["index"]
@@ -1902,7 +1954,8 @@ def _search(case: Object, q: Fraction, at: PathKey) -> None:
         if i in seen or probes[i].outcome not in {"feasible", "infeasible", "below_resolution"}:
             raise _Invalid((*at, "probe_rows"), "probe rows must identify distinct measured probes")
         totals = case["history"][i]["totals"]
-        _placed_rows(row["rows"], totals, (*at, "probe_rows", j, "rows"), (*at, "history", i, "totals"))
+        _placed_rows(row["rows"], (*at, "probe_rows", j, "rows"))
+        _placed_totals(row["rows"], totals, None, (*at, "history", i, "totals"))
         seen.add(i)
 
 
