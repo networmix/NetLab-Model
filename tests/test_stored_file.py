@@ -12,6 +12,7 @@ import pytest
 
 import netlab_model
 from netlab_model import (
+    Model,
     Place,
     Refusal,
     Refused,
@@ -282,6 +283,47 @@ def test_rezipped_members_are_checked_and_can_load(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("statement", {"bad": True}),
+        ("statement", "0" * 64),
+        ("view_digest", {"bad": True}),
+        ("view_digest", "sha256:" + "0" * 64),
+        ("view_digest", None),
+    ],
+)
+def test_the_identity_in_the_manifest_belongs_to_the_model(field: str, value: object, tmp_path: Path) -> None:
+    path = tmp_path / "model.stored"
+    save_model(build_model({"network": {"nodes": {"a": {}}}}), path)
+    with ZipFile(path) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    manifest = json.loads(members["manifest.json"])
+    manifest[field] = value
+    with ZipFile(path, "w") as archive:
+        for name, data in members.items():
+            archive.writestr(name, json.dumps(manifest) if name == "manifest.json" else data)
+    with pytest.raises(Refused) as raised:
+        load_model(path)
+    (problem,) = raised.value.refusals
+    assert problem.rule == "stored-form" and field in problem.message
+    assert problem.places == (Place(str(path), key_path=("manifest.json", field)),)
+
+
+def test_a_model_without_a_view_digest_is_saved_and_loaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_view(model: object) -> str:
+        raise Refused([Refusal("missing-rule", "no view", (Place("m"),), missing_rule="no view")])
+
+    model, path = build_model({"network": {"nodes": {"a": {}}}}), tmp_path / "model.stored"
+    monkeypatch.setattr("netlab_model._stored.view_digest", no_view)
+    save_model(model, path)
+    with ZipFile(path) as archive:
+        assert json.loads(archive.read("manifest.json"))["view_digest"] is None
+    assert write_model(load_model(path)) == write_model(model)
+
+
 def test_invalid_json_has_a_stored_form_diagnostic(tmp_path: Path) -> None:
     path = tmp_path / "bad-json.stored"
     with ZipFile(path, "w") as archive:
@@ -320,7 +362,9 @@ def test_deep_json_has_a_stored_form_diagnostic(tmp_path: Path, depth: int) -> N
 
 
 @pytest.mark.parametrize("extra_level", (False, True))
-def test_stored_object_table_at_the_depth_boundary(tmp_path: Path, extra_level: bool) -> None:
+def test_stored_object_table_at_the_depth_boundary(
+    tmp_path: Path, extra_level: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = tmp_path / "source.stored"
     path = tmp_path / "boundary.stored"
     model = build_model({"network": {"nodes": {"host": {"attrs": {"note": "nest-here"}}}}})
@@ -356,7 +400,13 @@ def test_stored_object_table_at_the_depth_boundary(tmp_path: Path, extra_level: 
             "Rebuild the model from its source and save it again."
         )
     else:
-        restored = load_model(path)
+        # The replaced value has another view digest than the one in the manifest.
+        def recorded(_: Model) -> str:
+            return manifest["view_digest"]
+
+        with monkeypatch.context() as patch:
+            patch.setattr("netlab_model._stored._view_identity", recorded)
+            restored = load_model(path)
         expected: object = text
         for _ in range(251):
             expected = (expected,)

@@ -90,6 +90,7 @@ def _inventory() -> tuple[dict[str, _Class], dict[str, object]]:
         "module": __version__,
         "registry": "sha256:" + sha256(registry).hexdigest(),
         "schema": "sha256:" + sha256(schema).hexdigest(),
+        "statement": STATEMENT_SHA256,
     }
     return specs, versions
 
@@ -207,17 +208,21 @@ class _Encoder:
         )
 
 
+def _view_identity(model: Model) -> str | None:
+    """The digest of the model's view, or `None` if a value in it has no form in a view."""
+    try:
+        return view_digest(model)
+    except Refused as error:
+        if any(issue.rule != "missing-rule" for issue in error.refusals):
+            raise
+        return None
+
+
 def save_model(model: Model, path: _Path) -> None:
     """Save a prepared model in one file, replacing the destination after the save succeeds."""
     destination = Path(path)
     classes, versions = _inventory()
-    try:
-        digest = view_digest(model)
-    except Refused as error:
-        if any(issue.rule != "missing-rule" for issue in error.refusals):
-            raise
-        digest = None
-    provenance = {**versions, "statement": STATEMENT_SHA256, "view_digest": digest}
+    provenance = {**versions, "view_digest": _view_identity(model)}
     while True:
         temporary = destination.parent / f"{destination.name}.{token_hex(8)}.tmp"
         try:
@@ -373,7 +378,7 @@ class _StoredFile:
         self.at = (_MANIFEST,)
         manifest = _object(
             manifest,
-            {*versions, "statement", "view_digest", "root", "objects", "arrays", "broadcast"},
+            {*versions, "view_digest", "root", "objects", "arrays", "broadcast"},
         )
         self.at = (_OBJECTS,)
         if _OBJECTS not in members:
@@ -397,7 +402,7 @@ class _StoredFile:
             if name not in expected:
                 self.at = (name,)
                 raise InvalidStoredForm("archive has an extra member")
-        for key in ("module", "registry", "schema"):
+        for key in ("module", "registry", "schema", "statement"):
             self.check_version(key, manifest[key], versions[key])
         self.at = (_MANIFEST, "broadcast")
         broadcasts = [
@@ -450,6 +455,7 @@ class _StoredFile:
                 self.structure_at(index, "data")
                 _check_statement_text(record.data)
         root._init_digest_cache()  # pyright: ignore[reportPrivateUsage]
+        self.check_version("view_digest", manifest["view_digest"], _view_identity(root))
         return root
 
     def structure_at(self, index: int, field: str) -> None:
