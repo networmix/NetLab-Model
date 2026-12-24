@@ -993,7 +993,8 @@ A physical transition records its `change` or names the position of that change 
 `batch`. The record with the change can appear before or after a reference to it. Only terminal reports
 (`task_never_started`, `task_still_running` or `stop`) may appear at the covered interval's end. In every run with a
 baseline a task that is under way there needs its `task_still_running`, also when the run stopped early.
-Use `outage_start` and `outage_end` for an outage. If the outage is
+Use `outage_start` and `outage_end` for an outage, at the start and the end of the interval that its cause states.
+`attach` refuses one that the question does not have. If the outage is
 [announced](language.md#announced-outages), record one `outage_notice` at `known_from` for each of its causes, before the
 `outage_start` of the same instant:
 

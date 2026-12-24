@@ -1025,7 +1025,8 @@ def _wire(
     if len(candidates) != 1:
         raise ValueError(f"answers: {name!r} does not name one wire with those ends and sender")
     if start is None:
-        return {"link": name, "ends": projector.topology.names(candidates[0])}
+        # A wire has one form in the document, whatever the solver wrote, so that its records compare.
+        return projector.link(candidates[0])
     a, b = projector.topology.rows(candidates[0])
     return projector.direction(candidates[0], a if projector.node(a) == start else b)
 
@@ -1056,7 +1057,7 @@ def _task(
         address = _wire(
             projector, record["link"], record.get("from"), record.get("to"), ends=record.get("ends")
         )
-        if "from" not in record and ("ends" not in record or projector.multiple[address["link"]] == 1):
+        if address.keys() == {"link"}:
             address = address["link"]
     return [plan, kind, address, *effect]
 
@@ -1588,6 +1589,33 @@ def _time_case(projector: _Projector, timed: TimedRun) -> Object:
     return case
 
 
+def _check_calendar(projector: _Projector, request: Request, events: Sequence[Object], here: PathKey) -> None:
+    """Check that outages start and end as the question says. An event that is left out is not noticed."""
+    assert request.time is not None
+    calendar: Counter[object] = Counter()
+    for fault in request.time.outages:
+        for pick in fault.causes:
+            cause = {"cause": projector.cause(pick), "interval": (fault.start, fault.end)}
+            for kind, at in (("outage_start", fault.start), ("outage_end", fault.end)):
+                calendar[value_key((kind, at, cast(RecordValue, cause)))] += 1
+    for i, event in enumerate(events):
+        kind, cause = event.get("kind"), event.get("cause")
+        # The document contract diagnoses a missing part.
+        if (
+            kind not in ("outage_start", "outage_end")
+            or not isinstance(cause, Mapping)
+            or not {"cause", "interval"} <= cause.keys()
+            or not {"failure", "effect", "element"} <= _object(cast(object, cause["cause"])).keys()
+        ):
+            continue
+        key = value_key((kind, event["instant"], cast(RecordValue, cause)))
+        if not calendar[key]:
+            with answer_field((*here, i)):
+                what = "starts" if kind == "outage_start" else "ends"
+                raise ValueError(f"no outage of the question {what} here with this cause and interval")
+        calendar[key] -= 1
+
+
 def _time_run(
     projector: _Projector,
     request: Request,
@@ -1618,6 +1646,7 @@ def _time_run(
             for i, event in enumerate(run.events)
         ],
     }
+    _check_calendar(projector, request, projected["events"], (*here, "events"))
     assert request.time is not None
     announced = Counter(
         value_key(cast(RecordValue, (at, projector.cause(pick), start, end)))
