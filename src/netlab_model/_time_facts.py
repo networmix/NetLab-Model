@@ -10,12 +10,11 @@ from typing import Literal, Protocol, cast
 from ._columns import NumericColumn, State, ValueColumn
 from ._integer_text import model_number
 from ._question_reading import written_field
+from ._random import Distribution, Exact, Law, distribution_parameter
 from ._records import Entry, Index, KeyPath, Number, Place, RecordValue, Refused, refuse
 from ._tables import LinkTable, Table
 
 ElementKind = Literal["nodes", "links", "physical"]
-Distribution = Literal["exponential", "constant", "lognormal", "weibull"]
-Exact = int | Fraction
 
 
 class Places(Protocol):
@@ -25,10 +24,8 @@ class Places(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class Duration:
-    mean: Number
-    distribution: Distribution
-    parameter: Number | None
+class Duration(Law):
+    """A law for the time to failure or repair."""
 
 
 def stated_entry(table: Table, row: int, field: str) -> Entry | None:
@@ -88,14 +85,7 @@ def written_duration(
             elements=(name,),
         )
 
-    parameter = None
-    for key, distribution in (("shape", "weibull"), ("sigma", "lognormal")):
-        if family == distribution:
-            if key not in value:
-                raise refusal("missing-fact", f"write {key} for {family}", key)
-            parameter = model_number(cast(Number, value[key]))
-        elif key in value:
-            raise refusal("rule-refused", f"{key} is only for {distribution}, not {family}", key)
+    parameter = distribution_parameter(value, family, refusal)
     if "rate" not in value:
         if "mean" not in value:
             raise refusal("presence", "write mean, or rate on a physical element")
