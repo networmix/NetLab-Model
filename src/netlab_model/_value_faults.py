@@ -19,7 +19,8 @@ from ._campaigns import BoundCampaigns
 from ._capacity_bounds import CapacityBounds
 from ._columns import NumericColumn, State, ValueColumn, immutable
 from ._consequences import Picked
-from ._failures import pool_on, pool_weights, selection_of
+from ._failures import FailureSet, pool_on, pool_weights, selection_of
+from ._field_rules import ConditionPath
 from ._holding import with_capacities
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure, SelectedDirections
@@ -267,6 +268,70 @@ def _reads(item: StudySet, bound: BoundCampaigns) -> frozenset[str]:
     )
 
 
+def start_condition(
+    model: Model, bound: BoundCampaigns, pick: FailureSet
+) -> tuple[Entry, ConditionPath] | None:
+    """A condition on attributes that takes other elements later in the run than at its start, if any.
+
+    A question on the state of a run knows the capacities of that state, but attributes only from the start.
+    """
+    if pick.written is None:
+        return None
+    kind, body = pick.kind, selection_of(pick)
+    found = followed_conditions(body, kind, bound, frozenset({"capacity"}))
+    for condition, read in found:
+        # The elements that the condition reads can have different values at one time.
+        if read.relations:
+            return condition, read
+    if not found:
+        return None
+    names = {
+        name
+        for condition in selection_conditions(body, kind)
+        for read in condition_reads(condition, kind)
+        for name in changed_by(read, frozenset((kind, field.name) for field in bound.fields))
+    }
+    positions = [i for i, field in enumerate(bound.fields) if field.name in names]
+    combinations = list(product(*(range(len(bound.fields[i].values)) for i in positions)))
+    place = found[0][0].place
+    admit(len(combinations), "combinations of values", place)
+    reader = ValueReader(model, bound)
+    taken = {
+        values: set(map(int, pool_on(pick, reader.tables(kind, tuple(zip(positions, values, strict=True))))))
+        for values in combinations
+    }
+    for number, target in enumerate(bound.targets):
+        for values in combinations if target.kind == kind else ():
+            chosen = list(zip(positions, values, strict=True))
+            if any(value not in bound.reach[i][number] for i, value in chosen):
+                continue
+            first = tuple(
+                value if bound.fields[i].name == "capacity" else bound.fields[i].initial[number]
+                for i, value in chosen
+            )
+            if (target.row in taken[values]) != (target.row in taken[first]):
+                return found[0]
+    return None
+
+
+def followed_conditions(
+    body: Mapping[str, Entry], kind: str, bound: BoundCampaigns, without: frozenset[str] = frozenset()
+) -> list[tuple[Entry, ConditionPath]]:
+    """The conditions of a selection that read a field which the run changes, each with what it reads."""
+    changing = frozenset(
+        (target.kind, field.name)
+        for field, reached in zip(bound.fields, bound.reach, strict=True)
+        for target, reach in zip(bound.targets, reached, strict=True)
+        if len(reach) > 1 and field.name not in without
+    )
+    return [
+        (condition, read)
+        for condition in selection_conditions(body, kind)
+        for read in condition_reads(condition, kind)
+        if changed_by(read, changing)
+    ]
+
+
 def unchanged_carriers(studies: Iterable[StudyPlan], bound: BoundCampaigns) -> set[tuple[str, int]]:
     """Elements outside the campaigns that a set already selects, and always will."""
     return {
@@ -422,7 +487,7 @@ class ValueReader:
                         row = int(parents[row])
         return frozenset(bundles)
 
-    def _table(self, kind: str, chosen: tuple[tuple[int, int], ...]) -> Mapping[str, Table]:
+    def tables(self, kind: str, chosen: tuple[tuple[int, int], ...]) -> Mapping[str, Table]:
         """The tables of the model with the chosen values on every target of a kind."""
         key = kind, chosen
         if key not in self._tables:
@@ -450,7 +515,7 @@ class ValueReader:
         place: Place,
     ) -> _Pick:
         pick, model = item.pick, self.model
-        tables = self._table(pick.kind, chosen)
+        tables = self.tables(pick.kind, chosen)
         table = tables[pick.kind]
         assert pick.written is not None
         written = cast(dict[str, Entry], pick.written.value)

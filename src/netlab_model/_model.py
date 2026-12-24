@@ -97,13 +97,13 @@ from ._routing import mesh_selection_refusals, publish_routing
 from ._schema import LIBRARY, LIBRARY_SECTIONS, READING, mapping, record_role, relation_fields
 from ._schema import field as field_spec
 from ._schema import names as schema_names
-from ._sections import excluded_field_refusals, member_selection, projected_fields
+from ._sections import changing_fields, excluded_field_refusals, member_selection, projected_fields
 from ._selection import select_typed
 from ._session import checked_build, checking, compact_document
 from ._size import DEFAULT_MAX_ROWS, TooLarge, checked_max_rows, row_limit
 from ._tables import LinkTable, Rows, Table
 from ._time_results import TimeRunResult, TimeStudy, capture_records, read_time_rows, time_studies
-from ._traffic import DemandLabels, demand_labels
+from ._traffic import DemandLabels, demand_labels, followed_demands
 from ._warnings import UnpairedLinkEnds
 
 T = TypeVar("T")
@@ -284,6 +284,7 @@ class Model:
     _failure_records: FailureRecords = field(repr=False)
     _maintenance_plans: Mapping[int, MaintenancePlan] = field(repr=False)
     _demand_labels: DemandLabels = field(repr=False)
+    _followed_demands: Mapping[int, tuple[Entry, ...]] = field(repr=False)
     _table_ingress: Mapping[int, tuple[TableIngress, ...]] = field(repr=False)
     _statements: _StatementInputs | _WrittenStatements | _StatementSnapshot | _EditableStatements = field(
         repr=False
@@ -857,6 +858,9 @@ def _assemble(
         _sources=sources,
         _units_place=units_entry.place if placement_units and units_entry is not None else None,
         _demand_labels=labels,
+        _followed_demands=followed_demands(
+            state.fills["questions"], state.layouts["questions"], changing_fields(tables)
+        ),
         _table_ingress=MappingProxyType(ingress),
         _statements=statements,
         _named_reads=named.diagnostics(),

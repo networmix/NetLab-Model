@@ -47,7 +47,7 @@ from ._records import (
     refuse,
 )
 from ._selection import select_typed
-from ._studies import StudyPlan, StudySet, study_plan, unique_pick
+from ._studies import StudyPlan, StudySet, plans, study_plan, unique_pick
 from ._time_facts import (
     Duration,
     ElementKind,
@@ -63,8 +63,10 @@ from ._value_faults import (
     TimedFault,
     ValueReader,
     ValueSource,
+    followed_conditions,
     follows,
     read_law,
+    start_condition,
     unchanged_carriers,
 )
 from ._values import rank_value
@@ -437,7 +439,47 @@ def _bind_work(
     statement = written_entry(model.questions, row, "maintenance")
     own = () if raw is None else plan_rows(model, raw, place, statement=statement)
     bound, sources = _bind_values(model, row, state, own, horizon) if named else (BoundCampaigns(), ())
+    if bound.campaigns:
+        _check_gates(model, row, sorted({*own, *bound.work}), bound)
     return _bind_plans(model, row, raw, state, bound, identity), bound, sources
+
+
+def _check_gates(model: Model, question: int, plan_numbers: Iterable[int], bound: BoundCampaigns) -> None:
+    """Refuse a gate question that selects by a value of the start which the run changes."""
+    records = model._failure_records  # pyright: ignore[reportPrivateUsage]
+    demands = model._followed_demands  # pyright: ignore[reportPrivateUsage]
+    checked: set[str] = set()
+    for plan in plan_numbers:
+        for i, name in enumerate(cast(tuple[str, ...], written_field(model.maintenance, plan, "gate") or ())):
+            if name in checked or question_group(model.questions, name) is None:
+                continue
+            checked.add(name)
+            place = fact_place(model, model.maintenance, plan, "gate", (Index(i),))
+            for member in _gate_questions(model, name, place):
+                row = model.questions.addresses.index(member)
+                found = [
+                    first
+                    for study in plans(model.failures, records, "questions", row)
+                    for mode in study.modes
+                    if mode.weight > 0
+                    for item in mode.sets
+                    if (first := start_condition(model, bound, item.pick)) is not None
+                ]
+                for selection in demands.get(row, ()):
+                    found += followed_conditions({"demands": selection}, "demands", bound)
+                if found:
+                    condition, read = found[0]
+                    raise refuse(
+                        "release-1",
+                        f"Gate {name!r}: {member!r} selects by {'.'.join(read.steps)!r}, which campaigns "
+                        "of the run change. The gate asks about the network of the moment, and of what "
+                        "campaigns set it knows only the capacities that failure sets match. Select by name "
+                        "or by a field that stays",
+                        condition.place,
+                        place,
+                        fact_place(model, model.questions, question, "campaigns"),
+                        elements=(name, member),
+                    )
 
 
 def _check_deadline(model: Model, row: int, deadline: Number, horizon: Number, has_work: bool) -> None:

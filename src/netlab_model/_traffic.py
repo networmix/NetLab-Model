@@ -67,6 +67,7 @@ from ._records import (
 from ._resolution import IncompleteFamily, batch_width, population_address, required, resolve
 from ._schema import field as field_spec
 from ._schema import field_steps, mapping, names, record_role, role_fields, role_states
+from ._sections import ChangingFields, reads_changing
 from ._selection import select_entry
 from ._size import admit
 from ._statements import bound_condition_rows, check_bound_operands, check_question_demand_selection
@@ -725,6 +726,25 @@ class Traffic:
             ):
                 questions = questions._with_fields(columns=option_columns)  # pyright: ignore[reportPrivateUsage]
         return demands, questions, layout, q_layout
+
+
+def followed_demands(
+    fill: RowsFill, layout: Layout, changing: ChangingFields
+) -> Mapping[int, tuple[Entry, ...]]:
+    """The selections of demands in each question, also in its bounds, that read a field campaigns change."""
+    result: dict[int, tuple[Entry, ...]] = {}
+    for group in fill.groups if changing else ():
+        selections = [group.body["demands"]] if "demands" in group.body else []
+        for bound in DEMAND_BOUNDS:
+            entry = group.body.get(bound)
+            for item in entry.value if entry is not None and isinstance(entry.value, tuple) else ():
+                if isinstance(item.value, dict) and "demands" in item.value:
+                    selections.append(item.value["demands"])
+        if found := tuple(
+            entry for entry in selections if reads_changing({"demands": entry}, "demands", changing)
+        ):
+            result.update(dict.fromkeys(map(int, layout.rank[group.rows]), found))
+    return MappingProxyType(result)
 
 
 EndLabels = tuple[RecordValue | None, ...]

@@ -2078,8 +2078,9 @@ its own study: the cases it can produce, each with its chance. Maintenance says 
 
 With no pick word, a singleton picks its only element. An empty pool is refused under every pick word. If `match` reads
 a field that [campaigns](#campaigns) set, the model may have no such element yet, and each question that uses the set is
-checked instead. A static question, also one of a gate, matches the values that elements have at the start, except that
-one asked on the state of a run matches the [capacities](#capacity-in-a-campaign) that links have in that state. A
+checked instead. A static question matches the values that elements have at the start, except that one asked on the
+state of a run matches the [capacities](#capacity-in-a-campaign) that links have in that state. A run whose gate would
+have to know other values that its campaigns change [is refused](#campaigns). A
 weighted pick reads a stated weight from every selected element, refuses a missing weight and never picks an
 explicit zero. `any: k` refuses a pool with fewer than k eligible elements. The chance of an exact weighted pick
 sums all orders of its subset, with each successive choice proportional to the remaining weights.
@@ -3927,7 +3928,12 @@ one.
 | Failure set in | Its `match` reads |
 | --- | --- |
 | `outages` | every field that the campaigns set, [at each moment](#failures-that-follow-a-value) |
-| a question of a `gate` | the capacities when the gate asks, and all other fields as at the start of the run |
+| a question of a `gate` | the capacities when the gate asks |
+
+A gate asks about the network of the moment, and it does not know what attributes the elements have by then. So a run is
+refused if a question of its gates has a failure set that would take other elements once a campaign of the run changes
+an attribute. The same holds if `demands` of such a question, or of its bounds, reads any field that these campaigns
+change. Select by name there, or by a field that stays.
 
 Every other selection is made once, with the values at the start, and keeps its elements for the whole run: `select` of
 campaigns, stages and plans, the members of domains and so what `max_unavailable` counts, the groups of health policies
@@ -3990,7 +3996,7 @@ under `**`. One that names the bundle itself is refused in `outages`, since its 
 
 A gate question sees the installed capacities in its network and in what its failure sets match: with `x` at 20
 instead of 10, `match: {capacity: 20}` takes `x` too, and a bundle that holds `x` has the new sum. Weights are those at
-the start here too. All other fields have their values at the start.
+the start here too. A gate question that matches [an attribute that the campaigns change](#campaigns) is refused.
 
 Two links of 10 carry a demand of 12. They get 20 one after another, and each is down for 4 seconds:
 

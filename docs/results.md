@@ -326,7 +326,9 @@ failures has that one case. A drawn question draws apart from every run, also fr
 because a run's state exists only while a simulator runs. A base belongs to the model it was resolved on: its
 rows number that model's nodes, links and physical records, so `ask` accepts it on a model equal to that one
 (`==`, such as the same file read again) and refuses it on any other before reading its rows. Only the empty
-state fits every model. A time question, a question that writes
+state fits every model. The base has the capacities of the moment, but no attributes that campaigns set: the question
+reads those of the start, and the time question refuses a gate whose answer could depend on it.
+A time question, a question that writes
 `maintenance`, `forwarding.from` or `scale` from another question, a base from another model, a base whose rows
 differ from its causes, and anything other than an `EffectiveTimeCase` are refused. Two bases with equal rows, drains and capacities compare equal,
 but requests on them differ when their causes differ. A based answer is gate evidence for

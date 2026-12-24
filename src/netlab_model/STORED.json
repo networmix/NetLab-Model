@@ -486,6 +486,9 @@
         "_demand_labels": {
           "home": "value"
         },
+        "_followed_demands": {
+          "home": "value"
+        },
         "_table_ingress": {
           "home": "value"
         },
