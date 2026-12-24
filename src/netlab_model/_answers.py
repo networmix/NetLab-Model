@@ -773,6 +773,13 @@ class _Projector:
                             )
                         pairs.append(row)
                     info["pairs"] = pairs
+            if request.max_utilization is not None and diagnostic is None:
+                fullest = _need(raw.fullest, "fullest directions")[case]
+                info["fullest"] = fullest and {
+                    **self.direction(*fullest.edge),
+                    "load_units": whole_count(fullest.load, "fullest load"),
+                    "capacity_units": whole_count(fullest.capacity, "fullest capacity"),
+                }
             if (groups := study.delay_within(case)) is not None:
                 info["delay_within"] = [
                     {"key": group.key, **_group_counts(group)}
@@ -885,6 +892,8 @@ class _Projector:
         ]
         if losses:
             result["loss_bounds"] = losses
+        if request.max_utilization is not None:
+            result["max_utilization"] = request.max_utilization
         if request.delay_bounds:
             result["delay_percentile"] = request.delay_percentile
             result["delay_bounds"] = [

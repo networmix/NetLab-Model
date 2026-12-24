@@ -1338,6 +1338,11 @@ null for a single number), `limit` and the `demands` it covers. The limits of on
 a limit from a list repeats its `key`. Reading the document checks that the violations follow from the lost and excused
 traffic of the demands.
 
+`max_utilization` is the limit on utilization. With it, each measured case has `fullest`, the direction that the limit
+judges, with its `load_units` and the `capacity_units` in force in the case, or null if no direction has capacity.
+Reading checks that the violations follow from these directions and, for a recorded table, that none of its
+`most_loaded_wires` is fuller. The `capacity` there is the one before the failures of the case.
+
 Ordinary and recorded-table placement documents keep `time_unit`, `delay_percentile` and `delay_bounds`
 when delay is bounded. Each group has a `key` as in `loss_bounds`, a time `limit` and its demand
 addresses. Each measured case keeps `delay_within` in the same order, with the key and three counts or

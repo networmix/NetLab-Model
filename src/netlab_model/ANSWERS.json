@@ -368,6 +368,23 @@
       "required": ["link", "from", "load_units", "capacity"],
       "additionalProperties": false
     },
+    "FullestDirection": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "link": {"$ref": "#/$defs/Address"},
+            "from": {"$ref": "#/$defs/Address"},
+            "to": {"$ref": "#/$defs/Address"},
+            "load_units": {"type": "integer", "minimum": 0},
+            "capacity_units": {"type": "integer", "minimum": 1}
+          },
+          "required": ["link", "from", "load_units", "capacity_units"],
+          "additionalProperties": false
+        },
+        {"type": "null"}
+      ]
+    },
     "DiscardedShare": {
       "type": "object",
       "properties": {"label": {"type": "string"}, "units": {"type": "integer", "minimum": 0}, "reason": {"type": "string"}},
@@ -953,6 +970,7 @@
       "type": "object",
       "properties": {
         "delay_within": {"$ref": "#/$defs/DelayWithin"},
+        "fullest": {"$ref": "#/$defs/FullestDirection"},
         "demands": {"type": "array", "items": {"$ref": "#/$defs/Demand"}},
         "rows": {"type": "array", "items": {"$ref": "#/$defs/PlacementRow"}},
         "totals": {"$ref": "#/$defs/PlacementTotals"},
@@ -1159,6 +1177,7 @@
       "type": "object",
       "properties": {
         "delay_within": {"$ref": "#/$defs/DelayWithin"},
+        "fullest": {"$ref": "#/$defs/FullestDirection"},
         "table": {"$ref": "#/$defs/Address"},
         "digest_check": {"$ref": "#/$defs/ReplayDigest"},
         "demands": {"type": "array", "items": {"$ref": "#/$defs/ReplayDemand"}},
@@ -1313,6 +1332,7 @@
         "delay_bounds": {"type": "array", "items": {"$ref": "#/$defs/DelayBound"}, "minItems": 1},
         "delay_percentile": {"$ref": "#/$defs/PositiveAmount"},
         "loss_bounds": {"type": "array", "items": {"$ref": "#/$defs/LossBound"}, "minItems": 1},
+        "max_utilization": {"$ref": "#/$defs/Rational"},
         "drawn_scales": {"type": "array", "items": {"$ref": "#/$defs/DrawnScale"}, "minItems": 1},
         "kind": {"const": "placement"},
         "studies": {"type": "array", "items": {"$ref": "#/$defs/PlacementStudy"}},
@@ -1355,6 +1375,7 @@
         "delay_bounds": {"type": "array", "items": {"$ref": "#/$defs/DelayBound"}, "minItems": 1},
         "delay_percentile": {"$ref": "#/$defs/PositiveAmount"},
         "loss_bounds": {"type": "array", "items": {"$ref": "#/$defs/LossBound"}, "minItems": 1},
+        "max_utilization": {"$ref": "#/$defs/Rational"},
         "kind": {"const": "replay"},
         "studies": {"type": "array", "items": {"$ref": "#/$defs/ReplayStudy"}},
         "accounting": {"type": "array", "items": {"$ref": "#/$defs/Account"}},

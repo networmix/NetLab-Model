@@ -82,3 +82,78 @@ def test_a_case_judges_its_own_capacity(wrong: tuple[int, int]) -> None:
     assert [(row.case, row.value) for row in answer.violating] == [(1, Fraction(4, 5))]
     with pytest.raises(ValueError, match=r"case 1 .*fullest direction"):
         n.attach(model, request, _with(result, healthy, n.Fullest((0, 0), *wrong)))
+
+
+def _document() -> dict[str, Any]:
+    model, request, result = _replay(20, 15, 0.5)
+    answer = n.attach(model, request, result)
+    return n.project_answers(model, [answer], versions={"ngraph": "fixture", "netgraph-core": "fixture"})
+
+
+def test_document_keeps_the_limit_and_the_fullest_direction() -> None:
+    (answer,) = _document()["answers"]
+    case = answer["result"]["studies"][0]["cases"][0]
+    assert answer["result"]["max_utilization"] == "1/2"
+    assert case["fullest"] == {"link": "st", "from": "s", "load_units": 15, "capacity_units": 20}
+    assert [(row["edge"], row["value"], row["limit"]) for row in answer["violations"]] == [
+        ({"link": "st", "from": "s"}, "3/4", "1/2")
+    ]
+
+
+def _change(answer: dict[str, Any], what: str) -> None:
+    case = answer["result"]["studies"][0]["cases"][0]
+    (violation,) = answer["violations"]
+    match what:
+        case "another value":
+            violation["value"] = 999
+        case "another limit":
+            violation["limit"] = "1/4"
+        case "a link of no case":
+            violation["edge"]["link"] = "phantom"
+        case "the other direction":
+            violation["edge"]["from"] = "t"
+        case "no violation":
+            answer.update(violations=[], verdict="held")
+        case "a smaller load":
+            case["fullest"]["load_units"] = 1
+            answer.update(violations=[], verdict="held")
+        case "a larger capacity":
+            case["fullest"]["capacity_units"] = 40
+            answer.update(violations=[], verdict="held")
+        case "an idle direction":
+            case["fullest"] |= {"from": "t", "load_units": 0}
+            answer.update(violations=[], verdict="held")
+        case "no fullest direction":
+            case["fullest"] = None
+            answer.update(violations=[], verdict="held")
+        case "no reading":
+            del case["fullest"]
+            answer.update(violations=[], verdict="held")
+        case "no limit":
+            del answer["result"]["max_utilization"]
+        case _:
+            raise AssertionError(what)
+
+
+@pytest.mark.parametrize(
+    "what",
+    [
+        "another value",
+        "another limit",
+        "a link of no case",
+        "the other direction",
+        "no violation",
+        "a smaller load",
+        "a larger capacity",
+        "an idle direction",
+        "no fullest direction",
+        "no reading",
+        "no limit",
+    ],
+)
+def test_reading_refuses_a_violation_that_the_measurements_do_not_give(what: str) -> None:
+    document = _document()
+    n.build_answers(document)
+    _change(document["answers"][0], what)
+    with pytest.raises(ValueError, match="answers /answers/0/"):
+        n.build_answers(document)

@@ -1341,6 +1341,47 @@ def _delay_breaks(
     return breaks
 
 
+def _direction(wire: Object) -> tuple[str, str, str | None]:
+    return wire["link"], wire["from"], wire.get("to")
+
+
+def _utilization_break(
+    case: Object, limit: Fraction | None, q: Fraction, path: PathKey
+) -> tuple[tuple[str, str, str | None], Fraction] | None:
+    """The direction that breaks a utilization limit in this case, with its share.
+
+    The capacities of a replay are those before the failures of the case, so they only bound the ones in
+    force: no loaded direction can be less full than it would be with all of its capacity.
+    """
+    if ("fullest" in case) != (limit is not None and "failed" not in case):
+        raise _Invalid(
+            (*path, "fullest"), "each measured case needs its fullest direction for a utilization limit"
+        )
+    if limit is None or "failed" in case:
+        return None
+    fullest: Object | None = case["fullest"]
+    share = Fraction(fullest["load_units"], fullest["capacity_units"]) if fullest else Fraction(0)
+    load = fullest["load_units"] if fullest else 0
+    if "most_loaded_wires" in case:
+        loaded = {_direction(wire): wire for wire in case["most_loaded_wires"]}
+        if load != (
+            loaded[_direction(fullest)]["load_units"] if fullest and _direction(fullest) in loaded else 0
+        ):
+            raise _Invalid((*path, "fullest", "load_units"), "the fullest direction carries another load")
+        for direction, wire in loaded.items():
+            capacity = amount(wire["capacity"]) // q
+            if fullest and direction == _direction(fullest) and fullest["capacity_units"] > capacity:
+                raise _Invalid(
+                    (*path, "fullest", "capacity_units"), "the fullest direction has less capacity"
+                )
+            if wire["load_units"] > share * capacity:
+                raise _Invalid((*path, "fullest"), f"{direction[0]!r} from {direction[1]!r} is fuller")
+    if share > limit:
+        assert fullest is not None
+        return _direction(fullest), share
+    return None
+
+
 def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     coordinates: dict[object, tuple[int, Object]] = {}
     seen_studies: set[object] = set()
@@ -1357,6 +1398,12 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     for name in ("max_loss", "max_loss_ratio", "max_excused"):
         chosen = [(i, bound) for i, bound in enumerate(loss_bounds) if bound["bound"] == name]
         _bound_groups(chosen, roster, (*here, "result", "loss_bounds"))
+    utilization = amount(result["max_utilization"]) if "max_utilization" in result else None
+    if utilization is not None and (not verdict or utilization < 0):
+        raise _Invalid(
+            (*here, "result", "max_utilization"), "a utilization limit needs a verdict and cannot be negative"
+        )
+    fill_breaks: list[tuple[object, ...]] = []
     loss_breaks: list[tuple[object, ...]] = []
     delay_breaks: list[tuple[object, object, Fraction, Fraction]] = []
     for i, study in enumerate(result["studies"]):
@@ -1408,6 +1455,9 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 loss_breaks.extend(
                     ((*identity, j), *entry) for entry in _loss_breaks(case, loss_bounds, amount(answer["q"]))
                 )
+            filled = _utilization_break(case, utilization, amount(answer["q"]), at)
+            if filled is not None and eligible:
+                fill_breaks.append(((*identity, j), *filled, utilization))
             for name, value in _delay_breaks(case, at, groups, delay_limit, eligible, "time_unit" in result):
                 assert delay_limit is not None
                 delay_breaks.append(((*identity, j), name, value, delay_limit))
@@ -1523,6 +1573,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     used: set[object] = set()
     stated_delay: list[tuple[object, object, Fraction, Fraction]] = []
     stated_loss: list[tuple[object, ...]] = []
+    stated_fill: list[tuple[object, ...]] = []
     for i, witness in enumerate(violations):
         at = (*here, "violations", i)
         case_index = witness["case"]
@@ -1538,6 +1589,8 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
             stated_loss.append((key, witness["bound"], witness.get("key"), *limits))
         elif witness["bound"] == "max_delay":
             stated_delay.append((key, witness.get("key"), *limits))
+        else:
+            stated_fill.append((key, _direction(witness["edge"]), *limits))
         order = match[0], case_index
         if order < previous:
             raise _Invalid(at, "violations are not in study and case order")
@@ -1548,6 +1601,10 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         previous = order
     if stated_loss != loss_breaks:
         raise _Invalid((*here, "violations"), "loss violations disagree with the measured losses")
+    if stated_fill != fill_breaks:
+        raise _Invalid(
+            (*here, "violations"), "utilization violations disagree with the fullest directions of the cases"
+        )
     if stated_delay != delay_breaks:
         raise _Invalid((*here, "violations"), "delay violations disagree with the measured delay counts")
 
