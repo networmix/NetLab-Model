@@ -8,7 +8,7 @@ from dataclasses import field as dataclass_field
 from fractions import Fraction
 from functools import cache, partial
 from hashlib import sha256
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, TypeVar, cast
 
 from ._availability import Limit
 from ._campaigns import (
@@ -777,12 +777,22 @@ def _bind_values(
     return bound, sources
 
 
+T = TypeVar("T")
+
+
 def sources_over(
     model: Model, row: int, reach: Mapping[tuple[str, str], tuple[Iterable[str], Iterable[RecordValue]]]
 ) -> tuple[ValueSource, ...]:
     """The failures by value of a time question for elements that can have each of the given values."""
     horizon = model_number(cast(Number, required_fact(model, model.questions, row, "horizon")))
-    return _value_sources(model, row, lambda extra: bind_values(model, reach, extra), horizon)[1]
+    # They are bound once more if an element that no campaign takes has a value already.
+    given = {field: (_listed(addresses), _listed(values)) for field, (addresses, values) in reach.items()}
+    return _value_sources(model, row, lambda extra: bind_values(model, given, extra), horizon)[1]
+
+
+def _listed(items: Iterable[T]) -> tuple[T, ...]:
+    """What a caller gives, to be read more than once. One text is one item."""
+    return cast(tuple[T, ...], (items,)) if isinstance(items, str) else tuple(items)
 
 
 def _value_sources(

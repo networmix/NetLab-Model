@@ -184,9 +184,10 @@ def test_planned_demand_has_the_mean_of_its_time() -> None:
 # Failures that follow values
 
 
-def _release(**fields: Any) -> n.Model:
+def _release(version: dict[str, int] | None = None, **fields: Any) -> n.Model:
     document = _document()
-    document["network"]["nodes"] = {name: {"attrs": {"version": 40}} for name in ("a", "b", "c")}
+    versions = {"a": 40, "b": 40, "c": 40} | (version or {})
+    document["network"]["nodes"] = {name: {"attrs": {"version": number}} for name, number in versions.items()}
     document["network"]["links"] |= {
         "bc": {"ends": ["b", "c"], "capacity": 5},
         "ac": {"ends": ["a", "c"], "capacity": {"a": 5, "c": 6}},
@@ -240,6 +241,17 @@ def test_failures_by_value_can_be_read_beyond_what_the_campaigns_reach() -> None
     # Nothing was changed in the model or in what its own question reads.
     again = n.ask(model, "t").time
     assert again is not None and _taken(model, again.value_sources) == {label: ["a"]}
+
+
+@pytest.mark.parametrize("addresses", [list, iter])
+@pytest.mark.parametrize("values", [list, iter])
+def test_failures_by_value_read_their_arguments_once(addresses: Any, values: Any) -> None:
+    # b has the version already, so its failure is found in a second look at what a can reach.
+    model = _release(version={"b": 41})
+    key = "nodes", "attrs.version"
+    for elements in (addresses(["a"]), "a"):
+        found = n.value_sources(model, "t", {key: (elements, values([41]))})
+        assert list(_taken(model, found).values()) == [["a", "b"]]
 
 
 def test_values_that_no_campaign_can_set_are_refused() -> None:
