@@ -112,7 +112,7 @@
     "LossBound": {
       "type": "object",
       "properties": {
-        "bound": {"enum": ["max_loss", "max_loss_ratio"]},
+        "bound": {"enum": ["max_loss", "max_loss_ratio", "max_excused"]},
         "key": {"anyOf": [{"$ref": "#/$defs/BoundPlace"}, {"type": "null"}]},
         "limit": {"$ref": "#/$defs/NonnegativeAmount"},
         "demands": {"type": "array", "items": {"$ref": "#/$defs/Address"}}
@@ -1259,7 +1259,7 @@
             "state": {"type": "array", "items": {"$ref": "#/$defs/Task"}},
             "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
             "case": {"type": "integer", "minimum": 0},
-            "bound": {"enum": ["max_loss", "max_loss_ratio"]},
+            "bound": {"enum": ["max_loss", "max_loss_ratio", "max_excused"]},
             "value": {"$ref": "#/$defs/Rational"},
             "limit": {"$ref": "#/$defs/Rational"},
             "key": {"$ref": "#/$defs/BoundPlace"},
@@ -2344,6 +2344,15 @@
         "load_basis": {"const": "traffic"},
         "scopes": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/$defs/LoadRoster"}},
         "records": {"type": "object", "additionalProperties": {"$ref": "#/$defs/RecordedTable"}},
+        "finish": {
+          "type": "object",
+          "properties": {
+            "in_time": {"$ref": "#/$defs/NonnegativeAmount"},
+            "unfinished": {"$ref": "#/$defs/NonnegativeAmount"}
+          },
+          "required": ["in_time", "unfinished"],
+          "additionalProperties": false
+        },
         "seed": {"type": "integer", "minimum": 0},
         "iterations": {"type": "integer", "minimum": 0}
       },
@@ -2360,6 +2369,7 @@
       "type": "object",
       "properties": {
         "kind": {"const": "loss_over_time"},
+        "finish_by": {"$ref": "#/$defs/PositiveAmount"},
         "drawn_scales": {"type": "array", "items": {"$ref": "#/$defs/DrawnScale"}, "minItems": 1},
         "studies": {"type": "array", "items": {"$ref": "#/$defs/TimeStudy"}}
       },

@@ -4155,6 +4155,7 @@
               "scale",
               "max_loss",
               "max_loss_ratio",
+              "max_excused",
               "max_utilization",
               "max_delay",
               "delay_percentile"
@@ -4187,6 +4188,7 @@
               "maintenance",
               "horizon",
               "quiet_time",
+              "finish_by",
               "controller_phase",
               "outages",
               "random_failures"
@@ -4518,6 +4520,53 @@
             }
           ]
         },
+        "max_excused": {
+          "con": "OneOf",
+          "absent": "no bound",
+          "alternatives": [
+            {
+              "shape": "number",
+              "type": {
+                "use": "Number",
+                "range": {
+                  "min": 0
+                }
+              }
+            },
+            {
+              "shape": "list",
+              "type": {
+                "con": "Seq",
+                "order": "kept",
+                "item": {
+                  "con": "Record",
+                  "fields": {
+                    "demands": {
+                      "use": "Selection",
+                      "target": "demands",
+                      "population": "demands",
+                      "draws": "every_demand",
+                      "takes": "many",
+                      "scope": "root",
+                      "effect": "set_expands",
+                      "empty": "refused",
+                      "unit": "member",
+                      "read_as": "resolved",
+                      "required": true
+                    },
+                    "limit": {
+                      "use": "Number",
+                      "range": {
+                        "min": 0
+                      },
+                      "required": true
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
         "max_utilization": {
           "use": "Number",
           "range": {
@@ -4604,6 +4653,10 @@
         "quiet_time": {
           "use": "Timer",
           "absent": "0: any covered stretch after the last event settles the run"
+        },
+        "finish_by": {
+          "use": "PositiveTime",
+          "absent": "no deadline"
         },
         "controller_phase": {
           "con": "OneOf",

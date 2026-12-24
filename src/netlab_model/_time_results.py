@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, Literal, SupportsIndex, cast
 
 from ._columns import State
 from ._grammar import address_order, supplied_value
-from ._integer_text import decimal_text
+from ._integer_text import decimal_text, exact_number
 from ._loads import LoadRoster, LoadSeries
 from ._records import (
     Entry,
@@ -183,6 +183,37 @@ class TimeStudy:
         if quantity == "peak":
             return None if run.peak is None else cast(Exact, run.peak["utilization"])
         return cast(Exact | None, run.convergence.get("start"))
+
+
+@dataclass(frozen=True, slots=True)
+class MaintenanceFinish:
+    """How the maintenance of one study ended over its runs, without the undrawn control.
+
+    `in_time` is the share of runs in which every task was over by `finish_by`, or `None` without a deadline.
+    `unfinished` is the number of draws, or the chance of the cases of an exact study, in which a task was not
+    over when coverage ended.
+    """
+
+    in_time: Fraction | None
+    unfinished: Fraction | int
+
+
+def maintenance_finish(
+    runs: Iterable[tuple[Fraction | int, Sequence[Mapping[str, object]]]], deadline: Fraction | int | None
+) -> MaintenanceFinish:
+    """Weigh the plans of each run. A run without rows measured nothing, so it finished nothing."""
+    total: Fraction | int = 0
+    in_time: Fraction | int = 0
+    unfinished: Fraction | int = 0
+    for weight, plans in runs:
+        ends = [cast(Exact | None, plan["end"]) for plan in plans]
+        total += weight
+        if not ends or None in ends:
+            unfinished += weight
+        elif deadline is not None and max(cast(list[Exact], ends)) <= deadline:
+            in_time += weight
+    share = None if deadline is None or not total else Fraction(in_time) / total
+    return MaintenanceFinish(share, exact_number(Fraction(unfinished)))
 
 
 def _group_key(context: Row) -> tuple[object, ...]:

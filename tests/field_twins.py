@@ -389,10 +389,19 @@ def document(
             doc["questions"][name] = {"type": "max_scale", "demands": "a"}
     if kind == "question" and first == "forwarding" and p.path[-1].name == "from":
         record["demands"] = "a"
-    if kind == "question" and first in {"max_loss", "max_loss_ratio", "max_delay"} and p.path[1:]:
+    if (
+        kind == "question"
+        and first in {"max_loss", "max_loss_ratio", "max_excused", "max_delay"}
+        and p.path[1:]
+    ):
         record["demands"] = "**"
     if kind == "question" and first == "delay_percentile":
         record["max_delay"] = 0
+    if kind == "question" and first == "finish_by":
+        doc["maintenance"] = {
+            "work": {"select": {"nodes": "a"}, "duration": 1, "phases": [{"effect": "down"}]}
+        }
+        record["maintenance"] = ["work"]
     if p.path[-1].name == "as_path_prepend":
         record["forwarding"] = {"routing": "bgp"}
     if kind in {"units", "plan", "rule"}:

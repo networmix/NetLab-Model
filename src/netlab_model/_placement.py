@@ -145,7 +145,7 @@ from ._time import (
     time_request,
 )
 from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
-from ._time_results import TimeRunResult, TimeStudy, leaf_key
+from ._time_results import MaintenanceFinish, TimeRunResult, TimeStudy, leaf_key, maintenance_finish
 from ._traffic import EndLabels, group_label_reader
 from ._view import view_digest
 
@@ -365,6 +365,7 @@ class Request:
     flows: FlowRequest | None = None
     max_loss: tuple[DemandBound, ...] | None = None
     max_loss_ratio: tuple[DemandBound, ...] | None = None
+    max_excused: tuple[DemandBound, ...] | None = None
     max_utilization: Exact | None = None
     domain: Mapping[str, RecordValue] | None = None
     time: TimeRequest | None = None
@@ -1046,7 +1047,7 @@ class Violation:
     state: tuple[TaskIdentity, ...]
     study: str | None
     case: int
-    bound: Literal["max_loss", "max_loss_ratio", "max_utilization", "max_delay"]
+    bound: Literal["max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay"]
     key: int | None
     edge: tuple[int, int] | None
     value: Exact
@@ -1134,6 +1135,24 @@ class Answer(Generic[_StudyT]):
             return MappingProxyType(volumes)
 
         return tuple(tuple(lost(run) for run in cast(TimeStudy, study).runs) for study in self.studies)
+
+    def maintenance_finish(self) -> tuple[MaintenanceFinish, ...]:
+        """In what share of runs the maintenance of a time question met `finish_by`, for each study."""
+        request = self.request
+        if request is None or request.time is None or not request.time.maintenance:
+            raise ValueError("maintenance_finish reads an attached time answer with maintenance")
+        deadline = None if request.time.finish_by is None else exact_number(request.time.finish_by)
+        return tuple(
+            maintenance_finish(
+                (
+                    (cast(Exact, timed.count if timed.chance is None else timed.chance), run.tasks)
+                    for timed, run in zip(planned.time_runs, cast(TimeStudy, study).runs, strict=True)
+                    if not timed.control
+                ),
+                deadline,
+            )
+            for planned, study in zip(request.studies, self.studies, strict=True)
+        )
 
 
 def _load_basis(basis: LoadBasis) -> None:
@@ -2006,7 +2025,7 @@ def _question_request(
         network.require_delay()
     flow = _flow_request(model, row) if question_type == "max_flow" else None
     demands, has_exclusions = _demands(model, demand_rows)
-    max_loss, max_loss_ratio, delay_bounds = (
+    max_loss, max_loss_ratio, max_excused, delay_bounds = (
         _demand_bounds(model, row, demands.rows, field) for field in DEMAND_BOUNDS
     )
     models: tuple[ForwardingModel, ...] = ()
@@ -2182,6 +2201,7 @@ def _question_request(
         flows=flow,
         max_loss=max_loss,
         max_loss_ratio=max_loss_ratio,
+        max_excused=max_excused,
         max_utilization=max_utilization,
         domain=domain,
         time=timing,
@@ -2360,8 +2380,7 @@ def _based_studies(
 class GateCoordinates:
     cases: Mapping[str | None, int]
     states: tuple[tuple[TaskIdentity, ...], ...]
-    max_loss: Mapping[int | None, Exact]
-    max_loss_ratio: Mapping[int | None, Exact]
+    volumes: Mapping[str, Mapping[int | None, Exact]]
     max_utilization: Exact | None
     delay_keys: tuple[int | None, ...]
     delay_percentile: Exact | None
@@ -2419,17 +2438,16 @@ def gate_coordinates(model: Model, question: str) -> GateCoordinates:
     statement = written_entry(table, row, "maintenance")
     place = _record_place(model, table, row) if statement is None else statement.place
     states = plan_states(model, maintenance, question, place, statement=statement)
-    loss, ratio, delay = (
-        {bound.key: bound.limit for bound in written_bounds(model.tables(), row, field) or ()}
+    limits = {
+        field: {bound.key: bound.limit for bound in written_bounds(model.tables(), row, field) or ()}
         for field in DEMAND_BOUNDS
-    )
+    }
     utilization = written_field(table, row, "max_utilization")
-    delay_keys = tuple(delay)
+    delay_keys = tuple(limits.pop("max_delay"))
     return GateCoordinates(
         cases,
         tuple(state.tasks for state in states),
-        MappingProxyType(loss),
-        MappingProxyType(ratio),
+        MappingProxyType(limits),
         None if utilization is None else model_number(cast(Number, utilization)),
         delay_keys,
         _delay_percentile(table, row) if delay_keys else None,
@@ -2561,9 +2579,12 @@ def _bound_verdict(
 ) -> tuple[Literal["held", "violated"] | None, tuple[Violation, ...]]:
     utilization = request.max_utilization
     percentile = request.delay_percentile
-    loss_bounds: tuple[tuple[Literal["max_loss", "max_loss_ratio"], tuple[DemandBound, ...]], ...] = (
+    loss_bounds: tuple[
+        tuple[Literal["max_loss", "max_loss_ratio", "max_excused"], tuple[DemandBound, ...]], ...
+    ] = (
         ("max_loss", request.max_loss or ()),
         ("max_loss_ratio", request.max_loss_ratio or ()),
+        ("max_excused", request.max_excused or ()),
     )
     if not any(bounds for _, bounds in loss_bounds) and utilization is None and percentile is None:
         return None, ()
@@ -2612,14 +2633,14 @@ def _bound_verdict(
                 continue
             for name, bounds in loss_bounds:
                 for bound in bounds:
-                    offered, delivered = (
+                    offered, delivered, excused = (
                         sum(int(counts[case, i]) for i in bound.positions)
-                        for counts in (study.offered, study.delivered)
+                        for counts in (study.offered, study.delivered, study.excused)
                     )
                     value = _whole_amount(
-                        result.q * (offered - delivered)
-                        if name == "max_loss"
-                        else late_share(delivered, offered)
+                        late_share(delivered, offered)
+                        if name == "max_loss_ratio"
+                        else result.q * (excused if name == "max_excused" else offered - delivered)
                     )
                     if value > bound.limit:
                         violations.append(

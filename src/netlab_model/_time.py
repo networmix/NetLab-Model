@@ -120,6 +120,8 @@ class TimeRequest:
     task_alone: bool
     # How long a run must stay without events, within its coverage, before it counts as settled.
     quiet_time: Number
+    # When every task must be over. A solver does not need it: the module compares it with the tasks of a run.
+    finish_by: Number | None = None
     # The identity of the model that produced the request; its timers are read only on that model.
     model: str | None = dataclass_field(default=None, compare=False, repr=False)
 
@@ -302,6 +304,26 @@ def _bind_plans(
     return tuple(plans)
 
 
+def _check_deadline(model: Model, row: int, deadline: Number, horizon: Number, has_work: bool) -> None:
+    name = element_name(model.questions, row)
+    place = fact_place(model, model.questions, row, "finish_by")
+    if not has_work:
+        raise refuse(
+            "presence",
+            f"question {name!r}: finish_by is the deadline of maintenance. Write maintenance",
+            place,
+            elements=(name,),
+        )
+    if model_number(deadline) > model_number(horizon):
+        raise refuse(
+            "range",
+            f"question {name!r}: finish_by {deadline} must not exceed the horizon {horizon}; "
+            "a run does not show what ends after it",
+            place,
+            elements=(name,),
+        )
+
+
 def time_model_refusals(model: Model) -> list[Refusal]:
     issues: list[Refusal] = []
     for kind in _TARGETS:
@@ -340,7 +362,10 @@ def time_model_refusals(model: Model) -> list[Refusal]:
                     fact_place(model, questions, row, "quiet_time"),
                     elements=(name,),
                 )
-            if (raw := written_field(questions, row, "maintenance")) is not None:
+            raw = written_field(questions, row, "maintenance")
+            if (deadline := written_field(questions, row, "finish_by")) is not None:
+                _check_deadline(model, row, cast(Number, deadline), cast(Number, horizon), raw is not None)
+            if raw is not None:
                 _bind_plans(model, row, raw)
         except Refused as error:
             issues.extend(error.refusals)
@@ -500,6 +525,7 @@ def time_request(model: Model, row: int, studies: tuple[StudyPlan, ...]) -> Time
     horizon = model_number(cast(Number, required_fact(model, table, row, "horizon")))
     quiet = written_field(table, row, "quiet_time")
     quiet_time = 0 if quiet is None else model_number(cast(Number, quiet))
+    deadline = written_field(table, row, "finish_by")
     from ._model import Stated
 
     unit = cast(Literal["s", "ms"], model.units.time.value) if isinstance(model.units.time, Stated) else "s"
@@ -532,5 +558,6 @@ def time_request(model: Model, row: int, studies: tuple[StudyPlan, ...]) -> Time
         maintenance,
         alone,
         quiet_time,
+        None if deadline is None else model_number(cast(Number, deadline)),
         model=identity,
     )

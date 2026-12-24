@@ -2351,6 +2351,7 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `iterations`, `seed` | positive whole count and nonnegative whole seed | an exact study | all | write both for a drawn study with `failures`, `random_failures` or [drawn demand](#uncertain-demand) |
 | `horizon` | finite positive time | refused | `loss_over_time` | exclusive end of the run |
 | `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
+| `finish_by` | finite time above 0, up to `horizon` | no deadline | `loss_over_time` with `maintenance` | when every task must be over: the answer gives the share of runs that met it ([maintenance in time](#maintenance-in-time)) |
 | `controller_phase` | `worst`, `mean`, or a finite positive time of at most the controller's period | `worst` | `loss_over_time` | from time zero to the controller's first read: a whole period, half a period or the time written ([tunnels in time](#tunnels-in-time)) |
 | `outages` | list of `{failures, start, end}` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19) |
 | `random_failures` | element selection | no failure processes | `loss_over_time` | requires `iterations` and `seed` |
@@ -2359,6 +2360,7 @@ with zero rate or zero scale counts. Loading a saved model also refuses a stated
 | `scale` | finite positive number, or the name of a `max_scale` question | 1 | `placement` | multiplies the already scaled demand rates |
 | `max_loss` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | `placement` | part 12 |
 | `max_loss_ratio` | number of 0 or more, or a list of `{demands, limit}` | no bound | `placement` | part 12 |
+| `max_excused` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | `placement` | part 12 |
 | `max_utilization` | number of 0 or more | no bound | `placement` | part 12 |
 | `max_delay` | nonnegative time, or a list of `{demands, limit}` | no bound | `placement` | [Delay bound](#delay-bound) |
 | `delay_percentile` | percentage above 0 and at most 100 | 100 with `max_delay` | `placement` | requires `max_delay` |
@@ -2550,6 +2552,7 @@ question, and its answer then carries a verdict.
 | --- | --- | --- | --- |
 | `max_loss` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | bounds the sum of `offered − delivered` in each case, over all the question's demands or over those an entry selects; excused traffic (an end that is down) is not lost |
 | `max_loss_ratio` | number of 0 or more, or a list of `{demands, limit}` | no bound | bounds that sum divided by the sum of `offered` in the same case; 0.01 is 1%. It holds where nothing is offered, which does not show that the ends are connected: traffic of an end that is down is excused, not offered |
+| `max_excused` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | bounds the sum of `excused` in each case: the traffic whose source or destination is down. `max_loss: 0` holds when the servers of a class are down, because nothing is offered to them, and `max_excused: 0` does not |
 | `max_utilization` | number of 0 or more | no bound | the highest share of a direction's capacity the question's whole placement may fill, in each case; an exact zero is not compared, and a positive capacity below one unit is refused (part 16) |
 
 **Limits by class.** Losses do not all matter equally. A list gives each selection of demands its own limit:
@@ -2574,6 +2577,8 @@ questions:
     max_loss_ratio:
       - {demands: {match: {priority: {'<=': 1}}}, limit: 0.01}
       - {demands: bulk, limit: 0.2}
+    max_excused:
+      - {demands: voice, limit: 0}
 ```
 
 ```python
@@ -2582,17 +2587,19 @@ from netlab_model import ask, read_model
 model = read_model("class-limits.yaml")
 request = ask(model, "fit")
 names = model.demands.address(request.demands.rows)
-for bound in request.max_loss_ratio:
+for bound in (*request.max_loss_ratio, *request.max_excused):
     print(bound.key, bound.limit, [names[position] for position in bound.positions])
 ```
 
 ```text
 0 1/100 ['voice', 'web']
 1 1/5 ['bulk']
+0 0 ['voice']
 ```
 
 `voice` and `web` may lose 1% together, and `bulk` 20%. Of the 100 that the link carries, `voice` and `web` take 50 and
 `bulk` the other 50 of its 60: it loses 1/6 and the answer is `held`. `scraps` loses everything and breaks no limit.
+If B went down, nothing would be offered or lost, and only `max_excused` would break: 10 of `voice` against 0.
 `demands` is a selection as in the question; a set stands for its demands. A selection that finds none of the
 question's demands is refused (`selection-finds-nothing`). Selections may overlap, and each limit is checked. A
 demand with no written or inherited `priority` matches no condition on it. A value equal to its bound meets it.
@@ -2607,7 +2614,7 @@ drawn study. `violating` lists every break, in the order of the
 states, the studies and their cases: the state, the study and the case; the bound; the demands or the direction it
 was read on; the value and the limit. For `max_utilization` the direction is the fullest one of the case, the first
 in typed model-address order among equals. Within a case the rows list `max_loss` breaks in the order of its list,
-then `max_loss_ratio`, `max_utilization` and `max_delay` breaks. `key` is the place of the limit in its list, from zero. A single number covers all the question's demands. The list is the witness of the verdict, and what a run keeps (part 11) never removes
+then `max_loss_ratio`, `max_excused`, `max_utilization` and `max_delay` breaks. `key` is the place of the limit in its list, from zero. A single number covers all the question's demands. The list is the witness of the verdict, and what a run keeps (part 11) never removes
 it. A bound reads the successful placement of each eligible case. A question without a bound has no verdict and an empty list. If NetGraph cannot forward a case that a bound must judge, `attach` raises `BoundRefused`
 with the state, study and case (`engine-refused`). To bound the base and its failures differently, ask two questions.
 
@@ -3315,9 +3322,10 @@ task may start any time before the horizon.
 name that is both is refused. All of them must hold for a task to start. A policy in a gate is a bound on the groups
 the task takes a member of: they must be healthy at once, whatever the policy's `for`. Give each question of a gate
 an effective bound.
-A `max_loss`, `max_loss_ratio` or `max_delay` list in a gate question needs at least one limit. Reading or building the model
+A `max_loss`, `max_loss_ratio`, `max_excused` or `max_delay` list in a gate question needs at least one limit. Reading or building the model
 rejects an empty list at that field (`invalid-question`), even if no time question uses the plan.
-A limit of zero is valid, for example `max_loss: [{demands: gold, limit: 0}]`.
+A limit of zero is valid, for example `max_loss: [{demands: gold, limit: 0}]`. Add `max_excused` when the work must not
+go on while an end of the traffic is down: such traffic is not offered, so `max_loss` does not see it.
 The gate sees the candidate drain
 together with all already active causes. If a running task's policy breaks, the task finishes, but no new task
 starts while it is broken.
@@ -3380,7 +3388,7 @@ failures:
 demands:
   d: {source: A, destination: B, rate: 8}
 questions:
-  q: {type: loss_over_time, demands: d, horizon: 172800, maintenance: [os],
+  q: {type: loss_over_time, demands: d, horizon: 172800, maintenance: [os], finish_by: 90000,
       outages: [{failures: r2, start: 90000, end: 90600}]}
 ```
 
@@ -3399,6 +3407,7 @@ for number, phase in enumerate(first.phases):
     print(
         phase.after, model.nodes.address(state.failures.nodes), model.nodes.address(state.drains.soft.nodes)
     )
+print("deadline:", time.finish_by)
 print("two at once:", resolver.usage((), [(first, 0), (second, 0)]))
 print("R2 is down:", resolver.broken(time.outages, [(first, 1)]))
 ```
@@ -3408,9 +3417,15 @@ print("R2 is down:", resolver.broken(time.outages, [(first, 1)]))
 0 [] ['R1']
 600 ['R1'] []
 1800 [] ['R1']
+deadline: 90000
 two at once: (2,)
 R2 is down: ((Breach(bound='min_up', index=0, value=0, limit=1),),)
 ```
+
+The first night has room for one router: 2,100 s of work do not fit into the 1,500 s that remain. The second starts at
+86,400 and is over at 88,500, before the deadline. `finish_by` does not change what a run does. It asks the answer in
+what share of runs every task was over by then, and in how many a task was not over at the horizon
+([reading](results.md#time-answers)). It must not exceed the horizon.
 
 Use `maintenance: {upgrade: {any: 1}}` to ask about each task alone. It starts at zero and stops at its duration,
 without reading its record's order, windows or gate, and without limits. Other values of `any` are refused.

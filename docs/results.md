@@ -658,7 +658,7 @@ probe and imposes no limit. If all judged cases are unbounded, give `up_to`.
 
 **A bound.** `max_loss` compares the sum of `offered - delivered` for the whole placement or for the demands
 each entry of its list selects. `max_loss_ratio` divides that sum by their `offered`, and holds where nothing is offered.
-Excused traffic is not offered. `max_utilization` compares the fullest direction of
+Excused traffic is not offered. `max_excused` compares the sum of `excused` over the same demands. `max_utilization` compares the fullest direction of
 the whole placement in the case. Its load and capacity are both counted in units of q, with the capacity rounded
 down. Directions with exactly zero capacity are omitted. A positive capacity below one unit, such as 0.9 at q=1,
 refuses the whole question, even when only one case has that capacity. Use a finer fixed resolution. `auto` may help
@@ -669,7 +669,7 @@ Every plan state's base counts regardless of its chance or draw count. A failure
 in an exact study or its draw count is positive in a drawn study. Equality meets a bound. Every break gives a
 `Violation` with the plan `state`, `study`, `case`,
 `bound`, `key` (the place of the limit in its written list, or `None` for a single number), `edge` (fullest link row and sending node row or `None`), `value`
-and `limit`. Within a case `max_loss` is checked first, then `max_loss_ratio`, utilization and delay, each
+and `limit`. Within a case `max_loss` is checked first, then `max_loss_ratio`, `max_excused`, utilization and delay, each
 list in its written order. The run
 does not have to retain public load tables to keep the verdict and these rows.
 
@@ -764,7 +764,7 @@ of both kinds of identifiers when translating to and from the solver.
 | `Leaf` | `demand` indexes `Request.demands.rows`, and `expansion` is the leaf's position within that demand's tree. `source` and `destination` are tuples of model node rows. A pool occupies one leaf, with every member of its group in the tuple. |
 | `ResultStudy.leaves`, `leaf_amounts` | For placement, supply the ordered keys in `Request.leaves` and case × leaf counts of `offered`, `delivered`, `excused`, `lost_capacity` and `lost_path`, even when the leaf axis is empty. A capacity or scale search uses empty keys and an empty mapping. |
 | `ReplayAmounts` | Demand quantities in q units with their capture `admission`. `ResultStudy.replay` and `tables` are indexed by case. |
-| `Request.max_loss`, `max_loss_ratio` | `DemandBound(key, limit, positions)` in the written order, where `positions` index `Request.demands.rows` and `key` is the place in the list, or `None` for a single number. `None` without the bound. |
+| `Request.max_loss`, `max_loss_ratio`, `max_excused` | `DemandBound(key, limit, positions)` in the written order, where `positions` index `Request.demands.rows` and `key` is the place in the list, or `None` for a single number. `None` without the bound. |
 | `Request.delay_bounds`, `delay_percentile` | `DemandBound` groups as for `max_loss`. Limits and delays use `RequestNetwork.units.time`. The exact percentile is `None` without groups. |
 | `ResultStudy.delay_within` | With a delay bound, supply rows by case and entries by request group even when no histogram is retained. An entry is an integer count in units of q or `DelayRefusal(kind, demand, message)`. Use `ambiguous` when the data fit different counts, or `not-covered` when the method does not settle it. `demand` is a request position in the group. A failed or unjudged case can omit its row by giving `None`. |
 | `CaseOutputs.delay_distribution` | Optional case output for placement, with one `DeliveredByPathDelay` per leaf in a measured case. Its `PathDelayBin(delay, delivered_units)` bins have distinct ascending exact delays and strictly positive whole counts. A leaf with no delivery has empty bins. |
@@ -976,13 +976,16 @@ and its place among the runs.
 With [drawn demand](language.md#uncertain-demand) every draw is a run, and a run's `delivery` must offer the amounts of
 `Request.run_amounts(study, run)`, rounded up to whole quanta. Add up losses by class with `Answer.lost_by(field)`:
 
-```text
-answer.lost_by("attrs.class")   # (({'gold': 100, 'bulk': 0}, ...),), a row per study and a map per run
-answer.lost_by("priority")
-```
+`answer.lost_by("attrs.class")` has a row per study with a map per run, for example `{"gold": 100, "bulk": 0}`, and
+`answer.lost_by("priority")` groups the same volumes by priority.
 
 The field is any one value a demand states or inherits. Demands without it are under `None`. The maps cover the same
 period as the rows of `loss`, and a run that measured nothing has `None` instead of a map.
+
+`answer.maintenance_finish()` sums up the `tasks` of all runs but the undrawn control, one record per study: `in_time`
+is the share of runs in which every task was over by the question's `finish_by`, and `unfinished` the number of draws,
+or in an exact study the chance of the cases, in which a task was not over when coverage ended. A run that stopped
+early, for example as disputed, is unfinished if a task was not over by then. Without `finish_by`, `in_time` is `None`. The answers document keeps `finish_by` with the `finish` of each study and derives them again.
 
 `attach` derives `health` and `tasks` from the events before the end of coverage and refuses rows that differ. A task whose
 time is up exactly at that end is done, though no event can say so. A run without a baseline has neither table.
@@ -1164,10 +1167,10 @@ reason, and a failed case has a diagnostic instead of measured zeros. This disti
 to requested delivery details on diagonal capacity pairs. In a tunnel plan, a headroom penalty that
 was not defined is `null`. A measured zero is `0`.
 
-`loss_bounds` lists the loss limits of a placement: `bound` (`max_loss` or `max_loss_ratio`), `key` (the place in the list,
+`loss_bounds` lists the loss limits of a placement: `bound` (`max_loss`, `max_loss_ratio` or `max_excused`), `key` (the place in the list,
 null for a single number), `limit` and the `demands` it covers. A question over constant demand whose only loss bound is one
 `max_loss` number has none. A violation of a limit from a list repeats its `key`. Reading the document checks
-that the violations follow from the losses of the demands.
+that the violations follow from the lost and excused traffic of the demands.
 
 Ordinary and recorded-table placement documents keep `time_unit`, `delay_percentile` and `delay_bounds`
 when delay is bounded. Each group has a `key` as in `loss_bounds`, a time `limit` and its demand
@@ -1257,6 +1260,7 @@ below are the records the calls above take or return.
 | `Units` | `model.units`: `rate`, `resolution`, `precision`, `length` and `time`, each `Stated(value, place)` or `Absent()` |
 | `ResultEdge`, `EdgeDrops`, `OutputPosition` | a `DirectedEdge` or `PoolIngress`; drops by edge; a (demand or pair position, expansion) key of an optional output |
 | `TimeRequest`, `TimedRun`, `TimedFault`, `TimedTask`, `TimedPlan`, `FailureProcess`, `Duration` | a [time request](#asking-a-question) and its runs, faults, tasks, plans, failure processes and their duration laws |
+| `MaintenanceFinish` | the share of runs whose maintenance met its deadline, and the runs left unfinished |
 | `Phase`, `Window` | what a task or a policy does from `after` on: `drain` or `down`; when tasks may run |
 | `HealthPolicy`, `HealthGroup`, `Breach`, `Limit` | a health policy; one element it selects; one broken bound of a group; one limit of a domain, as a whole number |
 | `StaticEvidence`, `UnitsReport`, `InputBound`, `SplitBound`, `RangeConstraint`, `RangeRefusal`, `WeightApproximation`, `QuestionReference`, `RosterReference` | a static solver's question-wide evidence: how it chose `q` and what bounded it |

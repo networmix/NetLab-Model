@@ -286,6 +286,33 @@ def test_a_loss_ratio_counts_the_selected_demands_together() -> None:
     assert n.attach(model, request, snapshot(request, offered, [(40, 60, 0)], None)).verdict == "held"
 
 
+def test_excused_traffic_has_its_own_limit(tmp_path: Path) -> None:
+    limits = [{"demands": UPPER, "limit": 50}, {"demands": "m/bulk", "limit": 0}]
+    model = n.build_model(by_class(max_excused=limits, max_loss=0))
+    request = n.ask(model, "q")
+    assert request.max_excused == (n.DemandBound(0, 50, (0, 1)), n.DemandBound(1, 0, (2,)))
+    # An end of gold is down: its 40 are excused, nothing is lost, and 40 is within 50.
+    held = snapshot(request, [(0, 60, 25)], [(0, 60, 25)], None, excused=[(40, 0, 0)])
+    assert n.attach(model, request, held).verdict == "held"
+    # Everything is excused. max_loss sees nothing, and both limits on excused traffic break.
+    idle = snapshot(request, [(0, 0, 0)], [(0, 0, 0)], None, excused=[(40, 60, 25)])
+    answer = n.attach(model, request, idle)
+    assert verdict(answer) == [(0, "max_excused", 0, 100, 50), (0, "max_excused", 1, 25, 0)]
+    document = n.project_answers(model, [answer], versions=VERSIONS)
+    assert document["schema"] == "netlab-answers/7"
+    path = tmp_path / "answers.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert n.read_answers(path) == document
+    document["answers"][0]["violations"][0]["value"] = 99
+    with pytest.raises(ValueError, match="loss violations disagree with the measured losses"):
+        n.build_answers(document)
+    # One number covers all the demands together.
+    model = n.build_model(by_class(max_excused=124))
+    request = n.ask(model, "q")
+    idle = snapshot(request, [(0, 0, 0)], [(0, 0, 0)], None, excused=[(40, 60, 25)])
+    assert verdict(n.attach(model, request, idle)) == [(0, "max_excused", None, 125, 124)]
+
+
 def test_a_limit_must_select_a_demand_of_the_question() -> None:
     doc = by_class(max_loss_ratio=[{"demands": "m/bulk", "limit": 0}], demands="m/gold")
     with pytest.raises(n.Refused) as error:

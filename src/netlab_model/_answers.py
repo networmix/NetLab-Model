@@ -98,7 +98,7 @@ class _GateCase(TypedDict):
 
 
 class _GateViolation(_GateCase):
-    bound: Literal["max_loss", "max_loss_ratio", "max_utilization", "max_delay"]
+    bound: Literal["max_loss", "max_loss_ratio", "max_excused", "max_utilization", "max_delay"]
     value: int | str
     limit: int | str
     key: NotRequired[int]
@@ -830,10 +830,15 @@ class _Projector:
                         zip(cast(tuple[TimeStudy, ...], answer.studies), request.studies, strict=True)
                     )
                 ]
-            doc["result"] = {"kind": question_type, "studies": rows}
+            result: Object = {"kind": question_type, "studies": rows}
+            doc["result"] = result
             if request.demands.drawn_scales:
                 names = self.model.demands.address(request.demands.rows)
-                doc["result"]["drawn_scales"] = _drawn_scales(request, names)
+                result["drawn_scales"] = _drawn_scales(request, names)
+            if request.time is not None and request.time.finish_by is not None:
+                result["finish_by"] = request.time.finish_by
+                for row, finish in zip(rows, answer.maintenance_finish(), strict=True):
+                    row["finish"] = {"in_time": finish.in_time, "unfinished": finish.unfinished}
             return doc
         if answer.load_size_limit is not None:
             raise ValueError("only a time answer carries a load size limit")
@@ -853,7 +858,7 @@ class _Projector:
                 request, planned, raw, answer.q, f"answers: study {i} ({raw.name!r}, state {raw.state})"
             )
         projected = [self.static_study(study, request, answer, kind) for study in studies]
-        result: Object = {"kind": kind, "studies": projected}
+        result = {"kind": kind, "studies": projected}
         names = self.model.demands.address(request.demands.rows)
         if drawn := request.demands.drawn_scales:
             result["drawn_scales"] = _drawn_scales(request, names)
@@ -871,11 +876,20 @@ class _Projector:
                 "limit": bound.limit,
                 "demands": [names[i] for i in bound.positions],
             }
-            for field, bounds in (("max_loss", request.max_loss), ("max_loss_ratio", request.max_loss_ratio))
+            for field, bounds in (
+                ("max_loss", request.max_loss),
+                ("max_loss_ratio", request.max_loss_ratio),
+                ("max_excused", request.max_excused),
+            )
             for bound in bounds or ()
         ]
         # One max_loss number over constant demand is complete in the verdict and its violations.
-        if losses and (drawn or request.max_loss_ratio or any(bound["key"] is not None for bound in losses)):
+        if losses and (
+            drawn
+            or request.max_loss_ratio
+            or request.max_excused
+            or any(bound["key"] is not None for bound in losses)
+        ):
             result["loss_bounds"] = losses
         if request.delay_bounds:
             result["delay_percentile"] = request.delay_percentile
@@ -1279,8 +1293,8 @@ def _gate_evidence(
     if "demands" in evidence:
         with answer_field((*point, "demands")):
             raise ValueError("a gate violation names its limit by place, as key")
-    if evidence["bound"] in ("max_loss", "max_loss_ratio"):
-        limits = coordinates.max_loss if evidence["bound"] == "max_loss" else coordinates.max_loss_ratio
+    if evidence["bound"] in coordinates.volumes:
+        limits = coordinates.volumes[evidence["bound"]]
         with answer_field((*point, "key")):
             if evidence.get("key") not in limits:
                 raise ValueError(f"the gate question has no {evidence['bound']} at this place")

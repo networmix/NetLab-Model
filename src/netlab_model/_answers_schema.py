@@ -25,6 +25,7 @@ from ._model import Results, build_results
 from ._records import Index, Place, Refused
 from ._result_outputs import ForwardingFailure, check_owning_pool, check_pool_ends, pool_sources
 from ._scale_proof import NoLimit, SearchRefusal, check_search, least_scale
+from ._time_results import maintenance_finish
 
 Object: TypeAlias = dict[str, Any]
 PathKey: TypeAlias = tuple[str | int, ...]
@@ -698,6 +699,7 @@ def _time(
     if not drawn and sum(weights) != 1:
         raise _Invalid((*here, "runs"), "exact run probabilities must total one")
     contexts = [row["context"] for row in runs]
+    _finish(study, answer["result"].get("finish_by"), weights, here)
     if any("occurrence" in ctx for ctx in contexts):
         if not contexts[0].get("control") or contexts[0]["case"] != 0:
             raise _Invalid((*here, "runs", 0), "the undrawn control must precede the occurrences")
@@ -706,6 +708,26 @@ def _time(
     elif [ctx["case"] for ctx in contexts] != list(range(len(contexts))):
         raise _Invalid((*here, "runs"), "runs must be in case order")
     return next(iter(context_keys))
+
+
+def _finish(study: Object, deadline: int | str | None, weights: Sequence[Fraction], here: PathKey) -> None:
+    """Derive again in how many runs the maintenance met its deadline."""
+    if ("finish" in study) != (deadline is not None):
+        raise _Invalid((*here, "finish"), "a study says how work finished exactly when it has a deadline")
+    if deadline is None:
+        return
+    weighed = [
+        (
+            weight,
+            [{"end": None if row["end"] is None else amount(row["end"])} for row in run.get("tasks", ())],
+        )
+        for weight, run in zip(weights, study["runs"], strict=True)
+        if run["context"].get("control") is not True
+    ]
+    derived = maintenance_finish(weighed, amount(deadline))
+    stated = study["finish"]
+    if (amount(stated["in_time"]), amount(stated["unfinished"])) != (derived.in_time, derived.unfinished):
+        raise _Invalid((*here, "finish"), "the finish of maintenance disagrees with the tasks of the runs")
 
 
 def _run_factors(factors: Object, addresses: set[str], context: Object, at: PathKey) -> None:
@@ -822,11 +844,15 @@ def _loss_breaks(
     """The loss bounds that this case breaks, in the order the answer lists them."""
     rows = {row["demand"]: row for row in case["demands"]}
     for bound in bounds:
-        offered, delivered = (
+        offered, delivered, excused = (
             sum(rows[name][field] for name in bound["demands"])
-            for field in ("offered_units", "delivered_units")
+            for field in ("offered_units", "delivered_units", "excused_units")
         )
-        value = q * (offered - delivered) if bound["bound"] == "max_loss" else late_share(delivered, offered)
+        value = (
+            late_share(delivered, offered)
+            if bound["bound"] == "max_loss_ratio"
+            else q * (excused if bound["bound"] == "max_excused" else offered - delivered)
+        )
         if value > amount(bound["limit"]):
             yield bound["bound"], bound["key"], value, amount(bound["limit"])
 
@@ -963,7 +989,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     loss_bounds: list[Object] = result.get("loss_bounds", [])
     if loss_bounds and not verdict:
         raise _Invalid(here, "loss bounds need a verdict")
-    for name in ("max_loss", "max_loss_ratio"):
+    for name in ("max_loss", "max_loss_ratio", "max_excused"):
         chosen = [bound for bound in loss_bounds if bound["bound"] == name]
         _bound_groups(chosen, roster, (*here, "result", "loss_bounds"))
     loss_breaks: list[tuple[object, ...]] = []
@@ -1144,9 +1170,11 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         if case_index != 0 and not amount(measured.get("chance", measured.get("occurrences", 0))):
             raise _Invalid(at, "violation must name an eligible case")
         limits = amount(witness["value"]), amount(witness["limit"])
-        if loss_bounds and witness["bound"] in ("max_loss", "max_loss_ratio"):
+        if loss_bounds and witness["bound"] in ("max_loss", "max_loss_ratio", "max_excused"):
             stated_loss.append((key, witness["bound"], witness.get("key"), *limits))
-        elif witness["bound"] == "max_loss_ratio" or witness["bound"] == "max_loss" and "key" in witness:
+        elif witness["bound"] in ("max_loss_ratio", "max_excused") or (
+            witness["bound"] == "max_loss" and "key" in witness
+        ):
             raise _Invalid(at, "a loss ratio or a place in a list needs the loss bounds of the answer")
         elif witness["bound"] == "max_loss":
             losses = {
@@ -1354,8 +1382,8 @@ def _check_loss_fields(answers: Sequence[Object], schema: str) -> None:
 
 
 def _bound_places(violations: Sequence[Object]) -> bool:
-    """Whether a violation has a loss ratio or names its limit by place in the written list."""
-    return any("key" in entry or entry["bound"] == "max_loss_ratio" for entry in violations)
+    """Whether a violation is of a ratio or of excused traffic, or names its limit by place in the list."""
+    return any("key" in entry or entry["bound"] in ("max_loss_ratio", "max_excused") for entry in violations)
 
 
 def answers_version(answers: Sequence[Object]) -> str:

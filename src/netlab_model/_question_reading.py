@@ -268,7 +268,7 @@ def reference_place(questions: Table, row: int, field: str, place: Place) -> Pla
     return _nested_place({}, place, (field, "from")) if field == "forwarding" else place
 
 
-DEMAND_BOUNDS = ("max_loss", "max_loss_ratio", "max_delay")
+DEMAND_BOUNDS = ("max_loss", "max_loss_ratio", "max_excused", "max_delay")
 
 
 @dataclass(frozen=True, slots=True)
@@ -364,7 +364,8 @@ def question_refusals(
         | (questions.column("delay_percentile").state == State.STATED)
     )
     for name in DEMAND_BOUNDS:
-        relevant |= questions.column(name).state == State.STATED
+        if (column := questions.get_column(name)) is not None:
+            relevant |= column.state == State.STATED
     for row in map(int, ((types.state == State.STATED) & relevant).nonzero()[0]):
         fields = fills["questions"].groups[int(layout.addresses.codes[row])].body
         forwarding = written_field(questions, row, "forwarding")
