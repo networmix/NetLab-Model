@@ -4055,6 +4055,8 @@ elements only while they have version 42. Its item in `outages` says when:
 | `while: matches, start: 7200` | from this instant, or from the installation if that is later, until the value changes |
 | `start: 7200, end: 9000` | in this interval if it has the value at 7200 |
 
+A set without `any` or `probability` is refused if more than one element can have a matching value in the run.
+
 `after` and `time_to_repair` are laws as for [random failures](#faults-and-random-draws). A repaired element does not fail again until
 a value is installed on it again. Each installation of a value that matches starts `after` anew, also on an element
 under repair. If this time runs out during the repair, no separate failure follows, since the element is down already.

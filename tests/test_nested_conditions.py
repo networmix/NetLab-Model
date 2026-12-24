@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
@@ -141,3 +142,89 @@ def test_other_selections_keep_the_elements_that_match_at_the_start() -> None:
     broken = [[bool(found) for found in resolver.broken((outage,))] for outage in time.outages]
     assert broken == [[False, False], [True, True]]
     assert [resolver.usage((outage,)) for outage in time.outages] == [(0,), (1,)]
+
+
+def followed(doc: dict[str, Any], **when: Any) -> dict[str, set[Any]]:
+    """The links that `bad` can take in the run, each with the capacities it has then."""
+    doc["questions"]["q"]["outages"] = [{"failures": "bad", **(when or {"while": "matches"})}]
+    _, request, time = timed(doc)
+    (field,) = time.fields
+    result: dict[str, set[Any]] = {}
+    for fault in request.run_value_faults(0, 0):
+        name = str(time.targets[fault.target].name)
+        result.setdefault(name, set()).update(field.values[value] for (value,) in fault.carriers)
+    return result
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"links": {"links": "**", "match": FAST}, "match": {"attrs": {"exists": True}}},
+        {"links": {"links": "**", "match": {"attrs": {"exists": True}}}, "match": FAST},
+        {"links": "**", "match": {"capacity": 20, "attrs": {"exists": True}}},
+    ],
+)
+def test_a_new_capacity_gives_a_link_no_attributes(selection: dict[str, Any]) -> None:
+    doc = third()
+    doc["network"]["links"]["y"]["attrs"] = {"tag": "wire"}
+    doc["failures"]["bad"] = {**selection, "any": "all"}
+    assert failing(doc, ("x", 20)) == {("y",): 1}
+    assert static(doc, 20) == ["y"]
+    assert followed(doc).keys() == {"y"}
+    assert followed(doc, start=7, end=9).keys() == {"y"}
+
+
+@pytest.mark.parametrize("inside", [True, False])
+def test_the_links_of_a_bundle_can_be_matched_where_another_condition_leaves_it_out(inside: bool) -> None:
+    doc = bundled("bun/*")
+    bundle = doc["network"]["links"]["bun"]
+    bundle["attrs"] = {"tag": "group"}
+    for link in bundle["links"].values():
+        link["attrs"] = {"tag": "wire"}
+    tagged = {"attrs.tag": "wire"}
+    first, second = (tagged, FAST) if inside else (FAST, tagged)
+    failure: dict[str, Any] = {"links": {"links": ["bun", "bun/*"], "match": first}, "match": second}
+    doc["failures"] = {"bad": {**failure, "any": "all"}}
+    assert followed(doc) == {"bun/one": {20}, "bun/two": {20}}
+    tagged["attrs.tag"] = "group"
+    with pytest.raises(n.Refused) as error:
+        timed(doc)
+    assert [issue.rule for issue in error.value.refusals] == ["release-1"]
+
+
+def test_a_campaign_on_a_bundle_gives_the_values_to_its_links() -> None:
+    doc = bundled("bun/*")
+    doc["campaigns"]["mark"] = {**doc["campaigns"]["up"], "select": {"links": "bun"}, "set": {"attrs.tag": 1}}
+    doc["questions"]["q"].update(campaigns=["up", "mark"], outages=[{"failures": "bad", "while": "matches"}])
+    # The bundle never has the tag, so its changing sum does not matter.
+    selection = {"links": ["bun", "bun/*"], "match": {"attrs.tag": 1}}
+    doc["failures"] = {"bad": {"links": selection, "match": FAST, "any": "all"}}
+    _, request, time = timed(doc)
+    names = [str(time.targets[fault.target].name) for fault in request.run_value_faults(0, 0)]
+    assert names == ["bun/one", "bun/two"]
+
+
+@pytest.mark.parametrize("nested", [True, False])
+def test_a_set_without_a_pick_word_takes_one_element_at_any_time_of_the_run(nested: bool) -> None:
+    def chosen(links: object, match: dict[str, Any]) -> dict[str, Any]:
+        selection = {"links": links, "match": match}
+        return {"links": selection} if nested else selection
+
+    def refused(asked: Callable[[], object]) -> None:
+        with pytest.raises(n.Refused, match="selects 2. Write any or probability") as error:
+            asked()
+        assert [issue.rule for issue in error.value.refusals] == ["presence"]
+
+    doc = third()
+    # `y` alone has 20 at the start, and `x` gets it.
+    doc["failures"]["bad"] = chosen("**", FAST)
+    refused(lambda: failing(doc, ("x", 20)))
+    refused(lambda: followed(doc))
+    refused(lambda: followed(doc, start=7, end=9))
+    doc["failures"]["bad"] = chosen(["x", "z"], FAST)
+    assert followed(doc) == {"x": {20}}
+    # Two links with different values match together too.
+    doc["network"]["links"]["y"]["capacity"] = 30
+    doc["failures"]["bad"] = chosen(["x", "y"], {"capacity": {">": 15}})
+    refused(lambda: failing(doc, ("x", 20)))
+    refused(lambda: followed(doc))

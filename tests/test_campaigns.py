@@ -255,7 +255,9 @@ def bad(*sets: dict[str, Any], **outage: Any) -> dict[str, Any]:
     drawn = RUNS if outage.pop("runs", False) or chance else {}
     doc = network(outages=[{"failures": "bad", **outage}], **drawn)
     match = {"nodes": "leaf/*", "match": {"attrs.version": 41}}
-    doc["failures"] = {"bad": {"modes": [{"weight": 1, "failures": [{**match, **s} for s in sets or ({},)]}]}}
+    doc["failures"] = {
+        "bad": {"modes": [{"weight": 1, "failures": [{**match, **s} for s in sets or ({"any": "all"},)]}]}
+    }
     return doc
 
 
@@ -359,7 +361,7 @@ def test_a_bad_release_is_drawn_once_for_each_run_and_value() -> None:
     doc = network(outages=[{"failures": "bad", "while": "matches"}], **RUNS)
     doc["campaigns"]["next"] = campaign(set={"attrs.version": 42}, start=100)
     doc["questions"]["q"]["campaigns"] = ["sw", "next"]
-    item = {"nodes": "leaf/*", "match": {"attrs.version": {">=": 41}}}
+    item = {"nodes": "leaf/*", "match": {"attrs.version": {">=": 41}}, "any": "all"}
     doc["failures"] = {"bad": {"modes": [{"weight": 3, "failures": []}, {"weight": 1, "failures": [item]}]}}
     request, time = timed(doc)
     seen: Counter[frozenset[object]] = Counter()
@@ -530,7 +532,7 @@ def test_a_failure_by_value_needs_a_campaign_that_changes_the_value() -> None:
     del doc["questions"]["q"]["campaigns"]
     assert refusals(doc) == [("rule-refused", (("questions", "q", "outages", n.Index(0), "while"),))]
     doc["questions"]["q"]["outages"] = [{"failures": "one", "start": 5}]
-    doc["failures"] = {"one": {"nodes": "leaf/*", "match": {"attrs.version": 41}}}
+    doc["failures"] = {"one": {"nodes": "leaf/*", "match": {"attrs.version": 41}, "any": "all"}}
     # Nothing has the version at the start, and nothing brings it.
     assert refusals(doc) == [
         ("selection-finds-nothing", (("questions", "q", "outages", n.Index(0), "failures"),))

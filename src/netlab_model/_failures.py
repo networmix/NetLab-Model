@@ -37,7 +37,6 @@ from ._sections import (
     check_failure_pick,
     member_selection,
     reads_changing,
-    without_conditions,
 )
 from ._size import admit
 from ._tables import LinkTable, Table
@@ -219,14 +218,16 @@ def reads_field(pick: FailureSet, kind: str, field: str) -> bool:
     return reads_changing(cast(dict[str, Entry], pick.written.value), pick.kind, frozenset({(kind, field)}))
 
 
-def pool_on(pick: FailureSet, tables: Mapping[str, Table], *, match: bool = True) -> Ints:
-    """The elements that the set draws from with the values of these tables, or all that it names."""
+def pool_on(pick: FailureSet, tables: Mapping[str, Table]) -> Ints:
+    """The elements that the set draws from with the values of these tables."""
+    return drawn_rows(pick.kind, selection_of(pick), tables)
+
+
+def selection_of(pick: FailureSet) -> dict[str, Entry]:
+    """The written selection of a set, without what it does with the elements."""
     assert pick.written is not None
     written = cast(dict[str, Entry], pick.written.value)
-    body = {key: written[key] for key in (pick.kind, "match") if key in written}
-    if not match:
-        body = {pick.kind: without_conditions(body[pick.kind], pick.kind)}
-    return drawn_rows(pick.kind, body, tables)
+    return {key: written[key] for key in (pick.kind, "match") if key in written}
 
 
 def drawn_rows(kind: str, body: Mapping[str, Entry], tables: Mapping[str, Table]) -> Ints:

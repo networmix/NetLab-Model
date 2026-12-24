@@ -16,15 +16,16 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 
 from ._campaigns import BoundCampaigns
+from ._capacity_bounds import CapacityBounds
 from ._columns import NumericColumn, State, ValueColumn, immutable
 from ._consequences import Picked
-from ._failures import drawn_rows, pool_on, pool_weights
+from ._failures import pool_on, pool_weights, selection_of
 from ._holding import with_capacities
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure, SelectedDirections
 from ._random import Law, distribution_parameter, draw_value, log_weight, seeded_stream
 from ._records import Entry, Number, Place, RecordValue, Refused, plain_value, refuse
-from ._sections import changed_by, changing_parts, condition_reads, selection_conditions
+from ._sections import changed_by, check_failure_pick, condition_reads, selection_conditions
 from ._size import admit
 from ._studies import StudyMode, StudyPlan, StudySet
 from ._tables import LinkTable, Table
@@ -315,6 +316,11 @@ class ValueReader:
         for size in sizes:
             count *= size
         admit(count, "combinations of values", place)
+        if bundles := self._changing_bundles():
+            for mode in study.modes:
+                for item in mode.sets if mode.weight > 0 else ():
+                    if item.pick.kind == "links" and "capacity" in _reads(item, self.bound):
+                        self._check_bundles(item, bundles, place)
         cases: list[_Case] = []
         weights = [Fraction(model_number(mode.weight)) for mode in study.modes if mode.weight > 0]
         for combination in product(*map(range, sizes)):
@@ -341,6 +347,15 @@ class ValueReader:
                     modes,
                 )
             )
+        used = [mode for mode in study.modes if mode.weight > 0]
+        for i, mode in enumerate(used):
+            for j, item in enumerate(mode.sets):
+                if item.pick.pick is None:
+                    # Two elements can match at one time also when they have different values.
+                    size = len({target for case in cases for target in case.modes[i][j].targets})
+                    assert item.pick.written is not None
+                    body = cast(dict[str, Entry], item.pick.written.value)
+                    check_failure_pick(body, body[item.pick.kind], size, item.name)
         return ValueSource(study.name, form, study.expand_groups, tuple(cases), self.names)
 
     def _carriers(self, chosen: Mapping[int, int]) -> frozenset[Values]:
@@ -371,26 +386,13 @@ class ValueReader:
                     place,
                     elements=(item.name,),
                 )
-        if item.pick.kind == "links" and "capacity" in _reads(item, self.bound):
-            self._check_bundles(item, written, place)
 
-    def _check_bundles(self, item: StudySet, written: Entry, place: Place) -> None:
-        """Refuse to match the capacity of a bundle that changes with the links in it."""
-        links = self.model.links
-        (field,) = (i for i, field in enumerate(self.bound.fields) if field.name == "capacity")
-        parents = cast(NumericColumn, links.column("held_by")).ints
-        bundles: set[int] = set()
-        for target, reach in zip(self.bound.targets, self.bound.reach[field], strict=True):
-            if target.kind == "links" and len(reach) > 1:
-                row = int(parents[target.row])
-                while row >= 0 and row not in bundles:
-                    bundles.add(row)
-                    row = int(parents[row])
-        body = cast(dict[str, Entry], written.value)
-        tables = self.model.tables()
-        parts = changing_parts(body, "links", frozenset({("links", "capacity")}))
-        named = {int(link) for part in parts for link in drawn_rows("links", {"links": part}, tables)}
-        if found := bundles & named:
+    def _check_bundles(self, item: StudySet, bundles: frozenset[int], place: Place) -> None:
+        """Refuse a set that takes a bundle by its capacity, which changes with the links in it."""
+        links, body = self.model.links, selection_of(item.pick)
+        # A campaign sets values on the links in a bundle, so all else about the bundle stays.
+        always, ever = CapacityBounds(self.model.tables(), (), bundles).select("links", body)
+        if found := [row for row in bundles if ever[row] and not always[row]]:
             bundle = links.identity(min(found))
             raise refuse(
                 "release-1",
@@ -404,6 +406,21 @@ class ValueReader:
                 place,
                 elements=(item.name, bundle),
             )
+
+    def _changing_bundles(self) -> frozenset[int]:
+        """The bundles that hold a link whose capacity a campaign changes."""
+        parents = cast(NumericColumn, self.model.links.column("held_by")).ints
+        bundles: set[int] = set()
+        for field, reached in zip(self.bound.fields, self.bound.reach, strict=True):
+            if field.name != "capacity":
+                continue
+            for target, reach in zip(self.bound.targets, reached, strict=True):
+                if target.kind == "links" and len(reach) > 1:
+                    row = int(parents[target.row])
+                    while row >= 0 and row not in bundles:
+                        bundles.add(row)
+                        row = int(parents[row])
+        return frozenset(bundles)
 
     def _table(self, kind: str, chosen: tuple[tuple[int, int], ...]) -> Mapping[str, Table]:
         """The tables of the model with the chosen values on every target of a kind."""
@@ -504,6 +521,8 @@ def _with_attributes(
     table: Table, rows: Iterable[int], values: Mapping[tuple[str, ...], RecordValue]
 ) -> Table:
     """A table whose listed rows have other attributes."""
+    if not values:
+        return table
     column = table.get_column("attrs")
     if isinstance(column, ValueColumn):
         state, codes, pool = column.state.copy(), column.codes.copy(), list(column.pool)
