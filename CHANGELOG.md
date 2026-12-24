@@ -6,7 +6,7 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ### Added
 
-- **Uncertain demand** — a demand's `scale` can be `{mean, distribution: lognormal, sigma}`. A placement with `iterations` and `seed` draws it once for each record that states it, together with the failures, and each draw is a case. `Request.case_amounts` gives the offers of a case. See [uncertain demand](docs/language.md#uncertain-demand).
+- **Uncertain demand** — a demand's `scale` can be `{mean, distribution: lognormal, sigma}`. A placement with `iterations` and `seed` draws it once for each record that states it, together with the failures, and each draw is a case. `Request.case_amounts` gives the offers of a case, and `Request.offer_range` the smallest and largest offer of each demand over all cases. See [uncertain demand](docs/language.md#uncertain-demand).
 - **Uncertain demand in time** — `loss_over_time` with `iterations` and `seed` draws the demand once per run, together with the failures. `Request.run_amounts` gives the offers of a run, the answer keeps `demand_factors` for each run, and `attach` refuses a run that offered another demand. `Answer.lost_by("attrs.class")` adds up the losses of each run by any field of the demands. See [uncertain demand](docs/language.md#uncertain-demand).
 - **The demand the paths were laid for** — `traffic_matrix: forecast` or `measured`, and `headroom` with `forecast`, on a `centralized_te` forwarding or mesh. Drawn demand over `centralized_te` needs the first.
 - **`max_loss_ratio`** bounds the lost share of the offered traffic in each case. There is no default limit.

@@ -162,15 +162,6 @@ def demand_amount(request: Request, index: int, factors: Sequence[int | Fraction
     return amount
 
 
-def _largest_amount(request: Request, index: int) -> int | Fraction:
-    """The largest offer of a demand in any case of the request."""
-    amount = demand_amount(request, index)
-    for study in request.studies:
-        for factors in study.demand_factors:
-            amount = max(amount, demand_amount(request, index, factors))
-    return amount
-
-
 def _unit_range(model: Model, demand: int, place: int, *, inherited_quantum: str | None = None) -> Refused:
     address = model.demands.addresses[demand]
     message = f"demand {address!r} asks too many whole units on one pair"
@@ -318,8 +309,9 @@ def check_pair_ranges(request: Request) -> None:
     if resolution == "auto":
         return
     q = Fraction(resolution)
-    for index, row in enumerate(request.demands.rows):
-        total = offer_units(_largest_amount(request, index), q)
+    ranges = request.offer_range()
+    for index, (row, (_, largest)) in enumerate(zip(request.demands.rows, ranges, strict=True)):
+        total = offer_units(largest, q)
         if total <= _MAX_UNITS or not _table_supports_demand(request, index):
             continue
         tree = _demand_tree(request, index)

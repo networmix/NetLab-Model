@@ -239,3 +239,9 @@ def test_a_run_that_measured_nothing_has_no_losses_by_class() -> None:
     status = {**first.run, "status": "incomplete_baseline", "covered": [0, 0]}
     empty = result(request, run=status, loss=[], downtime=[], delivery=None)
     assert n.attach(model, request, empty).lost_by("priority") == ((None,) * 7,)
+
+
+def test_the_offer_range_covers_every_run() -> None:
+    request = n.ask(n.build_model(timed()), "t")
+    offers = [request.run_amounts(0, run) for run in range(7)]
+    assert request.offer_range() == tuple((min(column), max(column)) for column in zip(*offers, strict=True))

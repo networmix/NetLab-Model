@@ -12,6 +12,7 @@ from fractions import Fraction
 from functools import cache, cached_property
 from heapq import heapify, heappop, heappush
 from itertools import chain, product
+from math import prod
 from types import MappingProxyType
 from typing import Generic, Literal, Self, SupportsIndex, TypeVar, cast, overload
 
@@ -301,6 +302,8 @@ class RequestDemands:
     destination_labels: tuple[EndLabels | None, ...] = ()
     drawn_scales: tuple[DrawnScale, ...] = ()
     drawn_by: tuple[tuple[int, ...], ...] = ()
+    drawn_range: tuple[tuple[Exact, Exact], ...] = ()
+    """The smallest and largest factor of each demand over every case of the question."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -441,6 +444,20 @@ class Request:
         factors = self.studies[study_index].demand_factors
         chosen = factors[index] if factors else ()
         return tuple(demand_amount(self, i, chosen) for i in range(len(self.demands.rows)))
+
+    def offer_range(self) -> tuple[tuple[Exact, Exact], ...]:
+        """The smallest and largest offer of each demand over every case or run of the question.
+
+        `for_case` keeps this range, so a solver that chooses its quantum from it measures one case in the
+        same units as the whole question.
+        """
+        ranges = self.demands.drawn_range
+        amounts = [demand_amount(self, i) for i in range(len(self.demands.rows))]
+        if not ranges:
+            return tuple((amount, amount) for amount in amounts)
+        return tuple(
+            (amount * least, amount * most) for amount, (least, most) in zip(amounts, ranges, strict=True)
+        )
 
     @contextmanager
     def answering(self) -> Generator[None]:
@@ -2191,6 +2208,8 @@ def _question_request(
         for index, rows in enumerate(by_state)
         for study in rows
     )
+    if demands.drawn_scales:
+        demands = replace(demands, drawn_range=_drawn_range(demands.drawn_by, studies))
     request = Request(
         object(),
         model,
@@ -3110,12 +3129,25 @@ def _check_replays(request: Request, study: ResultStudy, index: int, label: str)
         _check_replay_case(request, study, item, counts, positions, bool(failed[case]), at, case)
 
 
-def _check_drawn_offers(request: Request, index: int, study: ResultStudy, q: Fraction, label: str) -> None:
-    """Refuse a result that did not offer the demand of each draw."""
-    if not request.studies[index].demand_factors:
+def _drawn_range(
+    drawn_by: tuple[tuple[int, ...], ...], studies: tuple[RequestStudy, ...]
+) -> tuple[tuple[Exact, Exact], ...]:
+    """The smallest and largest product of each demand's factors over every case or run."""
+    cases = tuple(factors for study in studies for factors in study.demand_factors)
+    if not cases:
+        return ()
+    products = ([prod(factors[i] for i in drawn) for factors in cases] for drawn in drawn_by)
+    return tuple((min(values), max(values)) for values in products)
+
+
+def _check_drawn_offers(request: Request, index: int, study: ResultStudy, q: Fraction) -> None:
+    """Refuse a result that did not offer the demand of each draw. Only a completed case has amounts."""
+    planned = request.studies[index]
+    if not planned.demand_factors:
         return
+    label = f"result study {index} ({planned.name!r}, state {planned.state})"
     for case, status in enumerate(study.status):
-        if status == "failed":
+        if status != "ok":
             continue
         for i, amount in enumerate(request.case_amounts(index, case)):
             # A demand with no flow offers nothing.
@@ -3729,7 +3761,6 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         _check_replays(request, study, i, label)
         check_scale(request, expected_study, study, result.q, label)
         study = _attach_leaves(request, study, label)
-        _check_drawn_offers(request, i, study, result.q, label)
         if request.type == "max_flow":
             study = _attach_capacity(request, study, label)
         study = _attach_delay(request, expected_study, study, label)
@@ -3764,6 +3795,8 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
             from_a=None if study.from_a is None else _owned_load(study.from_a),
             from_b=None if study.from_b is None else _owned_load(study.from_b),
         )
+    for i, study in enumerate(attached):
+        _check_drawn_offers(request, i, study, result.q)
     view = view_digest(model)
     document = model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
     readings = tuple(
