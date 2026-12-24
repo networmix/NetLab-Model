@@ -26,7 +26,7 @@ from ._consequences import (
 from ._failures import FailureEffect, FailureRecords, FailureSet
 from ._integer_text import decimal_text, model_number
 from ._random import Seed, log_weight, seeded_stream
-from ._records import Number, Place, refuse
+from ._records import Entry, Number, Place, refuse
 from ._schema import ASK, mapping
 from ._tables import Table
 
@@ -97,9 +97,19 @@ def study_plan(
 
 
 def _check_pool(item: StudySet) -> None:
-    """Refuse to pick more elements than now have the values that a campaign changes later."""
+    """Refuse to take or pick more elements than now have the values that a campaign changes later."""
     pick = item.pick
-    if pick.written is None or pick.pick != "any" or not isinstance(pick.amount, int):
+    if pick.written is None:
+        return
+    if not len(pick.pool):
+        raise refuse(
+            "selection-finds-nothing",
+            f"Failure set {item.name!r}: no element matches the values at the start, and a static question "
+            "reads no others",
+            cast(dict[str, Entry], pick.written.value)[pick.kind].place,
+            elements=(item.name,),
+        )
+    if pick.pick != "any" or not isinstance(pick.amount, int):
         return
     size = len(pick.pool) if pick.weights is None else sum(weight > 0 for weight in pick.weights)
     if pick.amount > size:

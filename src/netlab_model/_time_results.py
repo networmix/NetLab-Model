@@ -26,6 +26,7 @@ from ._records import (
 from ._result_outputs import case_index
 from ._schema import Cells, child_field, expand, mapping, named_type
 from ._tables import Table
+from ._values import form_key
 
 if TYPE_CHECKING:
     from ._given_table import BoundTable
@@ -304,7 +305,7 @@ def campaign_work(events: Iterable[Mapping[str, Any]], end: Exact) -> CampaignWo
             report = kind
         elif active is not None and kind != "task_phase":
             if kind == "task_end":
-                if value_key(event["set"]) != value_key(cast(RecordValue, active[1])):
+                if form_key(event["set"]) != form_key(active[1]):
                     raise ValueError(f"task_end at {instant} sets other values than its task_start")
                 jobs.append((active[0], instant, active[1]))
             else:
@@ -444,11 +445,11 @@ def value_steps(
     `initial` counts the targets of each value at zero. A change gives its instant, the value a target had
     and the one it takes, in order of time. A step holds from its start until the next one.
     """
-    forms: dict[object, Mapping[str, Any]] = {}
-    counts: dict[object, int] = {}
+    forms: dict[str, Mapping[str, Any]] = {}
+    counts: dict[str, int] = {}
 
     def add(form: Mapping[str, Any], count: int) -> None:
-        key = value_key(cast(RecordValue, form))
+        key = form_key(form)
         forms.setdefault(key, form)
         counts[key] = counts.get(key, 0) + count
 
@@ -460,8 +461,7 @@ def value_steps(
         held = [{**forms[key], "count": count} for key, count in counts.items() if count]
         if start == stop:
             return
-        # Python takes true for 1, and the field does not.
-        if steps and value_key(cast(RecordValue, steps[-1]["counts"])) == value_key(cast(RecordValue, held)):
+        if steps and form_key(steps[-1]["counts"]) == form_key(held):
             steps[-1]["stop"] = stop
         else:
             steps.append({"start": start, "stop": stop, "counts": held})

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
@@ -29,6 +29,7 @@ from ._size import admit
 from ._studies import StudyMode, StudyPlan, StudySet
 from ._tables import Table
 from ._time_facts import element_name, steady_state
+from ._values import form_key, value_text
 
 if TYPE_CHECKING:
     from ._model import Model
@@ -154,11 +155,15 @@ class ValueSource:
                     continue
                 point = Fraction(stream(self.name, *case.label, "mode").random()) * case.bounds[-1]
                 chosen = next(i for i, bound in enumerate(case.bounds) if point < bound)
+            named: Counter[str] = Counter()
             for pick in modes[chosen]:
+                # A policy draws a set apart from other policies, and each time that it names the set.
+                named[pick.name] += 1
+                key = self.name, pick.name, str(named[pick.name]), *case.label
                 if stream is None and (not pick.certain or form.drawn):
                     continue
-                for i in _picked(pick, case.label, self.names, stream):
-                    element = pick.name, *case.label, self.names[pick.targets[i]]
+                for i in _picked(pick, key, self.names, stream):
+                    element = *key, self.names[pick.targets[i]]
 
                     def length(law: Number | Law, name: str, element: tuple[str, ...] = element) -> Number:
                         if not isinstance(law, Law):
@@ -179,7 +184,7 @@ class ValueSource:
 
 
 def _picked(
-    pick: _Pick, label: tuple[str, ...], names: tuple[str, ...], stream: Callable[..., Random] | None
+    pick: _Pick, key: tuple[str, ...], names: tuple[str, ...], stream: Callable[..., Random] | None
 ) -> Iterable[int]:
     if pick.count is not None:
         if pick.certain:
@@ -187,14 +192,14 @@ def _picked(
         assert stream is not None
         scores: list[tuple[float, int]] = []
         for i, target in enumerate(pick.targets):
-            uniform = stream(pick.name, *label, names[target], "any").random() or 2.0**-1074
+            uniform = stream(*key, names[target], "any").random() or 2.0**-1074
             scores.append((log(-log(uniform)) - pick.weights[i], i))
         return sorted(i for _, i in sorted(scores)[: pick.count])
     found: list[int] = []
     for i, chance in enumerate(pick.chances):
         if 0 < chance < 1:
             assert stream is not None
-            if stream(pick.name, *label, names[pick.targets[i]], "probability").random() >= chance:
+            if stream(*key, names[pick.targets[i]], "probability").random() >= chance:
                 continue
         if chance:
             found.append(i)
@@ -322,10 +327,7 @@ class ValueReader:
                 continue
             cases.append(
                 _Case(
-                    tuple(
-                        f"{fields[i].name}={json.dumps(fields[i].forms[value], sort_keys=True, default=dict)}"
-                        for i, value in chosen
-                    ),
+                    tuple(f"{fields[i].name}={form_key(fields[i].forms[value])}" for i, value in chosen),
                     self._carriers(dict(chosen)),
                     tuple(accumulate(weights)),
                     modes,
@@ -365,7 +367,12 @@ class ValueReader:
             tables = self.model.tables()
             rows = [target.row for target in self.bound.targets if target.kind == kind]
             fields = self.bound.fields
-            values = {tuple(fields[i].name.split(".")[1:]): fields[i].values[value] for i, value in chosen}
+            # A target that can lack a value lacks it in the model, whatever else stands in its place.
+            values = {
+                tuple(fields[i].name.split(".")[1:]): held
+                for i, value in chosen
+                if (held := fields[i].values[value]) is not None
+            }
             self._tables[key] = {**tables, kind: _with_attributes(tables[kind], rows, values)}
         return self._tables[key]
 
@@ -417,7 +424,7 @@ class ValueReader:
         kept = [i for i, weight in enumerate(weights) if weight > 0]
         if pick.amount > len(kept):
             values = " and ".join(
-                f"{self.bound.fields[i].name} {plain_text(self.bound.fields[i].values[value])}"
+                f"{self.bound.fields[i].name} {value_text(self.bound.fields[i].values[value])}"
                 for i, value in chosen
             )
             raise refuse(
@@ -437,10 +444,6 @@ class ValueReader:
         )
 
 
-def plain_text(value: RecordValue | None) -> str:
-    return "unwritten" if value is None else repr(value) if isinstance(value, str) else str(value)
-
-
 def _selection(pick: FailureSet) -> Entry:
     """The written selection without what picks among its elements."""
     assert pick.written is not None
@@ -451,9 +454,9 @@ def _selection(pick: FailureSet) -> Entry:
 
 
 def _with_attributes(
-    table: Table, rows: Iterable[int], values: Mapping[tuple[str, ...], RecordValue | None]
+    table: Table, rows: Iterable[int], values: Mapping[tuple[str, ...], RecordValue]
 ) -> Table:
-    """A table whose listed rows have other attributes. A value of `None` removes the attribute."""
+    """A table whose listed rows have other attributes."""
     column = table.get_column("attrs")
     if isinstance(column, ValueColumn):
         state, codes, pool = column.state.copy(), column.codes.copy(), list(column.pool)
@@ -485,15 +488,10 @@ def _with_attributes(
 
 
 def _assign(
-    attrs: Mapping[str, RecordValue], path: tuple[str, ...], value: RecordValue | None
+    attrs: Mapping[str, RecordValue], path: tuple[str, ...], value: RecordValue
 ) -> Mapping[str, RecordValue]:
     key, *rest = path
     if rest:
         inner = attrs.get(key)
-        part: RecordValue | None = _assign(inner if isinstance(inner, Mapping) else {}, tuple(rest), value)
-    else:
-        part = value
-    result = {name: item for name, item in attrs.items() if name != key}
-    if part is not None and not (rest and not part):
-        result[key] = part
-    return MappingProxyType(result)
+        value = _assign(inner if isinstance(inner, Mapping) else {}, tuple(rest), value)
+    return MappingProxyType({**attrs, key: value})

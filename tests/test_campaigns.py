@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from collections.abc import Callable
 from copy import deepcopy
@@ -193,6 +194,46 @@ def test_a_target_without_weight_counts_once_an_earlier_stage_has_it() -> None:
         assert [rule for rule, _ in refusals(doc)] == ["rule-refused"]
 
 
+def weighted(weights: dict[str, int], *stages: dict[str, Any]) -> dict[str, Any]:
+    doc = network(**RUNS)
+    leaves = doc["network"]["nodes"]["leaf"]["nodes"]
+    for name in [name for name in leaves if name not in weights]:
+        del leaves[name], doc["network"]["links"][f"up-{name}"]
+    for name, weight in weights.items():
+        leaves[name]["attrs"]["w"] = weight
+    doc["demands"]["d"]["destination"] = "spine"
+    doc["campaigns"]["sw"] = campaign(*stages)
+    return doc
+
+
+def test_a_stage_after_a_random_one_is_sure_of_some_targets() -> None:
+    first = {"first": 2, "order": ["name"]}
+    everyone = {"any": 3, "weight_by": "attrs.w"}
+    # The second stage takes `a1` whichever leaf the first one drew, so `a1` needs no weight.
+    request, time = timed(weighted({"a1": 0, "a2": 1, "a3": 1}, {"any": 1}, first, everyone))
+    assert all(len(names(time, request.run_stages(0, run)[0])[2]) == 3 for run in range(1, 50))
+    # `a2` is left out when the first stage drew `a3`.
+    assert refusals(weighted({"a1": 1, "a2": 0, "a3": 1}, {"any": 1}, first, everyone))
+    # The first stage can only take the two with a weight, and the second adds the third.
+    doc = weighted({"a1": 0, "a2": 1, "a3": 1}, {"any": 2, "weight_by": "attrs.w"}, everyone)
+    for name, turn in {"a1": 1, "a2": 0, "a3": 0}.items():
+        doc["network"]["nodes"]["leaf"]["nodes"][name]["attrs"]["turn"] = turn
+    doc["campaigns"]["sw"]["stages"][1]["weight_by"] = "attrs.turn"
+    request, time = timed(doc)
+    assert set(names(time, request.run_stages(0, 1)[0])[1]) == {"a1", "a2", "a3"}
+
+
+def test_groups_are_equal_values_of_any_shape() -> None:
+    halls = {"a1": {"id": 1, "in": ["x"]}, "a2": {"in": ["x"], "id": 1}, "a3": {"id": True, "in": ["x"]}}
+    doc = network()
+    leaves = doc["network"]["nodes"]["leaf"]["nodes"]
+    for name in leaves:
+        leaves[name]["attrs"]["hall"] = halls.get(name, "b")
+    doc["campaigns"]["sw"] = campaign({"first": 1, "order": ["name"], "per": "attrs.hall"})
+    request, time = timed(doc)
+    assert sorted(names(time, request.run_stages(0, 0)[0])[0]) == ["a1", "a3", "b1"]
+
+
 def test_a_random_stage_of_one_candidate_draws_nothing() -> None:
     doc = network()
     doc["campaigns"]["sw"] = campaign({"any": 1}, select={"nodes": "leaf/a1"})
@@ -269,6 +310,22 @@ def test_a_value_that_a_rule_states_at_zero_changes_like_a_written_one() -> None
     ]
 
 
+def test_a_value_that_is_absent_at_zero_leaves_what_stands_in_its_place() -> None:
+    """`attrs.os` of `a1` is a text, so it has no `attrs.os.version`, and failures still see the text."""
+    doc = bad(**{"while": "matches"})
+    leaves = doc["network"]["nodes"]["leaf"]["nodes"]
+    leaves["a1"]["attrs"]["os"] = "Linux"
+    leaves["b1"]["attrs"]["os"] = {"version": 40}
+    doc["campaigns"]["sw"].update(select={"nodes": "leaf/b1"}, set={"attrs.os.version": 41})
+    doc["failures"]["bad"]["modes"][0]["failures"] = [
+        {"nodes": "leaf/a1", "match": {"attrs.os": "Linux"}},
+        {"nodes": "leaf/b1", "match": {"attrs.os.version": 41}},
+    ]
+    request, time = timed(doc)
+    found = {(time.targets[f.target].name, tuple(carried(time, f))) for f in request.run_value_faults(0, 0)}
+    assert found == {("leaf/a1", (None,)), ("leaf/b1", (41,))}
+
+
 def test_draws_belong_to_the_element_and_the_value() -> None:
     doc = bad({"probability": 0.5}, after={"mean": 100}, time_to_repair={"mean": 10})
     request, time = timed(doc)
@@ -310,6 +367,62 @@ def test_a_bad_release_is_drawn_once_for_each_run_and_value() -> None:
     assert sum(seen.values()) == 200
     assert seen[frozenset()] / 200 == pytest.approx(9 / 16, abs=0.11)
     assert seen[frozenset({41, 42})] / 200 == pytest.approx(1 / 16, abs=0.06)
+
+
+def struck(request: n.Request, runs: int = 200) -> Counter[int]:
+    """In how many runs each number of failures by value occurs."""
+    return Counter(len(request.run_value_faults(0, run)) for run in range(1, runs + 1))
+
+
+def test_policies_that_share_a_set_draw_it_apart() -> None:
+    doc = network(
+        outages=[{"failures": name, "while": "matches", "after": {"mean": 100}} for name in ("p", "q")],
+        **RUNS,
+    )
+    doc["campaigns"]["sw"]["select"] = {"nodes": "leaf/a1"}
+    doc["failures"] = {
+        "half": {"nodes": "leaf/a1", "match": {"attrs.version": 41}, "probability": 0.5},
+        "p": {"modes": [{"weight": 1, "failures": ["half"]}]},
+        "q": {"modes": [{"weight": 1, "failures": ["half"]}]},
+    }
+    request, _ = timed(doc)
+    # Two draws of one half agree in half of the runs: three standard deviations of 200 are 0.11.
+    assert struck(request)[1] / 200 == pytest.approx(1 / 2, abs=0.11)
+    for run in range(1, 201):
+        lengths = [fault.after for fault in request.run_value_faults(0, run)]
+        assert len(set(lengths)) == len(lengths)
+
+
+def test_a_set_that_a_mode_names_twice_is_drawn_twice() -> None:
+    doc = network(outages=[{"failures": "p", "while": "matches"}], **RUNS)
+    doc["failures"] = {
+        "half": {"nodes": "leaf/a1", "match": {"attrs.version": 41}, "probability": 0.5},
+        "p": {"modes": [{"weight": 1, "failures": ["half", "half"]}]},
+    }
+    # As in a static question, one of the two draws takes the leaf in three quarters of the runs.
+    assert 1 - struck(timed(doc)[0])[0] / 200 == pytest.approx(3 / 4, abs=0.1)
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ({"on": True, "tag": 0.5}, {"on": True, "tag": "1/2"}),
+        ({"on": True, "tag": [1]}, {"on": True, "tag": [True]}),
+        ({"on": True, "tag": {"number": "1/2"}}, {"on": True, "tag": 0.5}),
+    ],
+)
+def test_values_that_differ_only_inside_draw_apart(one: Any, other: Any) -> None:
+    doc = network(outages=[{"failures": "bad", "while": "matches"}], **RUNS)
+    doc["campaigns"] = {
+        "sw": campaign(select={"nodes": "leaf/a1"}, set={"attrs.release": one}),
+        "next": campaign(select={"nodes": "leaf/a1"}, set={"attrs.release": other}, start=100),
+    }
+    doc["questions"]["q"]["campaigns"] = ["sw", "next"]
+    doc["failures"] = {"bad": {"nodes": "**", "match": {"attrs.release.on": True}, "probability": 0.5}}
+    request, time = timed(doc)
+    (field,) = time.fields
+    assert len({json.dumps(form, sort_keys=True, default=dict) for form in field.forms}) == 3
+    assert struck(request)[1] / 200 == pytest.approx(1 / 2, abs=0.11)
 
 
 def test_a_count_picks_among_all_that_can_get_the_value() -> None:
@@ -424,6 +537,27 @@ def test_a_failure_by_value_needs_a_campaign_that_changes_the_value() -> None:
     assert len(time.outages) == 1 and request.run_value_faults(0, 0) == ()
     doc["questions"]["q"]["outages"] = [{"failures": "one", "while": "matches"}]
     assert refusals(doc) == [("rule-refused", (("questions", "q", "outages", n.Index(0), "failures"),))]
+
+
+@pytest.mark.parametrize("pick", [{}, {"any": "all"}, {"any": 1}, {"probability": 0.5}])
+def test_a_static_question_refuses_a_set_that_nothing_matches_yet(pick: dict[str, Any]) -> None:
+    """Else it would answer that the traffic survives a failure which it never tried."""
+    doc = network()
+    doc["questions"]["fit"] = {"type": "placement", "demands": "d", "failures": ["bad"]}
+    doc["failures"] = {"bad": {"nodes": "leaf/*", "match": {"attrs.version": 41}, **pick}}
+    model = n.build_model(doc)
+    with pytest.raises(n.Refused) as error:
+        n.ask(model, "fit")
+    (issue,) = error.value.refusals
+    assert (issue.rule, issue.places[0].key_path) == ("selection-finds-nothing", ("failures", "bad", "nodes"))
+    # Without campaigns the model itself is refused, by the same rule at the same place.
+    del doc["campaigns"], doc["maintenance"]["push"], doc["questions"]["q"]
+    with pytest.raises(n.Refused) as error:
+        n.build_model(doc)
+    assert [(i.rule, i.places[0].key_path) for i in error.value.refusals][0] == (
+        issue.rule,
+        issue.places[0].key_path,
+    )
 
 
 @pytest.mark.parametrize("wrong", [{"nodes": "leaf"}, {"match": {"attrs.version": 43}}])

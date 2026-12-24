@@ -1566,8 +1566,24 @@
         {"type": "string"},
         {"type": "integer"},
         {"type": "boolean"},
-        {"type": "array"},
-        {"type": "object"}
+        {"type": "array", "items": {"$ref": "#/$defs/InnerValue"}},
+        {"type": "object", "additionalProperties": {"$ref": "#/$defs/InnerValue"}}
+      ]
+    },
+    "InnerValue": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {"value": {"$ref": "#/$defs/WrittenValue"}},
+          "required": ["value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"number": {"$ref": "#/$defs/Decimal"}},
+          "required": ["number"],
+          "additionalProperties": false
+        }
       ]
     },
     "FieldValue": {

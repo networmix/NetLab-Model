@@ -1999,7 +1999,9 @@ its own study: the cases it can produce, each with its chance. Maintenance says 
 | `weight_by` | a field's path | none | **defining**; beside a numeric `any`, picks in proportion to the field's value |
 | `effect` | `down` or `drop` | the mode's effect, otherwise `down` | what the selected elements do |
 
-With no pick word, a singleton picks its only element. An empty pool is refused under every pick word. A
+With no pick word, a singleton picks its only element. An empty pool is refused under every pick word. If `match` reads
+a field that [campaigns](#campaigns) set, the model may have no such element yet, and each question that uses the set is
+checked instead. A static question, also one of a gate, reads the values that elements have at the start. A
 weighted pick reads a stated weight from every selected element, refuses a missing weight and never picks an
 explicit zero. `any: k` refuses a pool with fewer than k eligible elements. The chance of an exact weighted pick
 sums all orders of its subset, with each successive choice proportional to the remaining weights.
@@ -3791,9 +3793,12 @@ if the campaigns name the same plan for it. Without an `order` that says otherwi
 
 **Work.** What a job installs is fixed when it starts, and it is finished even if the campaign becomes sick. A failure of the
 element ends the job, the old value stays and the element waits again. An element that is down already takes no second
-place in `max_unavailable`, and a `gate` is not asked about work on an element that is down or drops traffic. In a
-gate and in `require`, `min_up` does not count a [failure by value](#failures-that-follow-a-value) if a job that
-replaces the value waits and its campaign may start it.
+place in `max_unavailable`, and a `gate` is not asked about work on an element that is down or drops traffic. That holds
+even if the work keeps the element down for longer than its repair would, since nobody knows when a repair will end. For
+example, each of two routers can carry all 12 Gb/s, and the gate allows no loss. The first is down until second 2, and
+work on it from second 0 keeps it down until second 10. The second fails for good at second 1. With the work 108 Gb are
+lost, without it 12. In a gate and in `require`, `min_up` does not count a
+[failure by value](#failures-that-follow-a-value) if a job that replaces the value waits and its campaign may start it.
 
 **Going back.** Being sick for `after` closes a campaign for good, whichever elements are unhealthy in the meantime. Make
 `after` longer than an ordinary repair. On each element that has its value, or is getting it:
@@ -3826,9 +3831,10 @@ elements only while they have version 42. Its item in `outages` says when:
 a value is installed on it again. Each installation of a value that matches starts `after` anew, also on an element
 under repair. If this time runs out during the repair, no separate failure follows, since the element is down already.
 
-Whether a mode of a policy applies is drawn once in each run for each value. Which elements it takes and how long `after`
-lasts are drawn for each element and value too. The draws do not depend on the plan or on other elements, so two plans
-with the same seed face the same bad releases. A failure belongs to the element and the value, not to an
+Whether a mode of a policy applies is drawn once in each run for each policy and value. Which elements it takes and how
+long `after` lasts are drawn for each element too. The draws do not depend on the plan or on other elements, so two plans
+with the same seed face the same bad releases. Two policies that name one failure set draw it apart, and so does a mode
+that names it twice. A failure belongs to the element and the value, not to an
 attempt: an element that a version kills is killed again when the version is installed again.
 
 Here a release comes every week. It starts with one random leaf in each hall. One release in twenty is bad, and then it
@@ -3915,17 +3921,16 @@ attrs.version (40, 41, 42)
 0 [['leaf/b2', 'leaf/a2'], ['leaf/b2', 'leaf/a2', 'leaf/a1'], ['leaf/b2', 'leaf/a2', 'leaf/a1', 'leaf/a3', 'leaf/b1']]
 604800 [['leaf/a2', 'leaf/b1'], ['leaf/a2', 'leaf/b1', 'leaf/a1'], ['leaf/a2', 'leaf/b1', 'leaf/a1', 'leaf/a3', 'leaf/b2']]
 bad in runs [15, 18, 64, 78, 93]
-leaf/a2 after 281
-leaf/a3 after 1487
-leaf/b2 after 2087
+leaf/a2 after 2278
+leaf/a3 after 1246
 ```
 
 In run 1 each week starts in one leaf of each hall, `first: 60%` adds one to make three of five, and the last stage takes
 the rest. The leaves of the first stage are done one after another by 7,200 and stay healthy for three days, so the second stage
 begins at 266,400.
 
-In run 18 version 41 is bad for `a2`, `a3` and `b2`. A leaf dies this many seconds after it gets the version, and stays dead
-until another version is installed. The second stage gives it to `a2` at 270,000. `a2` dies at 270,281, and an hour later
+In run 18 version 41 is bad for `a2` and `a3`. A leaf dies this many seconds after it gets the version, and stays dead
+until another version is installed. The second stage gives it to `a2` at 270,000. `a2` dies at 272,278, and an hour later
 the campaign is closed and `urgent` takes version 40 back to the leaves that had 41.
 
 **What campaigns do not say.** An installation does not break an element by itself: a failure belongs to the element and

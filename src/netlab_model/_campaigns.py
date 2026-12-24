@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from fractions import Fraction
@@ -13,24 +13,24 @@ from typing import TYPE_CHECKING, Any, cast
 
 from ._columns import State
 from ._grammar import address_order, share
-from ._health import StateReader, rank_value, written_statement
-from ._integer_text import decimal_text, exact_number, model_number
+from ._health import StateReader, written_statement
+from ._integer_text import exact_number, model_number
 from ._maintenance import DrainActions, Target, WireIdentity, named_rows, plan_rows
 from ._question_reading import written_entry, written_field
 from ._random import log_weight, seeded_stream
-from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, model_value_key, refuse, value_key
+from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, refuse, value_key
 from ._selection import leaf_rows, select_typed
 from ._tables import Table
 from ._time_facts import element_name, fact_place, required_fact
 from ._time_results import CampaignWork, Exact, campaign_course, campaign_totals, campaign_work, field_values
 from ._traffic import group_label_reader
+from ._values import exact_value, form_key, rank_value, value_form, value_rank, value_text, written_key
 
 if TYPE_CHECKING:
     from ._model import Model
     from ._time import TimeRequest
 
 _PICKS = ("select", "first", "any")
-_NO_VALUE = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,34 +191,6 @@ def run_stages(
     return tuple(campaign.compose(streams(campaign.name)) for campaign in campaigns)
 
 
-def exact_value(value: RecordValue | None) -> RecordValue | None:
-    """A written value with its numbers exact."""
-    if isinstance(value, bool) or value is None or isinstance(value, str):
-        return value
-    if isinstance(value, Mapping):
-        return {key: cast(RecordValue, exact_value(item)) for key, item in value.items()}
-    if isinstance(value, Sequence):
-        return tuple(cast(RecordValue, exact_value(item)) for item in value)
-    return model_number(value)
-
-
-def _plain(value: RecordValue) -> RecordValue:
-    if isinstance(value, Fraction):
-        return f"{decimal_text(value.numerator)}/{decimal_text(value.denominator)}"
-    if isinstance(value, Mapping):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, Sequence) and not isinstance(value, str):
-        return tuple(map(_plain, value))
-    return value
-
-
-def value_form(value: RecordValue | None) -> Mapping[str, RecordValue]:
-    """An exact value as an answer writes it: a decimal and a missing value have forms of their own."""
-    if value is None:
-        return {"absent": True}
-    return {"number" if isinstance(value, Fraction) else "value": _plain(value)}
-
-
 def attribute(attrs: RecordValue | None, path: Sequence[str]) -> RecordValue | None:
     """The attribute under a path without its `attrs`, or `None` where nothing is written."""
     for key in path:
@@ -257,6 +229,78 @@ class WrittenCampaign:
     values: Mapping[str, RecordValue]
     judges: tuple[tuple[int, ...], ...]
     stages: tuple[_WrittenStage, ...]
+
+
+class _Held:
+    """What every draw of the stages so far holds at least, and what some draw can hold."""
+
+    def __init__(self, count: int) -> None:
+        self.always: set[int] = set()
+        self.ever: set[int] = set()
+        # Separate sets of targets that cover all of them, each with the most that one draw holds of it.
+        self._most: list[tuple[set[int], int]] = [(set(range(count)), 0)]
+        # The groups of each stage with a size, and what some draw could hold after that stage.
+        self._sized: list[tuple[list[tuple[set[int], int]], frozenset[int]]] = []
+
+    def add(self, pick: StagePick) -> None:
+        candidates = pick.candidates
+        if pick.sizes is None:
+            chosen = set(candidates)
+            self.always |= chosen
+            self.ever |= chosen
+            self._most = [(chosen, len(chosen)), *((part - chosen, most) for part, most in self._most)]
+            return
+        groups = _groups(pick)
+        part_of = {target: i for i, (part, _) in enumerate(self._most) for target in part}
+        always, ever, caps = set(self.always), set(self.ever), list[tuple[set[int], int]]()
+        for number, (members, size) in enumerate(groups):
+            parts = Counter(part_of[target] for target in members)
+            most = sum(min(count, self._most[part][1]) for part, count in parts.items())
+            able = [target for target in candidates if pick.groups[target] == number]
+            if pick.order is None:
+                if size > len(members & self.always):
+                    ever.update(able)
+                if len(members & ever) <= size:
+                    always.update(ever.intersection(able))
+            else:
+                # A target is taken unless the ones before it and the held ones after it fill the size.
+                sure, later = len(members & self.always), len(members & self.ever)
+                for before, target in enumerate(able):
+                    sure -= target in self.always
+                    later -= target in self.ever
+                    if before + sure < size:
+                        ever.add(target)
+                    if before + min(later, most) < size:
+                        always.add(target)
+            if size == len(members):
+                always |= members
+                ever |= members
+            caps.append((members, max(size, most)))
+        self.always, self.ever, self._most = always, ever, caps
+        self._sized.append((groups, frozenset(ever)))
+
+    def supply(self, pick: StagePick) -> Iterator[tuple[int, int]]:
+        """For each group of a random stage, its size and how many the worst draw before leaves it."""
+        able = {*pick.candidates, *self.always}
+        for members, size in _groups(pick):
+            sure = members & able
+            least = len(sure)
+            for groups, ever in self._sized:
+                total = 0
+                for theirs, held in groups:
+                    # In the worst draw the earlier stage held targets of others and ones that count anyway.
+                    common = theirs & sure
+                    spared = len((theirs - members) & ever) + len(common & ever)
+                    total += len(common) + max(0, held - spared)
+                least = max(least, total)
+            yield size, least
+
+
+def _groups(pick: StagePick) -> list[tuple[set[int], int]]:
+    groups: list[tuple[set[int], int]] = [(set(), size) for size in pick.sizes or ()]
+    for target, group in enumerate(pick.groups):
+        groups[group][0].add(target)
+    return groups
 
 
 class CampaignReader:
@@ -298,8 +342,7 @@ class CampaignReader:
             )
         ways: dict[tuple[str, ...], _Way] = {}
         read: list[_WrittenStage] = []
-        certain, settled = dict[int, None](), True
-        before: list[StagePick] = []
+        held = _Held(len(rows))
         for item in cast(tuple[Entry, ...], stages.value):
             stage = cast(dict[str, Entry], item.value)
             settings = {**body, **{key: stage[key] for key in ("via", "rollback") if key in stage}}
@@ -328,15 +371,16 @@ class CampaignReader:
                 )
             pick = self._pick(name, kind, rows, stage, item.place)
             if pick.order is None:
-                self._check_weights(name, pick, certain, before, stage["any"])
-            before.append(pick)
-            settled &= pick.order is not None or not pick.drawn
-            if pick.sizes is None or settled:
-                pick.take(certain, pick.candidates)
-            else:
-                # After a random stage, only a group taken whole is known.
-                whole = {group for group, size in enumerate(pick.sizes) if pick.groups.count(group) == size}
-                certain.update((target, None) for target, group in enumerate(pick.groups) if group in whole)
+                for wanted, sure in held.supply(pick):
+                    if wanted > sure:
+                        raise refuse(
+                            "rule-refused",
+                            f"Campaign {name!r}: any asks for {wanted} elements, but only {sure} are sure to "
+                            "have a weight above zero or to be in the stage before",
+                            stage["any"].place,
+                            elements=(name,),
+                        )
+            held.add(pick)
             read.append(
                 _WrittenStage(
                     Fraction(1) if done is None else share(cast(str, done)),
@@ -531,16 +575,17 @@ class CampaignReader:
         if pick == "select":
             return self._chosen(name, kind, rows, stage["select"])
         labels = self._labels(name, kind, rows, stage.get("per"))
-        spellings = sorted(set(labels), key=_label_key)
-        numbers = {label: i for i, label in enumerate(spellings)}
-        groups = tuple(numbers[label] for label in labels)
+        keys = list(map(written_key, labels))
+        different = sorted(dict(zip(keys, labels, strict=True)).values(), key=value_rank)
+        numbers = {written_key(label): i for i, label in enumerate(different)}
+        groups = tuple(numbers[key] for key in keys)
         amount = cast(int | str, stage[pick].value)
         sizes: list[int] = []
-        for i, label in enumerate(spellings):
+        for i, label in enumerate(different):
             size = groups.count(i)
             wanted = ceil(share(amount) * size) if isinstance(amount, str) else amount
             if wanted > size:
-                where = "" if "per" not in stage else f" where {stage['per'].value} is {label[1]!r}"
+                where = "" if "per" not in stage else f" where {stage['per'].value} is {value_text(label)}"
                 raise refuse(
                     "range",
                     f"Campaign {name!r}: {pick} asks for {amount} elements, but there are only {size}{where}",
@@ -553,34 +598,6 @@ class CampaignReader:
             return StagePick(order, groups=groups, sizes=tuple(sizes))
         weights = self._weights(name, kind, rows, stage.get("weight_by"))
         return StagePick(None, weights, groups, tuple(sizes))
-
-    def _check_weights(
-        self, name: str, pick: StagePick, certain: Iterable[int], before: Sequence[StagePick], entry: Entry
-    ) -> None:
-        """Refuse a random stage that can run out of targets with a weight. Those held already need none.
-
-        An earlier stage holds a number of each of its groups, in the worst draw first the targets outside
-        this group and those that the stage could take anyway.
-        """
-        assert pick.sizes is not None
-        able = {*pick.candidates, *certain}
-        for group, wanted in enumerate(pick.sizes):
-            members = {target for target, other in enumerate(pick.groups) if other == group}
-            most = len(members & able)
-            for earlier in before:
-                held = 0
-                for number, size in enumerate(earlier.sizes or ()):
-                    theirs = {target for target, other in enumerate(earlier.groups) if other == number}
-                    held += max(len(theirs & members & able), size - len(theirs - members))
-                most = max(most, held)
-            if wanted > most:
-                raise refuse(
-                    "rule-refused",
-                    f"Campaign {name!r}: any asks for {wanted} elements, but only {most} are sure to have a "
-                    "weight above zero or to be in the stage before",
-                    entry.place,
-                    elements=(name,),
-                )
 
     def _chosen(self, name: str, kind: Target, rows: tuple[int, ...], entry: Entry) -> StagePick:
         other, selected = self._selected(entry, name)
@@ -614,10 +631,8 @@ class CampaignReader:
 
     def _labels(
         self, name: str, kind: Target, rows: tuple[int, ...], entry: Entry | None
-    ) -> list[tuple[object, RecordValue]]:
-        if entry is None:
-            return [("", "")] * len(rows)
-        return [(model_value_key(value), value) for value in self._read(name, kind, rows, entry, "per")]
+    ) -> list[RecordValue]:
+        return [""] * len(rows) if entry is None else self._read(name, kind, rows, entry, "per")
 
     def _ordered(
         self,
@@ -645,15 +660,14 @@ class CampaignReader:
                     rank.append((address_order(table.addresses[row]), element_name(table, row)))
                 continue
             for rank, value in zip(ranks, self._read(name, kind, rows, item, "order"), strict=True):
-                part = rank_value(value)
-                if part is None:
+                if rank_value(value) is None:
                     raise refuse(
                         "type",
                         f"Campaign {name!r}: {item.value!r} in order must be text, a number or a flag",
                         item.place,
                         elements=(name,),
                     )
-                rank.append((isinstance(part, str), not isinstance(part, bool), part))
+                rank.append(value_rank(value))
         keys = [(*rank, groups[i]) for i, rank in enumerate(ranks)]
         order = sorted(range(len(rows)), key=keys.__getitem__)
         for a, b in zip(order, order[1:]):
@@ -686,12 +700,6 @@ class CampaignReader:
                 )
             weights.append(log_weight(value) if value else None)
         return tuple(weights)
-
-
-def _label_key(label: tuple[object, RecordValue]) -> tuple[bool, object]:
-    value = label[1]
-    number = isinstance(value, (int, float, Fraction))
-    return not number, value if number or isinstance(value, str) else repr(value)
 
 
 def campaign_rows(model: Model, question: int) -> tuple[int, ...]:
@@ -776,7 +784,7 @@ def bind_campaigns(
         def number(
             value: RecordValue | None, pool: list[RecordValue | None] = pool, known: dict[object, int] = known
         ) -> int:
-            key = _NO_VALUE if value is None else model_value_key(value)
+            key = written_key(value)
             if key not in known:
                 known[key] = len(pool)
                 pool.append(value)
@@ -832,10 +840,7 @@ def bind_campaigns(
 
 
 def _position(field: TimedField, value: RecordValue) -> int:
-    key = model_value_key(value)
-    return next(
-        i for i, other in enumerate(field.values) if other is not None and model_value_key(other) == key
-    )
+    return list(map(form_key, field.forms)).index(written_key(value))
 
 
 def _attrs(table: Table, row: int) -> RecordValue | None:
@@ -853,7 +858,7 @@ def _check_conflicts(model: Model, campaigns: Sequence[WrittenCampaign], place: 
         for path in campaign.values:
             paths.setdefault(path, campaign)
         for path, value in campaign.values.items():
-            key = model_value_key(value)
+            key = written_key(value)
             for row in campaign.rows:
                 other, wanted = seen.setdefault((campaign.start, path, campaign.kind, row), (campaign, key))
                 if wanted != key:
@@ -978,13 +983,11 @@ def campaign_outcomes(
         ]
         for name, groups in stated_fields(time).items()
     }
-    forms: dict[str, set[object]] = {
-        field.name: {value_key(cast(RecordValue, form)) for form in field.forms} for field in time.fields
-    }
+    forms = {field.name: set(map(form_key, field.forms)) for field in time.fields}
     for target, done in works:
         for _, _, values in (*done.jobs, *done.interrupted):
             for name, form in values.items():
-                if name not in forms or value_key(form) not in forms[name]:
+                if name not in forms or form_key(form) not in forms[name]:
                     raise ValueError(
                         f"work on {time.targets[cast(int, target)].name!r} sets {name!r} to a value that no "
                         "campaign gives and no target has"

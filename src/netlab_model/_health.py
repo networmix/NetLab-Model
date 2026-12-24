@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from fractions import Fraction
 from typing import TYPE_CHECKING, Literal, cast
 
 from ._availability import (
@@ -31,12 +30,12 @@ from ._selection import select_entry
 from ._tables import Table
 from ._time_facts import fact_place, stated_entry
 from ._traffic import group_label_reader
+from ._values import RankValue, rank_value
 
 if TYPE_CHECKING:
     from ._model import Model
 
 BoundName = Literal["min_up", "min_passing"]
-RankValue = str | Number | bool
 Rank = tuple[RankValue | None, ...]
 
 _BOUNDS: tuple[BoundName, ...] = ("min_up", "min_passing")
@@ -96,13 +95,6 @@ def rank_reader(
     paths = cast(tuple[str, ...], written_field(table, row, "order") or ())
     site = fact_place(model, table, row, "order")
     return tuple(group_label_reader(model.tables(), path, site, kind, allow_absent=True) for path in paths)
-
-
-def rank_value(value: RecordValue | None) -> RankValue | None:
-    """A rank compares text, numbers and flags. Anything else gives none."""
-    if isinstance(value, float):
-        return model_number(value)
-    return value if isinstance(value, (str, int, Fraction, bool)) else None
 
 
 class BoundReader:

@@ -35,6 +35,7 @@ from ._time_results import (
     maintenance_finish,
     task_course,
 )
+from ._values import form_key
 
 Object: TypeAlias = dict[str, Any]
 PathKey: TypeAlias = tuple[str | int, ...]
@@ -621,7 +622,9 @@ class _Campaigns:
                 for group in row["initial"]
             ]
             targets = [target for _, group in groups for target in group]
-            if len(set(targets)) != len(targets) or len({_json(form) for form, _ in groups}) != len(groups):
+            if len(set(targets)) != len(targets) or len({form_key(form) for form, _ in groups}) != len(
+                groups
+            ):
                 raise _Invalid((*at, "initial"), "each target has one initial value, and each value one row")
             self.fields[row["field"]] = groups
         self.targets = {target for groups in self.fields.values() for _, group in groups for target in group}
@@ -665,9 +668,11 @@ class _Campaigns:
         now: Fraction | None = None
         moved = False
         freed: dict[object, set[str]] = {}
+        returned: set[tuple[str, object]] = set()
         for j, event in enumerate(events):
             if (instant := amount(event["instant"])) != now:
                 now, moved, freed = instant, False, {}
+                returned.clear()
             if (task := event["element"].get("task")) is not None:
                 plan, target, kind = task[0], _freeze(task[1:]), event["kind"]
                 if isinstance(event.get("cause"), str) and event["cause"] != plan:
@@ -680,11 +685,18 @@ class _Campaigns:
                     raise _Invalid((*at, j), "only the work of a campaign sets values or is interrupted")
                 if kind in ("task_end", "task_interrupt", "task_return"):
                     freed.setdefault(target, set()).add(plan)
-                elif kind == "task_withdrawn" and not moved and not freed.get(target, set()) - {plan}:
+                    if kind == "task_return":
+                        returned.add((plan, target))
+                elif (
+                    kind == "task_withdrawn"
+                    and not moved
+                    and (plan, target) not in returned
+                    and not freed.get(target, set()) - {plan}
+                ):
                     raise _Invalid(
                         (*at, j),
-                        "a target leaves the queue when a campaign changes or other work on it ends, "
-                        "and the event of that comes first at the same instant",
+                        "a target leaves the queue when a campaign changes, other work on it ends or its own "
+                        "is returned, and the event of that comes first at the same instant",
                     )
             moved |= event["kind"] in _MOVES
             name = event["element"].get("campaign")
@@ -719,15 +731,10 @@ class _Campaigns:
                 yield identity[1:], campaign_work(history, end)
 
 
-def _json(value: object) -> str:
-    """A key that tells true from 1, which are equal in Python."""
-    return json.dumps(value, sort_keys=True)
-
-
 def _exact_rows(value: object, key: str = "") -> object:
-    """Compare rows by exact amounts. The written values of a field are compared as they are."""
+    """Compare rows by exact amounts, and the counts of a field's values in any order."""
     if key == "counts":
-        return _json(value)
+        return sorted(map(form_key, cast(list[object], value)))
     if isinstance(value, list):
         return [_exact_rows(item, key) for item in cast(list[object], value)]
     if isinstance(value, dict):

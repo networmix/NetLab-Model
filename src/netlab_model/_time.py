@@ -23,7 +23,6 @@ from ._health import (
     Rank,
     StateReader,
     rank_reader,
-    rank_value,
 )
 from ._integer_text import model_number
 from ._link_directions import DirectedFailure
@@ -68,6 +67,7 @@ from ._value_faults import (
     read_law,
     unchanged_carriers,
 )
+from ._values import rank_value
 
 if TYPE_CHECKING:
     from ._forwarding import ForwardingModel

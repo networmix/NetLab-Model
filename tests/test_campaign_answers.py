@@ -158,7 +158,7 @@ def run_of(doc: dict[str, Any]) -> dict[str, Any]:
     return doc["answers"][0]["result"]["studies"][0]["runs"][0]
 
 
-def test_two_versions_at_once_and_a_late_closing() -> None:
+def two_values() -> dict[str, Any]:
     """A second target follows by itself, the campaign finishes, and the version turns bad only later."""
     events = rows(
         (0, "sw", "campaign_stage", {"stage": 0}),
@@ -178,7 +178,7 @@ def test_two_versions_at_once_and_a_late_closing() -> None:
         (500, undo(A), "task_still_running"),
         (500, undo(B), "task_never_started"),
     )
-    doc = document(
+    return document(
         events,
         500,
         [
@@ -210,6 +210,10 @@ def test_two_versions_at_once_and_a_late_closing() -> None:
             {"plan": "urgent", "done": 0, "not_started": 1, "not_finished": 1, "end": None},
         ],
     )
+
+
+def test_two_versions_at_once_and_a_late_closing() -> None:
+    doc = two_values()
     assert n.build_answers(doc) == doc
 
 
@@ -327,6 +331,36 @@ def test_true_and_one_are_different_values() -> None:
     assert row["steps"][1]["counts"] == [{"value": 1, "count": 2}, {"absent": True, "count": 1}]
 
 
+def test_the_order_of_values_in_a_step_has_no_meaning() -> None:
+    doc = deepcopy(two_values())
+    run = run_of(doc)
+    mixed = [row for row in run["values"][0]["steps"] if len(row["counts"]) > 1]
+    assert mixed
+    for row in mixed:
+        row["counts"].reverse()
+    assert n.build_answers(doc) == doc
+    # Each value still has one count, and it is the right one.
+    counts = mixed[0]["counts"]
+    for wrong in (
+        [*counts, counts[0]],
+        counts[1:],
+        [{**counts[0], "count": counts[0]["count"] + 1}, *counts[1:]],
+    ):
+        mixed[0]["counts"] = wrong
+        with pytest.raises(ValueError, match="the values disagree"):
+            n.build_answers(doc)
+
+
+def test_a_value_inside_a_value_has_its_own_form() -> None:
+    form = '{"value": {"tag": {"number": "1/2"}, "on": {"value": true}}}'
+    text = json.dumps(closed()).replace(json.dumps(OLD)[1:-1], form[1:-1])
+    doc = json.loads(text)
+    assert n.build_answers(doc) == doc
+    for wrong in ('"1/2"', "0.5", '{"number": "2/4"}', '{"absent": true}'):
+        with pytest.raises(ValueError):
+            n.build_answers(json.loads(text.replace('{"number": "1/2"}', wrong)))
+
+
 def test_a_decimal_value_is_exact_and_differs_from_text() -> None:
     text = json.dumps(closed()).replace(json.dumps(OLD)[1:-1], '"number": "41/10"')
     doc = json.loads(text.replace(json.dumps(NEW)[1:-1], '"value": "41/10"'))
@@ -352,7 +386,7 @@ def test_a_plain_answer_does_not_take_the_events_of_a_campaign() -> None:
     assert n.build_answers(doc) == doc
 
 
-@pytest.mark.parametrize(("old", "new"), [(True, 1), ([False], [0]), ("1", 1)])
+@pytest.mark.parametrize(("old", "new"), [(True, 1), ([{"value": False}], [{"value": 0}]), ("1", 1)])
 def test_equal_in_python_is_not_equal_in_a_field(old: object, new: object) -> None:
     """Both targets change at once, so only the value tells one step from the next."""
     text = json.dumps(closed()).replace('"value": 40', f'"value": {json.dumps(old)}')
@@ -413,6 +447,30 @@ def test_only_a_sick_campaign_that_uses_the_plan_holds_a_job() -> None:
     ):
         with pytest.raises(ValueError, match="only a campaign that is sick and uses the plan"):
             n.build_answers(damage)
+
+
+@pytest.mark.parametrize("instant", [4000, 4500])
+def test_work_that_a_gate_sent_back_can_leave_at_once(instant: int) -> None:
+    """The gate returns the work that starts, and by then nothing needs it."""
+    doc = waiting()
+    run = run_of(doc)
+    other = ["other", *A[1:]]
+    doc["answers"][0]["result"]["campaigns"][0]["plans"].append("other")
+    run["tasks"].append({"plan": "other", "done": 0, "not_started": 0, "not_finished": 0, "end": 0})
+    more = rows(
+        (4000, other, "task_start", sets(NEW)),
+        (4000, other, "task_return", {"reason": {"kind": "busy"}, "change": {}}),
+        (instant, other, "task_withdrawn"),
+    )
+    at = next(i for i, event in enumerate(run["events"]) if event["instant"] > 4000)
+    run["events"][at:at] = more
+    for i, event in enumerate(run["events"], 1):
+        event["position"] = i
+    if instant == 4000:
+        assert n.build_answers(doc) == doc
+    else:
+        with pytest.raises(ValueError, match="a target leaves the queue when"):
+            n.build_answers(doc)
 
 
 def test_a_wait_ends_with_work_or_a_withdrawal() -> None:

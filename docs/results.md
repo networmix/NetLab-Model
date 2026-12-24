@@ -1059,7 +1059,8 @@ A job is a task of a plan that the campaign uses. Its `task_start` and `task_end
 for example `{"attrs.version": {"value": 41}}`. `task_interrupt` says that a failure of the target ended the job without
 installing them. The same target can start another job after an end or an interruption. `task_withdrawn` ends a wait
 because the target needs no job any more: its campaign was closed or displaced, or it already has the value wanted. It
-follows the event that changed this, of a campaign or of another job on the target, at the same instant. A target that
+follows the event that changed this, of a campaign or of another job on the target, at the same instant. It can also
+follow the `task_return` of the same task at once, if a gate sent back a job that nothing needs any more. A target that
 needs a job again waits anew. A `task_wait` of a job has these further reasons:
 
 | Reason | What holds the job |
@@ -1070,8 +1071,9 @@ needs a job again waits anew. A `task_wait` of a job has these further reasons:
 | `{kind: campaign, campaign}` | that campaign is sick, so no new job starts for it |
 
 A value of a field has one of three forms: `{value: 41}` for text, a whole number, a flag, a list or a map,
-`{number: 41/10}` for the decimal 4.1, and `{absent: true}` for a field that is not written. The text `"41/10"`, the
-flag `true` and the number `1` are thus all different values.
+`{number: 41/10}` for the decimal 4.1, and `{absent: true}` for a field that is not written. The items of a list or a
+map have forms too: `{tag: 0.5, on: true}` is `{value: {tag: {number: 1/2}, on: {value: true}}}`. The text `"41/10"`,
+the flag `true` and the number `1` are thus all different values, also inside others.
 
 A row of `campaigns` holds:
 
@@ -1086,7 +1088,7 @@ A row of `campaigns` holds:
 | `end` | when that `outcome` began, or `null` for `not_started` and `running` |
 
 A row of `values` has `steps`, each `{start, stop, counts}` with the number of targets at each value, for example
-`[{value: 40, count: 30}, {value: 41, count: 2}]`. Values stand in the order in which they first occur. `most` is the
+`[{value: 40, count: 30}, {value: 41, count: 2}]`. The order of `counts` has no meaning. `most` is the
 largest number of different values at once, and `most_time` for how long there were so many.
 
 A plan that campaigns use counts jobs in `tasks`: `done` have ended, `not_finished` are under way at the end, and
