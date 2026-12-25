@@ -3,9 +3,9 @@
 **This page is a design for maintainers.** The [roadmap](../roadmap.md) records the state of NetLab-Model's part under
 M-18. What time answers hold today is described in [Time answers](../results.md#time-answers).
 
-A time load series records how much traffic each selected direction of a link carried, and how much capacity it had,
-over every covered moment of a time run. NetLab-Sim measures it, NetLab-Model defines and checks its form, and NetLab
-stores and shows it. This page is the contract the three share.
+A time load series records how much traffic each selected direction of a link carried, how much capacity it had, and
+where traffic was lost, over every covered moment of a time run. NetLab-Sim measures it, NetLab-Model defines and checks
+its form, and NetLab stores and shows it. This page is the contract the three share.
 
 NetLab-Sim keeps at most 16 MiB of series for one question (see [Size limit](#size-limit)).
 
@@ -26,7 +26,7 @@ A series gives the total on a direction. It cannot show the route of one demand 
 | --- | --- |
 | direction | one sending side of one wire, identified by the addresses `link`, `from` and `to` |
 | `value` | the traffic rate that passed in that direction, in whole quanta times `q` |
-| `capacity` | the capacity in force in that direction, after failures and after rounding down to whole quanta, times `q` |
+| `capacity` | the capacity in force in that direction, after failures and campaigns and after rounding down to whole quanta, times `q` |
 | `load_basis: traffic` | both amounts use the basis of the model's demand rates, as placement loads and `peak` do |
 | coverage | the measured part of the run, `run.covered`, written `[0, c)` |
 | roster | the ordered list of a study's selected directions |
@@ -85,8 +85,8 @@ first, then NetLab-Sim's whole-unit sharing within one priority. Two offers of 8
 whether they pass as 5 + 5 or as 8 + 2. The shares cannot be recovered from the total.
 
 Traffic lost later on its path still counts on the directions it already crossed. A demand whose own end failed is
-excused and sends nothing. Runs that NetLab-Sim refuses today stay refused: controlled admission that binds, and loop
-shares that cannot be assigned unambiguously.
+excused and sends nothing. NetLab-Sim refuses a run in which controlled admission would limit traffic, or whose loop
+shares cannot be assigned unambiguously, so such runs have no series.
 
 ### Capacity, failures and drains
 
@@ -98,8 +98,8 @@ shares that cannot be assigned unambiguously.
 | hard-drained | 0 | unchanged: a drain is not a failure |
 | configured with capacity 0 | 0 | 0 over the whole coverage, even if the reverse side has capacity |
 
-A hard-drained direction of capacity 11 reads `(0, 11)`. If its wire also fails, it reads `(0, 0)`. A carrier failure
-of one side alone is not supported and stays refused.
+A hard-drained direction of capacity 11 reads `(0, 11)`. If its wire also fails, it reads `(0, 0)`. NetLab-Sim refuses a
+`down` failure of one direction alone. A `drop` failure can take one direction.
 
 Utilization is `value / capacity` when `capacity` is positive. With `capacity` 0 there is no utilization. The reading
 gives the reason instead, and the direction takes no part in `peak`.
@@ -133,7 +133,7 @@ nothing has an interval with `value` 0. The horizon itself is excluded.
 | Run status | Coverage |
 | --- | --- |
 | `converged`, `deadline_exceeded` | `c` is the horizon |
-| `budget_exceeded`, `gate_refused` | `c` is the instant that was not completed |
+| `budget_exceeded`, `disputed`, `gate_refused` | `c` is the instant that was not completed |
 | `incomplete_baseline` | `c = 0` |
 
 With `c = 0` the roster stays and every interval list is empty. Outside coverage, a reading gives the boundary and the
@@ -166,7 +166,8 @@ router A installs its new route and sends all 10 there. Other fields of the answ
         {"intervals": [[0, 50, 5, 11], [50, 100, 10, 11]]},
         {"intervals": [[0, 100, 0, 11]]}
       ],
-      "loop_intervals": []
+      "loop_intervals": [],
+      "loss": []
     }]
   }]
 }
@@ -178,6 +179,14 @@ values. The document writes integers, and other amounts as canonical fraction te
 
 The roster belongs to the study, so a run's series is read together with it. `TimeRunResult.record()` alone is not a
 self-contained export of a series.
+
+### Loss
+
+`loss` lists where traffic was lost, by cause and priority of the demands, as [Load series](../results.md#load-series)
+describes. It is `null` if the solver did not record it, and empty if nothing was lost at a place that the series
+covers. Those places are the selected directions and every router, so rows for traffic that a router originated are
+complete. A loss on a direction that was not selected has no row: in the example above, the 5 that B loses on the failed
+link B–D until 50 ms appear only if that link is selected. The rows are kept without `delivery` too.
 
 ### Checks
 
@@ -196,9 +205,8 @@ that made the selection compares the roster with it, also when coverage is incom
 A document read without its model is checked only against itself. It cannot prove what was asked for, or that the
 roster is complete for the network. The run does not repeat the selection.
 
-A reader checks losses against the recorded directions and coverage, leaves unselected directions unknown and treats
-router-originated `at` rows as complete, while Sim tests check router balance and loss totals against placement
-delivery before selection, even with `delivery` disabled.
+A reader checks losses against the recorded directions and the coverage. That the losses add up to the undelivered
+traffic can only be checked before the selection, which the tests of NetLab-Sim do.
 
 ## Size limit
 
@@ -227,14 +235,13 @@ travels beside it:
 - The record does not store the advice. It is constant text that `LoadSizeLimit` gives on reading.
 - A record that has both a series and a refusal for one question is refused on reading.
 
-For a question without a series, a standalone answers document does not establish why. Report the
-reason as unknown unless accompanying metadata establishes it.
+A reader that has only the answers document reports the reason as unknown.
 
 ## Reading a series
 
 A reading at offset `t` has one of these outcomes: `observed` (0 included), `not_requested`, `not_selected`,
-`outside_coverage`, `size_limit` or no answer. A series is never derived from
-`delivery`, a static answer, `peak` or `tables_at`. The user interface gets its data through the Python API.
+`outside_coverage`, `size_limit` or `unknown`. A series is never derived from `delivery`, a static answer, `peak` or
+`tables_at`. The user interface gets its data through the Python API.
 
 ### A larger roster answers a smaller request
 
@@ -248,13 +255,13 @@ request for readings. An exact check of a record's origin still requires the sam
 By default NetLab's `timeline_view` gives the availability, coverage, scope, units and counts of the series. For a
 selected direction it returns **the whole series** and the loop marks, if the complete view fits within
 `_TIMELINE_BYTES`. Otherwise the view is refused, naming the size limit, and the record stays intact. Outer limits of
-the inspector that calls the view still apply. Paging and cursors are deferred.
+the inspector that calls the view still apply. The view has no paging.
 
 ## Who does what
 
 | Component | Duties |
 | --- | --- |
-| NetLab-Model | Bind the selection to the network. Define the form of the roster and the series, and check them. Read and write them in answers documents. Carry the size-limit diagnostic with the live answer, outside the document. M-18 names the public operation that binds a selection and the carrier of the diagnostic, and has both reviewed before the implementation starts. |
+| NetLab-Model | Bind the selection to the network. Define the form of the roster and the series, and check them. Read and write them in answers documents. Carry the size-limit diagnostic with the live answer, outside the document. `bind_loads` binds a selection, and `Answer.load_size_limit` holds the diagnostic, a `LoadSizeLimit`. |
 | NetLab-Sim | Add `Outputs.loads`. In `measure`, before replacing the report, iterate `model.directions(interval_state, all_wires=True)`. Filter by the bound keys. Read `carried` and `capacity` from the report, applying `Wire.present` in the wire's endpoint order. Record `(0, 0)` for an absent side: one configured with capacity 0, whatever the report gives for it. Derive loop intervals from positive `LOOP` losses in the placement report, even when `delivery` is off. Create no events and keep no earlier network states for this. Use the same placement and ordinary measurement whether collection is requested or omitted. |
 | NetLab | Carry `loads` through the `TimeSelection` mapping, `Outputs` normalization, settings transport, `run`, `ModelJob`, study plans, publication and reading. In `read_run`, check the version, settings, digests, coordinates and roster. Store the diagnostic. Give the same values and states through `TimeRun.loads` from a live answer and from a record, also without NetLab-Sim installed. Show the series in the Timeline. |
 

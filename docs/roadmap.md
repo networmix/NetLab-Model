@@ -28,8 +28,7 @@ available until its row says so.
 - An implemented row may leave the table once a release has shipped it and no row needs it; the repository's changelog
   or its dated history reports keep it.
 - Status words live only on this page. Designs state requirements; the changelog or the dated history reports say what
-  shipped.
-  When this page and a design disagree on order or needs, this page wins; on behaviour, the design wins.
+  shipped. When this page and a design disagree on order or needs, this page wins; on behaviour, the design wins.
 - The page records product facts, not how the work is run: an effort's plans, reviews and CI results stay in its own
   records.
 - An item moves from Deferred to Planned on the maintainer's decision, and gets its ID then.
@@ -57,7 +56,7 @@ available until its row says so.
 | M-17 | State a largest-scale answer's grid (`resolution`, `up_to`) and a time run's `quiet_time` on the question. Give components public read-only operations for what they read: `model_document`, `Model.vars`, `Model.sources`, `Results.sources`, `Model.places`, `failure_policy`, `address_order`, `task_order`, `routing_mask`. Refuse unknown names, a static result off the fixed quantum, a failed case without one typed diagnostic, and a row selector that is not a whole row number. | – | ready ([questions](language.md#11-questions), [time questions](language.md#19-time-questions), [the calls](results.md#the-calls)) | implemented | [Scale grid](../tests/test_scale_grid.py), [quiet time](../tests/test_quiet_time.py), [read-only operations](../tests/test_model_reads.py), [result quantum](../tests/test_result_quantum.py), [case failures](../tests/test_result_failures.py), [row selectors](../tests/test_row_selectors.py), [exports](../tests/test_public_surface.py) |
 | M-18 | Record the load and capacity of selected link directions over a time run. Bind the selection to the request's network, check the directions and their intervals, and read and write them in answers documents, including sparse loss rows by location, cause and priority. Carry the size-limit diagnostic with the live answer, outside the document. Name the public binding operation and the diagnostic's carrier first. Measure the size of the series and the cost of checking it on a time model derived from the national backbone design (6,766 directions) with an explicit `units.resolution`. | M-10, M-11 | ready ([time load series](design/time-load-series.md)) | implemented | [Selection and diagnostic](../tests/test_load_series.py), [checks and documents](../tests/test_load_documents.py), [exports](../tests/test_public_surface.py) |
 | M-19 | Share read-only network tables across edits to directly written question seeds and resolutions when the inputs show the edit is local. | M-12, M-17 | ready ([Question edits](results.md#asking-a-question)) | implemented | [Full-build comparison and concurrent reads](../tests/test_question_edits.py) |
-| M-22 | Supply converged Open/R costs and bidirectional adjacencies for static routing, including zero capacity in one direction and maintenance states. | M-21 | [Open/R](language.md#8-domains-and-routing) | implemented | [Static and time requests](../tests/test_open_r.py) |
+| M-22 | Supply converged Open/R costs and bidirectional adjacencies for static routing, including zero capacity in one direction and maintenance states. | M-21 | ready ([Open/R](language.md#8-domains-and-routing)) | implemented | [Static and time requests](../tests/test_open_r.py) |
 | M-21 | Select Open/R alone or under BGP in a time question. | M-20 | ready ([Open/R](language.md#8-domains-and-routing)) | implemented | [Binding tests](../tests/test_bgp.py) |
 | M-20 | Write BGP as a domain's routing, with an AS number on each node. Derive the eBGP sessions, the iBGP mesh and the links of the IGP, and hand them to the time solver. Drain by a longer AS path. Refuse an incomplete network, a drain its routing does not read, and a static question that would compute BGP. | M-10 | ready ([BGP and drain](language.md#8-domains-and-routing), [solver records](results.md#for-solver-front-ends)) | implemented | [BGP tests](../tests/test_bgp.py) |
 | M-23 | Use the meshes of a domain in a time question, checking its routing and theirs before asking for timers. Bind the controller's period, delay and first read, written as `worst`, `mean` or a time, keep the default in one place, and define the records a simulator and a tunnel placer exchange. Record the controller and its tunnel changes in the answer. Split the reactions of a tunnel head between `local_repair` and `switchover` without overlap. | M-10, M-20 | ready ([tunnels in time](language.md#tunnels-in-time), [time answers](results.md#time-answers)) | implemented | [Controller tests](../tests/test_tunnel_controller.py) |
@@ -71,17 +70,15 @@ available until its row says so.
 
 Not scheduled. One entry per item: what it is, and why it is not scheduled or what would make it worth doing.
 
-- **One refusal for the same fault in a family.** Large families of demands can produce a
-  copy of the same diagnostic for every member, consuming memory even when their tables fit
-  the build limit. Report one refusal per family for each identical fault and preserve its
-  source place and distinct member-specific faults.
-
-- **Reuse assembly for edits to the network.** A step that changes a few values (link capacities, a
-  demand set) gets the same model as `build_model` on the edited document, re-checking only what the change
-  reaches. Skipping a computation safely requires tracking every input of every check. Changing a parent's place
-  can invalidate an unchanged child, and an inserted node renumbers the ends of an unchanged link. Worth doing when build time
-  dominates after sharing unchanged steps and running independent designs in parallel; start with one
-  operation whose inputs are passed explicitly, such as a capacity change.
+- **One refusal for the same fault in a family.** A large family of demands can report the same fault once for every
+  member, which takes memory even when its tables fit the build limit. Report an identical fault once for the family, at
+  its source place, and keep the faults that belong to single members apart.
+- **Reuse assembly for edits to the network.** A step that changes a few values (link capacities, a demand set) gets the
+  same model as `build_model` on the edited document, re-checking only what the change reaches. Skipping a computation
+  safely requires tracking every input of every check. Changing a parent's place can invalidate an unchanged child, and
+  an inserted node renumbers the ends of an unchanged link. Worth doing when build time dominates after sharing
+  unchanged steps and running independent designs in parallel; start with one operation whose inputs are passed
+  explicitly, such as a capacity change.
 - **A failure process event's cause.** A time event's bare `cause` string names the failure record for a run's
   initial failure (`"cause": "cut"`) but the element's own address for a failure process (`"cause": "ab"` on
   link `ab`). A reader tells them apart only by the event's kind and the question. Give a process event a form of
@@ -117,26 +114,23 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   into frames by these tables and today checks the two forms agree only on its own example networks. Worth doing when
   a reader needs the guarantee for documents it did not write.
 
-- **A value's origin through rules, variables, map keys and save/load.** Keep the file place or API
-  argument that supplied each value, tracking a map key separately from its value. This is deferred
-  because it changes how values are read, substituted, stored in columns and saved, while the
-  known defects affect refusal diagnostics only. A rule that assigns the maintenance list
-  `[fix, missing]` gets a refusal at the start of the list instead of at `missing`. If a
-  `with_vars` replacement supplied the missing name, the refusal still points at YAML, even after
-  save/load. For `maintenance: {missing: $plan}` the unknown name is the literal YAML key. The
-  refusal marks the plan value's place, or gives no file place if the caller replaces the plan.
-  A list `[$first, fix]` is valid with `first: other`. Replacing `first` with `fix` through
-  `with_vars` creates a duplicate, but the refusal points at the unchanged second item instead
-  of identifying the argument.
+- **A value's origin through rules, variables, map keys and save/load.** Keep the file place or API argument that
+  supplied each value, and track a map key separately from its value. This changes how values are read, substituted,
+  stored in columns and saved, while the known defects only put a refusal at the wrong place:
+  - a rule that assigns the maintenance list `[fix, missing]` is refused at the start of the list, not at `missing`. If
+    `with_vars` supplied the missing name, the refusal still points at the YAML, also after save and load;
+  - for `maintenance: {missing: $plan}`, where the key is the unknown name, the refusal marks the place of the plan's
+    value, or no place in a file if the caller replaces the plan;
+  - replacing `first` with `fix` through `with_vars` makes `[$first, fix]` a list with a duplicate, and the refusal
+    points at the second item, which did not change.
 - **Transit-only node drain.** Keep a node reachable at its normal address cost and remove it from transit, as
   with IS-IS overload. Not needed as a maintenance policy today.
-- **Hardware checks.** Check link capacity against the lower rating of the two installed optics. A 10-unit link
-  with optics rated 8 and 12 exceeds the 8-unit rating. Check total attached capacity against the platform rating.
-  Two active 6-unit links exceed a 10-unit platform's capacity. Check the active optics' port usage against the
-  platform's port count. Two one-port optics exceed a one-port platform. First define how to model port and power limits.
-- **Faster reading of models written as records.** A fabric written link by link requires the reader to compose and check each record separately.
-  This is worth doing when a generator cannot write blocks.
-  Profile the record path first.
+- **Hardware checks.** Three checks are possible: the capacity of a link against the lower rating of its two optics (a
+  10-unit link with optics rated 8 and 12 exceeds it), the total capacity attached to a node against the rating of its
+  platform, and the ports that its active optics use against the ports of the platform. First define how to model port
+  and power limits.
+- **Faster reading of models written as records.** The reader composes and checks each record of a fabric written link
+  by link on its own. Worth doing when a generator cannot write families. Profile the record path first.
 - **A smaller, faster stored form for models written as records.** The stored form keeps each record's places and
   declarations, so it can be much larger than its YAML. Consider a more compact form when archive size or the
   memory needed to decode whole tables limits sharing.
@@ -218,9 +212,8 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   forecast errors would also keep how traffic shifts between pairs. `distributed_te`, computed `wcmp_controller`,
   optimized weights and paths by free capacity need a rule for the demand they were computed for, and several meshes
   with `headroom` need a rule for which takes the spare capacity first. Add them when a study needs them.
-- **Forwarding tables as an output.**
-  `forwarding_records` writes tables from a replay. NetGraph can retain a computed installation in memory.
-  Support export when a solver can supply it in the model’s recorded-table format.
+- **Forwarding tables as an output.** `forwarding_records` writes tables from a replay. NetGraph can keep a computed
+  installation in memory. Support its export when a solver can supply it in the model's recorded-table format.
 - **Open modelling choices.** These extensions need rules before a model can rely on them.
   - a variable in a parameter's path (`'rack[$k].sw.attrs.role'`): the instance's own number, or every member;
   - a counting form over a family made by both a column and a `count`: numbered within each row, or across rows;
