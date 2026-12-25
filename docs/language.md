@@ -2562,146 +2562,133 @@ The short cable fails once in 31536000 × 1000 / 100 = 315360000 s, or ten years
 
 ## 11. Questions
 
-`ask(model, name)` builds the request for one question. NetGraph solves static questions.
-Use `ngraph run MODEL` for a model of static questions, or pass the request to the
-[Python solver](results.md#asking-a-question). NetLab-Sim runs [time questions](#19-time-questions).
-A record holding `questions` groups questions that are asked individually.
+A question says what to compute. `ask(model, name)` builds the request for one of them, and a solver answers it:
 
-| `type` | Asks | Answered by |
+| `type` | Asks | Solver |
 | --- | --- | --- |
-| `placement` | where demands go: offered, delivered and lost per demand and case | NetGraph, also for a recorded table (part 15) |
-| `max_flow` | the maximum flow from `source` to `destination` in each case | NetGraph |
-| `max_scale` | the largest whole multiple of `resolution`, at most `up_to` when written, at which the demands fit in a case; with `failures` or `maintenance`, the least of the cases' factors. Multiply each rate by its effective demand scale and the candidate factor, then round up once to whole units of `q`. The factor fits only if placement delivers every non-excused share without loss at that resolution | NetGraph |
-| `loss_over_time` | lost traffic, demand downtime and the progress of a timed run | NetLab-Sim (part 19) |
+| `placement` | how much of each demand is delivered and lost in each case | NetGraph, also for a recorded table (part 15) |
+| `max_flow` | the largest flow from `source` to `destination` in each case | NetGraph |
+| `max_scale` | the largest factor by which the demands can grow and still fit | NetGraph |
+| `loss_over_time` | the traffic lost, the downtime of demands and the progress of work during a run | NetLab-Sim (part 19) |
 
-Cost and power are a function of the model, `model_cost(model)` (part 13), and network statistics a function of the
-network; `ngraph inspect MODEL` prints both. Neither is a question. Paths are a reading of a placement. How much a
-flow depends on one link is a `max_flow` over a failure set that fails each link alone.
+`ngraph run MODEL` answers the static questions of a model, and [Python code](results.md#asking-a-question) can pass a
+request to the solver itself. A record that holds `questions` is a group, whose questions are asked one by one.
 
-A `max_flow` is the network's capacity between its ends, whatever forwarding the domains write: the largest flow the
-links of the case can carry from the sources to the destinations, split freely. Where several such flows exist, the
-one placed is cheapest by the declared metrics (part 4). It reads no routing domain's `forwarding` or `meshes` and
-needs no routing domain; it reads `transit` (part 8). Read the traffic a particular forwarding carries from
-the placement of that traffic. `max_scale` answers a dimensionless scale factor.
+Cost and power need no question. `model_cost(model)` computes them (part 13), and `ngraph inspect MODEL` prints them
+with the statistics of the network. Paths are read from a placement. To see how much a flow depends on each link, ask a
+`max_flow` over a failure set that fails each link alone.
 
-A `max_flow` question can state its own `exclude` using the [same items as a demand](#keeping-traffic-off-named-paths).
-Its written and rule contributions are united after all rules. The restriction applies to every pair and case,
-including the native healthy reading. Excluding any leaf of an actual pair is refused at `ask`. Placement and
-maximum scale read the exclusions on the demands they ask.
+### Question fields
 
-A stated `demands` selection, in the question or supplied by a rule, must select at least one demand leaf
-after expanding its groups. Otherwise the model refuses it with `selection-finds-nothing`. A selected leaf
-with zero rate or zero scale counts. Loading a saved model also refuses a stated selection with no leaves.
-
-**Question fields** (`questions`). Each type takes the fields its row names; another field is refused.
+A field that the type of the question does not take is refused.
 
 | Field | Value | Unwritten | Types | Notes |
 | --- | --- | --- | --- | --- |
 | `type` | `placement`, `max_flow`, `max_scale` or `loss_over_time` | refused | all | **defining** |
-| `demands` | selection of demands | refused | all except `max_flow` | `'**'` takes every demand |
-| `source`, `destination` | selection of nodes, with `group_by: <field>` allowed | refused | `max_flow` | their leaves |
-| `mode` | `combine` or `pairwise` | refused where an end has several leaves | `max_flow` | one pooled answer per branch, or one answer per leaf pair within a branch |
-| `group_mode` | `per_group` or `group_pairwise` | refused where both ends are grouped | `max_flow` | written only where both ends are grouped |
-| `exclude` | one capture target item or a list of them | nothing excluded | `max_flow` | fixed across all cases and pairs |
+| `demands` | selection of demands | refused | all except `max_flow` | `'**'` takes all; the selection must find a demand, which may have rate 0 |
+| `source`, `destination` | selection of nodes, which can have `group_by: <field>` | refused | `max_flow` | their leaves |
+| `mode` | `combine` or `pairwise` | refused where an end has several leaves | `max_flow` | one answer for the pooled ends of each branch, or one for each pair of leaves |
+| `group_mode` | `per_group` or `group_pairwise` | refused where both ends are grouped | `max_flow` | only where both ends are grouped |
+| `exclude` | a capture target or a list of them | nothing | `max_flow` | the same in all cases and for all pairs |
+| `at` | time | refused if the demand changes with time | `placement`, `max_scale` | the instant that the question asks about ([demand profiles](#demand-profiles)) |
 | `failures` | names of failure sets or policies | the healthy case only | all | each name makes a study (part 10) |
-| `iterations`, `seed` | positive whole count and nonnegative whole seed | an exact study | all | write both for a drawn study with `failures`, `random_failures` or [drawn demand](#uncertain-demand) |
-| `horizon` | finite positive time | refused | `loss_over_time` | exclusive end of the run |
-| `quiet_time` | finite time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run stays without events before it counts as settled (part 19) |
-| `finish_by` | finite time above 0, up to `horizon` | no deadline | `loss_over_time` with `maintenance` or `campaigns` | when all work must be over, every task and every campaign: the answer gives the share of runs that met it ([maintenance in time](#maintenance-in-time)) |
-| `controller_phase` | `worst`, `mean`, or a finite positive time of at most the controller's period | `worst` | `loss_over_time` | from time zero to the controller's first read: a whole period, half a period or the time written ([tunnels in time](#tunnels-in-time)) |
-| `outages` | list of `{failures, start, end, notice}`, where `notice` is [how long ahead the outage is announced](#announced-outages); for [failures by value](#failures-that-follow-a-value) also `while`, `after` and `time_to_repair` | no fixed outages | `loss_over_time` | each set must state one outcome (part 19), except by value |
-| `random_failures` | element selection | no failure processes | `loss_over_time` | requires `iterations` and `seed` |
-| `campaigns` | a list of names of campaigns | none | `loss_over_time` | which [campaigns](#campaigns) run |
-| `maintenance` | a list of maintenance names, or a map from a name to `{any: 1}` | none | all | plan states for a static question, timed tasks for a time question (part 19) |
-| `forwarding` | `{from: <question>}`, `{table: <result>}` or `{table: [<results>]}` | the forwarding each case computes | `placement` | which forwarding the placement delivers on (below) |
-| `scale` | finite positive number, or the name of a `max_scale` question | 1 | `placement` | multiplies the already scaled demand rates |
-| `max_loss` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | `placement` | part 12 |
-| `max_loss_ratio` | number of 0 or more, or a list of `{demands, limit}` | no bound | `placement` | part 12 |
-| `max_excused` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | `placement` | part 12 |
-| `max_utilization` | number of 0 or more | no bound | `placement` | part 12 |
-| `max_delay` | nonnegative time, or a list of `{demands, limit}` | no bound | `placement` | [Delay bound](#delay-bound) |
-| `delay_percentile` | percentage above 0 and at most 100 | 100 with `max_delay` | `placement` | requires `max_delay` |
-| `resolution` | finite positive number | refused when asked | `max_scale` | the step of the answer: every factor is a whole multiple of it |
-| `up_to` | finite positive whole multiple of `resolution` | no bound | `max_scale` | the largest factor the answer may reach |
+| `iterations`, `seed` | positive whole number, nonnegative whole number | an exact study | all | both together, for draws of `failures`, `random_failures` or [demand](#uncertain-demand) |
+| `maintenance` | list of names of plans, or a map from a name to `{any: 1}` | none | all | states of a static question (below), timed tasks of a time question (part 19) |
+| `forwarding` | `{from: <question>}`, `{table: <result>}` or `{table: [<results>]}` | computed for each case | `placement` | the forwarding that carries the traffic (below) |
+| `scale` | positive number, or the name of a `max_scale` question | 1 | `placement` | multiplies the scaled rates of the demands (below) |
+| `max_loss`, `max_loss_ratio`, `max_excused`, `max_utilization` | limits | no bound | `placement` | part 12 |
+| `max_delay`, `delay_percentile` | limits | no bound; 100 | `placement` | [delay bound](#delay-bound) |
+| `resolution` | positive number | refused | `max_scale` | the step of the answer |
+| `up_to` | whole multiple of `resolution` | no bound | `max_scale` | the largest factor that is tried |
+| `horizon` | positive time | refused | `loss_over_time` | end of the run |
+| `quiet_time` | time of 0 or more, less than `horizon` | 0 | `loss_over_time` | how long a run must be without events to count as settled (part 19) |
+| `finish_by` | time above 0, up to `horizon` | no deadline | `loss_over_time` with `maintenance` or `campaigns` | when every task and campaign must be over; the answer gives the share of runs that met it ([maintenance in time](#maintenance-in-time)) |
+| `controller_phase` | `worst`, `mean` or a positive time of at most the period of the controller | `worst` | `loss_over_time` | when the controller reads for the first time: after a whole period, half of one, or the time written ([tunnels in time](#tunnels-in-time)) |
+| `outages` | list of `{failures, start, end, notice}` | none | `loss_over_time` | failures at fixed times, each with one outcome (part 19). `notice` is [how long ahead the outage is announced](#announced-outages); [failures by value](#failures-that-follow-a-value) also have `while`, `after` and `time_to_repair` |
+| `random_failures` | selection of elements | none | `loss_over_time` | failures at random times; needs `iterations` and `seed` |
+| `campaigns` | list of names of campaigns | none | `loss_over_time` | the [campaigns](#campaigns) that run |
 
-Derived column: `is_group`.
+The derived column is `is_group`.
 
-**Scaling a placement.** Write `scale: 1.25` to ask for 25% more traffic. Write `scale: most` to scale by the factor
-of the `max_scale` question `most`, whose answer is supplied to `ask` with `answers=`. The request uses the answer's
-quantum and reports a fixed resolution. A different written fixed resolution is refused. A literal placement scale
-does not inherit a quantum. The amount offered is the rate
-times the effective scale of the demand times the scale of the placement; the scales of nested demand sets
-multiply. To combine a literal with a question's factor, write the literal on the demand set and the name on the
-placement. To offer zero, write `scale: 0` on the demand or its set. For conversion to units, see part 16.
-If a `combine` branch still has several leaves at either end after grouping and uses `admission: none`,
-write a literal placement scale. A search reference is refused.
+### Maximum flow
 
-**The largest scale.** A `max_scale` question states `resolution`, the step of its answer, and may state `up_to`,
-a whole multiple of `resolution`. A case's factor is the largest whole multiple of `resolution`, at most `up_to` when
-written, at which the demands fit in that case. With `resolution: 0.25` and `up_to: 3`, the factors a case can
-answer are 1/4, 1/2, ... 3; if the demands fit up to 1.3 and no further, the case answers 5/4. NetGraph judges each
-case on its own. A `max_scale` with `failures` or `maintenance` answers the least of the factors of the cases it
-judges: each plan state's base and every case with positive chance or draw count. The least factor fits in the cases that give
-it, and each study gives its cases' factors. A case has no feasible factor if none of the allowed multiples fits.
-The answer then has no scale, and a placement that reads it is refused, naming the question. A case in which every
-multiple fits, such as one whose failures excuse every demand, limits nothing and takes no part in the least factor.
-Only when no case it judges is limited, and `up_to` is not written, is the question refused; write `up_to` to bound
-it. The factor is the largest multiple that fits, not the largest below which every multiple fits: where routing or
-admission change with the amounts, a smaller factor can fail where a larger one fits. How the solver finds the
-factor is its own: the model states the grid, leaving the search algorithm to the solver.
+`max_flow` asks for the capacity of the network between its ends: the largest flow that the links of the case can carry
+if it may be split freely. If several flows are that large, the one with the lowest metrics is placed. The question
+reads `transit` (part 8) but not `forwarding` or `meshes`, so it needs no routing domain. What a particular routing
+carries is the subject of a placement. `exclude` takes the [same items as on a
+demand](#keeping-traffic-off-named-paths), unites what rules add and must not name an end of the flow.
 
-When all eligible next-hop weights at a router are zero, the largest scale can depend on the bandwidth quantum.
-A coarse quantum can leave the branch leading to that router with a zero share at a factor that fails with finer
-units. Use `units.resolution: auto` to check the scale at the quantum chosen from the model's rates and capacities.
+With `combine`, the sources form one pool and the destinations another, and the pools must not overlap. With `pairwise`,
+each ordered pair of leaves is answered by itself with the whole capacity of the case, and a leaf to itself gives 0.
 
-**Maximum flow between groups.** An end groups its leaves by one readable field, as in part 9: a leaf of a grouped
-end without the field is refused (write a `match` to leave it out). An ungrouped end is one group without a label.
-With `group_by` on one end only, each of its groups is one branch to the other end's leaves. With `group_by` on both
-ends, `group_mode` chooses the branches:
+Leaves can be grouped as in part 9. If one end is grouped, each of its groups is a branch to all leaves of the other
+end. If both are, `per_group` pairs the groups with the same value, and `group_pairwise` every ordered pair of groups
+with different values. A leaf without the field is refused, and so is a grouping without a branch. The answers follow
+the order of the groups and then of the addresses.
 
-| `group_mode` | Branches |
-| --- | --- |
-| `per_group` | Each label shared by both ends. |
-| `group_pairwise` | Each ordered source–destination group pair with different labels. |
+### Largest scale
 
-`combine` pools each branch's ends, which must be disjoint. `pairwise` asks for each ordered leaf pair in the branch,
-with zero for a leaf to itself. Each pair reads the full capacity of the case. Branches follow group label order and
-leaf pairs follow source and then destination address within a branch. A grouping that gives no branch is refused,
-naming the ends and the field.
+A `max_scale` question multiplies all demands by a common factor and asks for the largest one at which a placement
+delivers every share that is not excused. Factors are the whole multiples of `resolution`, up to `up_to`. If the demands
+fit up to 1.3 and `resolution` is 0.25, the answer is 5/4. Rates are multiplied by their own scale and by the factor,
+and rounded up once to whole units (part 16).
 
-**Maintenance on a question.** A question that names maintenance is asked on every plan state it names. Each state
-is a base: its drains, and the elements its work has taken down, are in force in every case, the case without failures included, and the question's failures
-fail more on top of it. `maintenance: [upgrade]` takes every state of `upgrade` (part 10): every set of its tasks
-that the domains' limits allow at once, the empty set included. `maintenance: {upgrade: {any: 1}}` takes each task
-alone, whatever the limits. A list of several records takes every set of all their tasks within the limits; a map of several takes each task of each record alone. A map's value other than `{any: 1}` is
-refused. States are taken in their order (part 10), and an answer names the state of each study (results, "A
-study").
+With `failures` or `maintenance`, the answer is the least factor of the cases that count: the starting case of every
+state and every failure case with a chance above zero, or drawn at least once. Each study has the factors of its own
+cases.
 
-A state carries no chance: no reading averages over states, and every state counts in a verdict (part 12). A study's
-chances are those of its failures within its state. A drawn question takes every state too: `iterations` and `seed`
-draw the failures, the same draws in each state, so its verdict is about every state and the failure cases drawn.
-Where the states pass one million, or the states times the cases of an exact study do, the question is refused,
-naming it (`not-implemented`): write `{upgrade: {any: 1}}`, tighter `limits`, or `iterations` and `seed` for the cases.
-For all verdicts and scale aggregates, an eligible failure case means positive exact chance in an exact study,
-or positive occurrence count in a drawn study. The base control is always included.
+- If not even the first multiple fits in a case, the answer has no scale, and a placement that reads it is refused.
+- A case in which every multiple fits, for example because all demands are excused, does not limit the answer. If this
+  is true of all cases and there is no `up_to`, the question is refused with the advice to write one.
+- The factor is the largest that fits, which does not mean that all smaller ones do. Where routing or admission depend
+  on the volume, a smaller factor can fail.
+- If all next hops of a router have the weight 0, a coarse resolution can hide the traffic that would be lost there.
+  Check the answer with `units.resolution: auto`.
 
-**Forwarding.** How traffic is routed belongs to the network: part 8 writes it on routing domains. A question's
-`forwarding` says only which forwarding its placement delivers on in each case. Unwritten, routing computes on the
-case and delivery uses that installation. `{from: q}` evaluates the compatible placement q on the target plan state's
-base before its failures, then delivers its installed programs and source injections through the target case.
-The target supplies the drains in force. Resolve the same effective roster, scale and quantum. The producer may
-compute forwarding or use a recorded table. For a recorded source, use its rows and the capture's injection rule
-(part 15). A producer cannot write `failures`, `maintenance` or its own `from`. A producer that does so, a
-missing or incompatible producer, and a dependency cycle are refused at the referring field
-(`invalid-question`). The producer's stored answer is not an input.
-Use `{table: <result>}` to replay one capture, or `{table: [<results>]}` to match captures to the study's
-routed conditions (part 15).
+### Scaled placements
 
-**What a run keeps.** An answer keeps what it needs and the witness of its verdict (part 12). Loads by direction, by
-mesh or by flow, drops by edge, a minimum cut and NetGraph's other readings are kept when the run asks for them, with
-`run(request, outputs=...)` or the same option of `ngraph run`. What is kept never changes a value.
+`scale: 1.25` on a placement asks for 25% more traffic. `scale: most` uses the factor of the `max_scale` question
+`most`, whose answer `ask` receives as `answers=`, and `ngraph run` solves the questions in the right order. The
+placement then works in the units of that answer, so another fixed `resolution` is refused.
 
-Two maximum flows and the largest scale of a demand, read back by a placement:
+The offered amount is the rate times the scales of the demand and all its sets times the scale of the placement. To
+combine a number with the factor of a question, write the number on a demand set. To offer nothing, write `scale: 0` on
+the demand or its set, since the scale of a question must be positive. A `combine` branch with several leaves at an end
+under `admission: none` accepts only a number.
+
+### Maintenance in a question
+
+A question that names maintenance is asked in every state of the plans (part 10). A state sets drains and takes elements
+down in every case, the case without failures included, and the failures of the question come on top. A name in the list
+takes every set of tasks that the domains allow, and a list of names every such set of all their tasks together.
+`{upgrade: {any: 1}}` takes each task alone, whatever the limits, and a map can name several plans.
+
+States have no chances, so no reading averages over them, and each one counts in a verdict (part 12). The chances of a
+study are those of its failures within its state. With `iterations` and `seed`, the failures are drawn, the same in
+every state, and the verdict is about all states and the cases drawn. An answer names the state of each study.
+
+### Forwarding in a question
+
+How traffic is routed belongs to the network (part 8). The `forwarding` of a placement only says which forwarding
+carries the traffic in its cases:
+
+- If it is not written, routing is computed for each case.
+- `{from: q}` solves the placement `q` for the starting state, without the failures, and sends the traffic of each case
+  over that forwarding. This shows what happens before routing reacts, when only `local_repair` and `switchover` help
+  (part 4). The drains are those of the referring question. `q` can compute its forwarding or use a recorded table, must
+  select the same demands with the same scale and units, and has no `failures`, `maintenance` or `from` of its own.
+  Otherwise the question is refused (`invalid-question`). An answer already stored for `q` is not used.
+- `{table: <result>}` uses a recorded table, and `{table: [<results>]}` picks one for each case (part 15).
+
+### What an answer keeps
+
+An answer has the values that it needs and the evidence for its verdict. Loads by direction, mesh or flow, drops by link
+and a minimum cut are kept if the run asks for them with `run(request, outputs=...)` or the corresponding option of
+`ngraph run`. This never changes a value.
+
+### Examples
+
+The first model asks for two maximum flows and for the largest scale of a demand, which a placement then uses:
 
 ```yaml
 # questions.yaml
@@ -2742,12 +2729,12 @@ each pairwise ['a', 'b'] ['d']
 ('most', 'scaled')
 ```
 
-`ngraph run questions.yaml` answers the flow questions and runs `most` before `scaled`. The cut `{bd, ac}` limits each
-source to 7, and the equal split of `ad` over its two paths limits `most` to 3: 6 in all, 3 through each path. Under
-one link down, `ad` keeps one path: 3 with `ab` or `bd` down, 4 with `ac` or `cd` down, so `worst` is 3/2.
+`ngraph run questions.yaml` solves `most` before `scaled`. The links `bd` and `ac` limit both flows to 7. `most` is 3,
+because `ad` is split equally over its two paths and the one through `ac` carries 3, so 6 in all. With one link down,
+one path remains, which carries 3 without `ab` or `bd` and 4 without `ac` or `cd`. `worst` is therefore 3/2.
 
-This model asks for 25% more traffic and prepares maximum-flow pairs by site and by rack. The example reads the
-requested rates in whole units at `q = 1`.
+The second model asks for 25% more traffic, and for maximum flows by site and by rack. The rates are printed in whole
+units of 1:
 
 ```yaml
 # growth-and-capacity.yaml
@@ -2802,17 +2789,24 @@ for name in ("by_site", "by_rack"):
 
 ## 12. Bounds and the verdict
 
-A placement may bound how much of its traffic is lost, how full a link may be and how much traffic arrives in time. The bound is written on the
-question, and its answer then carries a verdict.
+A placement can limit how much traffic is lost, how full a link may be and how long traffic may take. Its answer then
+has a verdict.
 
-| Field | Value | Unwritten | Notes |
-| --- | --- | --- | --- |
-| `max_loss` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | bounds the sum of `offered − delivered` in each case, over all the question's demands or over those an entry selects; excused traffic (an end that is down) is not lost |
-| `max_loss_ratio` | number of 0 or more, or a list of `{demands, limit}` | no bound | bounds that sum divided by the sum of `offered` in the same case; 0.01 is 1%. It holds where nothing is offered, which does not show that the ends are connected: traffic of an end that is down is excused, not offered |
-| `max_excused` | quantity in the unit of rate, or a list of `{demands, limit}` | no bound | bounds the sum of `excused` in each case: the traffic whose source or destination is down. `max_loss: 0` holds when the servers of a class are down, because nothing is offered to them, and `max_excused: 0` does not |
-| `max_utilization` | number of 0 or more | no bound | the highest share of a direction's capacity the question's whole placement may fill, in each case; an exact zero is not compared, and a positive capacity below one unit is refused (part 16) |
+| Field | Value | Notes |
+| --- | --- | --- |
+| `max_loss` | quantity in the rate unit, or a list of `{demands, limit}` | limits `offered − delivered` in each case, summed over the demands |
+| `max_loss_ratio` | number of 0 or more, or a list of `{demands, limit}` | limits the same sum as a share of what is offered; 0.01 is 1%. Holds where nothing is offered |
+| `max_excused` | quantity in the rate unit, or a list of `{demands, limit}` | limits the traffic whose source or destination is down |
+| `max_utilization` | number of 0 or more | limits the load of each direction as a share of its capacity, for the whole placement. Directions with capacity 0 are left out |
+| `max_delay` | time of 0 or more, or a list of `{demands, limit}` | [delay bound](#delay-bound) |
+| `delay_percentile` | percentage above 0, up to 100 | 100 if not written; only with `max_delay` |
 
-**Limits by class.** Losses do not all matter equally. A list gives each selection of demands its own limit:
+Traffic whose end is down is neither offered nor lost, so `max_loss: 0` holds even when all servers of a class are down.
+Use `max_excused: 0` to catch this. A value equal to its limit meets it.
+
+### Limits by class
+
+A number applies to all demands of the question together. A list gives each selection of demands a limit of its own:
 
 ```yaml
 # class-limits.yaml
@@ -2854,47 +2848,45 @@ for bound in (*request.max_loss_ratio, *request.max_excused):
 0 0 ['voice']
 ```
 
-`voice` and `web` may lose 1% together, and `bulk` 20%. Of the 100 that the link carries, `voice` and `web` take 50 and
-`bulk` the other 50 of its 60: it loses 1/6 and the answer is `held`. `scraps` loses everything and breaks no limit.
-If B went down, nothing would be offered or lost, and only `max_excused` would break: 10 of `voice` against 0.
-`demands` is a selection as in the question; a set stands for its demands. A selection that finds none of the
-question's demands is refused (`selection-finds-nothing`). Selections may overlap, and each limit is checked. A
-demand with no written or inherited `priority` matches no condition on it. A value equal to its bound meets it.
+`voice` and `web` may lose 1% together, and `bulk` 20%. They take 50 of the capacity of 100, and `bulk` gets the other
+50 of its 60. It loses 1/6, so the answer is `held`. `scraps` loses everything but has no limit. If B went down, nothing
+would be offered or lost, and only `max_excused` would be violated, with 10 for `voice`.
 
-Every bound reads the one placement of all the question's demands and does not change it: only a lower
-`priority` number lets one class take capacity before another (part 9).
+An entry selects as the question does, and a set stands for its demands. An entry that finds no demand of the question
+is refused (`selection-finds-nothing`). Selections may overlap, and each limit is checked. A demand without a written or
+inherited `priority` meets no condition on it. Limits do not influence the placement. If one class should get capacity
+before another, give it a lower `priority` number (part 9).
 
-**The verdict.** A question with a bound is `held` when every case it judges meets every bound, and `violated` when
-one breaks one. For each plan state the question judges the starting case, regardless of its chance
-or draw count. It also judges each failure case with positive chance in an exact study or positive occurrences in a
-drawn study. `violating` lists every break, in the order of the
-states, the studies and their cases: the state, the study and the case; the bound; the demands or the direction it
-was read on; the value and the limit. For `max_utilization` the direction is the fullest one of the case, the first
-in typed model-address order among equals. Within a case the rows list `max_loss` breaks in the order of its list,
-then `max_loss_ratio`, `max_excused`, `max_utilization` and `max_delay` breaks. `key` is the place of the limit in its list, from zero. A single number covers all the question's demands. The list is the witness of the verdict, and what a run keeps (part 11) never removes
-it. A bound reads the successful placement of each eligible case. A question without a bound has no verdict and an empty list. If NetGraph cannot forward a case that a bound must judge, `attach` raises `BoundRefused`
-with the state, study and case (`engine-refused`). To bound the base and its failures differently, ask two questions.
+### The verdict
+
+A question with a limit is `held` if every case that counts meets every limit, and otherwise `violated`. The cases that
+count are the starting case of every maintenance state and every failure case with a chance above zero, or drawn at
+least once. Without a limit there is no verdict. To set different limits for the starting state and for failures, ask
+two questions.
+
+`violating` lists every violation with the state, the study and the case, the limit and its place in the list (`key`,
+counted from 0), the demands or the direction, the value and the limit. For `max_utilization`, it names the fullest
+direction of the case. The violations are in the order of the states, studies and cases, and within a case in the order
+of the table above. This list is always kept.
+
+If a solver cannot forward the traffic of a case that counts, there is no verdict, and `attach` raises `BoundRefused`
+with the state, the study and the case (`engine-refused`).
 
 ### Delay bound
 
-With `units: {time: ms}`, write `max_delay: [{demands: ac, limit: 10}]` and `delay_percentile: 95` to require at least 95%
-of the offer of `ac` to arrive on paths taking at most 10 ms in each judged case. This is
-[one-way propagation delay](#propagation-delay), not the routing metric. A number applies to all of the
-question's demands. A list gives one group per entry, as for `max_loss`. One percentile applies
-to every group. If omitted it is 100. Writing it without `max_delay` is refused (`presence`).
-Outside a [maintenance gate](#maintenance-in-time), an empty list states
-no bound. With an empty `max_delay` list, an otherwise valid `delay_percentile` has no group to apply to.
+`max_delay` requires that traffic arrives over paths with at most a given one-way [propagation
+delay](#propagation-delay). With `units: {time: ms}`, `max_delay: [{demands: ac, limit: 10}]` and `delay_percentile: 95`
+require that 95% of the offer of `ac` arrive within 10 ms in every case that counts. The same percentile applies to
+every entry of the list.
 
-Count the offered volume after excused traffic has been taken out. Count as within only the volume delivered
-over paths at or below the time limit. If 94 of 100 offered units arrive in time and six are lost, the bound at
-95% is violated. The violation reports the late-or-lost share (`value` is 3/50) and the permitted share
-(`limit` is 1/20). If 95 arrive in time it holds, including at the exact time limit. A group with nothing
-offered holds and has no share.
+The share is taken of all traffic that is offered, without what is excused, so lost traffic counts as late. If 94 of 100
+units arrive in time and 6 are lost, the bound at 95% is violated, with a late share of 3/50 against an allowed 1/20.
+With 95 units in time it holds. An entry whose demands offer nothing holds as well.
 
-Before asking the solver, the module requires a delay for every direction of every forwarding link, including
-links the bounded demands might not use. A solver refusal of the count in a judged case gives no verdict
-(`engine-refused`). A refusal in a case that does not count is retained but ignored. See
-[solver records](results.md#for-solver-front-ends) for the counts and refusals.
+The model needs a delay for both directions of every forwarding link, also of those that the demands may not use. An
+empty list states no bound, except in the question of a [maintenance gate](#maintenance-in-time). `delay_percentile`
+without `max_delay` is refused (`presence`). If the solver cannot count the delays of a case that counts, there is no
+verdict. [Solver records](results.md#for-solver-front-ends) have the counts and refusals.
 
 ```yaml
 # bounds.yaml
@@ -2939,36 +2931,45 @@ whole-swap 5 [(), ('ab-large',), ('ab-small',), ('ab-large', 'ab-small')] [1, 1,
 ms 95 DemandBound(key=0, limit=10, positions=(0,))
 ```
 
-The cases of `any-link` are the healthy case, then `ab-large`, `ab-small` and `bc` down. Healthy, the equal split
-over the two A–B links admits 8 of the 9. Cutting an A–B link loses 5 or 3; cutting `bc` leaves no path and loses
-all 9, so case 3 breaks the bound and NetGraph answers `violated`. `each-swap` drains each A–B link alone and loses 5 or 3: it holds. `whole-swap`
-takes the four states of `swap`: no link, either link, and both; with both drained no path is left and 9 are lost.
-With a domain `bundle: {links: [ab-small, ab-large], max_unavailable: {links: 1}}` the last state is gone, and it holds.
+`any-link` has the healthy case and one for each link. In the healthy network, the equal split over the two links from A
+to B admits 8 of the 9. Cutting one of them loses 5 or 3, and cutting `bc` loses all 9, so NetGraph answers `violated`.
+`each-swap` drains one link at a time, loses 5 or 3 and holds. `whole-swap` has four states, and in the one that drains
+both links all 9 are lost. With the domain `bundle: {links: [ab-small, ab-large], max_unavailable: {links: 1}}` this
+state is not allowed, and the question holds.
 
 ## 13. Equipment and cost
 
-`model_cost(model)` gives the model's equipment, price and power at every hierarchy level. It does not need a
-question or an engine.
+`model_cost(model)` gives the price and power of the equipment in a model, in total and at every level of the node tree.
+It needs neither a question nor a solver.
 
-| Component field | Unwritten | Meaning |
+Equipment is described by records in `components`, which can hold components of their own, such as the fans of a
+chassis. The price and power of a component include those of the components it holds.
+
+| Field of a component | Unwritten | Meaning |
 | --- | --- | --- |
-| `capex` | none | price of one unit, exclusive with `capex_per_length` |
-| `capex_per_length` | none | price per unit of the model's length, for physical elements |
+| `capex` | none | price of one unit |
+| `capex_per_length` | none | price per unit of the model's length, in place of `capex`; only on physical elements |
 | `power`, `power_max` | none | typical and maximum power of one unit, in watts |
 
-The four fields accept nonnegative numbers. Use zero for a free or passive component. A negative value
-is refused at its field when the model is read, even if the component is not installed.
+The values are numbers of 0 or more, and other facts go under `attrs`. Write 0 for something that is free or passive,
+because a missing fact is not taken as 0. `model_cost` refuses it (`missing-fact`) if the component is installed, and
+also the missing length of an element that is priced by length. Elements without equipment add nothing.
 
-A component's other facts go under `attrs`. A node's `hardware: {component: C, count: n, default_optic: O}` states
-its platform. A forwarding link's `hardware` gives one optic specification or a map keyed by addresses of its
-ends. An address within one end's selection reaches that node. Two different specs for the same end are refused.
-Where a link leaves an end unsaid, the node's `default_optic` can give it one. An optic at a node without a platform
-is listed apart and excluded from totals. A physical element's `hardware` gives its component.
+Components are installed by the field `hardware`:
 
-Use `installed_equipment(model)` to read platforms and wire-end components without price or power
-data. Each row gives the model node and component rows, the wire row for optics, and the count.
-For example, this model has no prices. It installs four modules at each expanded end and uses
-one default optic on the other end of each wire.
+- On a node, `{component: C, count: n, default_optic: O}` is its platform. `count` is 1 if not written.
+- On a forwarding link, `{component: O, count: n}` gives the optics at each of its ends. A map gives each end its own,
+  with the addresses of the ends as keys. An end that the link leaves open gets one `default_optic` of its node, if the
+  node has one. A `count` can be a fraction, such as 0.25 for an optic that four links share. With `exclusive: true` the
+  row of `installed_equipment` rounds the number to order (`bom_count`) up to a whole one, while price and power use the
+  fraction.
+- On a physical element, `{component: C}` is the thing itself, such as a fibre.
+
+An optic at a node without a platform is listed in `apart` and is not part of the totals.
+
+`installed_equipment(model)` lists platforms and optics even if they have no price or power. Each row has the node, the
+component, the count and, for an optic, the link. In this model, four modules are installed at each member of `b`, and
+`a` uses its default at the other end of each link:
 
 ```yaml
 # equipment.yaml
@@ -3001,11 +3002,7 @@ a Default 1
 b[2] O 4
 ```
 
-The reading includes optics at nodes without a platform.
-
-A cost needs a price and both power facts for each piece of installed or apart equipment, plus the length of every
-physical element priced by length. A missing fact refuses the cost (`missing-fact`).
-An element with no equipment adds nothing.
+The next model has prices:
 
 ```yaml
 # cost.yaml
@@ -3042,71 +3039,77 @@ for row in cost.rows:
 1 'site2' 40000 800
 ```
 
-Two chassis (80 000), two optics (1 600) and 12 km of fibre (12 000) make 93 600. `site2/spare` has no hardware.
-For the same model expressed in metres, write the span as 12,000 and its price per length as 1. The cost is unchanged.
+Two chassis (80 000), two optics (1 600) and 12 km of fibre (12 000) make 93 600. `site2/spare` has no hardware. With
+the model in metres, the same span has a length of 12,000 and a price per length of 1.
 
 ## 15. Recorded forwarding tables
 
-Record a forwarding from a controller, a router dump or a simulator in `results`. A placement that names the
-table walks its installed next hops without computing routes. The view digest binds the table to the network and domains
-on which it was recorded. Compare forwardings by their bound rows, regardless of record or row order.
+A forwarding table that was recorded elsewhere, in a controller, a router or a simulator, can be written under
+`results`. A placement that names it sends the traffic along its next hops and computes no routes.
 
-| Field | What to write |
+| Field | Value |
 | --- | --- |
-| `model` | `{digest: 'sha256:...', producer: <text>}`. The digest must equal `view_digest(model)`. The producer is optional. |
-| `case` | The routed condition of the capture. Use `down` for nodes, links and directions down, `circuits` for circuits down, and `drain: {soft: [...], hard: [...]}` for drains in force. Omit empty fields. |
-| `offers` | `{q: <quantum>, rows: [{demand, expansion, sources: [{node, units}]}]}`. Give the capture quantum in the model's rate unit, for example `'1/2'`, and whole nonnegative units. |
-| `forwarding` | A list of rows, described below. |
+| `model` | `{digest: 'sha256:...', producer: <text>}`. The digest must be that of `view_digest(model)`, which ties the table to the network and domains on which it was recorded. The producer is optional |
+| `case` | the state in which it was recorded: `down` for nodes, links and directions, `circuits` for lost circuits, and `drain: {soft: [...], hard: [...]}` for drains. Leave out what does not apply |
+| `offers` | the traffic that was offered, if it should replace that of the model: `{q: <quantum>, rows: [{demand, expansion, sources: [{node, units}]}]}` |
+| `forwarding` | list of rows (below) |
 
-An offer binds to a demand position, a leaf within that demand, and a source in that leaf. The `demand` address
-identifies the position in the question's demand list. `expansion` is the leaf's index within that demand in
-request-tree order, as in `Study.leaves`, and is zero for a sole leaf. Each `sources` entry names its source
-node. Match each leaf and source exactly once, including zero offers. Replay may walk addresses in another
-order, but the offer stays bound to its leaf.
+### Rows
 
-In `down` and the drain lists, write the address of a node or link, or a selection if the same name exists
-in both sections. Write `{links: ab, from: a}` for a sending direction. Add `to` to identify a specific wire
-when a record makes several. To select a whole wire of such a record, write `{links: fan, ends: [s, a]}`
-without `from` or `to`. A `to` without `from` is refused. Write circuit losses as `circuits: [{link: ab, carriers: {p: 2}}]`. For a
-specific wire of a multiwire record, the `link` value is `{link: fan, from: s, to: a}`. Drop failures change
-delivery only and are not part of a capture condition.
+A row has a `node`, a `domain`, a `destination` and exactly one of the following:
 
-Each row states `node`, `domain`, `destination` and one action. `hand_to` passes traffic to another domain
-at that device. `action: drop` discards it and `action: receive` delivers it at the destination. Write
-`next_hops` as a list, for example `[{link: ab}, {link: ac, weight: 3}]`. Use `{link, from, to}` in a hop
-to name one wire of a record that makes several. A row over several leaves binds at every leaf. A missing
-router or local hop at any of them is refused, as are two rows with the same bound key.
+- `next_hops`, a list such as `[{link: ab}, {link: ac, weight: 3}]`. Use `{link, from, to}` if the record makes several
+  links;
+- `hand_to`, the domain that takes over at the same node;
+- `action: receive` at the destination, or `action: drop`.
 
-Weights are whole numbers and default to one. Each next unit goes to the hop with the largest weight divided
-by one plus the units it already has. Ties use the far device's address and then the link's address. One unit
-over weights 1 and 3 goes to the second hop. If all weights are zero, traffic reaching the row is lost there.
+Weights are whole numbers and 1 if not written. Units are given out one at a time, each to the hop with the largest
+weight divided by one plus the units that it already has, so the first of the two hops above gets nothing from a single
+unit. Ties go by the address of the far node and then of the link. If all weights are 0, the traffic is lost there.
 
-A placement writes `forwarding: {table: <name>}` to keep one table through the target cases. It sends the
-recorded offers or admits once in the capture using the carrying forwarding or mesh's admission. Without
-failures, a single replay uses its capture's failures as the case; a named plan supplies target drains.
-Hard drains remove installed members at their sending devices. Soft drains do not alter an installed
-table. A visible failure removes a local failed member where `local_repair` is on and another member
-remains. A drop retains the split. When no eligible hop remains, traffic is lost there.
-A table holds no tunnels, so `switchover` plays no part in a replay: a visible failure is handled by the
-router that holds the failed member, by its `local_repair`.
-`ask` checks the table and walks it in each case, and NetGraph replays those walks. Rows of one priority that
-reach a full direction share it by highest averages, and only the units it passes go on.
+The address of a family binds the row to each of its leaves. Only one row may exist for a node, domain and destination
+(`duplicate-key`). A row that traffic reaches must exist, and following the rows must not lead into a loop (`closure`).
 
-For a restricted demand, `ask` also checks the table once, independently of its failures and drains.
-It follows positive-weight hops and same-device `hand_to` from each flow's source in its ingress domain.
-A reachable hop over an excluded link or direction, or into an excluded node, refuses the table at that row,
-naming the table, demand and sending direction. Zero-weight hops and unreachable rows do not carry the demand.
-The same check applies when `forwarding.from` replays a recorded table, including under a WCMP domain.
+### States and offers
 
-With `forwarding: {table: [<names>]}`, list exactly one capture for every routed condition, including the
-conditions with plan drains. Missing and ambiguous matches are refused. At `resolution: auto` NetGraph
-chooses `q`. The replay quantum must match the capture's quantum if it states offers.
-Use `read_results(path)` and `ask(model, name, results=...)` for tables in a separate file.
-`forwarding_records` writes an answer's replayed captures in that form.
+Under `down` and `drain`, write the address of a node or link, or a selection if both have that name.
+`{links: ab, from: a}` is a direction, with `to` if several links fit, and `{links: fan, ends: [s, a]}` a whole link of
+a record that makes several. Circuits are written as `circuits: [{link: ab, carriers: {p: 2}}]`. Failures with the
+effect `drop` do not change routing and are not part of the state.
 
-For a demand from `s` whose destinations are grouped by label, `t2` has label `a` and `t1` has label `b`.
-The request tree puts `t2` first. The offer for expansion 0 therefore sends 7 on `s-t2`, and expansion 1
-sends 2 on `s-t1`, even though replay walks `t1` first.
+An offer row names a demand, a leaf of it and the sources of that leaf. `expansion` is the number of the leaf within the
+demand as in `Study.leaves`, 0 if there is only one. Every leaf and source of the question must appear once, also with 0
+units. `q` is the size of a unit in the rate unit, for example `'1/2'`, and has to equal the resolution of the question.
+
+### Replay
+
+`forwarding: {table: <name>}` uses one table for all cases of the question. Without failures in the question, the state
+of the table is the case, and with a plan the drains are those of the plan. Otherwise the case changes what the table
+can do:
+
+- A hard drain removes the next hops at the drained element. A soft drain does not change an installed table.
+- A failure that routers see removes the failed next hop if the node has `local_repair` and another one remains, and
+  otherwise the share of that hop is lost. A table has no tunnels, so `switchover` is not used.
+- A `drop` loses the share that it hits.
+
+With `controlled` admission of the forwarding or mesh that carries the demand, traffic is admitted once, by what the
+table can carry in its own state. Otherwise it is sent as offered, and a full direction is shared as in part 9. The
+walks are checked by `ask` and replayed by NetGraph.
+
+`forwarding: {table: [<names>]}` picks a table for each case by its state, including the states of plans. Exactly one
+must fit each.
+
+If a demand has an `exclude`, `ask` follows the rows with positive weights from its sources, whatever fails or is
+drained in the question, and refuses the table at a row that sends over an excluded element. This also holds if the
+table is read through `forwarding: {from: q}`.
+
+Tables can be kept in a file of their own: `read_results(path)` reads it, `ask(model, name, results=...)` uses it, and
+`forwarding_records` writes the replayed tables of an answer in this form.
+
+### Examples
+
+A demand from `s` has destinations grouped by a label, and `t2` has the label that comes first. Leaf 0 is therefore the
+one to `t2`, and its offer of 7 goes over `s-t2`:
 
 ```yaml
 # replay-offers.yaml
@@ -3162,8 +3165,8 @@ s-t1 2
 s-t2 7
 ```
 
-A demand of 8 from `s` to `t` across two routing domains. With `p` down, the recorded table sends it from `b` over
-`qlink`, which holds 4:
+In the second example, a demand of 8 crosses two routing domains. While `p` is down, `b` sends it over `qlink`, which
+has a capacity of 4:
 
 ```yaml
 # replay.yaml
@@ -3235,41 +3238,34 @@ sb {'b': 0, 's': 8}
 qlink {'b': 4, 't': 0}
 ```
 
-Controlled admission admits the 4 that `qlink` holds and leaves 4 unadmitted. With admission `none`, replay sends all 8 over `sb` and drops 4 at
-`qlink`. Each `loaded` entry is a link row, the node row it leaves from, its load and its capacity, the most loaded
-first ([results and outcomes](results.md)).
+With controlled admission, the 4 that `qlink` can carry are admitted and 4 are not. With `none`, all 8 are sent over
+`sb`, and 4 are dropped at `qlink`. The entries of `loaded` have the link, the sending node, the load and the capacity,
+the fullest direction first ([results and outcomes](results.md)).
 
 ## 16. Units
 
-`units` states the model's units once, for the whole model. A library states none.
-Each field can read a named value from `vars`, as in `units: {length: $distance-unit}`.
-Reading or building the model reports `unbound-variable` at a reference with no definition.
+`units` gives the units of the whole model. Libraries have none. Nothing is converted, and field names carry no unit, so
+all values of a kind are written in the same unit.
 
-| `units` field | Value | Unwritten | Notes |
+| Field of `units` | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `rate` | `kb/s`, `Mb/s`, `Gb/s` or `Tb/s` | `Gb/s` | every rate, capacity and `max_loss` is in it |
-| `length` | `m` or `km` | `km` | every length is in it: an element's `length`, a condition's threshold, and the denominator of `capex_per_length` and `delay_per_length` |
-| `time` | `s` or `ms` | `s` | every time in a model or its time answer, including propagation delay and the numerator of `delay_per_length` |
-| `resolution` | `auto`, or a power of two from 2^-32 to 2^32 | `auto` | NetGraph's quantum `q`. Available capacity rounds down to whole units of `q`. A positive capacity below one unit refuses the question, including after a partial circuit cut (0.9 at `q = 1`, for example). Amounts that must fit round up. Multiply the rate by the effective demand scale and any question factor, then round up once to whole units of `q`. |
-| `precision` | number above 0 and at most 0.5 | 0.001 | the precision NetGraph chooses `q` from at `auto` |
+| `rate` | `kb/s`, `Mb/s`, `Gb/s` or `Tb/s` | `Gb/s` | rates, capacities and `max_loss` |
+| `length` | `m` or `km` | `km` | lengths of elements and in conditions, and the length in `capex_per_length` and `delay_per_length` |
+| `time` | `s` or `ms` | `s` | all times, also of answers, and the time in `delay_per_length` |
+| `resolution` | `auto`, or a power of two from 2^-32 to 2^32 | `auto` | the whole unit in which NetGraph works, written `q` on this page |
+| `precision` | number above 0 and at most 0.5 | 0.001 | how precisely `auto` represents rates and capacities |
 
-Choose a finer fixed resolution if a question is refused because a capacity is below one unit.
-`auto` can help with a coarse written resolution, but chooses one quantum for the question from its prepared
-inputs. It does not adapt to capacities left by individual failures. If a cut is refused at `auto`,
-use a finer fixed resolution or reduce `precision` to choose a smaller quantum.
+A field can take its value from `vars`, as in `units: {length: $distance-unit}`.
 
-A model float means its shortest decimal spelling that reads back as the same binary64 value,
-whether it comes from YAML or a mapping passed to `build_model`. Extra digits beyond binary64 do not
-distinguish model values. For example, `0.144999999999999999` reads as `0.145`. An integer keeps its
-integer digits. Sums and remainders are exact: a utilization bound of 0.6 holds on load 6 over capacity 10.
-At `resolution: 1`, rate 0.145 at scale 100 asks for 15 units, and 0.375 at scale 3 asks for 2.
-A fixed resolution names the power of two that its binary64 value equals. Both
-`5.960464477539063e-08` and `0.000000059604644775390625` name 2^-24, or q = 1/16777216.
-A float passed separately as a solver API amount keeps its exact binary64 value. Selectors in a
-model or passed to `select` use the model number rule.
+### Whole units
 
-Nothing converts inside a model, and a field's name carries no unit (`length`, not `length_km`). The request keeps the exact capacity and the chosen
-resolution:
+NetGraph computes in whole units of `resolution`. Capacities are rounded down to whole units, and amounts that have to
+fit are rounded up. A rate is first multiplied by the scales of its demand and the factor of the question and then
+rounded once. At `resolution: 1`, a rate of 0.145 at a scale of 100 asks for 15 units, and 0.375 at a scale of 3 for 2.
+
+A positive capacity below one unit is refused, also if it is what a cut of some circuits leaves. Write a finer
+`resolution` in that case. `auto` picks one resolution for a question from its rates and capacities. It does not know
+what individual failures leave, so if such a cut is refused, write a finer fixed one or a smaller `precision`.
 
 ```yaml
 # units.yaml
@@ -3307,60 +3303,69 @@ Mb/s m [800]
 1 5/2
 ```
 
-At `resolution: 1` the capacity of 2.5 Mb/s counts as 2 whole units. A 3 Mb/s offer delivers 2 Mb/s.
-Leave `resolution` at `auto` to judge closer to the stated capacity.
+The capacity of 2.5 Mb/s counts as 2 units, and of an offer of 3 Mb/s 2 are delivered. With `auto`, the result comes
+closer to the written capacity.
+
+### Numbers
+
+A number with a decimal point or an exponent means the shortest decimal that reads back as the same 64-bit value, so
+digits beyond that precision have no effect: `0.144999999999999999` is 0.145. This applies to YAML, to mappings for
+`build_model` and to conditions passed to `select`. Integers keep all their digits. Sums and remainders are exact, so a
+bound of 0.6 holds for a load of 6 on a capacity of 10. A `resolution` such as `5.960464477539063e-08` names the power
+of two that equals its 64-bit value, here 2^-24. A float passed to a solver function as an amount keeps its exact binary
+value.
 
 ## 17. Refusals
 
-A refusal has a rule, a message and any known source locations. The table covers common refusals when
-reading a model or asking a question.
+A refusal has a rule, a message and, where they are known, the places in the source. These rules come up when a model is
+read or a question is asked:
 
-| Word | What it refuses | What to write |
+| Rule | What it refuses | What to write |
 | --- | --- | --- |
-| `type` | a value of the wrong type; a plain value YAML 1.1 and 1.2 read differently | the type the field takes; `1000`, `true`, or a quoted text |
+| `type` | a value of the wrong type; a plain value that YAML 1.1 and 1.2 read differently | the type that the field takes; `1000`, `true`, or a quoted text |
+| `shape` | a value of the right type with the wrong parts, such as a route with both `nodes` and `links` | the form that the message names |
 | `unquoted-date`, `null`, `merge-key`, `duplicate-key`, `invalid-yaml`, `invalid-utf8`, `invalid-tag` | a YAML form with no model value | a quoted date; leave a null key out; write each key once; plain YAML 1.2 |
 | `invalid-var` | a named value that reads a variable | a literal value |
 | `invalid-name` | a name with a forbidden character, a reserved name (part 2), or a key that is not text | a plain name; quote a number used as a key |
 | `unknown-key` | a field the record does not declare | a declared field, or `attrs` for your own data |
-| `presence` | a required field left out: a forwarding link's `capacity`, a demand's `rate`, a `required` gap, a question's `demands` | the field |
+| `presence` | a required field that is missing, such as the `capacity` of a forwarding link or the `rate` of a demand | the field |
 | `range` | a number or list out of its range | a value in range |
-| `name-does-not-resolve` | an address one of whose steps names nothing declared | the right name; `/` to read from the root |
+| `name-does-not-resolve` | an address with a step that names no record | the right name; `/` to read from the root |
 | `selection-finds-nothing` | a selection that selects nothing | a selection with at least one match, even for `any: all` |
 | `names-two`, `wrong-kind` | two elements, or one of another kind, where one is due | one element of the right kind |
-| `names-holder` | a holder at a forwarding link's, a demand's or a question's end | one of the leaves the message lists |
+| `names-holder` | a holder as the end of a forwarding link, a demand or a question | one of the leaves that the message lists |
 | `link-has-no-pair` | a link record whose ends make no pair of different nodes | two different nodes, both leaves for a forwarding link |
 | `stated-twice` | one fact stated twice with two values; a definition in two files | one value, in one place |
-| `held-by-two`, `end-outside-holder` | a held link inside two of its holder's links, or outside every one; a held node's place outside its holder's | a held link inside one link; a finer place inside the holder's |
-| `end-outside-carrier`, `broken-chain` | a link whose ends lie outside its carrier's; segments with a gap, a branch or a ring | a carrier that holds both ends; a chain end to end |
-| `not-settable`, `rule-refused` | a rule setting a defining or derived field; a form no record of that kind may write (a `count` on a rule, or a holder's written `capacity`) | the field in the record, or another form |
-| `rule-refused` | an exclusion reaches a flow's own end; a computed route or support, or a reachable recorded hop, traverses an excluded element | narrow the exclusion or change the forwarding operand |
-| `cycle` | rules, domains or blueprints that read or hold one another in a circle | break the circle, often by writing a value in the record |
+| `held-by-two`, `end-outside-holder` | a held link inside two links of its holder, or outside all; a held node at a place outside that of its holder | a held link inside one link; a place inside that of the holder |
+| `end-outside-carrier`, `broken-chain` | a link whose nodes do not stand at the ends of its carrier; segments with a gap, a branch or a ring | a carrier between the places of both nodes; segments that join up |
+| `not-settable` | a rule that sets a defining or derived field | the field in the record |
+| `rule-refused` | a field that this record cannot have, such as the `capacity` of a holder; an `exclude` that names an end of its demand; a written route through an excluded element | the form that the message names |
+| `cycle` | rules, domains or blueprints that depend on each other in a circle | a value in the record in place of one of the rules, or another structure |
 | `unbound-variable`, `binding-not-allowed`, `binding-conflict`, `placeholder`, `invalid-binding` | a variable read where nothing binds it; a bound number used as a stored value; one variable bound twice; a variable building a name | bind it in a key or an `expand`, or define it in `vars`; write the value |
 | `invalid-index`, `index-arity`, `invalid-expand`, `duplicate-member`, `count-beside-product` | a counting form whose size does not divide the count; the wrong number of indices; an `expand` with columns that do not pair; two members with one address; `count` beside a product of several columns | a form that fits the family |
-| `invalid-condition` | a `match` on a field that cannot be read, or a condition of no known form | a declared field, a tag, or a derived column a selection reads |
-| `invalid-holder`, `parameter-boundary` | a record holding what its kind may not; a parameter's path through a nested instance | the held record in a kind that holds it; the nested instance's own `params` |
+| `invalid-condition` | a `match` on a path that cannot be read, or a condition in an unknown form | a declared field, a tag or `forwards` |
+| `invalid-holder`, `parameter-boundary` | a record that holds what its kind cannot; the path of a parameter through a nested instance | the record in a kind that can hold it; the `params` of the nested instance |
 | `routing-domain-inside` | a routing domain wholly inside another | give it a member of its own |
-| `no-forwarding` | the sources have no single carrying domain, or their domain lacks a forwarding or matching mesh | give the demand one carrying scope |
-| `two-meshes` | two meshes in the carrying domain select a demand | change one selection |
-| `no-drain-policy` | no applicable drain policy, one that the domain's routing does not read, or the holding domains disagree | write the policy on the named domains |
-| `missing-fact` | a fact needed by the question is unwritten, such as a node's `local_repair` or `switchover` | write the named fact on the named element |
+| `no-forwarding` | the sources of a demand are not in exactly one routing domain, or that domain has neither a mesh for the demand nor a `forwarding` | one routing domain over the sources, with either of them |
+| `two-meshes` | a demand that two meshes of its domain select | selections that do not overlap |
+| `no-drain-policy` | a drain for which the domains of the element have no policy, or different ones, or one that their routing does not support | the policy on the domains that the message names |
+| `missing-fact` | a fact that the question needs and nobody wrote, such as `local_repair` of a node | the fact on the element that the message names |
 | `missing-rule` | a form the language has no rule for yet: a reference under a holding key, a selection inside `segments`, a reversed range, a range with variable bounds, a negative `count`, a variable in a parameter's path, among others | the alternative the message names |
-| `too-deep` | a value nested more than 100 levels | fewer levels |
+| `too-deep` | a value nested more than 100 levels deep in the document | fewer levels |
 | `too-large` | a build exceeds its [row limit](limits.md#rows-per-build) | a smaller population or selection, or a larger `max_rows` in the build call |
-| `recursive-record` | a producer's document, given to `build_model`, that contains itself | a document without cycles (copy the shared part) |
-| `not-its-end` | a key of a value by direction, or a `from`, that is not an end of the link; in a recorded table, a hop sent from an end outside the row's domain | an end of the link, or a hop sent from the row's domain |
-| `ambiguous-ends` | a held wire can align with its holder in two ways and the direction matters | distinct holder sides, or a concrete sending end for a failure |
+| `recursive-record` | a mapping for `build_model` that contains itself | a mapping without cycles |
+| `not-its-end` | a `from` or a key by direction that is not an end of the link; in a recorded table, a hop sent from outside the domain of the row | an end of the link; a hop sent from that domain |
+| `ambiguous-ends` | a value or failure by direction on a holder whose ends do not tell the directions of a held link apart (part 5) | ends that do not overlap, or the held link and its sending end |
 | `read-error` | a file that cannot be read | a readable path |
-| `invalid-result` | a time result repeats a key, omits a requested capture or contradicts its coverage | write one reading per key and state only the covered intervals |
-| `invalid-question`, `selection-kind` | `ask` given a group or something that is no question; `select` given a selection without its section key | one question address; the section key |
-| `engine-refused` | an input NetGraph's own checks refuse | what NetGraph's message asks |
-| `does-not-verify`, `no-router`, `no-pair`, `no-local-hop`, `closure` | a recorded table: a model digest that differs; a row at a device where its domain has no router; a wire with no routing pair; a block member with no wire; a hole or a loop in the walk; `duplicate-key`: two rows with one `(node, domain, destination)` | a table recorded on this model, whose rows follow its routers and pairs |
+| `invalid-result` | a time result that repeats a key, omits a requested table or contradicts the interval that it covers | one reading for each key, for the covered intervals only |
+| `invalid-question`, `selection-kind` | `ask` for a group or for something that is no question; a question that refers to an unsuitable one; `select` without the key of a section | the address of one question; the section key |
+| `engine-refused` | an input that the solver refuses | what the message of the solver asks for |
+| `does-not-verify`, `no-router`, `no-pair`, `no-local-hop`, `closure` | a recorded table: a model digest that differs; a row at a device where its domain has no router; a link without a routing pair; a member of a family without a link; a missing row or a loop; `duplicate-key`: two rows for one node, domain and destination | a table recorded on this model |
 
-**Answers this release does not give** are refused by `ask`. The rule is `missing-rule` when the language
-gives no rule for the answer, or `not-implemented` when the answer is not implemented.
-[Known modelling limits](limits.md) lists what to write instead.
+What this release cannot answer is refused by `ask`, with `missing-rule` if the language has no rule for it and with
+`not-implemented` if no solver supports it. [Known modelling limits](limits.md) lists what to write instead.
 
-A field the language does not declare is refused at its place, whatever another tool calls it:
+A field that the language does not have is refused where it stands, even if another tool uses that name:
 
 ```yaml
 # undeclared.yaml
