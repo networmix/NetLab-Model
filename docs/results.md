@@ -452,8 +452,8 @@ Case numbers can be Python or NumPy integers, but not booleans.
 | `value("scale", case)` | the largest scale of a `max_scale` case, a number without a unit, or `None` |
 | `search(case)` | the `ScaleSearch` that found the scale, with its `stop_reason`, `bound` and the probes in `history`, or `None` for a case without an answer |
 | `account(name)` | the `declared`, `resolved` or `discarded` rate of each demand, the same in every case |
-| `discard_reasons` | why a demand was discarded: `self_pair`, `filtered`, or `None` if it was not |
-| `leaves`, `leaf_value(name, case)` | the leaves of a placement, one for each pair of end groups that a demand is split into, and a quantity for each of them. Leaves that offer nothing are included. A discarded demand has no leaves |
+| `discard_reasons` | why all or part of a demand was discarded: `self_pair`, `filtered`, or `None` if nothing was |
+| `leaves`, `leaf_value(name, case)` | the leaves of a placement, one for each pair of end groups that a demand is split into, and a quantity for each of them. Leaves that offer nothing are included, discarded shares are not |
 | `delivery(case)` | the same quantities as `Delivery` rows with their context, in whole units of `q` |
 | `delay_within(case)` | the counts that a [delay limit](#limits-and-verdicts) is judged by |
 | `pairs` | the (sources, destinations) address pairs of a `max_flow`, or those of a replay in leaf order |
@@ -663,7 +663,7 @@ st t 0 Gb/s traffic True
 
 | Quantity | Means |
 | --- | --- |
-| `offered` | what the demand sends in this case, rounded up to whole units of `q`, without excused shares. A discarded demand offers nothing |
+| `offered` | what the demand sends in this case, rounded up to whole units of `q`, without discarded and excused shares |
 | `delivered` | what reaches the destinations |
 | `lost_capacity` | what found no room |
 | `lost_path` | what found no permitted path, or was dropped by a `drop` failure |
@@ -671,10 +671,12 @@ st t 0 Gb/s traffic True
 
 In every case `offered = delivered + lost_capacity + lost_path`.
 
-`account` gives the rates before rounding, which no case changes. `declared` includes all scales. A demand
-that has leaves is `resolved` at this rate. One without any is `discarded` whole, for the reason in
-`discard_reasons`: `self_pair` for traffic from a node to itself, `filtered` where grouping leaves no pair. A
-demand with a `resolved` rate of 3/8 offers one unit at `q = 1`.
+`account` gives the rates before rounding, which no case changes. `declared` includes all scales, `resolved`
+is the part that has a leaf to carry it, and `discarded` is the rest, for the reason in `discard_reasons`:
+`self_pair` for traffic from a node to itself, `filtered` where grouping leaves no pair. The leaves of a
+request always take a demand as a whole, so NetGraph and NetLab-Sim either resolve all of it or, if it has no
+leaves, discard all of it. An attached answer of another solver can discard a part. A demand with a
+`resolved` rate of 3/8 offers one unit at `q = 1`.
 
 A placement with `forwarding.from` keeps the reason why traffic could not be placed when the forwarding was
 installed. That share counts once, as `lost_path` if no permitted route existed and as `lost_capacity` if
