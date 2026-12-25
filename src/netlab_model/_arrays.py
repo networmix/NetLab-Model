@@ -1,4 +1,4 @@
-"""Keep array data immutable and ndarray metadata local to each reader."""
+"""Store arrays so that no reader can change their data or their shape."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ _Array = NDArray[Any]
 
 
 def frozen_array(array: _Array) -> _Array:
-    """Retain only immutable backing buffers, including zero-stride broadcasts."""
+    """Return the array itself if its data cannot change, and otherwise a copy that cannot."""
     base: object = array
     while isinstance(base, np.ndarray) and not base.flags.writeable:
         base = base.base
@@ -23,11 +23,11 @@ def frozen_array(array: _Array) -> _Array:
 
 
 class _ArraySlot(property):
-    """A slotted dataclass field with a fresh view on every read.
+    """A field of a slotted dataclass that returns a new view of its array on every read.
 
-    The write flag protects the data, but NumPy allows a reader to change
-    shape, strides and dtype on the array object itself. Keep that object
-    inside the slot. An entry pool pairs its array of codes with a tuple.
+    The write flag protects the data, but NumPy lets a reader change the shape, strides and dtype of the array
+    object itself, so that object stays in the slot. An entry pool is a pair of its array of codes and a
+    tuple.
     """
 
     def __init__(self, slot: Any) -> None:
@@ -53,7 +53,7 @@ def array_views(*names: str) -> Callable[[type[_T]], type[_T]]:
 
 
 def stored_field(record: object, name: str) -> object:
-    """Preserve array sharing in the archive, independent of temporary views."""
+    """Return the array in the slot itself, so that the archive stores a shared array once."""
     slot = getattr(type(record), name, None)
     if isinstance(slot, _ArraySlot):
         return slot.slot.__get__(record, type(record))

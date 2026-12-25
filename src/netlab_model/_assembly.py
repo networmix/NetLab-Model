@@ -111,11 +111,12 @@ class Assembly:
             self.read_physical()
 
     def reserve_end_places(self) -> None:
-        """Intern marks in geometry order for courses of independent root segments.
+        """Number the places of written ends in the order in which geometry will read them.
 
-        A written end has no dependencies. The depth-first stack then visits
-        a course's parts last to first. Holders precede their children.
-        No other computation of a length or an end creates a new place.
+        This holds for courses of independent root segments. Geometry walks depth first from a stack, so it
+        reaches the parts of a course last to first, and a holder before what it holds. A written end depends
+        on nothing else, and only written ends make new places here, so the order can be known before the
+        walk.
         """
         table = self.tables["physical"]
         fill, layout = self.fills["physical"], self.layouts["physical"]
@@ -199,8 +200,8 @@ class Assembly:
                 self.summed_capacity = written
                 self.sum_refusals = tuple(failures)
             elif self.publish_sum:
-                # The sum used to make a selection belongs to its read view.
-                # Reuse the value, in the new view's order of publication.
+                # The capacity sum was computed for a selection on the earlier view. The new view takes the
+                # value over and publishes it in its own order.
                 self.tables["links"] = links._fields_last((), ("capacity",))  # pyright: ignore[reportPrivateUsage]
             self.publish_sum = False
             refusals.extend(self.sum_refusals)
@@ -225,8 +226,8 @@ class Assembly:
         while row >= 0:
             if fill.statement(int(addresses.codes[row]), "ends") is not None:
                 return True
-            # The supplier check uses the rule's selection, not its condition.
-            # A row excluded by that condition retains the earlier reader refusal.
+            # The check for a supplier looks at the rule's selection without its condition. A row that the
+            # condition leaves out keeps the refusal of its earlier reader.
             if self.has_segment_supplier is not None and self.has_segment_supplier(addresses[row]):
                 return True
             row = int(parents[row])

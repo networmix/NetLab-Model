@@ -160,7 +160,7 @@ EMPTY: Ints = immutable([], np.int64)
 
 @dataclass(slots=True, eq=False)
 class Population:
-    """One declaring record, repeated under a homogeneous population of holders."""
+    """One declared record, or a family of them, repeated for each member of its holder."""
 
     name: str
     start: int
@@ -326,7 +326,7 @@ _EMPTY_LAYOUT = Layout(
 
 
 class RowsFill:
-    """Allocate whole declaration populations and freeze array columns in address order."""
+    """Lay out the rows of one table from its declarations and fill its columns in address order."""
 
     def __init__(self, places: PlaceIndex, kind: str) -> None:
         self.kind = kind
@@ -338,7 +338,10 @@ class RowsFill:
         self.end_codes: dict[int, int] = {}
 
     def add_rows(self, entry: FlatRows, parent: Population | None) -> None:
-        """One address per record. Values and provenance stay in shared columns."""
+        """Add a run of plain records, each with an address of its own.
+
+        Their values and places stay in the columns that the run shares.
+        """
         assert parent is None or parent.size == 1
         self.flat[len(self.groups)] = entry
         members = self.roots if parent is None else parent.children
@@ -355,7 +358,7 @@ class RowsFill:
             self.size += 1
 
     def declarations(self) -> Iterator[tuple[int, Population]]:
-        """Visit a run once, at its first address."""
+        """Yield each declaration with its position. A run of plain records comes once."""
         index = 0
         while index < len(self.groups):
             group = self.groups[index]
@@ -748,8 +751,8 @@ class RowsFill:
             )
         key = identity
         if self.flat and name == "attrs":
-            # The run shares attribute dictionaries. Compute the key once
-            # while the input list holds all dictionaries alive.
+            # Records of a run can share an attribute dictionary, so its key is computed once. The input list
+            # keeps the dictionaries alive, and so their ids distinct.
             known: dict[int, object] = {}
 
             def shared(value: RecordValue) -> object:

@@ -160,7 +160,7 @@ def member_blueprints(
     definitions: Mapping[str, Entry],
     indexes: dict[int, tuple[Entry, dict[str, FamilyDeclarations]]],
 ) -> set[str]:
-    """Resolve a whole declaration path without expanding any member coordinates."""
+    """Find the blueprints along a path of declarations without expanding any member."""
     collections: Iterable[Entry] = roots.get(path[0][0], ())
     targets: set[str] = set()
     for depth, (_, step) in enumerate(path):
@@ -536,7 +536,7 @@ def affects_population(
     supplier: Entry,
     definitions: Mapping[str, Entry],
 ) -> bool:
-    """Classify a disagreement from the resolved declaration it changes."""
+    """Whether a disagreement under this path is about which members the declaration makes."""
     if not path:
         return False
     key, *tail = path
@@ -629,7 +629,7 @@ def parameter_inputs(
 
 
 def _common_indices(wanted: StepIndex, declared: StepIndex) -> StepIndex:
-    """Restrict a declaration already known to overlap a parameter's member step."""
+    """The indices that a parameter's step and a declaration share. The two must be known to overlap."""
     if wanted is None:
         return declared
     if declared is None:
@@ -680,8 +680,8 @@ def _set_parameter(entry: Entry, target: ParameterTarget, parameter: Entry) -> E
     step = base, target.indices[0]
     remainder = replace(target, holders=tuple(remaining), indices=target.indices[1:])
     if remaining:
-        # The rest of the path belongs to a particular holder declaration.
-        # Restrict each update to the members that declaration reaches.
+        # The rest of the path is inside one declaration of the holder, so each update is limited to the
+        # members that this declaration makes.
         destinations: dict[str, list[tuple[str, ...]]] = defaultdict(list)
         for source, *path in target.declarations:
             declared = member_key(source, parameter)
@@ -906,7 +906,7 @@ def _unused_receivers(definition: Entry) -> tuple[str, ...]:
         try:
             typed = typed_definition(definition, kind)
         except Refused:
-            # A malformed value does not erase a receiving kind.
+            # A wrong value does not mean that no kind takes the blueprint.
             if all(field_spec(kind, name) or len(field_steps(name)) > 1 for name in _parameters(definition)):
                 kinds.append(kind)
             continue
@@ -1001,8 +1001,8 @@ def check_blueprint_parameters(
                 refusals.extend(error.refusals)
             continue
         for receiving in instances:
-            # At a used kind the real instance also checks the type, with its
-            # own reference place when it attempts an inadmissible holding.
+            # For a kind that is used, the instance itself also checks the type and reports it at its own
+            # reference if it holds what it cannot.
             if not all(
                 _takes_key(receiving, key, value) for key, value in fields(blueprint, receiving).items()
             ):

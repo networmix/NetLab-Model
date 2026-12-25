@@ -1,4 +1,4 @@
-"""Compose family members before exposing their blueprint bodies."""
+"""Put together the statements about family members before the insides of their blueprints are read."""
 
 from __future__ import annotations
 
@@ -135,7 +135,7 @@ class Composition:
             except Refused as error:
                 self.refusals.extend(error.refusals)
         for keys in keyed.values():
-            # Let the batch reader diagnose keys for which no family was declared.
+            # Keys without a declared family are refused where batches are read.
             output.update(keys)
         if len(records) == len(output) and all(records.get(name) is item for name, item in output.items()):
             return collection
@@ -206,7 +206,8 @@ class Composition:
                     body, _ = instance_body(candidate, kind, address, self.blueprints, check_completed=False)
                     possible = [body]
             except Refused:
-                # Geometry first decides which member statements participate.
+                # Which statements about members apply is known only after geometry. Until then the definition
+                # stands for the body.
                 if reference is not None and isinstance(reference.value, str):
                     if definition := self.blueprints.get(reference.value):
                         possible.append(fields(definition, "blueprint"))

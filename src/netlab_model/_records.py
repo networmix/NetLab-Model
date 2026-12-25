@@ -320,7 +320,7 @@ def relation_refusals(
 
 
 class MissingInput(ValueError):
-    """The caller has not supplied all the inputs the operation reads."""
+    """The caller did not pass all the inputs that the call needs."""
 
     def __init__(self, names: Sequence[str]) -> None:
         self.names = tuple(names)
@@ -525,7 +525,10 @@ class ParameterCrossing:
 
 @dataclass(frozen=True, slots=True)
 class CrossedParameterOverlay(Entry):
-    """A keyed write carrying parameter steps to check on the realized family."""
+    """A write by member key that carries the indices of a blueprint parameter.
+
+    They are checked when the members of the family are known.
+    """
 
     crossings: tuple[ParameterCrossing, ...] = field(kw_only=True)
     optional: bool = field(default=True, kw_only=True)
@@ -546,8 +549,8 @@ class CrossedParameterOverlay(Entry):
         )
 
 
-# Retain the original entry for a normalized occurrence. Equal Place values
-# can represent distinct occurrences when a producer writes a dotted key.
+# The entry as written, by the identity of its place. A producer that writes a dotted key can give
+# equal places to different entries, so their values do not tell them apart.
 authored_values: ContextVar[dict[int, Entry] | None] = ContextVar("authored_values", default=None)
 
 
@@ -1357,7 +1360,7 @@ def _block_field(key: str, value: RecordValue, indent: str) -> str | None:
 
 
 def _physical_text(records: Mapping[str, RecordValue]) -> Iterator[str]:
-    """Write simple columns directly. Libyaml owns complex keys, wrapping and quoting."""
+    """Write physical records as YAML, simple ones directly. libyaml writes those that need quotes."""
     ordinary: dict[str, RecordValue] = {}
     for name, body in records.items():
         if not (_word(name) and len(name) <= 128 and isinstance(body, dict)):

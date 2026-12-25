@@ -78,7 +78,10 @@ _EMPTY: Cells = {}
 
 
 def pack_value(value: object) -> bytes:
-    """Encode a static form without interned-string or identity markers."""
+    """Serialize a static form so that equal forms give equal bytes.
+
+    Version 2 of the format does not mark interned strings or repeated objects, which depend on the process.
+    """
     return marshal.dumps(cast(Any, value), 2)
 
 
@@ -96,7 +99,7 @@ def _address(value: str, place: Place, root: bool) -> str:
     try:
         absolute, steps = address_parts(Entry(value, place), "declaration")
     except Refused:
-        # Some kept positions belong to a later task's address grammar.
+        # Not every position that is kept holds an address by this grammar.
         return value
     return address_text((absolute and not root, steps))
 
@@ -334,7 +337,7 @@ class ParameterForm:
 
 
 def definition_faults(definition: Entry) -> tuple[Refusal, ...]:
-    """Check agreement on the paths whose types do not depend on the instance."""
+    """Check that a blueprint's repeated statements agree if their types need no instance."""
     issues: list[Refusal] = []
 
     def contributes(entry: Entry) -> tuple[Entry, ...]:
@@ -633,11 +636,10 @@ class Branch:
 
 
 def may_share_path(documents: Sequence[Entry]) -> bool:
-    """Only paths with multiple spellings or statements need the writer's agreement check.
+    """Whether two keys can write the same path, so that the writer must check that they agree.
 
-    Disjoint collections of plain names write their own unique keys. Member
-    indices, address keys, blueprint parameters and composed fields may
-    refer to the same written path. Resolve those with the canonical forms.
+    Plain names that occur once cannot. Member indices, address keys, blueprint parameters and fields composed
+    of several statements can, and only their canonical forms tell.
     """
 
     def special(entry: Entry) -> bool:
@@ -683,7 +685,7 @@ def may_share_path(documents: Sequence[Entry]) -> bool:
 
 
 def _flat_form(body: Mapping[str, Any]) -> Form:
-    """Comparison form of an unqualified record with one contribution per field."""
+    """The form in which a plain record, with one statement for each field, is compared."""
     items: list[tuple[Form, Form]] = []
     for key, raw in body.items():
         if isinstance(raw, dict):
@@ -699,7 +701,10 @@ def _flat_form(body: Mapping[str, Any]) -> Form:
 
 @dataclass(frozen=True, slots=True)
 class FlatComparison:
-    """The comparison form of independent physical records is needed only for equality and storage."""
+    """The comparison form of a model with runs of plain physical records.
+
+    It is completed only when models are compared or stored.
+    """
 
     other: bytes
     runs: tuple[tuple[str, ...], ...]
@@ -819,7 +824,7 @@ def declarations(
                             typed_definition(definition, receiving), fields(item, "params"), receiving
                         ).values()
                     except Refused:
-                        # An unused member can retain a parameter with no concrete receiver.
+                        # A member that nothing uses can keep a parameter that no field receives.
                         pass
                 for path, value in inputs:
                     for contribution in (value, *value.others):
@@ -979,7 +984,10 @@ def declarations(
 
 
 def named_declarations(documents: Sequence[Entry], comparison: bytes) -> tuple[bytes, bytes, list[Refusal]]:
-    """Keep written keys and values when normalization would expand a named read."""
+    """Combine the documents as written, for a model whose values are read by name.
+
+    The canonical form would put the values in place of the names.
+    """
     sections: dict[str, Entry] = {}
     refusals: list[Refusal] = []
     for document in documents:

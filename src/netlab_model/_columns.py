@@ -84,7 +84,7 @@ class State(IntEnum):
 
 
 def effective_states(stated: NDArray[np.bool_]) -> NDArray[np.uint8]:
-    """Encode a presence mask as stated and absent cells."""
+    """Return the state of each cell from a mask: stated where it is true, absent elsewhere."""
     return immutable(stated, np.uint8)
 
 
@@ -133,7 +133,7 @@ def _path_at(paths: Sequence[_StoredPath], runs: Sequence[_PathRun], code: int) 
 
 @dataclass(frozen=True, slots=True)
 class PackedPaths:
-    """An ordered sequence of paths, sharing the name vector across columns."""
+    """The key paths of places. A run of records shares one vector of names between its columns."""
 
     direct: tuple[_StoredPath, ...]
     runs: tuple[_PathRun, ...]
@@ -161,7 +161,7 @@ AttrBundle = Mapping[tuple[str, ...], int]
 
 @dataclass(frozen=True, slots=True)
 class PackedAttributes:
-    """Rows sharing the same attribute keys differ only in the first place ID."""
+    """The place of each attribute by row. Rows with the same keys share a map of offsets."""
 
     maps: tuple[AttrBundle, ...]
     starts: tuple[int, ...]
@@ -229,7 +229,10 @@ class PlaceIndex:
         return code
 
     def end(self, rows: FlatRows, offset: int) -> int:
-        """End marks arrive in geometry order and can be requested again after a layout change."""
+        """Return the place of the ends of one record in a run, adding it on first use.
+
+        A record can ask for it again after its table changes its layout.
+        """
         marks = self._ends.get(id(rows))
         if marks is None:
             marks = self._ends[id(rows)] = {}
@@ -242,7 +245,7 @@ class PlaceIndex:
         return code
 
     def block(self, rows: FlatRows, field: str) -> int:
-        """Reserve the disjoint paths of a column, without building Place objects."""
+        """Reserve the places of one column of a run without building a Place for each. Return the first."""
         first = self._blocks.setdefault((id(rows), field), len(self._source))
         if first != len(self._source):
             return first
@@ -415,7 +418,7 @@ def integers(values: Ints, places: Ints) -> NumericColumn:
 
 
 def numbers(values: Sequence[Number], places: Ints) -> NumericColumn:
-    """Pack a fully stated sequence without narrowing an exact value."""
+    """Pack a column of stated numbers. A fraction, or an integer outside int64, stays exact."""
     size = len(places)
     paths = np.full(size, NumberPath.INT64, dtype=np.uint8)
     ints = np.zeros(size, dtype=np.int64)
@@ -602,12 +605,12 @@ class Relation:
 
     @property
     def targets(self) -> Ints:
-        """Return the target rows flattened in relation order."""
+        """Return the target rows of all source rows, one source after another."""
         targets = self._targets
         if targets is None:
             assert self._packed is not None
             values, starts = self._packed
-            # Expand repeated bundles only for the flat public view.
+            # Rows can share a bundle of targets. It is repeated only here, for the flat view.
             sizes = self.offsets[1:] - self.offsets[:-1]
             picks = np.arange(int(self.offsets[-1])) + (starts[self.places] - self.offsets[:-1]).repeat(sizes)
             targets = immutable(values[picks], np.int64)
@@ -615,7 +618,7 @@ class Relation:
         return targets.view()
 
     def targets_at(self, row: int) -> NDArray[np.int64]:
-        """Return the target rows named by the given source row."""
+        """Return the target rows of one source row."""
         if self._packed is not None:
             values, starts = self._packed
             code = int(self.places[row])

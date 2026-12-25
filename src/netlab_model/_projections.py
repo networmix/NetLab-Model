@@ -169,7 +169,7 @@ class JoinedPool(_Pool):
 
 
 def placed_value(entry: Entry, value: RecordValue) -> Entry:
-    """Keep the original places when reading a member's projected value."""
+    """Return the entry with a member's own value and the places where its parts are written."""
     if isinstance(entry.value, dict):
         body = cast(Mapping[str, RecordValue], value)
         return replace(entry, value={key: placed_value(part, body[key]) for key, part in entry.value.items()})
@@ -204,7 +204,7 @@ def placed_entry(column: ValueColumn, row: int) -> Entry | None:
 
 
 def bind_placed_entries(column: ValueColumn) -> ValueColumn:
-    """Keep member bindings in the entries before an assignment replaces their projected pool."""
+    """Store the bindings of the members in their entries before an assignment replaces the shared pool."""
     if column.entries is None or not isinstance(column.pool, JoinedPool):
         return column
     before, _ = column.entries

@@ -204,7 +204,7 @@ def check_bound_operands(
     tables: Mapping[str, Table] | None = None,
     holder: Population | None = None,
 ) -> dict[str, RowBinding]:
-    """Check the writer's substituted operands before walking any candidate scopes."""
+    """Check the operands that a rule substitutes for its members before walking the scopes they select."""
     uses = tuple(use for use in binding_uses(entry) if use[1] != "whole_scalar")
     if not uses and tables is None:
         return {}

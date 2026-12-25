@@ -119,7 +119,10 @@ class Declaration:
         return address_start(scope, target, self.holder_chain) or ()
 
     def populations(self) -> Iterator[Pattern]:
-        """Held rows sharing one literal pair still supply every address of the run."""
+        """The populations that this declaration supplies.
+
+        A run of held records is one declaration, but each of its names is an address of its own.
+        """
         if isinstance(self.record, FlatRows) and self.holder:
             for name in self.record.names:
                 yield (*self.holder, (name, None))
@@ -242,7 +245,7 @@ def _may_defer_equipment(entry: Entry) -> bool:
 
 
 def _assignment_references(kind: str, path: str, value: Entry) -> Iterator[tuple[Entry, Receiver]]:
-    """Find address operands in a typed assignment."""
+    """Find the addresses in an assigned value by the type of its field."""
     if field_steps(path)[0] in equipment_fields(kind):
         for _, operand, position in equipment_leaves(field(kind, path), value):
             destination = position_receiver(position)
@@ -372,7 +375,7 @@ def _fixed_names(pattern: Pattern) -> tuple[str, ...] | None:
 
 
 class _PopulationIndex(Generic[_Provider]):
-    """Find statements for a population without walking unrelated literals."""
+    """Find the statements that can concern a population without reading those of other names."""
 
     def __init__(self) -> None:
         self._buckets = PrefixBuckets[_Provider]()
@@ -400,7 +403,10 @@ class _PopulationIndex(Generic[_Provider]):
 
 
 class FixedRelations:
-    """Level of each independent declaration, including grouped physical roots."""
+    """The level of each declaration whose relations depend on nothing computed.
+
+    Physical roots that all have the same dependencies are kept as one group.
+    """
 
     def __init__(self) -> None:
         self.levels: dict[int, int] = {}
@@ -419,13 +425,12 @@ class FixedRelations:
         self.kinds[level].add(kind)
 
     def take_roots(self, document: Entry, physical_writes: bool) -> Mapping[str, Entry]:
-        """Coalesce equal dependency shapes, never their operands or their places.
+        """Group the physical roots that have the same dependencies, and return the other records.
 
-        A root with a single resolved end pair, no holders or other references
-        and two target records that state at most attributes has the same possible
-        suppliers as every other such root when no rule can write physical
-        fields. Keep the first declaration for the schema walk. It determines
-        the whole group's level.
+        Such a root has one pair of ends, both literal, and no holders or other references, and the records
+        that it ends at state at most attributes. If no rule can write physical fields, all of them have the
+        same possible suppliers. The first one stands for the group in the walk over the schema and determines
+        its level. The ends and places of each root are kept.
         """
         physical = fields(document, "document").get("physical")
         if physical is None:
@@ -511,12 +516,11 @@ class FixedRelations:
         return remaining
 
     def alias(self, kind: str, query: Pattern) -> Pattern | None:
-        """Find the extra supplier of a query intersecting the grouped roots.
+        """Return the root that stands for the group if a query reaches a root of it by name.
 
-        With no literal name a pattern sees either every root or none.
-        Otherwise any matching root must be named by a step. Use the same
-        overlap test as for ungrouped declarations, including zero steps
-        consumed by a recursive wildcard.
+        A pattern without a literal name reaches either all roots or none, so the root that stands for them
+        already answers it. The overlap test is that of ungrouped declarations, in which a recursive wildcard
+        can also match no step.
         """
         if kind == "physical" and self.roots and query != self.representative:
             for name, _ in query:
@@ -527,7 +531,10 @@ class FixedRelations:
         return None
 
     def check_course(self, record: Declaration, parts: Entry, roots: Mapping[str, Entry]) -> None:
-        """Only skip intermediate geometry for courses of independent roots."""
+        """Note whether courses are simple: written lists of independent roots.
+
+        Only then can the geometry between the levels be skipped.
+        """
         if not self.simple_courses:
             return
         if record.holder or parts.others or not isinstance(parts.value, tuple):

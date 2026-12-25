@@ -37,7 +37,10 @@ Attribute = str | int | float | tuple[str, ...]
 
 @dataclass(frozen=True, slots=True)
 class FlatRows(Entry):
-    """One consecutive run. Each row still names an individual physical element."""
+    """A run of consecutive physical records with the same plain fields, held as columns.
+
+    Each name is still an element of its own.
+    """
 
     names: tuple[str, ...] = ()
     keys: Shape = ()
@@ -84,7 +87,7 @@ class FlatRows(Entry):
 
 
 def _supported_fields() -> bool:
-    """Check that the column encodings still describe the receiving fields."""
+    """Whether the schema still gives these fields the types that the columns are written for."""
     length = field("physical", "length")
     ends = field("physical", "ends")
     segments = field("physical", "segments")
@@ -185,8 +188,8 @@ def _rows(
                                 next(positions)
         columns = {key: tuple(value) for key, value in marks.items()}
         site = replace(site, line=1, column=columns[_ROW][0])
-    # The first pair is also the input to the schema's dependency walk.
-    # All actual operands remain in the two columns.
+    # The walk over the schema reads the ends of the first record for the whole run. The ends of all
+    # records are in the two columns.
     body: dict[str, Entry] = {}
     if "ends" in keys:
         pair_place = Place(
@@ -219,7 +222,7 @@ def _rows(
 
 
 def _port_addresses(rows: object, parent: Place) -> dict[str, AddressParts] | None:
-    """Held lines with absolute endpoints share the same root lookup scope."""
+    """Parse the absolute ends of held lines once. They are looked up from the root, whatever the holder."""
     if type(rows) is not dict:
         return None
     records = cast(dict[str, Any], rows)
@@ -390,7 +393,11 @@ def _variable_shape(records: dict[str, Any]) -> bool:
 def model_entry(
     data: object, place: Place, issues: list[Refusal], positions: Iterator[int] | None = None
 ) -> Entry:
-    """Group only declarations with fixed, unambiguous addresses and no substitutions."""
+    """Read a producer's model and hold long runs of plain physical records as columns.
+
+    Only a document without named values, whose physical addresses do not depend on rules or computed
+    families, is read this way. Any other is read record by record.
+    """
     if type(data) is dict:
         document = cast(dict[str, Any], data)
         section = document.get("physical")
@@ -424,10 +431,10 @@ def model_entry(
 
 
 def records(entry: Entry, producer: object) -> RecordValue:
-    """Stream plain rows into the producer snapshot without rebuilding their dicts.
+    """Return the plain values of a model entry, taking the records of a run from the producer's own maps.
 
-    A run admits only built-in maps, lists and scalars. The caller marshals
-    this result before returning and keeps no reference to the producer.
+    A run admits only built-in maps, lists and scalars. The caller serializes the result before it returns and
+    keeps no reference to the producer.
     """
     from ._records import plain_value
 

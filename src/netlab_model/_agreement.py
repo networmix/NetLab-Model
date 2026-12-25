@@ -1,4 +1,4 @@
-"""Combine contributions once their receiving field has resolved them."""
+"""Compare repeated statements of a field after each has been resolved."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def agree_resolved(
     *,
     elements: tuple[str, ...] = (),
 ) -> T:
-    """Resolve each contribution independently and keep the agreed result."""
+    """Resolve each statement of a field on its own and return their common value, or refuse."""
     if not entry.others:
         return resolve(entry)
     values = resolve_contributions(entry, resolve)
@@ -58,7 +58,7 @@ def resolve_contributions(entry: Entry, resolve: Callable[[Entry], T]) -> list[t
 
 
 def equal_rows(left: Ints, right: Ints) -> bool:
-    """A single roster may be shared by all contexts."""
+    """Whether two sets of targets are equal. One list of targets can stand for all contexts."""
     if left.shape[-1] != right.shape[-1]:
         return False
     left_count, right_count = len(left) if left.ndim > 1 else 1, len(right) if right.ndim > 1 else 1
