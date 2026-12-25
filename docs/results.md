@@ -1,89 +1,149 @@
 # Results and outcomes
 
-This page is for a tool writer or a modeller reading what the library returns: the calls, their possible
-errors, the model's tables, and every answer a question gives, by question type. [The
-language reference](language.md) says how to write the model each example reads.
+This page describes what NetLab-Model gives back to a Python program: a model with its tables, the request
+that a question becomes, the answer made from a solver's result, and the JSON document that keeps answers.
+Authors of solvers also find here what a result must contain. [The language reference](language.md) explains
+how to write the models that the examples read.
 
 ## The calls
 
-| Call | Takes | Returns |
-| --- | --- | --- |
-| `read_model(path, libraries=(), *, max_rows=10_000_000)` | a model file and its library files | a `Model` |
-| `build_model(document, libraries=(), *, max_rows=10_000_000)` | the same as mappings and lists, from a producer; or the model as a [`Document`](#a-tools-own-files), with libraries as mappings | a `Model`, `==` to the one its text reads |
-| `read_document(source, *, name)` | the bytes or text of any YAML input a tool captured, whose root is a map, and the name its places give | a [`Document`](#a-tools-own-files): its plain data, the place of each value, any value as a document of its own |
-| `model_document(model)` | a model | the composed declarations as new plain maps, lists and scalars, in the order and with the values `write_model` writes |
-| `model.with_vars(changes)` | a map from existing [named values](language.md#2-records-families-and-blueprints) to their replacements | a `Model` with the replacements checked at their uses; the original is unchanged |
-| `model.with_seed(question, seed)` | a drawn question's address and a whole number of 0 or more | a `Model` whose question draws with that seed, written where the question's seed is written; the original is unchanged |
-| `write_model(model, compact=False)` | a model | one YAML document, or compact JSON with `compact=True`. Both include library definitions and read back as the same model |
-| `save_model(model, path)`, `load_model(path)` | a model and a path; a path | nothing; the `Model`, with no source file read. A stored form of another version or a damaged one is refused (`stored-form`): rebuild the model from its source and save it again |
-| `select(model, selection)` | a selection with its section key | `Rows`: `kind`, `rows` (in the order of addresses) |
-| `failure_pool(model, selection, *, allow_empty=False)` | a [failure-set selection](language.md#10-failures-and-maintenance), without pick fields | `Rows` for the pool in address order, without changing the model. With `allow_empty`, a valid selection that finds nothing gives no rows instead of a refusal |
-| `ask(model, name, *, answers=None, results=None, base=None)` | a question address, any scale answers, separate tables and an optional [base state](#asking-a-question) | a `Request` |
-| `attach(model, request, result)` | the model, its request, a result | an `Answer` |
-| `installed_equipment(model)` | a model | platforms and wire-end optics by model row, including default optics, without needing prices or power |
-| `model_cost(model)` | a model | one set of exact cost and power totals, and the inventory by hierarchy level |
-| `model.question_studies` | — | a `Relation` from questions to the failure rows selected by their `failures` field, after expanding groups. `None` if no question selects failures. |
-| `bind_sections(document)` | a mapping of model sections and their available vars | model declarations for insertion into another document. Whole values are supplied, address patterns keep the definitions they use, local bindings stay local. Checks the grammar, including binding conflicts. Use `build_model` after insertion to check references and row limits. |
-| `valid_name(name)` | text | whether the text is a legal model name, for example after the dollar sign in a variable reference |
-| `model.vars` | — | the top-level [named values](language.md#2-records-families-and-blueprints) as `model_document` writes them, libraries' included, after `with_vars`; read-only |
-| `model.sources`, `results.sources` | — | a `Source(name, data, library, part, overrides)` for each input read, the model document first: its name, the bytes parsed (`None` for a producer's mapping), whether it is a library, the part read, and each value `with_vars` or `with_seed` supplied, by key path |
-| `model.link_capacity_place(link, sender)` | the rows of a forwarding link and of the node that sends | the `Place` of the capacity written for that direction |
-| `model.places` | — | every `Place` the declarations were read from, in the order the model numbers them |
-| `failure_policy(model, name)` | a failure policy's address | its modes in written order: `PolicyMode(weight, effect, failures)`, each failed set a `PolicySet(members, pick, amount, effect, chances, name)` with its members as `Rows` (a new read-only array on each call), `pick` `"any"`, `"probability"` or `None` when every member fails, an exact `amount` or its word, `effect` `None` when the set takes its mode's, and `chances` the exact chance of each member in the order of `members` under `probability: steady_state`, otherwise `None`. `name` is the address of a set that the mode names, `None` for one written in the mode |
-| `cause_labels(model, causes)` | the `causes` of a case, or the picks of a trace | a (failure address, element name) pair for each, in the order given: a wire with its ends if its record makes several, and a direction with its ends and sender |
-| `question_limits(model, question)` | a question's address | its limits as `QuestionLimit(bound, key, limit, demands, rows)`, in the order of `QUESTION_LIMITS` and of each written list. `key` is the place in the list and `demands` the selection written there, both `None` for a single number. `rows` has the demand rows that the limit covers, `None` for `max_utilization` |
-| `planned_demands(model, question)` | a question's address | `PlannedDemands(demands, rates, timeline)`: the demand at the mean of an uncertain scale, before the question's own `scale`, exclusions and rounding, so it needs no answer that gives the `scale`. `rates` follows the rows of `demands`, a `RequestDemands`, at the time of the question. For a time question that is the start, and `timeline`, a `DemandTimeline`, has the rates of the run |
-| `value_sources(model, question, reach)` | a time question's address; by section and field, such as `("nodes", "attrs.version")`, addresses and the values that each of them can have | the [failures by value](language.md#failures-that-follow-a-value) of the question as `ValueSource` records, whatever its own campaigns reach. With one `reach` two models can be compared. A request's `time.value_sources` has those of its own campaigns |
-| `version_mismatch(package, neighbor)` | the names of two importable packages | `VersionMismatch(version, needed, installed)` if the installed neighbor is outside the bounds that the metadata of the installed package writes, otherwise `None`, also for a source tree |
-| `MODEL_SECTIONS` | — | the sections that a model document can have |
-| `address_order(address)`, `task_order(identity)` | a resolved address; a maintenance task's identity | sort keys: addresses step by step with numeric indices before names; tasks by plan, kind and target, as a plan state lists them |
-| `model_number(value)`, `number_text(value)` | an int, float or `Fraction` | the exact number that a model means, `1/10` for the float 0.1, as an int where it is whole; that number as text, `0.1` where the decimal ends and `1/3` where it does not |
-| `flow_excused(sources, destinations, down)` | the ends of a flow and the nodes that are down, as rows or as addresses | whether the case releases the flow: a placement does not offer it when all its sources or all its destinations are down |
-| `routing_mask(domains)` | `model.domains` | a boolean per domain row, true for a routing domain: one that states forwarding, meshes, drain or transit |
-| `view_digest(model)` | a model | the digest of its network and domains, `sha256:` and 64 hex digits |
-| `forwarding_records(answer, names, *, producer=None)` | a replay answer and a name per (study index, case index) | a `results` document for `read_results` or `build_results` |
-| `read_results(path, *, max_rows=10_000_000)`, `build_results(document, *, max_rows=10_000_000)` | a document holding `results`, `time_runs` or both | `Results`, with recorded forwarding for `ask(..., results=...)` and readable time tables |
-| `project_answers(model, answers, *, versions=None)` | attached answers for one model and the versions of the engines that answered | a checked, JSON-ready `netlab-answers` document |
-| `project_placement_case(answer, study, case)` | an attached computed placement and the indices of its study and case | that case as the answers document writes it, also for an answer to `request.for_case(study, case)`, JSON-ready |
-| `project_study(study)` | an attached static study asked without `base` | its plan state and cases as that document writes them, without readings, JSON-ready |
-| `read_answers(path, *, model=None)`, `build_answers(document, *, model=None)` | a JSON file or a mapping in the same format, and the model that its answers are for | a checked, detached document, with exact amounts in their written form |
+Most programs follow one path. `read_model` reads and checks a YAML file, `ask` turns one of its questions
+into a request, a solver such as NetGraph or NetLab-Sim computes a result, and `attach` checks the result
+against the request and returns an `Answer`. The other calls build models from data, inspect them, and pass
+models and results between tools.
 
-Pass a positive integer as `max_rows` to set the [build limit](limits.md#rows-per-build).
-`with_vars` and `with_seed` use the limit of their input model. Equality, digests and saved models
-are independent of this setting. Edits to a model reopened with `load_model` use the default
-limit. To use a different limit for subsequent edits, including after `load_model`, rebuild
-the model with `build_model(model_document(model), max_rows=N)` before calling `with_vars`.
+### Read, build and write models
 
-When loading a stored model, each JSON member can nest up to 512 objects and arrays, including the root container.
-Brackets inside strings do not count.
+| Call | Returns |
+| --- | --- |
+| `read_model(path, libraries=(), *, max_rows=10_000_000)` | the `Model` in a YAML file. `libraries` are the files whose definitions it uses |
+| `build_model(document, libraries=(), *, max_rows=10_000_000)` | the `Model` in a program's own maps and lists or in a [`Document`](#a-tools-own-files). Its libraries are maps |
+| `write_model(model, *, compact=False)` | the model as the text of one YAML document, or as JSON with `compact=True` |
+| `model_document(model)` | the declarations that `write_model` writes, as new plain maps, lists and scalars that the caller can edit |
+| `save_model(model, path)` | nothing. It stores the built model in one file |
+| `load_model(path)` | the `Model` that `save_model` stored, without reading its source files |
+| `model.with_vars(changes)` | a new `Model` in which existing [named values](language.md#2-records-families-and-blueprints) are replaced by those of the map `changes` |
+| `model.with_seed(question, seed)` | a new `Model` in which a drawn question has another [seed](#asking-a-question) |
+| `bind_sections(document)` | sections of a model with the values of their `vars` filled in, ready to insert into another document |
+| `read_document(source, *, name)` | the [`Document`](#a-tools-own-files) in the bytes or text of any YAML input whose root is a map |
+
+The text from `write_model` includes the library definitions, so it is read back without the libraries, and
+the model read from it equals the original. Read compact text with `read_model` or `read_document` rather than
+with a JSON parser: a model with numeric or very long map keys, or with integers of several hundred digits, is
+written in a tagged form that only these two understand.
+
+`load_model` refuses a damaged file and one stored by another version, with rule `stored-form`. Rebuild the
+model from its source and save it again.
+
+`bind_sections` checks the grammar of the sections, including conflicts between bindings, but not whether the
+elements they name exist. It keeps the definitions that address patterns read, and leaves variables bound
+inside the sections as they are written. `build_model` checks references and row limits once the sections are
+part of a whole document.
+
+`max_rows` is a positive integer that sets the [build limit](limits.md#rows-per-build). It has no effect on
+equality, digests or stored files. `with_vars` and `with_seed` build under the limit of the original model,
+but a model opened with `load_model` has the default one. To edit such a model under another limit, first
+rebuild it with `build_model(model_document(model), max_rows=N)`.
+
+### Inspect a model
+
+| Call or attribute | Returns |
+| --- | --- |
+| `select(model, selection)` | the elements that a selection with its section key finds, as `Rows(kind, rows)` in address order |
+| `failure_pool(model, selection, *, allow_empty=False)` | the `Rows` that a [failure set](language.md#10-failures-and-maintenance) with this selection, written without its pick fields, would draw from. A selection that finds nothing is refused unless `allow_empty` is true |
+| `failure_policy(model, name)` | the modes of a failure policy, each a `PolicyMode(weight, effect, failures)`, in written order |
+| `model.question_studies` | a `Relation` from each question to the failure rows that its `failures` field selects, with groups expanded, or `None` if no question selects failures |
+| `question_limits(model, question)` | the limits that a question states, each a `QuestionLimit(bound, key, limit, demands, rows)` |
+| `planned_demands(model, question)` | the demand of a question, as `PlannedDemands(demands, rates, timeline)` |
+| `value_sources(model, question, reach)` | the [failures that follow a value](language.md#failures-that-follow-a-value) in a time question, as `ValueSource` records |
+| `cause_labels(model, causes)` | a pair of failure address and element name for each cause of a case or of a trace, in the order given |
+| `installed_equipment(model)` | the platforms and the optics at the ends of wires, default optics included. It needs no prices or power |
+| `model_cost(model)` | the [exact cost and power](#quantities-by-question-type) of the model, in total and by hierarchy level |
+| `model.vars` | the top-level named values in force, read-only, with those of the libraries |
+| `model.sources`, `results.sources` | a `Source(name, data, library, part, overrides)` for each input, the model document first |
+| `model.places` | every `Place` that a declaration was read from. `model.place(id)` gives one of them |
+| `model.link_capacity_place(link, sender)` | the `Place` where the capacity of a link is written for the direction from `sender`. Both arguments are rows |
+| `view_digest(model)` | the digest of the network and its domains, `sha256:` and 64 hexadecimal digits |
+| `routing_mask(model.domains)` | a boolean for each domain row, true if the domain states forwarding, meshes, drain or transit and so is a routing domain |
+
+In a policy, each item of a mode's `failures` is a `PolicySet(members, pick, amount, effect, chances, name)`.
+Its `members` are the `Rows` it draws from. `pick` is `"any"` or `"probability"`, with an exact number or a
+word such as `steady_state` in `amount`, and `None` if every member fails. With `probability: steady_state`,
+`chances` gives the exact chance of each member in the order of `members`. An `effect` of `None` means that
+the set has the effect of its mode. `name` is the address of a set that the mode names, and `None` for one
+written inside the mode.
+
+`question_limits` follows the order of `QUESTION_LIMITS` and, within one field, that of the written list.
+`bound` is the field, and `rows` has the demand rows that the limit covers. For an item of a list, `key` is
+its position and `demands` the selection written there; both are `None` for a single number. `max_utilization`
+applies to links, so its `rows` is `None`.
+
+In `PlannedDemands`, `rates` gives an exact rate for each row of `demands`, a `RequestDemands`, with the mean
+of an uncertain scale. The question's own `scale`, its exclusions and rounding are not applied, so the call
+needs no answer from a question that supplies the scale. The rates are those at the time of a static question
+or at the start of a time question, whose later rates are in `timeline`, a `DemandTimeline`.
+
+For `value_sources`, `reach` maps a section and a field, such as `("nodes", "attrs.version")`, to addresses
+and to the values that each of them can take besides its own. The result does not depend on what the campaigns
+of the question reach, so one `reach` lets you compare two models. The failures that the campaigns can
+actually bring are in the request, under `time.value_sources`.
+
+In a `Source`, `name` is a path, the name given to `read_document`, or `<records#N>` for maps given to
+`build_model`, whose `data` is `None`. Otherwise `data` holds the bytes that were parsed. `part` is the key
+path of the part that was built, and `overrides` lists by key path each value that `with_vars` or `with_seed`
+supplied.
+
+### Ask questions and exchange results
+
+| Call | Returns |
+| --- | --- |
+| `ask(model, name, *, answers=None, results=None, base=None, at=None, before=False)` | the `Request` for a question. `answers` maps the questions that supply a scale to their answers, and `results` holds recorded tables. The last three serve a [question on the state of a run](#asking-a-question) |
+| `attach(model, request, result)` | the `Answer` made from a solver's result, after checking the two against each other |
+| `read_results(path, *, max_rows=10_000_000)`, `build_results(document, *, max_rows=10_000_000)` | the `Results` in a file or a map that holds `results`, `time_runs` or both: recorded forwarding for `ask` and time tables to read |
+| `forwarding_records(answer, names, *, producer=None)` | the forwarding tables of a replay answer as a document for `build_results`. `names` maps each (study index, case index) to the name of its table |
+| `project_answers(model, answers, *, versions=None)` | an [answers document](#answers-documents) with attached answers of one model, ready to write as JSON |
+| `project_placement_case(answer, study, case)` | one case of a computed placement as that document writes it, also for an answer to `request.for_case(study, case)` |
+| `project_study(study)` | the plan state and cases of a static study as that document writes them, without readings |
+| `read_answers(path, *, model=None)`, `build_answers(document, *, model=None)` | a checked copy of an answers document from a file or a map, with exact amounts as they are written. Give the `model` to compare the two |
+
+### Names, numbers and versions
+
+| Call or constant | Gives |
+| --- | --- |
+| `MODEL_SECTIONS` | the sections that a model document can have |
+| `valid_name(name)` | whether a text is a legal name in a model, for example for a variable |
+| `address_order(address)`, `task_order(identity)` | sort keys. Addresses compare step by step, with numeric indices before names. Tasks compare by plan, kind and target, as in a plan state |
+| `model_number(value)` | the exact number that a model means by an `int`, `float` or `Fraction`: 1/10 for the float 0.1 |
+| `number_text(value)` | that number as text, `0.1` if its decimal form ends and `1/3` if it does not |
+| `flow_excused(sources, destinations, down)` | whether a case excuses a flow, which holds if all its sources or all its destinations are down. The arguments are rows or addresses |
+| `version_mismatch(package, neighbor)` | a `VersionMismatch(version, needed, installed)` if the installed `neighbor` is outside the bounds that the metadata of the installed `package` writes. It is `None` if the version fits or either package runs from a source tree |
 
 ## The outcomes of a call
 
-The library uses two `ValueError` subclasses for model refusals and missing inputs. Other errors,
-including invalid solver results and bad row numbers, can raise a plain `ValueError`.
+A call that cannot accept its input raises `Refused`, and one that lacks an input raises `MissingInput`. Both
+are subclasses of `ValueError`. A plain `ValueError` means that the program used an object wrongly, for
+example with a row number outside a table, a case that a study does not have or a result of another request.
 
-| Outcome | Raised by | What it carries | What it means |
-| --- | --- | --- | --- |
-| `Refused` | `read_model`, `build_model`, `read_document`, `read_results`, `build_results`, `load_model`, `Model.with_vars`, `Model.with_seed`, `write_model`, `model_document`, `select`, `failure_pool`, `failure_policy`, `ask`, `attach` (including `BoundRefused`), `model_cost`, `view_digest`, `forwarding_records`, `Table.rows` | `refusals`: each a `Refusal(rule, message, places, elements, missing_rule)` | the input, reference or requested operation fails a check |
-| `MissingInput` | `ask`, `forwarding_records` | `names` | the caller has not given an input the call reads |
+| Exception | Carries | Raised when |
+| --- | --- | --- |
+| `Refused` | `refusals`, each a `Refusal(rule, message, places, elements, missing_rule)` | a file, document, address, selection or question fails a check. A file that cannot be read is refused too |
+| `BoundRefused`, a `Refused` | also the `studies` that were computed | `attach` cannot give a [verdict or a largest scale](#quantities-by-question-type) because a case has no answer |
+| `MissingInput` | `names` | `ask` needs the answer of a question that supplies a `scale`, to be given in `answers`, or `forwarding_records` lacks a name for a table |
 
-- A **refusal**'s `rule` is a short stable word ([the list](language.md#17-refusals)). Its `message` describes the problem.
-  Its `places`, when known, are `Place(source, line, column, key_path)`, printed as `file:line:column`; a
-  mapping given to `build_model` is placed by its key path (`<records#1>/network/links/l`), a `Document` at its
-  file's lines. `elements` names the model elements involved, and `missing_rule` names the rule the language lacks
-  where the word is `missing-rule`. A model with several faults is refused with all the faults of the first check
-  that finds any, sorted by place.
-- **`MissingInput.names`** names what to supply: the answer a question's `scale` reads (give it with `answers=`) or
-  a name for each recorded snapshot.
+The `rule` of a refusal is a short stable word from [the list of refusals](language.md#17-refusals), and its
+`message` says what is wrong. `places` tells where, as `Place(source, line, column, key_path)`. A place in a
+file prints as `file:line:column`, and one in a map given to `build_model` as its key path, such as
+`<records#1>/network/links/l`. `elements` names the model elements involved. With rule `missing-rule`,
+`missing_rule` names the rule that the language lacks.
 
-`Refused` and `MissingInput` keep their messages and structured fields when pickled or returned as errors by
-a spawned worker.
-A transported `BoundRefused` is rebuilt with `studies=()` because its observations stay in the originating process.
+A model with several faults is refused with all the faults that the first failing check finds, sorted by
+place. Once they are corrected, a later check can find others.
 
-A study's methods raise a plain `ValueError` for a case the study does not have or a quantity that does not
-exist in it. `attach` raises one for a result of another request. A `Document` raises `KeyError` for a key path
-that names nothing, and `build_model` a `TypeError` for a `Document` among its libraries. If two declarations
-cannot be written at [one key path](limits.md), `build_model` and `read_model` refuse them at their source places.
+An exception can be pickled, for example to return it from a worker process, and keeps its message and fields.
+Only `BoundRefused` loses its `studies`, which stay in the process that made them.
+
+Two mistakes in the use of a [`Document`](#a-tools-own-files) have errors of their own: a key path that names
+nothing raises `KeyError`, and a document given to `build_model` as a library raises `TypeError`.
 
 ```yaml
 # outcomes.yaml
@@ -114,35 +174,133 @@ except MissingInput as outcome:
 ('most',)
 ```
 
+## The model's tables
+
+A `Model` does not change after it is built. It has one table per kind of element, with a row for each element
+in [address order](language.md#3-addresses-and-selections): `model.nodes`, `links`, `link_members`,
+`physical`, `domains`, `demands`, `failures`, `maintenance`, `questions`, `components`, `results`, `health`
+and `campaigns`. A link record can make several links. `links` has a row for each of them, and `link_members`
+one for each record and member that declares them. `model.tables()` returns all tables by name in this order,
+which `model.kinds` lists, and `model.units` holds the units, each a `Stated(value, place)` or `Absent()`.
+
+Arrays and maps that belong to a model are read-only, also after `load_model`. To change the model, edit the
+plain data from `model_document` and pass it to `build_model`.
+
+| A table's | Gives |
+| --- | --- |
+| `len(table)` | its number of rows |
+| `addresses` | the address of every row |
+| `address(rows)` | the addresses of the given rows |
+| `rows(addresses)` | the rows that one address or a sequence of them names, in the order given. The address of a record that makes several links gives them all |
+| `row(address)` | the one row that the address names. An address of several rows is refused |
+| `value(name, row)` | the value that the model uses for a field of one row, or `None` if the row has none |
+| `effective_at(name, row)` | the same value with the ids of the places it comes from, as `(value, places)`, or `None` |
+| `column(name)` | one field over all rows, as written. The name is that of a field, a dotted path into it, or `attrs.<tag>` |
+| `effective(name)` | the values that the model uses for a field, over all rows |
+| `relation(name)` | a field, or a derived set, that holds several elements per row |
+| `links.identity(row)` | the address of a link and its two ends as text, `up (leaf[1], spine[1])` |
+| `links.link_rows(triples)` | the rows of links given as `(address, end, end)`, with the ends in either order |
+| `links.reference(row, sender)` | how an answers document names a link, `{"link": "ab"}`, or its direction from a node row, `{"link": "ab", "from": "a"}`. If a record makes several links with one address, a link also has its `ends` and a direction its receiving end in `to` |
+| `links.circuit_carriers(row)` | the carriers of a link with a `via` map |
+
+`value`, `column`, `effective` and `relation` refuse a name that the table cannot have. `get_column`,
+`get_effective` and `get_relation` return `None` instead. They look up only what is stored under exactly that
+name, so `get_column("attrs.role")` is `None` even where `column("attrs.role")` has values.
+
+A row number identifies an element only within one model. To match elements of two models, compare addresses.
+The reads that take several row numbers (`address`, `decode` and `take` of a column, `take` of a relation, and
+`loads` and `load_rows` of a study) want a sequence or a one-dimensional array of integers from 0 to one less
+than the length of the table; NumPy integers count as integers. Anything else raises a `ValueError`, which
+names the position of a wrong number: `address([0, True])` gives
+`address: position 1 holds True, not a row number`. Addresses, too, come as one text or as an ordered
+sequence, and `rows` refuses a set or a map with rule `type`.
+
+### Written and effective values
+
+`column(name)` holds what records and rules write. Its `state` is `State.STATED` (1) or `State.ABSENT` (0) for
+each row, and its `place` an id for `model.place(id)`, or -1 where nothing is written. `decode(rows)` returns
+the values: an `int`, a `Fraction` for an exact ratio, a `float` for a binary number as written, text, a flag,
+the address for a reference, or `Absent()`. `value_at(row)` returns one value and raises `ValueError` where
+nothing is written.
+
+`effective(name)` is an `Effective`, which holds what the model uses: the written value or, without one, a
+value given by a holder, a default, or the sum over the links that a link holds. Its `value` is a column.
+`places` is a relation to every statement that the value rests on. If one row states the value, `source` is
+that row and `source_kind` the position of its table in `model.kinds`; both are -1 for a default, for an
+absent value and for a value that rests on several statements. The capacity that a partial cut leaves is a
+matter of the case, not of the table: see [`case_capacities`](#asking-a-question).
+
+A relation gives the target rows of one row with `targets_at(row)`, and those of all rows at once in `offsets`
+and `targets`. It also has a `state` for each row.
+
+```yaml
+# tables.yaml
+network:
+  nodes: {x: {}, y: {}, z: {}}
+  links:
+    xy:
+      ends: [x, y]
+      links:
+        p1: {ends: [x, y], capacity: 10}
+        p2: {ends: [x, y], capacity: 15}
+    yz: {ends: [y, z], capacity: 30}
+```
+
+```python
+from netlab_model import read_model
+
+model = read_model("tables.yaml")
+links = model.links
+rows = range(len(links))
+capacity = links.effective("capacity")
+print(links.column("capacity").decode(rows))
+print(capacity.value.decode(rows), capacity.source.tolist())
+print([str(model.place(int(place))) for place in capacity.places.targets_at(0)])
+print(links.link_rows([("xy/p2", "y", "x")]).tolist(), links.rows(["xy"]).tolist())
+```
+
+```text
+[Absent(), 10, 15, 30]
+[25, 10, 15, 30] [-1, 1, 2, 3]
+['tables.yaml:8:38', 'tables.yaml:9:38']
+[2] [0]
+```
+
+The holder `xy` writes no capacity, so its column has `Absent()`. Its effective capacity of 25 is the sum over
+the two links it holds and rests on their two statements.
+
+### Equality
+
+`model_a == model_b` compares what the models write, not the values that result. A capacity written in a
+record and the same capacity set by a rule make two unequal models with equal tables. To compare values,
+compare the tables, or compare `view_digest(model)` for the network and its domains.
+
 ## A tool's own files
 
-A tool that reads its own YAML input beside its models, such as a recipe of build steps, a settings file or text
-from a pipe, reads the bytes it captured with `read_document(source, name=name)`, under the rules a model file is
-read by: UTF-8, each key once, plain values that YAML 1.1 and
-1.2 read alike, and no null, anchor, alias, merge key or unquoted date. It gets the plain data, the place of every
-value, and any part of the file as a document of its own. A model written inside the file is built from its part, and
-its refusals point at the file's lines.
+A tool often has YAML input of its own beside its models, such as a recipe of build steps or a settings file.
+`read_document(source, name=name)` reads it under the rules of a model file: UTF-8, each key once, only plain
+values that YAML 1.1 and 1.2 read alike, and no null, anchor, alias, merge key or unquoted date. The tool
+opens the file itself and passes the bytes or text it read, so a file is read with
+`read_document(path.read_bytes(), name=str(path))`. Input that breaks a rule, or whose root is not a map, is
+refused with the line and column of every fault, under the given `name`.
 
-- `read_document(source, name=name)` takes the bytes as captured, or text, which it reads as UTF-8. Every place
-  names `name`. It refuses input that breaks a reading rule, or whose root is not a map, with every reading refusal
-  at its line and column, and refuses a source that is neither bytes nor text, or an empty name. The tool opens its
-  own files: `read_document(path.read_bytes(), name=str(path))` reads a file.
-- `document.data()` is the value as new plain dicts, lists, texts, numbers and booleans on each call. A map key is
-  text or a number, as written.
-- `document.place(*key_path)` is where the value at the key path is written; the place of a key is that of its value.
-  A key path names map keys as read and sequence positions as `Index(i)`, as `Place.key_path` does. A key path that
-  names nothing raises `KeyError`.
-- `document.part(*key_path)` is that value as a `Document`. Its places keep the file's lines and columns; their key
-  paths start at the part.
-- `build_model(document)` builds the model the document holds: built from a file's bytes under its path, it is what
-  `read_model(path)` builds. The model keeps the bytes the document parsed as its source. Libraries stay mappings; a `Document` among them is a `TypeError`.
-- Compact models use ordinary JSON objects when their declarations fit. A tagged JSON document preserves numeric map
-  keys, wide integers and long keys when required. Read either form through `read_document` or `read_model`.
-- A `Document` keeps its data and places when pickled. A pickled part and a model archive built from it include the
-  entire original input, including comments and sibling sections.
+The `Document` that it returns answers three questions about a value, which is named by its key path. A key
+path consists of map keys as they were read and of `Index(i)` for positions in a list. One that names nothing
+raises `KeyError`.
 
-The reader checks only the reading rules. Which keys the file has and what they mean is the tool's to check; it can
-refuse them with `Refused((Refusal(rule, message, (document.place(*key_path),)),))`.
+- `document.data()` returns the whole value as new plain dicts, lists and scalars. Map keys are text or
+  numbers, as written.
+- `document.place(*key_path)` returns the place where a value is written.
+- `document.part(*key_path)` returns a value as a `Document` of its own. Its places keep the lines and columns
+  of the file, while their key paths start at the part.
+
+`build_model` accepts a document or a part, so a tool can keep a model inside its own file and still get
+refusals that point at the lines of that file. The model keeps the parsed bytes among its `sources`. This
+matters if the file holds something private: a model built from a part, its stored file and a pickled part all
+carry the whole original input, with its comments and other sections.
+
+The reader does not know which keys a tool expects. The tool checks them itself and can report a fault in the
+same form with `Refused((Refusal(rule, message, (document.place(*key_path),)),))`.
 
 ```yaml
 # bundle.yaml
@@ -185,105 +343,6 @@ bundle.yaml:8:23
 link 'ab' end: 'c' names no record (bundle.yaml:6:22)
 duplicate YAML key 'capacity' (twice.yaml:5:36, twice.yaml:5:50)
 ```
-
-## The model's tables
-
-A read model is one immutable `Model`. Its element tables have one row per element in address order
-([part 3 of the reference](language.md#3-addresses-and-selections)): `model.nodes`, `links`, `link_members` (one row
-for each link record and member), `physical`, `domains`, `demands`, `failures`, `maintenance`, `questions`,
-`components`, `results` and `health`. `model.tables()` gives them by name in `model.kinds` order, and `model.units` holds the units, each a
-`Stated(value, place)` or `Absent()`.
-
-Tables belong to the model that assembled them and cannot be replaced individually. Models can
-share tables when an edit changes only questions. Arrays and maps in model-owned records are
-read-only, including records restored with `load_model`. To edit a record for local use, make a
-copy of the map you want to change. To edit the model's declarations, use the plain editable data
-from `model_document` and pass the revised document to `build_model`.
-Each array access returns a fresh view, so changing a view's shape or dtype leaves other readers' values intact.
-
-| A table's | Gives |
-| --- | --- |
-| `len(table)` | its number of rows |
-| `address(rows)` | the addresses of those rows |
-| `rows(addresses)` | the rows each address names, in the order given; one text is one address; an address of a link member gives all its links |
-| `row(address)` | the one row that the address names; an address of several rows is refused |
-| `value(name, row)` | the value the model uses for a field of one row, or `None` where the row has none; a field that these records cannot have is refused |
-| `effective_at(name, row)` | the same value with the ids of its places, `(value, places)`, or `None` where there is no value |
-| `column(name)` | one field over every row, as written: a field's name, a dotted path into it, or `attrs.<tag>` |
-| `effective(name)` | the value the model uses for a field |
-| `relation(name)` | a field or a derived set that holds several elements a row |
-| `links.identity(row)` | a link's record address and its two ends, `up (leaf[1], spine[1])` |
-| `links.link_rows(triples)` | the rows of links named by `(record address, end, end)`, the ends in either order |
-| `links.reference(row, sender)` | how an answers document names the link, `{"link": "ab"}`, or its direction from a node row, `{"link": "ab", "from": "a"}`; where a record makes several links with one address, with their `ends`, or with the receiving end in `to` |
-
-`get_column`, `get_effective` and `get_relation` give `None` for a name the table does not have, where `column`,
-`effective` and `relation` refuse; `addresses` is every row's address; `circuit_carriers(row)` lists the carriers of a link with a `via` map.
-
-A row number is no identity across models; an address is. A read that takes row numbers (`address`, a column's
-`decode` and `take`, a relation's `take`, a study's `loads` and `load_rows`) takes whole numbers from 0 to one less than the
-table's length, NumPy integers included. A truth value, a fractional number, text, or a row outside the table is
-refused with a `ValueError` naming its position: `address([0, True])` gives
-`address: position 1 holds True, not a row number`. Row numbers come in a stated order, as a sequence or an
-array of one dimension; a set, a map, text or an array of another shape is refused. A table's `rows` likewise
-takes one address or an ordered sequence of them, and refuses a set or a map with rule `type`.
-
-**A column** has, for each row, a `state` (`0` absent, `1` stated: `State.ABSENT`, `STATED`)
-and a `place` (an id for `model.place(id)`, `-1` where nothing is stated). `decode(rows)` gives the values: an `int`,
-a `Fraction` for an exact rational, a `float` for a binary number as written, text, a flag, an address for a
-reference, `Absent()` where nothing is stated.
-`value_at(row)` gives the value of one stated cell and raises `ValueError` for a cell that is not stated: check
-`state[row]` first, or read with `decode`.
-
-**`column` or `effective`.** `column(name)` is the stated value: what a record or a rule writes, and where. Read it to
-see or edit what is written. `effective(name)` is the value the model uses: the stated value, or what a holder gives,
-a default or a holder link's sum. For a partial cut, use `case_capacities` with its circuit losses.
-An `Effective` has `value` (a column), `source` (the row whose statement gives the value, `-1`
-for a default, an absent value or a value resting on several statements), `source_kind` (the table that row is in, by its
-position from 0 in `model.kinds`; `-1` with no source) and `places` (a relation: every statement the value
-rests on).
-
-**A relation** has `targets_at(row)`, the target rows of one row, and `offsets` and `targets` for all rows at once,
-with a `state` a row.
-
-```yaml
-# tables.yaml
-network:
-  nodes: {x: {}, y: {}, z: {}}
-  links:
-    xy:
-      ends: [x, y]
-      links:
-        p1: {ends: [x, y], capacity: 10}
-        p2: {ends: [x, y], capacity: 15}
-    yz: {ends: [y, z], capacity: 30}
-```
-
-```python
-from netlab_model import read_model
-
-model = read_model("tables.yaml")
-links = model.links
-rows = range(len(links))
-capacity = links.effective("capacity")
-print(links.column("capacity").decode(rows))
-print(capacity.value.decode(rows), capacity.source.tolist())
-print([str(model.place(int(place))) for place in capacity.places.targets_at(0)])
-print(links.link_rows([("xy/p2", "y", "x")]).tolist(), links.rows(["xy"]).tolist())
-```
-
-```text
-[Absent(), 10, 15, 30]
-[25, 10, 15, 30] [-1, 1, 2, 3]
-['tables.yaml:8:38', 'tables.yaml:9:38']
-[2] [0]
-```
-
-The holder `xy` writes no capacity: its column is `Absent()`, and its effective capacity is 25, resting on the two
-statements of its held links.
-
-**Equality.** `model_a == model_b` compares what is written, not values: a capacity written in a record and the same
-capacity set by a rule make two unequal models with equal tables. To compare values, compare the tables (`column`,
-`effective`, `relation`), or the network and domains with `view_digest(model)`.
 
 ## Asking a question
 
