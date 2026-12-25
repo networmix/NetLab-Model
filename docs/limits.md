@@ -83,8 +83,8 @@ group is needed.
 - **Fields taken as a whole.** A rule that matches `hardware.a.count` and sets `hardware.b.count` is refused (`cycle`),
   since a map by ends is one value. The same applies to `forwarding`. Select by a tag, or write both values in the
   record.
-- **What a rule cannot select.** Put a fact that the instances of a blueprint share in the blueprint, and a note on a
-  result in the document of its producer.
+- **What a rule cannot select.** Rules select elements of the model, and not blueprints, other rules or results. Put a
+  fact that the instances of a blueprint share in the blueprint, and a note on a result in the document of its producer.
 - **Holders and the links in them.** If only held links meet the `match` of a rule that names the holder, the rule is
   refused. The message names those links but omits one whose value comes from another rule. Name the held links in the
   rule.
@@ -117,6 +117,8 @@ group is needed.
   cannot take its `scale` from a `max_scale` question (`not-implemented`). Write a number or use controlled admission.
 - **Pooled ends of `max_flow`.** They must not overlap (`missing-rule`). Use `mode: pairwise`, or groups without a
   common leaf.
+- **Very large amounts.** Every amount, and the sum of the capacities of all directions of links, must stay below 2^62
+  units of `resolution` (`engine-refused`). Write a coarser resolution, or `auto`, which chooses one that fits.
 - **Failure lists.** `failures: []` is refused (`missing-rule`). Leave the field out for the network without failures.
 - **Routing pairs.** If a link has no pair, `pair_reason`, `pair_owners` and the relations `pair_names_a` and
   `pair_names_b` say what was found.

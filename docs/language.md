@@ -1551,7 +1551,8 @@ forms a branch with the whole other end. If both are, `per_group` makes a branch
 
 A rate that does not divide into equal whole units gives one unit more to the first branches or pairs. Branches are
 ordered by the value of the group, numbers before text, and pairs by address, `x[2]` before `x[10]`. With
-`resolution: 1`, two groups with the values 2 and 10 get 6 and 5 of 11 units.
+`resolution: 1`, two groups with the values 2 and 10 get 6 and 5 of 11 units. When a router splits traffic equally, the
+extra units go to the first next hops in address order, and on parallel links to the first links.
 
 Traffic without a path is lost. It is excused only if an end of the demand is itself down. With `pairwise`, a source or
 destination that is down excuses the share of its own pairs. An end that is drained, or that drops traffic (part 10), is
@@ -3098,6 +3099,9 @@ walks are checked by `ask` and replayed by NetGraph.
 
 `forwarding: {table: [<names>]}` picks a table for each case by its state, including the states of plans. Exactly one
 must fit each.
+
+Traffic starts in the routing domain that has a router at its source. If several have one, name the domain for that
+source: `forwarding: {table: cut, domain: {b: blue}}`. A key that is no source of the question is refused.
 
 If a demand has an `exclude`, `ask` follows the rows with positive weights from its sources, whatever fails or is
 drained in the question, and refuses the table at a row that sends over an excluded element. This also holds if the
