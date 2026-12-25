@@ -4,32 +4,32 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [0.5.0] - YYYY-MM-DD
 
-A model can now say how demand is uncertain or changes through the day, what automation drains, how a new version or capacity is rolled out in stages, and what maintenance may take down at once. The form of maintenance plans and of limits by class changed, so some models written for 0.4.1 need the edits below. Saved models and answers files of 0.4.1 do not open. The same `seed` can also draw other random failures in time questions.
+A model can now say how demand is uncertain or changes through the day, what automation drains, how a new version or capacity is rolled out in stages, and what maintenance may take down at once. Maintenance plans and limits by class have a new form, so some models written for 0.4.1 need the edits below. Saved models and answers files of 0.4.1 do not open, and in time questions the same `seed` can draw other random failures.
 
 ### Changed
 
-- **Model files**: **BREAKING** These forms are refused. Write the new ones:
+- **Model files**: **BREAKING** the forms on the left are refused. Write the new ones:
 
   | 0.4.1 | 0.5.0 |
   |---|---|
   | `drain: hard` in a maintenance plan | `phases: [{drain: hard}]` |
   | `gate: operating` | `gate: [operating]` |
-  | `limits: [{group_by: attrs.site, per_group: 1}]` in a maintenance plan | `max_unavailable: {nodes: 1, counts: [maintenance]}` on a domain for each site. It holds for all plans together. Without `counts`, failures and automation use the limit too |
-  | `mitigation_time: 300` on nodes | a [health policy](docs/language.md#health-policies) for the same nodes: `{nodes: [r1, r2], require: {min_passing: 100%}, for: 300, phases: [{drain: hard}]}`. It reacts to `down` as well as `drop`. For a physical element, select the nodes or links that depend on it. Delete `mitigation_time: never` |
+  | `limits: [{group_by: attrs.site, per_group: 1}]` in a maintenance plan | `max_unavailable: {nodes: 1, counts: [maintenance]}` on a domain for each site. It holds for all plans together, and without `counts` failures and automation use it too |
+  | `mitigation_time: 300` on nodes | a [health policy](docs/language.md#health-policies) for the same nodes: `{nodes: [r1, r2], require: {min_passing: 100%}, for: 300, phases: [{drain: hard}]}`. It reacts to `down` as well as `drop`. For a physical element, select the nodes or links that depend on it. `mitigation_time: never` has no replacement, so delete it |
   | `max_loss: {gold: 0}`, and the same for `max_delay` | `max_loss: [{demands: gold, limit: 0}]`, where `demands` is any selection |
 
 - **Saved models**: as after every new version, `load_model` opens no file that an earlier one saved. Build the model from its source and save it again.
-- **Answers files**: **BREAKING** every file is `netlab-answers/7`, and files of earlier releases, `netlab-answers/2` to `6`, do not open. Run the questions again. If your program reads the file:
+- **Answers files**: **BREAKING** every file is `netlab-answers/7`, and files of earlier releases, `netlab-answers/2` to `6`, do not open, so run the questions again. A program that reads the file must follow these changes:
   - A violation of a limit from a list has `key`, the place of the limit in the list from 0, in place of `demands`. For `max_delay`, the entry of `delay_bounds` with that `key` gives the demands. For the limits on loss and excused traffic, match both `bound` and `key` in `loss_bounds`. A single limit has no `key` in its violations and `null` in the bounds.
   - Each row of a placement has `offered_units`, what the case still offers of its request.
   - A pair of a replayed table names its `destinations`, before `targets`, and `most_loaded_wires` gives the capacity before failures as `configured`, before `capacity`.
   - `cause_weights` of a static case and `loss` of a load series are always there. `"loss": null` says that the loss was not recorded.
-- **Random failures in time**: **BREAKING** `random_failures` can draw other failures for the same `seed`. Run both sides of a comparison again. How long an element works before each failure no longer depends on its repair times. Cases drawn from `failures` do not change outside gates.
-- **Gates with random draws**: **BREAKING** A gate question with `iterations` can draw other failures for the same `seed`, so other work can be admitted. Before, a gate with the `seed` of the time question knew the failures of the run in advance.
+- **Random failures in time**: **BREAKING** `random_failures` can draw other failures for the same `seed`, because how long an element works before each failure no longer depends on its repair times. Run both sides of a comparison again. Cases drawn from `failures` do not change outside gates.
+- **Gates with random draws**: **BREAKING** a gate question with `iterations` can draw other failures for the same `seed`, and so admit other work. Before, a gate with the `seed` of the time question knew the failures of the run in advance.
 - **Limits in Python**: **BREAKING** `Request.max_loss` and `Request.delay_bounds` hold `DemandBound` records, which replace `DelayBound`. Each has its `limit`, the `positions` of its demands in the request, and `key`, its place in the list from 0, or `None` for a single number. `Violation.key` replaces `Violation.demands`, and `DelayWithin.key` is such a place too.
-- **Probability of a failure in Python**: **BREAKING** `model.failures.column("probability")` is a `ValueColumn`, like `any`. Read one with `model.failures.value("probability", row)`.
+- **Probability of a failure in Python**: **BREAKING** `model.failures.column("probability")` is a `ValueColumn`, like `any`, and `model.failures.value("probability", row)` reads one value.
 - **`RoutingDomain`**: **BREAKING** it takes the row of its domain first, as in `RoutingDomain(row=model.domains.row("net"), nodes=(0, 1), transit=True)`.
-- **Causes of a case in Python**: **BREAKING** `Cases.causes` and `Cases.traces` hold what `cause_rows` and `trace_rows` held, the effect with the kind and row of the element. Those two fields are gone. `cause_labels(model, causes)` gives the pairs of names that `causes` held. `Cases` requires `cause_weights` after `causes`, where `chances` was, so pass `chances` by name. For one healthy case write `cause_weights=((((), 1),),)`.
+- **Causes of a case in Python**: **BREAKING** `Cases.causes` and `Cases.traces` hold what the removed `cause_rows` and `trace_rows` held, the effect with the kind and row of the element. `cause_labels(model, causes)` gives the pairs of names that `causes` held. `Cases` requires `cause_weights` after `causes`, where `chances` was, so pass `chances` by name. For a single healthy case, write `cause_weights=((((), 1),),)`.
 - **`case_capacities`**: **BREAKING** call `case_capacities(model, request.network, circuits)`, not `case_capacities(request, circuits)`. Each capacity is a pair, from the two ends of the link, also where both are equal.
 - **Refusals**: **BREAKING** the rule `release-1` is now `not-implemented`: the language defines the answer, and this version does not compute it.
 - **Defaults of a forwarding**: `ForwardingModel.options` also has the defaults that the routing reads, not only the fields that the model writes.
