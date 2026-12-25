@@ -45,6 +45,23 @@ equality, digests or stored files. `with_vars` and `with_seed` build under the l
 but a model opened with `load_model` has the default one. To edit such a model under another limit, first
 rebuild it with `build_model(model_document(model), max_rows=N)`.
 
+### Group the builds of a recipe
+
+A program that builds many variants of a model, such as a runner of build recipes, can put the builds of one
+recipe in a `with build_session():` block. Inside it, `write_model(model, compact=True)` keeps the JSON text
+of each section and writes only the sections that changed since the previous call. The text is the same as
+outside a session.
+
+A session also checks the library itself. Every 32nd build made inside sessions is assembled a second time
+from the same inputs, without running the program's own step again, and the two outcomes are compared: tables,
+places, written text, digests and refusals. The count runs on through all sessions of a process, so short
+recipes are checked too. Set the environment variable `NETLAB_CHECK_EVERY_BUILD=1` to check every build in a
+session, for example in continuous integration; each build then takes at least twice the work.
+
+A difference raises `BuildMismatch`, whose message names what differed. It means a fault in NetLab-Model, and
+results of the run should not be used. `BuildMismatch` derives from `BaseException`, so a runner that catches
+`Exception` for each job stops instead of passing on to the next one.
+
 ### Inspect a model
 
 | Call or attribute | Returns |
