@@ -1,13 +1,14 @@
 # The NetLab modelling language
 
-This page teaches the language a NetLab model is written in. It is for a modeller who writes or reviews model files.
-The field tables describe each section. The examples show how to read a model and ask questions.
-[Results and outcomes](results.md) explains how to read answers and tables, and [known modelling
-limits](limits.md) describes unsupported inputs and alternatives.
+This page is the reference of the language that NetLab models are written in, for anyone who writes or reviews model
+files. Most parts say what a section of a model is for, list its fields in a table, give the exact rules and show a small
+model with what the library reads from it. [Results and outcomes](results.md) covers the Python calls, the tables of a
+model and the answers, and [known modelling limits](limits.md) lists what the language refuses and what to write
+instead.
 
-Save each YAML block under the name on its first line. Run the Python examples in that folder.
-Examples that import `ngraph` or run its command line require [NetGraph](../README.md#calculate-delivery-with-netgraph).
-Those that import `netlab_sim` also require NetLab-Sim.
+To try an example, save its YAML block under the name in the first line and run the Python code in the same folder.
+Examples that import `ngraph` or run its command line need
+[NetGraph](../README.md#calculate-delivery-with-netgraph), and those that import `netlab_sim` also need NetLab-Sim.
 
 **Contents.** [1. A model file](#1-a-model-file) ·
 [2. Records, families and blueprints](#2-records-families-and-blueprints) ·
@@ -19,42 +20,34 @@ Those that import `netlab_sim` also require NetLab-Sim.
 [15. Recorded forwarding tables](#15-recorded-forwarding-tables) · [16. Units](#16-units) ·
 [17. Refusals](#17-refusals) · [19. Time questions](#19-time-questions)
 
-**How to read a field table.** *Value* is what the field holds: a *name* (see part 2), *text*, a *flag* (`true` or
-`false`), a *whole number*, a *number*, a *quantity* (a number of 0 or more, in the model's unit where it has one), an
-*address* naming one element, or a *selection* naming several (part 3). A **defining** field shapes records and must be written in the record or its blueprint.
-Rules can set facts on the element types listed in [part 7](#7-rules). A field marked **held** is said of what a record holds: a held record takes it from its nearest
-holder unless it states its own.
+## How to read a field table
 
-Recipe runners can group builds with `with build_session():`. Within a session,
-`write_model(model, compact=True)` reuses section text when the ordered values, their
-types and the document encoding agree. By default Model checks every 32nd build across sessions in a worker.
-Set `NETLAB_CHECK_EVERY_BUILD=1` to check every build, as in this project’s CI.
-It repeats model assembly from the same inputs without rerunning the step. A discrepancy in tables,
-places, written output, fingerprints or refusals raises `BuildMismatch`, stops the run and
-identifies the failing stage.
+The *Value* column says what a field holds. A *name* follows the rules of part 2, a *flag* is `true` or `false`, and a
+*quantity* is a number of 0 or more, in the model's unit where it has one. An *address* names one element and a
+*selection* names several (part 3).
 
-## Unwritten fields
+The *Unwritten* column says what happens when the field is left out. The model may be refused, a default may apply, the
+value may come from the holder or from a rule, or the fact is simply missing. A model with a missing fact is still
+valid. Its tables show `Absent()` there, and a question or selection that needs the fact is refused, naming the field
+and the elements.
 
-The *Unwritten* column of a field table says what an omitted field means. The reader refuses a missing required
-field. Other omissions mean a default, a value supplied by a holder or a rule, or nothing, as stated in the table.
-A column shows `Absent()` where nothing is written. A question or selection that needs a missing fact is refused,
-naming its field and the elements.
+Two words in the tables have a fixed meaning. A **defining** field shapes the records themselves, so it must be written
+in the record or its blueprint. Most other fields state facts, which a rule can set as well, on the element types
+listed in [part 7](#7-rules). A **held** field passes from a record to the records inside it: a record that does not
+state its own value takes that of its nearest holder.
 
 ## 1. A model file
 
-A model is one YAML file and, optionally, library files. The model file holds the sections below; a section a model
-does not use is left out. A library holds only `blueprints`, `components` and its own `vars`, and is read with the
-model: `read_model("model.yaml", libraries=["lib.yaml"])`. A name a library defines is defined in one file only; a
-second definition, in another library or in the model file, is refused (`stated-twice`). An alternative design is
-another model file.
+A model is one YAML file, which can use definitions from library files. It holds the sections below, and a section that
+the model does not need is left out.
 
 | Section | What it holds | Part |
 | --- | --- | --- |
 | `network` | `nodes` and `links`, the network tree | 4, 5 |
 | `physical` | places and the elements that join them | 6 |
-| `blueprints` | named insides that records take with `blueprint:` | 2 |
+| `blueprints` | reusable contents that records take with `blueprint:` | 2 |
 | `rules` | a list of rules that set facts on selected elements | 7 |
-| `domains` | named sets of nodes, links and physical elements, with facets | 8 |
+| `domains` | named sets of nodes, links and physical elements, for routing, shared failures and limits | 8 |
 | `demands` | traffic demands and sets of them | 9 |
 | `failures` | failure sets, policies and groups of them | 10 |
 | `maintenance` | plans of work on selected elements, in phases | 10, 19 |
@@ -64,30 +57,35 @@ another model file.
 | `components` | equipment, with prices and power | 13 |
 | `results` | recorded forwarding tables, written by a producer | 15 |
 | `units` | the units of rate, length and time, and the engine's resolution | 16 |
-| `vars` | named values read as `$name` in the model and its libraries | 2 |
+| `vars` | named values, read as `$name` | 2 |
 
-**How YAML is read.** libyaml parses the file's syntax, and the model applies its scalar rules. Put a space
-after a colon in a flow map with unquoted keys (`{nodes: {n: {}}}`). Compact JSON with quoted keys also
-reads. For an implicit mapping key, the quoted JSON spelling, including both quotes, must fit in 1,024
-characters. Use spaces for indentation. libyaml allows a tab before a flow value but may refuse a tab where it
-expects indentation, including at the start of block-scalar content. A byte-order mark after `---` is allowed.
-Use no YAML version directive or a supported version such as `%YAML 1.2`.
+**Libraries.** A library holds only `blueprints`, `components` and its own `vars`. It is named in the call that reads
+the model, `read_model("model.yaml", libraries=["lib.yaml"])`. Each name is defined once among the model file and its
+libraries, and a second definition is refused (`stated-twice`). An alternative design is another model file, which can
+share the same libraries.
 
-Text must consist of Unicode scalar values. Write supplementary characters literally (JSON writers:
-`ensure_ascii=False`). YAML surrogate escapes such as `"\ud83c\udf10"` and surrogate code points in producer
-strings are refused.
+**Keys.** A record takes only the keys that its section declares, and any other key is refused (`unknown-key`). Your own
+data goes under `attrs`. A dotted key stands for a nested map, so `attrs.role: leaf` means `attrs: {role: leaf}` in a
+record, in a `match` and in the `set` of a rule. Names and the keys of tags are text, so a key that YAML would read as
+a number has to be quoted: `attrs: {'10': x}`.
 
-A plain value that YAML 1.1 reads differently from YAML 1.2's core schema is
-refused, naming it: `1e3`, `1.0e3`, `1e+6`, `1_000` and `012` (write `1000` or `1.0e+3`, or quote the value for
-text), `yes`, `no`, `on` and `off` (write `true` or `false`, or quote it), and an unquoted date (quote it). `null` or
-an empty value states nothing and is refused: leave the key out. A key that is not text where a name or a tag is due
-(`attrs: {10: x}`) is refused: quote it. YAML anchors, aliases and the merge key `<<` are refused.
+**Values.** Versions 1.1 and 1.2 of YAML read some unquoted values differently, and the reader refuses these instead of
+choosing one meaning. Among numbers they include `1e3`, `1.0e3`, `1e+6`, `1_000` and `012`, which can be written with
+plain digits or in the form `1.0e+3`. For flags, write `true` or `false` in place of `yes`, `no`, `on` and `off`. Quote
+any of these if you mean text, and always quote a date. `null` and an empty value state nothing, so they are refused
+too: leave the key out.
 
-**Keys.** A key a record's section does not declare is refused (`unknown-key`); put your own data under `attrs`. A
-dotted key is its nested map: `attrs.role: leaf` is `attrs: {role: leaf}`, in a record, in a `match` and in a rule's
-`set`.
+**YAML syntax.** Anchors, aliases and the merge key `<<` are refused, since blueprints, libraries and `vars` serve the
+same purpose. Indent with spaces, not tabs. In a flow map with unquoted keys, put a space after each colon, as in
+`{nodes: {n: {}}}`. JSON is accepted as well, with or without spaces.
 
-Here is a model with a value YAML 1.1 and 1.2 read differently:
+Three details matter mainly to programs that write models. A key written before a colon on the same line can have at
+most 1,024 characters, counting its quotes. A character such as `🌐` has to be written as itself or as `"\U0001F310"`,
+because the pair of surrogate escapes that JSON writers often produce for it (`"\ud83c\udf10"`) is refused, as are
+surrogates in the strings given to `build_model`. In Python, `json.dumps` writes the character itself with
+`ensure_ascii=False`. A `%YAML` directive can name version 1.1 or 1.2.
+
+This model writes a capacity in one of the refused forms:
 
 ```yaml
 # spelling.yaml
@@ -113,7 +111,16 @@ type spelling.yaml:5:33
 a plain scalar read differently by YAML 1.1 and 1.2: '1e3'. Write the number as YAML 1.2 reads it (`1000`, `1.0e+3`), or quote it for text
 ```
 
-Here the refusal identifies the rule and the value's file, line and column. Writing `1000` lets the file load.
+The refusal gives its rule (`type`), the file, line and column of the value, and what to write. With `1000` the model is
+read.
+
+**Building many models from a program.** A program that builds many similar models can do so inside
+`with build_session():`. There, `write_model(model, compact=True)` reuses the text of sections that have not changed. As
+a safeguard, the library assembles every 32nd model that a process builds in its sessions a second time from the same
+input, and compares the tables, places, written output, digests and refusals of the two. A difference raises
+`BuildMismatch`, which names the stage where it was found. It derives from `BaseException`, so that it stops the run even
+if the program catches the ordinary errors of a single build. Set `NETLAB_CHECK_EVERY_BUILD=1` to compare every model,
+for example in CI.
 
 ## 2. Records, families and blueprints
 
