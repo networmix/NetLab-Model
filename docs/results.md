@@ -2,8 +2,9 @@
 
 This page describes what NetLab-Model gives back to a Python program: a model with its tables, the request
 that a question becomes, the answer made from a solver's result, and the JSON document that keeps answers.
-Authors of solvers also find here what a result must contain. [The language reference](language.md) explains
-how to write the models that the examples read.
+[The language reference](language.md) explains how to write the models that the examples read. What only the
+author of a solver needs, such as the fields of a request and the rules for a result, stands together at the
+end, under [For solver front ends](#for-solver-front-ends).
 
 ## The calls
 
@@ -363,189 +364,128 @@ duplicate YAML key 'capacity' (twice.yaml:5:36, twice.yaml:5:50)
 
 ## Asking a question
 
-`ask(model, name)` builds a `Request` for a question. For a model of static questions,
-`ngraph run MODEL.yaml` solves them in dependency order and writes `MODEL.answers.json` for `MODEL.yaml`.
-Use `--results -` to send JSON to standard output.
-From Python, pass a request with `solver == "netgraph"`, a recorded-table replay included, to
-`ngraph.frontend.run(request, outputs=...)`. `attach(model, request, result)` checks that the result belongs to
-the request.
+`ask(model, name)` turns a question into a `Request`, and `request.solver` names the solver that answers it:
+`netgraph` for a static question, including the replay of a recorded table, and `netlab-sim` for a
+`loss_over_time` question. Pass a static request to `ngraph.frontend.run(request)` and a time request to
+`netlab_sim.frontend.run(request)`, then give the result to `attach(model, request, result)`. The
+[examples below](#the-tables-of-an-answer) follow this path.
 
-`question_dependencies(model)` maps each question's canonical address to its direct references. A question
-with no references has an empty tuple. For example, a placement `fit` that writes `scale: supported` has the
-entry `"fit": ("supported",)`. Ask and attach `supported` first, then pass its answer to
-`ask(model, "fit", answers=...)`.
+`run` of NetGraph takes the number of threads in `workers` and the optional readings to keep in `outputs`. Add
+`evidence=True` if the answer is to be written with `project_answers`, which refuses a computed answer without
+that evidence. From the command line, `ngraph run MODEL.yaml` solves all questions of a model in the right
+order and writes `MODEL.answers.json`. If the model also has time questions, name the static ones with
+`--question`. `--results -` sends the JSON to standard output, and `--workers 2` limits the threads. Neither
+the threads nor the readings to keep are part of the model.
 
-`question_order(model, names=())` returns the canonical addresses to pass to `ask`, in the order they must
-run. With no names it orders all questions. Otherwise it includes the selected questions and the questions
-whose answers they need, each once. Of those ready to run, the earliest typed address comes first.
-Unknown addresses and question groups are refused.
-For `fit` with `scale: most`, first ask and attach `most`, then pass its answer to
-`ask(model, "fit", answers={"most": answer})`. The answer must come from the grid that `most` states, its
-`resolution` and `up_to`; an answer searched on another grid is refused at `fit`'s `scale`, so ask `most` again on that grid.
-A placement `kept` with `forwarding: {from: healthy}` reads no answer from `healthy`.
-Only the `max_scale` question that supplies their shared scale must run before `kept`. The consumer uses
-the producer's recipe, not its stored answer, and installs the forwarding on the target plan state's base
-before the target's failures.
+### Questions that need other answers
 
-Set the worker budget with `frontend.run(request, workers=n)` or `ngraph run MODEL.yaml --workers 2`. A maximum scale
-question's grid is its `resolution` and `up_to` fields, read from `Request.scale_resolution` and
-`Request.scale_up_to`. The model states no worker budget or output flags. Drawn studies keep the first draw behind each case without a retention option.
+A placement with `scale: most` takes its scale from the `max_scale` question `most`, so ask and attach `most`
+first and pass its answer:
 
-A question's seed is part of the model. `model.with_seed(name, 4)` returns a model in which the drawn question `name`
-draws with seed 4: the value is written where the question's seed is written, in its file, a rule or the read of a
-named value, and `write_model` writes it. Only the seed changes: the written `iterations` stay, and the answer
-states the seed it drew with. An exact question or a group, a seed whose value other fields also read (as a
-value of `expand`), a question or a rule's `set` written whole as a named value, a Boolean, a negative number
-and anything other than a whole number are refused at the place that stops the change. A study repeated with several seeds is several
-models, one effective document each. A time run's process faults draw with the seed of its study.
+`ask(model, "fit", answers={"most": answer})`
 
-`with_seed` can reuse the network for a seed written directly on a plain question. `with_vars` can
-reuse it when the changed numeric values supply only such seeds or grid resolutions. Both calls
-check the replacement in the same model language. Edits through libraries, indexed declarations,
-templates, or other consumers of the changed value go through model assembly. The first edit after
-`load_model` also goes through assembly.
+The answer must have been searched on the grid that `most` states now, its `resolution` and `up_to`. One from
+another grid is refused at the `scale` of `fit`, and `most` has to be asked again. Without the answer, `ask`
+raises `MissingInput`.
 
-`ask(model, name, base=state)` asks a static question on a time run's state, for a simulator's gate. `state`
-is the `EffectiveTimeCase` that `TimeCaseResolver.resolve` gave for the run's active causes and tasks, with
-the candidate task. The request has one plan state, the base's drains. The question's failures are resolved
-together with the base's causes, and its cases are numbered by their causes as
-[Time questions](language.md#maintenance-in-time) describe. Case 0 reads the base alone. A question without
-failures has that one case. A drawn question draws apart from every run, also from one with its own seed: see
-[exact and drawn studies](language.md#10-failures-and-maintenance). The question's bounds and quantum are unchanged. The base is an input of the call
-because a run's state exists only while a simulator runs. A base belongs to the model it was resolved on: its
-rows number that model's nodes, links and physical records, so `ask` accepts it on a model equal to that one
-(`==`, such as the same file read again) and refuses it on any other before reading its rows. Only the empty
-state fits every model. The base has the capacities of the moment, but no attributes that campaigns set: the question
-reads those of the start, and the time question refuses a gate whose answer could depend on it.
-A time question, a question that writes
-`maintenance`, `forwarding.from` or `scale` from another question, a base from another model, a base whose rows
-differ from its causes, and anything other than an `EffectiveTimeCase` are refused. Two bases with equal rows, drains and capacities compare equal,
-but requests on them differ when their causes differ. A based answer is gate evidence for
-`gate_violations` and `gate_refusal_reason` below; `project_answers` refuses it.
+`question_order(model, names=())` returns the addresses in an order in which each question comes after those
+whose answers it needs, and in address order where that leaves a choice. Without names it covers all questions
+of the model, and otherwise the named questions and those that they need. An unknown address or a question
+group is refused.
+
+`question_dependencies(model)` maps each question to the questions that its `scale` and `forwarding` name, for
+example `"fit": ("most",)`, or to an empty tuple. Not every reference needs an answer. With
+`forwarding: {from: healthy}`, a placement repeats the way `healthy` installs its forwarding, on the network
+of its own plan state before its failures, and does not read the answer of `healthy`. Only a `max_scale`
+question that supplies the scale of `healthy` has to be answered first.
+
+### Drawing with another seed
+
+The seed of a drawn question is part of the model. `model.with_seed(name, 4)` returns a model in which the
+question draws with seed 4. The value replaces the written one in the question or in the rule that sets it, so
+`write_model` writes the new seed, and the answer states it. The `iterations` stay as they are. To repeat a
+study with several seeds, make one model for each.
+
+The call refuses a question that writes no seed, a seed that is negative or not a whole number, and a seed
+whose replacement would change anything else: one shared by several questions, or one that comes from a named
+value or an `expand`. The refusal points to the place where the seed is written.
+
+Changing seeds with `with_seed`, or seeds and grid resolutions with `with_vars`, is usually much faster than a
+full build, because the network is taken from the original model. The model is built in full if it uses
+libraries, if its questions are held in groups or made by `count`, `expand` or a blueprint, if the changed
+value is also read elsewhere, and at the first change after `load_model`.
+
+### The fields of an answer
 
 | `Answer` field | Holds |
 | --- | --- |
 | `question` | the question's address |
-| `view_digest`, `document_digest` | the network-and-domains digest, and the SHA-256 of the UTF-8 bytes from `write_model(model)`, both prefixed with `sha256:` |
-| `rate_unit` | the unit of every rate in the answer (`Gb/s` unless the model says otherwise) |
-| `load_basis` | `traffic`, measured on the same basis as the model's rates |
-| `q` | the quantum used to count traffic |
-| `request`, `evidence` | the attached request and any question-wide solver evidence |
-| `studies` | static `Study` or timed `TimeStudy` records in request order. Each plan state has one per named failure record or one unnamed study |
-| `verdict` | `held` or `violated` for a bounded question; `None` if no bounds |
-| `violating` | every violation, in plan state, study, case and bound order; empty if none |
-| `scalar` | the least maximum among the limited eligible cases of a `max_scale` question, or `None` if an eligible case has no feasible factor. A case in which every multiple fits without `up_to` is omitted from the minimum |
-| `native` | optional solver-specific data. Use the attached studies for per-case readings |
-| `producer`, `table` | a replay's tables' producer, and the name of the table when one table is selected |
-
-A time request has `solver == "netlab-sim"` and `time` holding the horizon, model time unit, outages,
-processes, timed plans and the question's `quiet_time`. Each request study lists `time_runs` with its initial causes and exact weight or
-draw count. Iterate an occurrence's `process_faults` for the process intervals. The runner combines active
-faults, tasks under way and drained groups with `TimeCaseResolver.resolve`. `on_base(base, faults)` resolves added
-faults together with all that is down in the base. It takes the fault, never a bare cause, and refuses a fault of
-another model as `resolve` does.
-
-`time.health` holds the model's [health policies](language.md#health-policies), `time.groups` the groups of all of
-them, and `time.limits` the [limits](language.md#limits-on-unavailable-elements) of all domains. Policies name groups,
-and the limits they respect, by position. The resolver answers what a runner needs to know at each instant. `tasks`
-pairs each task under way with the position of its phase, `drains` each drained group with the position of its phase:
-
-| Call | Returns |
-| --- | --- |
-| `resolve(active, tasks=, drains=, capacities=)` | the `EffectiveTimeCase`: what is down and dropped, tasks in a `down` phase included, what is drained, and in `capacities` the links that no longer have the capacity of the model. Pass the rows of links in pairs with the capacity they have now |
-| `broken(active, tasks)` | for each of `time.groups`, a tuple of `Breach(bound, index, value, limit)`, empty when healthy. `index` is the item of the bound's list |
-| `usage(active, tasks, drains)` | for each of `time.limits`, how many elements use it |
-| `touched(task, active, tasks)` | positions of the groups with a member that the task takes and that neither the active faults nor the other `tasks` under way have taken |
-| `failed(task, active)` | whether failures already take down or drop all that the task works on, so that a gate is not asked about it |
-| `unmet(task, active, tasks, replacing=)` | the `Breach` records of the plan's own `require` if the task started now. `min_up` leaves out the faults in `replacing`, those of a value that waiting work replaces |
-
-A task or a drained group takes all that would be down if its element were, whatever the phase.
-`TimedFault.known_from` is the instant from which the runner may use the fault's `start` and `end` in a forecast. `None`
-means that it was not announced: its end is unknown until it comes. An `end` at the horizon promises no repair.
-
-Each `TimedTask` and `TimedFault` the module produces carries in `model` the identity of the model it came from,
-the digest that model equality uses. `resolve` refuses, with a `ValueError` naming its position, a task, active
-fault or group from another model or made by hand, before it reads any row; `ask` refuses such a base at
-the question. A time run and the time request carry the same identity in `model`. `TimedRun.process_faults(model,
-time)` and the time request's `detection_time`, `fib_update_time` and `spf_delay` read rows of the `model` they are
-given, so they refuse, with a `ValueError` naming the call and whether the run or the time request is foreign, a
-model other than the one both came from, or a run or time request made by hand, before reading any row. `attach`
-and `project_answers` check a time request's own `time` and planned runs the same way before reading any row, naming
-the study and run. A model with another seed is another model: its
-runs draw other histories. A model read again from the same document has the same identity, so its events, runs
-and time requests are accepted.
-`case_capacities(model, network, case.failures.circuits, case.capacities)`, with the `network` of the request or
-`resolved_network(model)`, gives the capacity of the wires that are partially cut
-or that work gave [another capacity](language.md#capacity-in-a-campaign): for each link row a pair, from the link's
-`a` end and from its `b` end. All others have that of `request.network`. A
-question asked with `base=` has the capacities of the base in its `network` already, so leave them out there.
-`open_capacities(model, network, failures, q, drained=drains.exclude, capacities=capacities)`, with the values of such
-a case or with the rows of a static one, gives instead what each link leaves to traffic: a pair for each of
-`network.link_rows`, in whole units of the quantum `q`, and zero for a direction that is down, drained hard or drops
-its traffic. `max_utilization` is judged by it, and `fullest` in a placement counts it in units of `q`. An open
-direction with less than one unit is refused.
-The module does not decide when a task starts, how routing reacts or how much service is lost.
-
-A request hands capacities, demand rates and numeric forwarding options to solvers as exact model numbers.
-The default relative precision is exactly 1/1000.
+| `studies` | a `Study` for each study of a static question or a `TimeStudy` for each of a time question, in request order. A plan state has one study for each failure record that the question names, or one unnamed study |
+| `verdict` | `held` or `violated`, or `None` for a time question or one without limits |
+| `violating` | each broken limit as a `Violation`, in the order of plan state, study, case and limit |
+| `scalar` | the [largest scale](#maximum-scale) of a `max_scale` question |
+| `q` | the quantum in which the solver counted traffic, in the rate unit |
+| `rate_unit`, `load_basis` | the unit of all rates, `Gb/s` unless the model states another, and `traffic`: loads are measured as the model's demand rates are, without packet headers |
+| `view_digest`, `document_digest` | the digest of the network and its domains, and that of the text from `write_model(model)`. Both are SHA-256 with the prefix `sha256:` |
+| `request`, `evidence` | the request, and what a static solver reports about the whole question, such as how it chose `q` |
+| `table`, `producer` | for a replay, the name of the recorded table if the question names one table for all cases, and the program that wrote the tables |
+| `load_size_limit` | for a time question, the [limit](#load-series) that its load series exceeded, or `None` |
+| `native` | data of the solver's own. The studies hold everything that this page describes |
 
 ## A study
 
-A study holds the cases of one plan state. Case 0 is the study's starting condition. A replay of a single table can
-start with the failures recorded in its capture. Successive cases apply the study's failures on top. The question's
-studies follow plan-state order. Use non-Boolean integer case indices. Python and NumPy integers both work.
+A static answer has a `Study` for each failure record and plan state. Its cases are numbered from 0. Case 0
+has no failures of its own: it is the state in which the study starts, or, in the replay of a single table,
+the state with the failures recorded in the capture. Every other case adds the failures of the study to it.
+Case numbers can be Python or NumPy integers, but not booleans.
 
 | `Study` member | Gives |
 | --- | --- |
-| `name`, `kind` | the failure record's name (`None` for an unnamed study); `exact` or `drawn` |
-| `state` | the qualified task identities of the maintenance state, in order; empty when no task is active. A task of a plan whose phases have different effects ends with `soft`, `hard` or `down` |
-| `context(case)` | the two model digests, question, state, study name and case index |
-| `drained` | the state's `soft` and `hard` targets, as node rows, link rows and sending directions. A soft node drain lists the node in `soft.nodes`. For computed forwarding, its routing policy also applies to the node's outgoing directions, and the request state carries the address action in `prefix_metric` or `last_resort.nodes`. See [Drain in Domains and routing](language.md#8-domains-and-routing) for which routings use it |
-| `cases` | `Cases` holds nodes, links and directions down (`nodes`, `links`, `edges`) or dropped (`drop_nodes`, `drop_links`, `drop_edges`). Nodes and wires are relations; directions are pairs of link row and sending-node row. `circuits` lists each case's (link row, carrier row, count down); `causes` lists each case's distinct picks as (effect, (failure address, element kind, element row)), with a direction in place of the row after `from`. `cause_labels(model, causes)` names them. `chances` is exact; `occurrences` and first-draw `traces` are kept for draws. |
-| `chances` | an exact `Fraction` a case, for an exact study; `None` for a drawn one |
-| `occurrences` | how often each case was drawn, for a drawn study |
-| `failure(case)` | `ForwardingFailure` with the failure's `kind`, `message` and `in_source` (true where the question's forwarding failed on the case before the failures), or `None` |
-| `value("scale", case)` | a `max_scale` case's exact, dimensionless factor, or `None` if no multiple fits or every multiple fits without `up_to`. The latter case has stop reason `unbounded` |
-| `value(name, case, *, scope=None, as_float=False)` | one exact amount per demand (or pair) in the rate unit. With `scope`, the total for that scope |
-| `account(name)` | `declared`, `resolved` or `discarded`, one exact amount a demand, the same in every case |
-| `discard_reasons` | a demand's reason for a discarded rate: `self_pair`, `filtered`, or `None` |
-| `pairs` | a `max_flow`'s (sources, destinations) pairs, or a replay's in leaf order |
-| `output(name, case)` | optional output for that case |
-| `search(case)` | how a scale search reached the scale of a case, a `ScaleSearch` with `stop_reason`, `bound` and `history`; `None` for a case that has no answer |
-| `scopes` | forwarding scopes, keyed by `("domain", name)` or `("mesh", "domain/mesh")`, in typed address order |
-| `scope_of` | each demand position’s index in `scopes` |
-| `loads(case, rows, *, pair=None, scope=None, basis="traffic")` | one map per forwarding link row, keyed by the sending node row. Pick a capacity pair by index or read a placement's loads for one scope or the whole placement. For a `max_scale` they are those at the scale of the case, and a case without a scale is refused |
-| `load_rows(case, rows, *, scope=None, basis="traffic")` | a placement's directed load rows, including their context, scope, link record address and both concrete ends |
-| `loaded(case)` | a replay's nonzero loads by sending direction, largest first |
-| `leaves`, `leaf_value(name, case)` | a computed or replayed placement's resolved leaf identities and exact quantities, in request-tree order. This includes leaves with zero offer and excludes discarded branches |
-| `delivery(case)` | a placement's delivery rows, with their context and whole counts in units of `q` |
-| `table(case)` | a replay's recorded table for that case |
+| `name`, `kind` | the address of the failure record, or `None` for an unnamed study, and `exact` or `drawn` |
+| `state` | the identities of the maintenance tasks in force. A task of a plan whose phases differ ends with `soft`, `hard` or `down`, the effect in force |
+| `drained` | the `soft` and `hard` drains of the state, each with node rows, link rows and sending directions |
+| `cases` | the failures of all cases, see [below](#the-failures-of-a-case) |
+| `chances`, `occurrences` | for each case, its exact chance as a `Fraction` in an exact study, or how often it was drawn in a drawn one. The other is `None` |
+| `context(case)` | the `CaseContext` with the digests, question, state, study and case that a reading belongs to |
+| `failure(case)` | `None`, or the `ForwardingFailure(kind, message, in_source)` of a case without an answer. `in_source` is true if the forwarding already failed on the network without the failures of the case. It is computed there for `forwarding.from` and for failures that `drop` traffic |
+| `value(name, case, *, scope=None, as_float=False)` | a [quantity](#quantities-by-question-type) in the rate unit, with an amount for each demand or pair. With `scope`, the sum over the demands of that scope |
+| `value("scale", case)` | the largest scale of a `max_scale` case, a number without a unit, or `None` |
+| `search(case)` | the `ScaleSearch` that found the scale, with its `stop_reason`, `bound` and the probes in `history`, or `None` for a case without an answer |
+| `account(name)` | the `declared`, `resolved` or `discarded` rate of each demand, the same in every case |
+| `discard_reasons` | why part of a demand was discarded: `self_pair`, `filtered` or `None` |
+| `leaves`, `leaf_value(name, case)` | the leaves of a placement, one for each pair of end groups that a demand is split into, and a quantity for each of them. Leaves that offer nothing are included, discarded shares are not |
+| `delivery(case)` | the same quantities as `Delivery` rows with their context, in whole units of `q` |
+| `delay_within(case)` | the counts that a [delay limit](#limits-and-verdicts) is judged by |
+| `pairs` | the (sources, destinations) address pairs of a `max_flow`, or those of a replay in leaf order |
+| `scopes`, `scope_of` | the forwarding scopes, `("domain", name)` or `("mesh", "domain/mesh")` in address order, and the position in `scopes` of each demand's forwarding |
+| `loads(case, rows, *, pair=None, scope=None)` | for each of the given link rows, a map from the sending node row to the load. A placement gives the total or the load of one `scope`, a `max_flow` that of one pair, by its index in `pairs` |
+| `load_rows(case, rows, *, scope=None)` | the loads of a placement as `Load` rows with their context and with addresses for the scope, link and both ends |
+| `loaded(case)` | the loaded directions of a replay, the largest load first |
+| `table(case)` | the name of the table that a replay used in the case |
+| `output(name, case)` | an [optional output](#optional-outputs) |
 
-`value` gives exact amounts: an `int`, or a `Fraction` where the amount is not whole, always a whole number of `q`;
-`as_float=True` gives floats. A failed case has no quantities. Read `failure(case)` for its diagnostic.
+The demands of a study follow `request.demands.rows`, which orders them by priority and then by address.
+`value` returns an `int`, or a `Fraction` where the amount is not whole. Amounts of traffic are always
+multiples of `q`, and `as_float=True` converts them. A case that failed has no quantities, so check
+`failure(case)` first: reading a quantity of such a case raises `ValueError`.
 
-Optional outputs include `residual`, `edge_reservations`, `saturated_boundary_edges`, `min_cut`,
-`cost_distribution`, `delay_distribution`, `plan`, `by_tunnel`, `by_source` and `drops_by_edge`. Ask for the mesh plan, individual
-tunnels, source traffic or edge drops with the corresponding flag on `Outputs` passed to
-`frontend.run(request, outputs=...)`. Use hyphens in CLI flags, for example `--by-tunnel` for `by_tunnel`. For directional
-loads, set `loads` and read `Study.loads`. Residuals and reservations give a `DenseReading`
-in units of q. Its array has one column per forwarding link in `RequestNetwork.link_rows` order. A holder
-has no column. Pass a cut's `DirectedEdge.link` to `reading.link(row)` to get both directions. Pool
-ingress appears separately in `reading.ingress` and in cut and boundary edge lists.
+Loads are kept only if the run was asked for them with `Outputs(loads=True)`. The loads of a `max_scale`
+question are those at the scale of the case, and a case without a scale has none.
 
-A maximum-flow question has one residual or reservation reading per pair, in an `OutputRow`. Variable-length
-outputs also give `OutputRow` records with their position and expansion. Use `Study.output` to read the typed value for a selected case.
+### The failures of a case
 
-`None` means there is no output for the requested slot. A requested row that has no applicable value carries
-`OutputUnavailable` with a reason. An applicable cut with no edges is `MinCut(())`. A forwarding failure is
-available as `ForwardingFailure` through `failure`; an output read for a failed case also returns the failure when
-that output is available for the study. NetGraph publishes requested outputs for each case.
+`study.cases` is a `Cases` record in which every field has an entry for each case:
 
-A one-direction cut keeps the wire row and the sending node row together in `cases.edges[case]`.
-It leaves the opposite direction in service and does not add the wire to `cases.links`. In an attached
-answer, `Study.loads` returns the corresponding node-keyed map for each requested wire, including
-zero at an end that sent nothing. When a record makes several wires, keep the wire row as part of
-the key. The record address and sending node alone can refer to more than one load.
+| Field | Holds |
+| --- | --- |
+| `nodes`, `links`, `edges` | what is down. The first two are relations to rows, and `edges` has pairs of a link row and the row of the sending node |
+| `drop_nodes`, `drop_links`, `drop_edges` | what drops its traffic, in the same form |
+| `circuits` | the partial losses of links, as (link row, carrier row, number of circuits down) |
+| `causes` | the picks behind the case, each once, as (effect, (failure address, element kind, element row)). A pick made with `from` has a direction in place of the row. `cause_labels(model, causes)` gives their names |
+| `traces` | for a drawn case, its first draw: the number of the draw, the mode and the picks |
+
+If only one direction of a link is cut, the link is in `edges` and not in `links`, and the opposite direction
+stays in service:
 
 ```yaml
 # directional-cut.yaml
@@ -575,86 +515,108 @@ for case, edges in enumerate(study.cases.edges):
 1 [('ab (a, b)', 'a')]
 ```
 
+A link record that makes several wires has one address and a row for each wire. Use the row as the key when
+you collect loads or failures by link, since the address and the sending node can stand for more than one
+wire.
+
+### Optional outputs
+
+`study.output(name, case)` reads what the run was asked to keep with the field of the same name in `Outputs`,
+for example `run(request, outputs=Outputs(min_cut=True))`. The command line has a flag for each, such as
+`--min-cut`.
+
+| Name | Holds |
+| --- | --- |
+| `residual`, `edge_reservations` | units left free or reserved on each direction |
+| `min_cut`, `saturated_boundary_edges` | the edges of a minimum cut and of a saturated boundary |
+| `cost_distribution`, `delay_distribution` | delivered units by path cost and by path delay |
+| `plan`, `by_tunnel`, `by_source` | the plan of a mesh, and its traffic by tunnel and by source |
+| `drops_by_edge` | units dropped at each edge |
+
+Most outputs are tuples of `OutputRow(position, expansion, value)`, where `position` is that of a demand or a
+pair and `expansion` that of a leaf within the demand. `residual` and `edge_reservations` hold a
+`DenseReading`, one for the case or one in each row; `reading.link(row)` gives the units of both directions of
+a link in the order of its `end_a` and `end_b`. Where a mesh or a maximum flow joins several sources into a
+pool, the entrances to the pool are no links of the model: `reading.ingress` lists them, and a cut can name
+them as `PoolIngress` beside its `DirectedEdge` records.
+
+`output` returns `None` if the run did not keep the output, and the `ForwardingFailure` if the case failed. A
+row to which an output does not apply has `OutputUnavailable(reason)` as its value. `MinCut(())`, by contrast,
+is a cut that was found and has no edges.
+
 ### The action of one failure cause
 
-Use one `FailureEffects` instance per model. For the directional cut above,
-`effects = FailureEffects(model)` and
-`cut, = effects.choices("trip", "a-out")` give one `FailureChoice`.
-Its `cause` is the record used in an answer, its `section` and `row` locate
-the selected element, and `cut.action.links` holds one entry
-`("ab", "a", "b", 1, 0)`. All capacity from a is lost. Capacity from b stays available.
+`FailureEffects(model)` tells what a single cause of a case takes out of the network, and which other causes
+of a study would do the same. Create one instance for a model and reuse it.
 
-- `effects.resolve(cause, expand_groups=effects.expands(study))` computes the
-  action of a cause from an answer in isolation. Use the default
-  `expand_groups=False` for a fixed outage. An unknown target returns `None`.
-  A known target that Model refuses on its own has an empty action with
-  `resolved=False`. For example, a partial circuit drop may require a simultaneous
-  outage of the entire wire. A cause with no network consequences has
-  `resolved=True` and empty rows.
-- `effects.choices(question, study)` yields each possible cause once, including
-  those absent from the sample. Both arguments are addresses. Adding
-  `like=cause` restricts the result to the same failure rule, effect and action.
-  For an empty action only the same cause qualifies. An unknown question or
-  study gives no choices.
-- Use `include_zero=True` to enumerate the declared pools of active modes,
-  including elements with zero selection weight and rules with zero
-  probability or count. Modes with zero weight stay excluded. This option
-  also works with `like` and leaves the study and its probabilities unchanged.
-- `effects.shared(elements, expand_groups=False)` says what fails when several
-  elements fail at the same time, before the nodes and links that stand on the
-  physical ones. Each element is a pair of a section, one of `nodes`, `links`,
-  `physical` and `domains`, and a row that the section has. The
-  `SharedFailure` has `members`, the rows of each section that fail through
-  domains, and `physical`, every physical row that then fails. A holder of
-  carriers fails with the last of them, so `partial` gives each holder that
-  loses only some, with all of its carriers. Ask with all failed elements at
-  once: the answers for each alone do not add up.
+For the model above, `cut, = FailureEffects(model).choices("trip", "a-out")` gives one `FailureChoice`. Its
+`cause` is the record that an answers document writes, `section` and `row` locate the picked element, and
+`action` is a `FailureAction` whose `links` has the one entry `("ab", "a", "b", 1, 0)`: the link loses all
+capacity from `a` and none from `b`.
 
-A `FailureAction` compares and hashes by `effect` (down or drop), `nodes`
-(sorted addresses) and `links` (sorted tuples of link address, two node
-addresses in lexical order and the lost fractions from those nodes).
-Each fraction is a `Fraction` between zero and one. Complete sets of siblings
-with identical losses collapse to their holder, recursively. Two models can
-therefore agree on a whole loss even if their holders contain different
-numbers of devices or wires.
+| Method | Gives |
+| --- | --- |
+| `resolve(cause, *, expand_groups=False)` | the `FailureChoice` of a cause from an answers document, as if it were the only one, or `None` if the model has no such element |
+| `choices(question, study, *, like=None, include_zero=False)` | each cause that the study can pick, once, whether or not a case of a sample has it. An unknown question or study has none |
+| `expands(study)` | whether the study's policy also fails the domains that a failed element belongs to. Pass it as `expand_groups` when you resolve a cause of that study; a fixed outage uses `False` |
+| `shared(elements, *, expand_groups=False)` | a `SharedFailure`: what fails together with these elements through domains and physical holders |
+| `ends(row)`, `capacities(row)` | the node rows and the effective capacities of a link, both in the order `end_a`, `end_b` |
 
-For the original rows, read `node_rows` and `wire_rows` on the action. Each
-wire tuple gives the forwarding link row and the lost fractions in
-`end_a`, `end_b` order. `effects.ends(row)` returns those node rows and
-`effects.capacities(row)` returns the effective capacities in that same order.
-Use the case itself for simultaneous failures, whose consequences can overlap.
+A `FailureAction` has the `effect`, `down` or `drop`, the sorted addresses in `nodes`, and in `links` for each
+link its address, its two nodes in text order and the fractions of capacity lost from each of them. If all
+parts of a holder suffer the same loss, the holder stands for them. Actions compare and hash by these three
+fields, so the actions of two models are equal if both lose a whole site, even if the site has more devices in
+one of them. The rows of the model at hand are in `node_rows` and `wire_rows`, the latter as (link row,
+fraction lost from `end_a`, fraction lost from `end_b`).
+
+An action with empty fields can mean two things. With `resolved=True` the cause has no effect on the network.
+With `resolved=False` the model refuses the cause on its own; dropping one of several circuits, for example,
+can be valid only while another failure takes the whole link down.
+
+`like=cause` keeps the choices of the same failure rule with the same effect and an equal action. For a cause
+whose action is empty, only the cause itself qualifies. By default `choices` leaves out elements that the
+study can never pick. `include_zero=True` adds them: elements of zero weight, and the sets with a probability
+or a count of zero. Modes of zero weight stay out.
+
+`shared` takes pairs of a section, one of `nodes`, `links`, `physical` and `domains`, and a row in it. In the
+result, `members` has the rows of each section that fail through domains, and `physical` every physical row
+that then fails. A holder of carriers fails with the last of them, so `partial` lists each holder that loses
+only some, with all of its carriers. For the same reason, pass all failed elements in one call: the results
+for each of them do not add up. The effect of several causes at once on nodes and links is in the case itself.
 
 ## The tables of an answer
 
-Readings share one case context. It identifies the model by both digests, then names the question, maintenance
-state, study and case index. A row can be carried apart from the answer and still identifies the same case.
+Each reading of a static answer has a key inside its case:
 
-| Table | Key within the case | Values |
+| Reading | Key within the case | Values |
 | --- | --- | --- |
-| Delivery | demand position, expansion, source group, destination group | offered, delivered, excused and applicable loss or admission counts, in whole units of `q` |
-| Loads | scope, link record and sending node; also the receiving node if the record makes several wires | carried amount in the model's traffic units |
-| Capacity | pair of source and destination groups | maximum flow |
-| Scale | no further key | exact scale factor on the question's grid, or no factor if none fits or every multiple fits. Why the search stopped, its bound and the factors it tried (`stop_reason`, `bound`, `history`) are in the engine's result for that case. |
-| Verdict | question, with one row per broken bound and its case context | bound, demand scope or direction, value and limit |
+| Delivery | demand, expansion, source group, destination group | offered, delivered, excused and lost units, and for a replay those admitted and dropped |
+| Loads | scope, link and sending node, and the receiving node if the link record makes several wires | traffic in the rate unit |
+| Capacity | source group, destination group | maximum flow |
+| Scale | none | the scale factor or `None`, and in `search(case)` why the search stopped |
+| Violation | limit and its place in the list | the measured value and the limit |
 
-Two demands with the same ends keep their own leaves. A demand's amounts sum its leaves. A forwarding scope
-sums its own demands, and the whole placement's load on a direction sums every mesh and every domain forwarding
-there. The reverse direction is a different reading, not part of that sum.
+The `CaseContext` of a `Delivery`, `Load` or `Violation` names the model by both digests, then the question,
+plan state, study and case, so a row can be stored apart from its answer.
 
-**Units.** The answer names the rate unit, `q` and the load basis `"traffic"`. A stored count of 840 at
-`q = 1/4` reads as 210 in the model's rate unit. `basis="wire"` is refused with `missing-fact` because
-the packet and overhead facts needed to count headers on the line are not stated. Utilization divides load
-by capacity in the same basis and direction.
+Two demands between the same ends keep separate leaves. The amounts of a demand are the sums over its leaves,
+and those of a scope the sums over the demands that it carries. The load of a placement on a direction is the
+sum over all domains and meshes that send there. The opposite direction is a separate reading.
 
-**What a run keeps.** NetGraph keeps delivery by leaf and the verdict witness, including the fullest direction of a
-broken utilization bound. Ask the run for `loads` to retain each scope's directed loads, for a scale search those at
-each scale it found. Ask for `edge_flows` to retain individual flow contributions. Retaining more does not change
-delivery or the verdict. Zero carried on a kept direction is a measured value, not an omitted reading or a failed
-case.
+A count of 840 at `q = 1/4` is 210 in the rate unit. Loads have the same basis as the demand rates. Reading
+them with `basis="wire"`, as bytes on the line, is refused with `missing-fact`, because the model does not
+state packet sizes and overhead. Utilization is the load of a direction over its capacity, both on this basis.
 
-**Comparing variants.** Match elements by their names, including the concrete ends of a multiwire record. An
-element present in only one variant is only in the old or the new model. A recorded forwarding table is bound
-to the network and domains that produced it. A changed network, including a rename, refuses that table.
+NetGraph always keeps the delivery of each leaf and, for a limit on utilization, the fullest direction of each
+case. Loads by scope need `Outputs(loads=True)`, and the flow of each leaf on each link needs
+`edge_flows=True`. Keeping more does not change the delivery or the verdict. A load of 0 is a measured zero;
+readings that were not kept are refused.
+
+To compare the answers of two models, match elements by address, and the wires of one link record also by
+their ends. A recorded forwarding table is valid only for the network and domains it was computed on. After
+any change to them, even a new name, the table is refused.
+
+This example replays a recorded table and reads its delivery and loads:
 
 ```yaml
 # answer-tables.yaml
@@ -697,29 +659,28 @@ st t 0 Gb/s traffic True
 
 ## Quantities, by question type
 
-**Computed placement.** Read these quantities per demand in the rate unit with `value(name, case)`.
-[Recorded tables](language.md#15-recorded-forwarding-tables) also distinguish admission from delivery.
+### Computed placement
 
 | Quantity | Means |
 | --- | --- |
-| `offered` | the rounded offer after splitting and removing discarded and excused shares |
-| `delivered` | what reaches the targets |
-| `lost_capacity` | traffic lost to insufficient capacity |
-| `lost_path` | traffic lost to missing paths or to a `drop` failure |
-| `excused` | the share of a demand whose own end failed in this case |
+| `offered` | what the demand sends in this case, rounded up to whole units of `q`, without discarded and excused shares |
+| `delivered` | what reaches the destinations |
+| `lost_capacity` | what found no room |
+| `lost_path` | what found no permitted path, or was dropped by a `drop` failure |
+| `excused` | what the demand does not send because its own sources or destinations failed |
 
-For a computed placement, `delivered + lost_capacity + lost_path` equals `offered`.
-`account` gives rates before rounding, the same in every case. `declared` includes the applicable scales,
-`resolved` is the share assigned to the roster, and `discarded` is the rest. Reasons include `self_pair`
-for a leaf to itself and `filtered` where grouping leaves no pair. At `q = 1`, a demand of `0.375` with one
-live source and one distinct live destination has `resolved = 3/8` and `offered = 1`.
-For a computed placement, request loads with `run(request, outputs=Outputs(loads=True))` or `ngraph run MODEL.yaml --loads`.
-`loads` gives them for the model's link rows in the caller's order.
+In every case `offered = delivered + lost_capacity + lost_path`.
 
-A computed placement with no path permitted by the demand's exclusion reads `lost_path`. Replaying an
-installation with `forwarding.from` keeps the install-time cause of what it could not place. The share left
-unplaced is counted once, as `lost_path` if no permitted route was available or `lost_capacity` if there was
-no capacity. A target case can add delivery losses to either quantity.
+`account` gives the rates before rounding, which no case changes. `declared` includes all scales, `resolved`
+is the part that has a leaf to carry it, and `discarded` is the rest, for the reason in `discard_reasons`:
+`self_pair` for traffic from a node to itself, `filtered` where grouping leaves no pair. A demand with a
+`resolved` rate of 3/8 offers one unit at `q = 1`.
+
+A placement with `forwarding.from` keeps the reason why traffic could not be placed when the forwarding was
+installed. That share counts once, as `lost_path` if no permitted route existed and as `lost_capacity` if
+there was no room, and the failures of a case can add losses to either.
+
+The request already shows how demands are split into leaves:
 
 ```yaml
 # placement.yaml
@@ -758,364 +719,862 @@ print(model.links.address(request.network.link_rows))
 ['ab-large', 'ab-small', 'bc']
 ```
 
-At `q = 1` the declared rates are 1 and 9 units. The request marks the first demand as a self-pair, so it
-asks for no traffic. The second asks for 9 units. Run `ngraph run placement.yaml --loads` to get the placement
-and its directed loads.
+At `q = 1` the demands declare 1 and 9 units. The first goes from a node to itself, so it has no leaf and
+sends nothing. The second has one leaf, at position 1, with 9 units. `ngraph run placement.yaml --loads`
+computes the placement and its loads.
 
-**Maximum flow.** `value("flow", case)` gives one exact amount for each pair of `study.pairs`.
-Each branch gives one pair of pooled ends under `mode: combine` or one pair per source and target leaf under
-`pairwise`. The grouping modes in [part 11](language.md#11-questions) choose the branches.
+### Maximum flow
 
-**Maximum scale.** NetGraph searches each case separately. `study.value("scale", case)` reads the largest whole
-multiple of the question's `resolution`, at most its `up_to`, at which the demands fit in that case. `attach` refuses
-a factor off that grid or above `up_to`. `answer.scalar` is the least of the factors in the base and the positive-chance or
-drawn cases in every plan state. It is `None` if any eligible case has no feasible factor. For a finite maximum,
-the case's scale is its greatest feasible probe. A case with stop reason `unbounded` has no greatest feasible
-probe and imposes no limit. If all judged cases are unbounded, give `up_to`.
+`value("flow", case)` gives an exact amount for each pair in `study.pairs`. Under `mode: combine` a question
+has one pair that pools its sources and its destinations, and under `pairwise` one pair for each source and
+destination leaf. [Grouping](language.md#11-questions) makes the pairs from groups of nodes instead.
 
-**A bound.** `max_loss` compares the sum of `offered - delivered` for the whole placement or for the demands
-each entry of its list selects. `max_loss_ratio` divides that sum by their `offered`, and holds where nothing is offered.
-Excused traffic is not offered. `max_excused` compares the sum of `excused` over the same demands. `max_utilization` compares the fullest direction of
-the whole placement in the case. Its load and capacity are both counted in units of q, with the capacity rounded
-down. Directions with exactly zero capacity are omitted. A positive capacity below one unit, such as 0.9 at q=1,
-refuses the whole question, even when only one case has that capacity. Use a finer fixed resolution. `auto` may help
-but does not adapt to individual cases. If a cut is refused at `auto`, use a finer fixed resolution or reduce
-`precision` to choose a smaller quantum. Among equally full directions, take the first in typed model-address order.
+### Maximum scale
 
-Every plan state's base counts regardless of its chance or draw count. A failure case counts if its chance is positive
-in an exact study or its draw count is positive in a drawn study. Equality meets a bound. Every break gives a
-`Violation` with the plan `state`, `study`, `case`,
-`bound`, `key` (the place of the limit in its written list, or `None` for a single number), `edge` (fullest link row and sending node row or `None`), `value`
-and `limit`. Within a case `max_loss` is checked first, then `max_loss_ratio`, `max_excused`, utilization and delay, each
-list in its written order. The run
-does not have to retain public load tables to keep the verdict and these rows.
+NetGraph searches each case separately. `value("scale", case)` is the largest whole multiple of the question's
+`resolution`, up to `up_to` if the question writes it, at which the demands fit in the case. It is `None` if
+not even the first multiple fits, and also if every multiple fits because the case leaves no demand to carry;
+`search(case).stop_reason` is `unbounded` only in the second case.
 
-A verdict judges the successful placements in the eligible cases. If forwarding fails in an eligible case,
-`attach` raises `BoundRefused` with rule `engine-refused` and the case's diagnostic. Read successful cases
-through its `studies`. A `max_scale` answer needs every eligible case in the same way: a failed case leaves
-the largest scale unknown, and `attach` raises `BoundRefused` instead of publishing one. A case whose search
-could not finish fails with kind `search`. Try `up_to` or a coarser
-`resolution`. A failed case has no loss reading. For example, a measured loss of 72 at a limit of 60
-violates the bound and a measured loss of 48 holds.
+`answer.scalar` is the smallest scale among the cases that count, which are case 0 of every plan state and the
+failure cases with a positive chance or draw count. It is `None` if in one of them nothing fits. Unbounded
+cases limit nothing and are left out. If all cases that count are unbounded, there is no largest scale and
+`attach` refuses the result; write `up_to` to get one.
 
-For a [delay bound](language.md#delay-bound), `study.delay_within(case)` gives one `DelayWithin` or
-`DelayRefusal` per group in request order. `DelayWithin` gives the group's `key`, delay `limit`, and the
-`within`, `delivered` and `offered` counts in whole units of q. Its exact `share` is `within / offered`, or
-`None` when nothing was offered. The method returns `None` when the case has no delay reading. A refusal of
-a count in a judged case also raises `BoundRefused`, naming the demand and the reason.
+### Limits and verdicts
 
-In the [New York–Chicago example](../tests/data/delay-bound.yaml), the retained counts for case 5 are 40 within,
-80 delivered and 80 offered. The two paths delivered 40 each, at 6.8 and 12.5 ms. The limit of 10 ms and
-percentile of 95 give a violation with `value = 1/2` and `limit = 1/20`.
+A placement with limits has a `verdict`, judged over the same cases as `scalar`. Meeting a limit exactly
+holds.
 
-**Cost.** `model_cost(model)` returns a `Cost` without asking a question.
+| Limit | Compared with it |
+| --- | --- |
+| `max_loss` | `offered - delivered`, summed over all demands or over those that an entry of the list selects |
+| `max_loss_ratio` | that sum divided by the `offered` of the same demands. It holds where they offer nothing |
+| `max_excused` | the sum of `excused` over the same demands. Excused traffic is not part of `offered`, so the first two limits do not see it |
+| `max_utilization` | the load of the fullest direction in the case divided by its capacity |
+| `max_delay` | the share of `offered` that arrived late or not at all, against the share that `delay_percentile` permits |
+
+Each break is a `Violation` with the `state`, `study` and `case`, the limit's name in `bound`, its place in
+the written list in `key` (`None` for a single number), the `value` and the `limit`. For utilization, `edge`
+has the link row and the sending node row. Within a case, violations follow the order of the table and then
+that of the written list.
+
+For `max_utilization`, capacity is counted in whole units of `q`, rounded down. Directions without capacity
+are left out, and among equally full ones the first in address order is reported. An open direction whose
+capacity is below one unit, such as 0.9 at `q = 1`, makes `attach` refuse the whole question, even if only one
+case has it. Write a smaller `resolution`, or with `auto` a smaller `precision`.
+
+If a case that counts has no answer, there is no verdict and no largest scale. `attach` then raises
+`BoundRefused`, with rule `engine-refused` and the message of each failed case. The answered cases can still
+be read from its `studies`. A failure of kind `search` means that the search for a scale could not finish;
+`up_to` or a coarser `resolution` can help.
+
+For a [delay limit](language.md#delay-bound), `study.delay_within(case)` has a `DelayWithin` for each entry of
+the list, with its `key` and `limit` and the units `within` the limit, `delivered` and `offered`. `share` is
+`within / offered`, or `None` if nothing was offered. In place of a count there can be a `DelayRefusal` that
+names a demand and says why the solver could not count it; in a case that counts, it leads to `BoundRefused`
+too. The method returns `None` if the case has no delay reading.
+
+In the [New York–Chicago example](../tests/data/delay-bound.yaml), case 5 cuts the shortest route. Its two
+remaining paths deliver 40 units each, at 6.8 and 12.5 ms. With a limit of 10 ms, 40 of 80 units arrive in
+time. The percentile of 95 permits 1/20 to be late, so the violation has `value = 1/2` and `limit = 1/20`.
+
+### Replay of a recorded table
+
+The replay of a [recorded table](language.md#15-recorded-forwarding-tables) reports `offered`, `delivered`,
+`excused` and `dropped`, with `dropped` split into `lost_capacity` and `lost_path`. If the capture was made
+with controlled admission, it also has `admitted` and `unadmitted`: admission is decided in the captured
+state, so four units admitted there can deliver nothing after a later break. Traffic that the capture did not
+admit is `unadmitted` even where the table drops at the source. With admission `none` everything is sent, and
+such a drop is `lost_path`. Limits on loss compare `offered` with `delivered` in both.
+
+`loaded(case)` lists the loaded directions as (link row, sending node row, load, capacity). The capacity is
+that of the request, before the case takes any circuits away. A table that sends a restricted demand over an
+excluded element is refused, not counted as loss.
+
+### Cost
+
+`model_cost(model)` needs no question and returns a `Cost`:
 
 | `Cost` member | Holds |
 | --- | --- |
 | `capex`, `power`, `power_max` | exact totals |
-| `rows` | one `CostRow` per node path and a root row |
-| `installed` | equipment as `Installed(node, link, component, count, bom_count, by, exclusive)` |
-| `apart` | optics at nodes without platforms as `Apart(link, node, component, count, capex, power, power_max, reason)`, outside the totals |
-| `physical` | each priced physical element as `PhysicalPrice(element, component, length, capex)` |
-| `parts` | the exact totals divided into `CostPart(kind, address, capex, power, power_max)`: `platforms` without an address, `optics` per link and `physical` per element |
+| `rows` | a `CostRow` for each node path, and one for the root with the path `''` |
+| `parts` | the totals split into `CostPart(kind, address, capex, power, power_max)`: `platforms` as one part without an address, `optics` by link and `physical` by element |
+| `installed` | the equipment, as `Installed(node, link, component, count, bom_count, by, exclusive)` |
+| `physical` | each priced physical element, as `PhysicalPrice(element, component, length, capex)` |
+| `apart` | optics at nodes without a platform, as `Apart(link, node, component, count, capex, power, power_max, reason)`. The totals leave them out |
 
-A `CostRow` holds `level`, `path` (`''` at the root), and six exact amounts: `platform_capex`, `platform_power`,
-`platform_power_max`, `optics_capex`, `optics_power`, and `optics_power_max`. The money unit is the one the prices
-are written in, and power is in watts. A price per length uses the model's length unit. The call refuses missing
-prices, powers or required lengths with `missing-fact`. The [worked example](language.md#13-equipment-and-cost)
-shows a complete inventory.
+A `CostRow` has its `level` and `path` and the amounts `platform_capex`, `platform_power`,
+`platform_power_max`, `optics_capex`, `optics_power` and `optics_power_max`. Money is in the unit in which the
+prices are written, and power is in watts. A price per length uses the model's length unit. A missing price,
+power or needed length is refused with `missing-fact`. Maintenance does not change the cost, since the
+equipment stays installed. The [worked example](language.md#13-equipment-and-cost) shows a complete inventory.
 
-**A replayed table.** Every leaf and demand reports `offered`, `delivered` and `excused`. A controlled capture also
-reports `admitted` and `unadmitted`. After injection, `dropped` gives the total downstream loss, split into
-`lost_capacity` and `lost_path`. Four units admitted at capture may deliver zero on a later break.
-An excluded hop is a refusal, not a replay loss. If a valid table drops at the source, a share not admitted
-in the capture is `unadmitted`, not `lost_path`. Under admission `none` it is sent and the drop is `lost_path`.
-A bound on loss compares offered with delivered. Read the applicable quantities with `leaf_value` in
-request-tree order, even when the table replay evaluated them in a different order.
-`loaded(case)` lists carrying directions as (link row, sending node row, load, capacity),
-most loaded first. Capacity here is the request's capacity before case-specific circuit losses.
-The [replay example](language.md#15-recorded-forwarding-tables) shows one such answer.
+## Time answers
+
+The answer to a `loss_over_time` question has a `TimeStudy` for each failure record, and for each maintenance
+task if the question asks about tasks one at a time. Its `runs` are `TimeRunResult` records. A run follows one
+set of failures at time zero, or one draw, through the time that the question asks about.
+
+Read the main quantities with `study.value(quantity, case)`:
+
+| Quantity | Gives |
+| --- | --- |
+| `"lost"` | the volume lost over the time covered, in rate unit × time unit |
+| `"downtime"` | for each demand in request order, how long it was short of traffic |
+| `"peak"` | the highest utilization of any direction |
+| `"convergence"` | when the final stable interval began, or `None` if none was established |
+
+If a case has several runs, add its number with `occurrence=1`. `control=True` selects the undrawn control,
+the run without any drawn failure. `Study` and `TimeStudy` share no other methods.
+
+For example, a 10 Gb/s demand crosses a diamond of links of 11 Gb/s over two equal paths. The link B–D is cut
+at time zero, and the routers install the other path after 0.05 s. Over `[0, 0.1)` half of the traffic is lost
+for 0.05 s: the lost volume is 0.25 Gb, the downtime 0.05 s, and from 0.05 s on the peak is 10/11. In
+milliseconds the same run has a horizon of 100, a downtime of 50 and a lost volume of 250 Gb/s × ms. Downtime
+belongs to the demand and not to its leaves: if two leaves of a demand are each short for a second, its
+downtime is two seconds if they are short one after the other and one if at the same time.
+
+`answer.lost_by("attrs.class")` adds up the lost volume by class of demand. It gives a row for each study with
+a map for each run, for example `{"gold": 100, "bulk": 0}`. The field can be anything that a demand states or
+inherits as a single value, such as `priority`. Demands without it are under `None`. A field that is a flag on
+one demand and an equal number on another, such as `true` and `1`, is refused, because one map cannot hold
+both keys. A run that measured nothing has `None` in place of a map.
+
+`answer.maintenance_finish()` gives for each study a `MaintenanceFinish`. Its `in_time` is the share of runs
+in which all work was over by the question's `finish_by`, or `None` without a deadline. `unfinished` is the
+number of draws, or in an exact study the chance of the cases, in which some task was not over when the
+coverage ended. A campaign must have finished by the deadline too, or be displaced by a later one at the end;
+one that was closed did not meet it. The undrawn control is not counted.
+
+### How far a run got
+
+A run covers the time from zero to the end of `run.covered`, which is the horizon unless something stopped it.
+Its `status` says how it ended:
+
+| Status | Meaning |
+| --- | --- |
+| `converged` | the run reached the horizon, and the network was stable for at least the question's `quiet_time` at the end |
+| `deadline_exceeded` | the run reached the horizon without such an interval. Its loss is complete |
+| `budget_exceeded` | the simulator stopped at its own limit, such as a number of events |
+| `gate_refused` | a question of a maintenance gate had no answer |
+| `disputed` | tasks or groups competed and their `order` does not say which goes first |
+| `incomplete_baseline` | no steady state was found before time zero, so nothing was measured and `value` returns `None` |
+
+A run that stopped early has valid readings for the time it covered. Do not compare them with those of runs
+that reached the horizon.
+
+### The tables of a run
+
+Each field of a `TimeRunResult` has the rows of one table. Intervals are pairs `[start, end]` that include the
+start and exclude the end.
+
+| Table | Key | Values |
+| --- | --- | --- |
+| `context` | | the model's digests, question, study, case, `occurrence` or `control`, and `task` when tasks are taken one at a time |
+| `run` | | `status`, `horizon`, `covered`, `quiet_time`, `time_unit`, `rate_unit`, `precision`, the `reason` of an early stop, the `requested_tables`, and for a question with meshes `controller: {period, delay, phase, mode}`, where `mode` is `worst`, `mean` or `given` as the question chose the phase |
+| `loss` | `period`, `leaf: {demand, expansion}` | the lost `volume` |
+| `downtime` | `period`, `demand` | the `duration` for which the demand was short |
+| `delivery` | `interval`, `leaf` | rates that were constant in the interval: `offered`, `delivered`, `excused` and the `loss` by cause. Kept on request |
+| `peak` | | the highest `utilization`, its `start`, and the `directions` that reached it then |
+| `convergence` | | the `start` of the final stable interval, or the `reason` why there is none, and the `last_fib_update` |
+| `events` | `instant`, `position`, `element` | what happened, in order, see [below](#events) |
+| `health` | `group` | for each group of the [health policies](language.md#health-policies), the intervals in which it was `broken`, and those in which it was `drained`, as `[start, end, phase]` |
+| `tasks` | `plan` | the numbers of tasks `done`, `not_started` and `not_finished`, and the `end` of the last one, `None` until all are done |
+| `campaigns`, `values` | `campaign`, `field` | see [Campaigns in a time answer](#campaigns-in-a-time-answer) |
+| `tables_at` | `instant` | the name of the forwarding `table` captured then, or the `reason` why there is none |
+| `loads` | | see [Load series](#load-series) |
+
+A table captured in `tables_at` shows the forwarding after all events at its instant. Its record is in
+`study.records` under the same name, and `build_results({"results": records})` makes it available for a
+replay.
+
+`read_results` and `build_results` also read a list of such runs under `time_runs`, as a simulator can write
+it apart from an answer. `results.time_runs` has the runs and `results.time_studies` groups them into studies
+with the same `value` method. In Python, amounts and times are integers or `Fraction` values. In a file, write
+a fraction as text such as `'10/11'`: a decimal such as 0.1 is read as the exact value of its binary float.
+
+### Events
+
+Each event has a `kind`, an `element`, and in most cases a `cause`. An event that changed the network states
+the difference in `change`, or in `batch` the position of the event at the same instant whose `change`
+includes it.
+
+| Event | When | Fields |
+| --- | --- | --- |
+| `failed`, `repaired` | a failure of the case, of a random process or of a value begins or ends | the change |
+| `outage_start`, `outage_end` | an outage of the question begins or ends | the change. The `cause` holds the `interval` of the outage too |
+| `outage_notice` | an [announced outage](language.md#announced-outages) becomes known | its `start`, and its `end` if that is before the horizon |
+| `demand_change` | the scale of a demand or a demand set can step | |
+| `tunnel_down` | a link that a tunnel uses goes down | the tunnel is the element, `{mesh, head, tail, links, weight}`, and the first such link from its head the cause |
+| `tunnels_installed` | all routers that a cycle of the tunnel controller changes have its groups, or those of a later cycle | `cycle`, counted from 1, the time `read`, and the tunnels `removed` and `added`. A cycle that changes nothing has no event |
+| `health_broken` | a group stops meeting its policy | `breaches`, each `{bound, index, value, limit}` |
+| `health_restored` | the group meets it again | |
+| `health_wait` | the policy is due to drain the group, and a limit holds it back | `reason` |
+| `health_phase` | a phase of the policy begins | `phase` from 0, and the change |
+| `health_end` | the policy releases the group | the change |
+| `task_start`, `task_end` | the first phase of a task begins; its work is done | the change |
+| `task_phase` | a later phase begins | `phase` from 1, and the change |
+| `task_wait` | the task is due, and something holds it back | `reason` |
+| `task_return` | started work is withdrawn before anything went down, and waits again | `reason` and the change |
+| `task_never_started`, `task_still_running`, `stop` | reports at the end of the coverage | |
+
+The element of a task is `{task: [upgrade, nodes, B]}`, with the plan, the kind and the target, and that of a
+health group `{group: [plane, domains, planes/one]}`. The cause of their events is the plan or the policy.
+
+A `reason` to wait, return or stop has one of these forms. `at` is an instant in the scheduler's forecast,
+never before the event itself:
+
+| Reason | What holds the task or the policy back |
+| --- | --- |
+| `{kind: windows}` | no window of the plan holds the whole task now |
+| `{kind: limits, domain, of, limit, usage}` | `max_unavailable` of `domain` for its `nodes`, `links` or `domains`, of which `usage` are already out. This is the only reason of `health_wait` |
+| `{kind: health, policy, group, bound, index, value, limit, at}` | a policy of the plan's gate would be broken |
+| `{kind: gate, checks}` | questions of the gate: for each the broken limits or the refusal, with its `at` |
+| `{kind: horizon, at}` | the work would end at `at`, after the horizon |
+| `{kind: order, at, members}` | the forecast meets tasks or groups that compete and that `order` does not rank |
+
+In a `disputed` run the competitors meet in the run itself. The reason of the run is then
+`{kind: order, instant, members}`, where `instant` is the end of its coverage.
+
+### Campaigns in a time answer
+
+A [campaign](language.md#campaigns) changes a field on its targets, stage by stage, and each value changes
+when a job ends. A job is a task of a plan that the campaign uses. Events of the campaign itself have the
+element `{campaign: sw}`:
+
+| Event | When | Fields |
+| --- | --- | --- |
+| `campaign_stage` | a stage begins, the first at the start of the campaign | `stage` from 0 |
+| `campaign_affected` | targets are unhealthy with the campaign's values for the first time, even if they are too few for the campaign to be sick | `targets`, the new ones, and `affected`, how many different targets there were so far. Nothing is added while the campaign is displaced or after it is closed |
+| `campaign_sick` | the campaign becomes sick, or while it is, other targets are unhealthy than before | `targets`, all unhealthy ones, their number `ill`, and `of` how many |
+| `campaign_well` | the campaign is healthy again | |
+| `campaign_displaced`, `campaign_restored` | later campaigns take all its targets, or give some back | |
+| `campaign_closed` | the campaign was sick for as long as its `rollback` allows, and its targets go back | `stage` |
+| `campaign_finished` | its last stage is done, and again after a `campaign_restored` | `stage` |
+
+The `task_start` and `task_end` of a job carry in `set` the values that it installs, for example
+`{"attrs.version": {"value": 41}}`. Two more events belong to jobs only. `task_interrupt` says that a failure
+of the target ended the job before it installed them; the target can start another job later. `task_withdrawn`
+ends a wait because the target no longer needs the job, since its campaign was closed or displaced or it
+already has the value. It comes after the event that made the job unnecessary, at the same instant: a change
+of a campaign, the end of other work on the target, or the `task_return` of the job itself.
+
+A job can wait for these reasons too:
+
+| Reason | What holds the job back |
+| --- | --- |
+| `{kind: parallel, plan, limit}` | the plan has `max_parallel` jobs under way |
+| `{kind: require, bound, index, value, limit}` | the plan's own `require` would not hold |
+| `{kind: busy}` | another job is under way on the target |
+| `{kind: campaign, campaign}` | that campaign is sick, so no new job starts for it |
+
+Values are written in a form that keeps their type: `{value: 41}` for text, a whole number, a flag, a list or
+a map, `{number: 41/10}` for the decimal 4.1, and `{absent: true}` for a field that is not written. The items
+of a list or a map have forms too, so `{tag: 0.5, on: true}` is
+`{value: {tag: {number: 1/2}, on: {value: true}}}`.
+
+A row of `campaigns` sums up the events:
+
+| Key | Value |
+| --- | --- |
+| `stages` | `{stage, start}` for each stage that began |
+| `sick` | intervals `[start, end, ill, of]` |
+| `affected` | `[instant, affected]` for each `campaign_affected`. The last one before the campaign was closed tells how many targets it hurt |
+| `displaced` | intervals `[start, end]` |
+| `finished` | when it first finished, or `None` |
+| `outcome` | how it stood at the end of the coverage: `not_started`, `running`, `finished`, `displaced` or `closed` |
+| `end` | when that `outcome` began, or `None` for `not_started` and `running` |
+
+A row of `values` has `steps`, each `{start, stop, counts}` with the number of targets at each value, for
+example `[{value: 40, count: 30}, {value: 41, count: 2}]` in any order. `most` is the largest number of
+different values at one time, and `most_time` tells how long there were so many.
+
+For a plan that campaigns use, a row of `tasks` counts jobs: those that ended, those under way at the end, and
+the targets that still waited for one there. Interrupted jobs and withdrawn waits are in none of these
+numbers.
+
+### Load series
+
+With `netlab_sim.frontend.Outputs(loads=...)` a run keeps the traffic and the capacity of each selected
+direction over time. `study.scopes` has one `LoadRoster(scope, directions)`, where `scope` is the routing
+domain as `("domain", address)` and each direction a `LoadDirection(link, from_, to)`. In every run,
+`run.loads` has one `LoadSeries` for it, whose `directions` follow those of the roster:
+
+| Field of `LoadSeries` | Holds |
+| --- | --- |
+| `directions` | for each direction, `LoadInterval(start, end, value, capacity)` rows that cover the run without gaps, in the rate unit. An idle direction has intervals with `value` 0 |
+| `loop_intervals` | the intervals in which traffic looped |
+| `loss` | `LoadLoss` rows, or `None` if the loss was not recorded. An empty tuple says that nothing was lost |
+
+A `LoadLoss` has the `cause`, the `priority` of the demands and `LossInterval(start, end, value)` rows with
+the loss rate. It lies at exactly one place: `out`, the position of a direction at its sending side, `in_`,
+the same at its receiving side, or `at`, the address of the router where the traffic originated.
+
+| Cause | Where | Meaning |
+| --- | --- | --- |
+| `capacity` | `out` | the direction was full |
+| `down` | `out` | the direction was down. It carried nothing at the time |
+| `drop` | any | a `drop` failure took the traffic. A direction with such a loss at `out` carried nothing |
+| `hard_drain`, `no_route` | `in_`, `at` | a hard drain, or the lack of a route, stopped the traffic at a router |
+| `loop` | `in_` | traffic was lost in a loop, within one of the `loop_intervals` |
+
+For example, 130 Gb/s arrive for ten seconds at a direction that can carry 100. The loss of 30 Gb/s, or 37.5
+GB in all, is one row with cause `capacity` at `out`.
+
+If the series of a question grow too large, the solver leaves them out of all its studies, and
+`answer.load_size_limit` holds a `LoadSizeLimit(name, value, unit, context)` with the limit and the run that
+exceeded it. If the list of directions alone is too long, the context names only the model and question. The
+other readings of the answer stay complete.
+
+## Answers documents
+
+`project_answers(model, answers, versions=...)` writes attached answers as one JSON document,
+`netlab-answers/7`, in the order in which you pass them. The answers must have been asked on the same `model`
+object, and not on a base, as those of a gate are. Computed static answers also need the evidence that `run`
+keeps with `evidence=True`; a replay does not. `versions` names the versions of exactly the engines that
+answered: `ngraph` and `netgraph-core` for static answers, including replays, and `netlab-sim` for time
+answers. The version of NetLab-Model is added by the call.
+
+`read_answers` and `build_answers` read such a document from a file or from a program's own maps, without any
+engine. They refuse any other version by its name, and then the answers have to be computed again. The fields
+are defined in the packaged [JSON Schema](../src/netlab_model/ANSWERS.json).
+
+A whole number is a JSON integer, and a fraction is text such as `"1/3"`; floating-point values are refused.
+Fields that end in `_units` count units of `q`. Loads and limits on loss are in the rate unit, also in a
+violation: with `q: "1/4"`, eight lost units against a limit of 0 read `value: 2, limit: 0`. A direction of a
+link is `{link, from}`, with `to` where several wires share the address. An empty cut is `[]`. A reading that
+was not asked for is absent, one that does not apply has its reason, and a failed case has a diagnostic in
+place of numbers.
+
+### Cases and their causes
+
+A static answer has the plan states and the cases of each study, and each case has its readings beside its
+failures. Time runs write their failures in `case` in the same form. `down` and `drop` list what the case
+takes down and what drops its traffic, `circuits` the links that lose only some circuits, and `causes` each
+pick behind the case once:
+
+| Field of a cause | Value |
+| --- | --- |
+| `failure` | the address of the failure set that picked the element: a named set, an inline set's path such as `storm/modes/[0]/failures/[0]`, or a set held by a group such as `pair/rr` |
+| `effect` | `down` or `drop`: the effect of the set, else that of its mode, else `down` |
+| `element` | `{node}`, `{link}` with `ends` if the address makes several wires, `{link, from}` with `to` if needed, `{physical}` or `{domain}` |
+
+For example, a failure `cut: {links: B-D}` gives this case:
+
+```json
+{
+  "down": {"nodes": [], "links": [{"link": "B-D"}], "edges": []},
+  "drop": {"nodes": [], "links": [], "edges": []},
+  "circuits": [],
+  "causes": [{"failure": "cut", "effect": "down", "element": {"link": "B-D"}}]
+}
+```
+
+A cause names only the element that was picked. What fails with it is in `down`, `drop` and `circuits`, which
+hold the effect of all causes together. A drop of an element that another cause takes down adds nothing there
+but is still listed as a cause. Causes are sorted by failure address, element kind, effect, element and
+sending node. The `trace.causes` of a drawn case keep the picks of its first draw in the order of the rules,
+repeats included.
+
+In a static study, picks with equal consequences form one case. Its `cause_weights` tell how much each
+combination of picks contributed: every entry has the `causes`, as positions in the list of the case, and
+their `weight`. The weights add up to the chance of the case or to its number of draws. A case of zero weight
+has an empty list.
+
+`project_study(study)` writes the cases of one attached static study in this form without the readings:
+`name`, `kind`, `state`, `drained` and `cases`, with `seed` and `iterations` if it is drawn. A tool that
+publishes readings of its own can use it to number and describe the cases as the answers document does. It
+needs no evidence of the solver, and it refuses time studies and studies asked on a base.
+
+### Static and time cases
+
+A time study has a run for each set of picks, because picks with the same static effect can develop
+differently in time. To find the static case of a time run, compare `down`, `drop` and `circuits`. The chances
+of the runs that match a case add up to its chance, provided that both questions expand failure groups by the
+same rules.
+
+Suppose that `first: {links: B-D}` and `second: {links: B-D}` are two modes with weights 1 and 3. The static
+study has one case with chance 1 and both causes. The time study has two runs with chances 1/4 and 3/4 and one
+cause each.
+
+The causes alone do not identify the case. Take two modes of equal weight,
+`p: {links: [B-D, C-D], probability: 0.5}` and `q: {links: B-D}`. The run whose only cause is `p` on B-D has
+chance 1/8 and belongs to the case with only B-D down, which has chance 5/8 and the causes `p` and `q`. The
+case with both links down also lists `p` on B-D.
+
+The `case` of a time run includes the fixed outages that are active at zero. Later outages are only among its
+events, where `outage_start` and `outage_end` give the cause as
+`{cause: {failure, effect, element}, interval}`.
+
+### Placements
+
+A row of a placement has three counts that can differ. `reference_request_units` is what the demand asks for,
+`offered_units` what is left of it after the case excused traffic, and `requested_units` what the row sends
+once a failure has dropped traffic. The losses of a case can therefore be less than its
+`reference_shortfall_units`. A row whose sources or destinations are all down offers nothing and is left out
+of the totals.
+
+Limits are written with the answer, so its verdict can be checked without the model:
+
+- `loss_bounds` has an entry for each limit on loss or excused traffic, with the `bound`, its `key`, the
+  `limit` and the `demands` that it covers. A violation repeats the `key`.
+- With `max_utilization`, each measured case has the `fullest` direction with its `load_units` and the
+  `capacity_units` in force in the case, or `null` if no direction has capacity. For a recorded table there
+  are also the `most_loaded_wires`, whose `configured` is the capacity before the failures of the case.
+- `delay_bounds` and `delay_percentile` state the limits on delay in the document's `time_unit`, and
+  `delay_within` in each measured case the counts for each of them.
+
+If the run kept them, `cost_distribution` and `delay_distribution` hold the delivered units by the cost and by
+the delay of their path, in ascending order without empty bins. If a path of cost 2 carries 5 units and one of
+cost 4 carries 11, the bins of `cost_distribution` are 5 at 2 and 11 at 4. Each has `cost`, measured in the
+`cost_domain` of the reading, and `physical_path_cost`, which leaves out the entrance to a pool of sources.
+The `cost_distribution` of a maximum flow describes its own analysis and can be a curve of marginal cost
+instead.
+
+The `edge_flows` and `edge_reservations` of a row have the links of the model in `links` and the entrances to
+a pool of sources in `pool_ingress`, each as `{sources, source, tail}`. The residual capacity of a case is
+what remains after all rows, not a sum over them. In the plan of a mesh, `null` stands for a headroom penalty
+that was not defined.
+
+With [drawn demand](language.md#uncertain-demand), each draw is a case with `occurrences: 1`, in the order of
+the draws, even if its failures repeat. `drawn_scales` lists the records that are drawn, with their
+`distribution`, `sigma` and `demands`, and the `demand_factors` of a case give the factor of each, such as
+`{"matrix": "9/10"}`. The offer of a demand in the draw is its `declared` rate in `accounting` times its
+factors, before exclusions. Case 0 has factors of 1 and is not a draw, so leave it out when you count
+frequencies.
+
+### Scale searches
+
+Each case of a `max_scale` answer has its search with the probes and the `stop_reason`. A case in which every
+multiple fits has the reason `unbounded` and no scale. The loads of a case, if kept, are in `scopes` and
+belong to the scale that was found. With drawn demand the answer states `demand: mean`, since the search uses
+the means, and `traffic_matrix: measured` where the model writes `forecast`, because the paths were computed
+for each demand that was tried.
+
+### Time runs
+
+A time answer has for each run what the [tables of a run](#the-tables-of-a-run) hold. An exact study gives
+each run its chance; a drawn one states its `seed` and `iterations`, and the counts of its runs add up to
+`iterations`. If the question has a `finish_by`, the answer states it with the `finish` of each study. With
+campaigns, it also describes each campaign beside `studies`, and lists in `fields` the value of each target at
+zero.
+
+Every instant asked for in `tables_at` has one of three statuses. `recorded` names a table in the study's
+`records`, which `build_results({"results": records})` makes available for a replay. `not_replayable` gives
+the reason why the table could not be kept. `not_captured` belongs to an instant that the run did not reach,
+with the reason why it stopped.
+
+A study with [load series](#load-series) writes `load_basis: traffic` and one entry in `scopes` with the
+directions, and each run an entry in `loads` with the series in the same order. In this excerpt the direction
+from A to C carries 5 and then 10 of 11, and the opposite direction is idle:
+
+```json
+{"load_basis": "traffic",
+ "scopes": [{"scope": {"kind": "domain", "address": "net"},
+             "directions": [{"link": "A-C", "from": "A", "to": "C"}, {"link": "A-C", "from": "C", "to": "A"}]}],
+ "runs": [{"loads": [{"scope": {"kind": "domain", "address": "net"},
+                      "directions": [{"intervals": [[0, 50, 5, 11], [50, 100, 10, 11]]},
+                                     {"intervals": [[0, 100, 0, 11]]}],
+                      "loop_intervals": [], "loss": null}]}]}
+```
+
+`"loss": null` says that the loss was not recorded, and `[]` that nothing was lost. The field is always there,
+so that a reading that was removed cannot pass for one that was never taken. A loss row has the place in
+`out`, `in` or `at`: if direction 0 loses 30 Gb/s of priority 1 for ten seconds because it is full, the row is
+`{"out": 0, "cause": "capacity", "priority": 1, "intervals": [[0, 10, 30]]}`. The document does not say when a
+series was left out for its size; only `answer.load_size_limit` does.
+
+### What reading a document checks
+
+`read_answers` and `build_answers` refuse missing and unknown fields, and `read_answers` also a JSON object
+that repeats a member, for example `answers /answers/0/q: duplicate JSON member 'q'`. They then compare the
+parts of the document with each other. The counts of static answers must add up from rows to demands, scopes
+and totals. Violations must follow from the stated limits and counts, and the readings of a scale search must
+agree with its result. The health, task and campaign tables of a time run must follow from its events.
+
+In time answers a volume or downtime that disagrees with the recorded delivery is accepted, since a simulator
+can write rounded numbers.
+
+A document alone cannot show that its limits and capacities are those of the model. Pass `model=` to compare
+these too. The network must have the document's `view_digest`, and each answer the limits of its question,
+with the same demands and percentile and with none missing. The same holds for limits that a gate found
+broken. With `max_utilization`, `fullest` must be a direction that is open in the case, with its true
+capacity, and the fullest one if the document has the loads. Whether the engine placed the traffic correctly
+is not checked in either case, and neither are the counts of a delay limit.
+
+## Other exported types
+
+The package exports exactly the names that this page and [the language reference](language.md) describe. The
+types below are taken or returned by the calls above, or by those
+[for solver front ends](#for-solver-front-ends).
+
+| Types | What they are |
+| --- | --- |
+| `Number`, `RecordValue` | an `int`, `float` or `Fraction`; a written value: text, a number, a flag, or maps and lists of them |
+| `Column`, `ValueColumn`, `NumericColumn`, `FlagColumn`, `ReferenceColumn`, `NumberPath` | the kinds of column that `Table.column` returns, by the type of the field. `NumberPath` says how a number is stored: `INT64`, `BINARY64` or `EXACT` |
+| `Relation`, `Family`, `Coordinates`, `CoordinateKind`, `LinkTable` | a column with several elements in a row, from `Table.relation`; the families of a table and the coordinates of their members; the table of links |
+| `CaseRows`, `Picked`, `PlanState`, `RoutingDomain`, `TableKey` | what is down and dropped in one case; one cause as `Cases.causes` lists it; the tasks and drains of one maintenance state; the row, routers and transit of a routing domain; one instruction of a recorded table |
+| `DemandTree`, `ReplayPairs`, `DirectionalColumns`, `ScopeKey`, `LoadBasis` | a node of a request's demand tree; the pairs of a replay; two columns of numbers, one for each sending end of the links (`from_a`, `from_b`); a forwarding scope, `("domain", name)` or `("mesh", name)`; `"traffic"` or `"wire"` |
+| `CaseContext`, `Load`, `Delivery` | the case that a reading belongs to; the load of one scope on one direction; the quantities of one leaf in units of `q` |
+| `Units` | `model.units`: `rate`, `resolution`, `precision`, `length` and `time`, each `Stated(value, place)` or `Absent()`. `effective_rate`, `effective_length` and `effective_time` give the unit in force: the stated one, or `Gb/s`, `km` and `s` |
+| `ResultEdge`, `EdgeDrops`, `OutputPosition` | a `DirectedEdge` or `PoolIngress`; the drops by edge; the (demand or pair, expansion) position of an optional output |
+| `TimeRequest`, `TimedRun`, `TimedFault`, `TimedTask`, `TimedPlan`, `FailureProcess`, `Duration` | a [time request](#the-state-of-a-run) with its runs, faults, tasks, plans and failure processes, and the distribution of their durations |
+| `MaintenanceFinish` | the share of runs whose maintenance met its deadline, and the runs left unfinished |
+| `TimedCampaign`, `CampaignStage`, `Rollback`, `TimedTarget`, `TimedField`, `ValueFault`, `ValueSource`, `ValueCase`, `ValuePick`, `OutageForm` | the [campaigns of a time request](#campaigns-of-a-time-request): their stages and way back, the elements and fields they change, the failures that follow a value and what these are drawn from |
+| `Phase`, `Window` | what a task or a policy does from `after` on: `drain` or `down`; when tasks may run |
+| `HealthPolicy`, `HealthGroup`, `Breach`, `Limit` | a health policy; one element that it selects; one broken bound of a group; one limit of a domain, as a whole number |
+| `StaticEvidence`, `UnitsReport`, `InputBound`, `SplitBound`, `RangeConstraint`, `RangeRefusal`, `WeightApproximation`, `QuestionReference`, `RosterReference` | what a static solver reports for a whole question: how it chose `q` and what limited the choice |
+| `CaseEvidence`, `RowEvidence`, `RowDelivery`, `PlacementTotals`, `DeadCap`, `LinkEvidence`, `DiscardedShare` | what a static solver reports for one case: rows in the order of leaves or pairs, their delivery and totals, capped forwarding groups, a link by model row, discarded shares of demands |
+| `ScaleSearch`, `ScaleProbe`, `ProbeRows` | the search for the scale of a case: its stop reason, bound and probes, and the rows that a probe kept |
+| `ControllerTable`, `ProgrammedRouter`, `MemberWeight`, `SourceWeight` | the weights that a WCMP controller programmed, by destination, router and member, and its source weights |
+| `DeliveredByPathCost`, `PathCostBin`, `MarginalCurve`, `MarginalCostBin` | delivered units by path cost and by marginal cost |
+| `GateRefusal`, `GateViolations` | the evidence of one refused or violated [gate](#maintenance-gates) question |
 
 ## For solver front ends
 
-`resolved_network(model)` returns the resolved `RequestNetwork` described below.
-`model_cost(model)` returns one set of exact totals for the installed equipment. A question's maintenance
-state does not change the inventory. Both calls work on a model without questions.
+The rest of this page is for authors of solvers and of the front ends that connect them. A front end takes a
+`Request`, looks at `request.solver` for the solver that it is meant for, and returns a `Result` with the same
+`token`. `attach` checks the result against the request and builds the answer from it.
 
-`network.bind_loads(loads)` on a `RequestNetwork` resolves which link directions a time study records. `False`
-selects nothing and gives `None`. `True` selects both sides of every wire. A tuple of link addresses selects both
-sides of every wire at each address. Write an address exactly as `model.links.addresses` gives it, with the index
-of a counted member. The call returns a one-element tuple `(roster,)`. A `LoadRoster(scope, directions)`, whose `record()` is its form in an answers document, holds
-the routing domain as `("domain", address)`, and each `LoadDirection(link, from_, to)` in address order. The call
-refuses a selection it cannot resolve to distinct wires, and a network without a single routing domain that holds
-every router.
+Do the work inside `with request.answering():`. A `Refused` raised there then records the question and its
+base, which a [gate](#maintenance-gates) needs as evidence.
 
-Read `Request` from `ask`, dispatch on `solver` and return a `Result` with the identical `token`. Answer
-inside `with request.answering():`, so that a `Refused` the solver raises names the request's question and base
-for gate evidence. `attach` consumes that result and the original model and request. Model rows are zero-based identifiers
-into the model's tables. Positions are zero-based offsets in a request or a study's roster. Keep the order
-of both kinds of identifiers when translating to and from the solver.
+Rows are positions in the model's tables, and positions count within the request or a study, both from zero.
+The order of both must survive the translation to the solver and back. Capacities, rates and numeric options
+are exact model numbers. A request has no output flags, thread counts or costs: they are arguments of the
+front end, and `model_cost(model)` gives the costs. `resolved_network(model)` returns the same
+`RequestNetwork` for a model without questions.
 
-| Record | Fields and axes |
+### The request
+
+| `Request` field | Holds |
 | --- | --- |
-| `Request` | `token`, `model`, `question`, `type`, `solver`, `network`, `demands`, `forwarding_models`, `studies`, `states` and `flows` identify the work. `scope_keys` names the domain or mesh of each of `forwarding_models` in their order, while `Study.scopes` puts domains before meshes and each kind in address order. `forwarding` is computed by each case when unspecified, an optimizing controller for capacity, an `InstalledBefore` producer recipe, or a recorded table operand. `states` gives the plan's task identities and engine actions. `exclude` and `last_resort` each name node, link and direction rows. `last_resort.nodes` marks the nodes' addresses. `metric` gives (link row, sending node row, metric in force). `prefix_metric` gives (node row, added metric) in node row order. Under `bgp`, `as_path_prepend` gives (node row, N) for a drained node and `link_as_path_prepend` gives (link row, node row, N) for each end that repeats its AS number N more times on that link; a link inside an AS appears in `metric` instead. `scale_from` names prior scale answers and `scale` is the exact multiplier. A `max_scale` request's `scale_resolution` is its exact step and `scale_up_to` its exact bound or `None`; both are `None` for another question. `bgp` is the `BgpPlan` of a time question that computes `bgp`, otherwise `None`. `max_loss` is a rate-unit amount or a tuple of `DemandBound` records, one per entry of the written list. `max_utilization` is a capacity ratio. `pairs` gives the replay's roster and `replays` the recorded-table plan, one tuple per study aligned with its cases and empty for any other question. `for_case(study, case)` returns a placement or scale request that keeps only that static case and the healthy one, to measure it again. A request has no output flags or cost input. |
-| `RequestNetwork` | `link_rows` gives forwarding link rows. `a` and `b` are their node rows. `capacity` (rate unit), `metric` (declared integer routing metric) and `delay` (exact one-way propagation time) each hold `from_a` and `from_b` aligned with those senders. `leaves` gives leaf node rows. `units` gives the rate scale and the one time unit. `routing_domains` gives router rows and effective transit per domain. `node_local_repair` and `node_switchover` give the stated flags by model node row, or `None` where unwritten. A solver refuses with `missing-fact`, naming the node and fact, if the answer depends on an unwritten flag. |
-| `ForwardingModel.routing` | In static computation, `open_r` uses equal shortest paths with both directions already set to the larger cost in `network.metric` and in each state's overrides. If either capacity is zero, every state excludes the link in `state.exclude.links` and the capacity columns keep their original values. For recomputed routes, a directional `down` puts both directions in `cases.edges`. Causes retain the selected direction. There is no extra `prefix_metric`. In time questions, `open_r` gives each link-state agent its own directional metrics. Under `bgp`, `options["igp"]` selects `open_r` or `shortest_paths` when an IGP is present. Read written timer overrides with `request.time.open_r_timers(model, domain)` in model time units. |
-| `BgpPlan` | What the network runs under `routing: bgp` with nothing failed, checked by `ask`. `domain` is the domain row. `asn` gives each node row its AS number. `sessions` is a `BgpSessions`. `igp_links` are the link rows inside an AS, the only ones the IGP uses. `drain_asn` is a private AS number that no node has, for the paths a drained router sends inside its AS. `decision_delay` and `spf_delay` are in model time units; `spf_delay` is `None` without an `igp`. |
-| `TunnelController` | `Request.controller` of a time question that uses a mesh, otherwise `None`. `domain` is the domain row and `forwarding` its own `ForwardingModel`, which `bgp` also follows. `period`, `delay` and `phase` are in model time units: between two reads, from a read until the routers have the tunnels, and from zero to the first read. `mode` says how the question chose the phase: `worst` is a whole period and the default, `mean` half a period, `given` a number. A run writes `record()` as `run.controller`. |
-| `TopologyEdge`, `TunnelOffer`, `Tunnel` | What a simulator and a tunnel placer exchange at each read. A `TopologyEdge` is one direction the controller knows: link row `link`, sending node row `from_`, `metric` and `capacity`. A `TunnelOffer` is the `rate` that node row `head` sends into `mesh` toward node row `tail`; zero still asks for tunnels. A `Tunnel` is a strict path of that triple, its `links` in order from the head, with an integer `weight`. `mesh` is the name in its domain. |
-| `BgpSessions` | Three read-only arrays of one length, one position per session. `link` is the link row of an eBGP session between the ports of its ends, `a` and `b`, as `RequestNetwork` orders them. It is -1 for an iBGP session between the loopbacks of node rows `a` < `b`. The eBGP sessions come first, in the order of `RequestNetwork.link_rows`. |
-| `RequestUnits` | `rate` names the rate unit, `resolution` is q in that unit or `"auto"`, and `precision` is the relative precision target for choosing q. `time` is `s` or `ms` and applies to all delays. |
-| `RequestDemands` | Model rows `rows` are ordered by priority then by address. `source` and `destination` relate each demand position to node rows. `forwarding` indexes `Request.forwarding_models`. `scale` is the exact product of stated scales on the demand and its sets, with the `mean` of a drawn one. `drawn_scales` lists each record with a drawn scale as `DrawnScale(address, sigma)`, and `drawn_by` gives for each demand position the indices of those that multiply it; it is empty without drawn demand. `drawn_range` gives for each demand position its smallest and largest factor over every case. Each label tuple follows its end’s rows. The required `exclude` tuple gives one resolved `ActionTargets` per demand position. |
-| `Request.demand_trees` | One healthy tree per row of `RequestDemands`. A `DemandFlow` gives source and target model rows and its branch. The engine front end uses a shared head only for optimized sources of a counted centralized TE mesh. Each flow supplies its own endpoints for transit. A `DemandSplit` divides whole units over its ordered children. A `DemandUnplaced` accounts for the share under its reason. |
-| `Request.leaves` | Delivery keys, in request-tree order. Each `Leaf(demand, expansion, source, destination)` identifies a demand position, its zero-based leaf expansion and both groups of model node rows. |
-| `ForwardingModel` | The carrying domain row `domain` and optional local mesh name `mesh`, `routing`, `options`, `admission`, and mesh `count` and `up_to`. `options` has each field that the routing reads, with its default if it is not written. A field without a default is there only if it is written. `routes`, `supports`, `weights` and `forwarding_groups` use local names. A `DirectedLink` holds a model link row and the sending node row `from_`. A route gives nodes, links or a support name, with `head` only where needed. `wcmp_controller` gives scope and the two selected device sets. `place(path)` gives the written field’s place. |
-| `RequestStudy` and `Cases` | `name`, `kind`, `iterations`, `seed`, `cases` and `state` identify the study, its settings, its materialized cases and its position in `Request.states`. With [drawn demand](language.md#uncertain-demand) every draw is a case after case 0, and `demand_factors` gives for each case the factor of each of `demands.drawn_scales`, 1 in case 0. `Request.case_amounts(study, case)` gives the exact offers of the case, before exclusions and rounding. In a time question every draw is a run instead: the factors follow `time_runs`, and `Request.run_amounts(study, run)` gives the offers. `Request.offer_range()` gives the smallest and largest offer of each demand over every case or run of the question. `Request.for_case` keeps this range, so a solver that chooses its quantum from it measures one case in the units of the whole question. `Cases` contains the failure consequences and causes described under [A study](#a-study). |
-| `FlowRequest` | `source` and `destination` are model node rows. `mode` is `combine` or `pairwise`. With grouping, `pairs` gives the ordered pairs of source and destination row tuples; otherwise it is `None`. The required `exclude: ActionTargets` applies to every pair and case, including the native healthy reading. |
-| `TableReplay` | The recorded table one case replays: `table` is the `BoundTable`, `target` walks it in this case, and the capture's injections come from `offers` or else from `capture`, the table walked in its capture case. |
-| `TableWalks` | `walks` follows `Request.pairs`: each pair's `TableVisit`s with its ingress row first and every visit before those it sends to, or `None` when the case leaves the pair unsent. `admission` follows `Request.demands.rows`. `live_directions` are the directions some walk sends on. `case` gives the case's rows. |
-| `TableVisit` | `action` and `context` (domain row, destination node row) of one row a walk reaches. Each of its `arcs` is (next visit, direction, weight). The next visit indexes the walk, or is -1 where the hop is down or drops. The direction is `2 * i + side` for `RequestNetwork.link_rows[i]`, `side` 1 when sent from end `b`, or -1 for `hand_to`. |
-| `RecordedOffers` | A capture's `q`, the `place` of that quantum, and `units`, its injections in units of `q` following `Request.pairs`. |
-| `Result` | The request `token`, exact `q`, `studies` and optional engine analysis `native`. When `evidence.units_report` is a `UnitsReport`, it states the same exact `q`. |
-| `ResultStudy` | Required `state` is an index into `Request.states`. `name`, `kind` and `status` describe the study and each case; its cases are the request study's. A case that is not `ok` has exactly one `ForwardingFailure` in `case_outputs.failures`, of kind `reaction` or `loss_iteration` (or `search`, a `max_scale` search that could not finish) with a nonempty `message` and an `in_source` of `True` or `False`, and a status of `failed` or that kind; an `ok` case has none. `offered`, `delivered`, `lost_capacity`, `lost_path` and `excused` have case × demand axes in q units. `scale` gives a factor or no factor per `max_scale` case. Supply a list or tuple in case order. The study keeps a tuple; a case that is not `ok` gives no factor. `fullest` gives a `Fullest(edge, load, capacity)` in q units per case when utilization is bounded, whether or not loads are retained. The capacity of a reported direction is positive. If no direction can be ranked, its entry is `None`. `attach` works out the capacities of each case again, and the shares if the study keeps loads, and refuses another direction, load or capacity. `flow` has case × pair axes. `from_a` and `from_b` have case and link axes, with a pair axis before links for capacity. `scope_from_a` and `scope_from_b` place the scope axis after cases and identify it with `load_scopes`. The scope slices sum to the aggregate. A `max_scale` study can give them for the scale that each case found, with zeros for a case without a scale. `declared`, `resolved` and `discarded` use the rate unit. `discard_reason` goes by demand position. `pairs` names endpoints by address. |
-| `Leaf` | `demand` indexes `Request.demands.rows`, and `expansion` is the leaf's position within that demand's tree. `source` and `destination` are tuples of model node rows. A pool occupies one leaf, with every member of its group in the tuple. |
-| `ResultStudy.leaves`, `leaf_amounts` | For placement, supply the ordered keys in `Request.leaves` and case × leaf counts of `offered`, `delivered`, `excused`, `lost_capacity` and `lost_path`, even when the leaf axis is empty. A capacity or scale search uses empty keys and an empty mapping. |
-| `ReplayAmounts` | Demand quantities in q units with their capture `admission`. `ResultStudy.replay` and `tables` are indexed by case. |
-| `Request.max_loss`, `max_loss_ratio`, `max_excused` | `DemandBound(key, limit, positions)` in the written order, where `positions` index `Request.demands.rows` and `key` is the place in the list, or `None` for a single number. `None` without the bound. |
-| `Request.delay_bounds`, `delay_percentile` | `DemandBound` groups as for `max_loss`. Limits and delays use `RequestNetwork.units.time`. The exact percentile is `None` without groups. |
-| `ResultStudy.delay_within` | With a delay bound, supply rows by case and entries by request group even when no histogram is retained. An entry is an integer count in units of q or `DelayRefusal(kind, demand, message)`. Use `ambiguous` when the data fit different counts, or `not-covered` when the method does not settle it. `demand` is a request position in the group. A failed or unjudged case can omit its row by giving `None`. |
-| `CaseOutputs.delay_distribution` | Optional case output for placement, with one `DeliveredByPathDelay` per leaf in a measured case. Its `PathDelayBin(delay, delivered_units)` bins have distinct ascending exact delays and strictly positive whole counts. A leaf with no delivery has empty bins. |
+| `token`, `model`, `question`, `type`, `solver` | the identity of the work |
+| `network`, `demands`, `flows` | the network, the demands, and the ends of a `max_flow` |
+| `studies`, `states` | the studies with their cases, and the plan states that they refer to |
+| `forwarding_models`, `scope_keys` | the forwarding of each domain and mesh that carries demands, and the name of each as a scope, in the same order. `Study.scopes` sorts them differently: domains before meshes, each by address |
+| `forwarding` | where the forwarding comes from: `None` if each case computes it, a `ForwardingModel` for the optimizing controller of a capacity question, an `InstalledBefore` for `forwarding.from`, or a recorded table |
+| `leaves`, `demand_trees`, `pairs` | how the demands are split |
+| `scale`, `scale_from` | the exact factor on all demands, and the questions whose answers gave it |
+| `scale_resolution`, `scale_up_to` | the grid of a `max_scale` question: its step, and its end or `None` |
+| `max_loss`, `max_loss_ratio`, `max_excused`, `delay_bounds` | the limits as `DemandBound(key, limit, positions)` in written order, where `positions` index the demands and `key` is the place in the list, `None` for a single number. A limit that is not written is `None`, and `delay_bounds` is empty |
+| `max_utilization`, `delay_percentile` | the limit as a ratio, and the exact percentile of the delay limits |
+| `replays` | for a question on recorded tables, a `TableReplay` for each case of each study; empty for any other |
+| `time`, `bgp`, `controller` | what only a time question has: the [`TimeRequest`](#the-state-of-a-run), the `BgpPlan` under `bgp`, and the `TunnelController` if a mesh is used |
+| `base`, `at`, `before` | the state and moment on which a [gate question](#maintenance-gates) is asked |
 
-For delay, an absent cell has a ready refusal in `RequestNetwork.delay_refusals`, keyed by
-`DirectedLink(link=<model link row>, from_=<model node row>)`. `RequestNetwork.require_delay()` returns the
-columns only when every forwarding direction has a value. Otherwise it raises `Refused` with all the ready
-refusals. The solver neither resolves carrier addresses nor converts time units.
+`request.for_case(study, case)` returns a placement or scale request with only this static case and case 0, to
+measure a case again. It keeps the `offer_range()` of the whole question, the smallest and largest offer of
+each demand over all its cases or runs, so a solver that chooses its quantum from that range counts the case
+in the same units.
 
-An exclusion's `ActionTargets` holds sorted model node rows, forwarding link rows and sending directions
-`(link row, sending node row)`. A direction of a whole excluded link is omitted. Two excluded directions of
-one link are represented by its link row alone. An unwritten exclusion is an empty `ActionTargets`.
+#### The network
 
-At attachment, each delay count must be between zero and the group's delivered units, which cannot exceed
-its offered units. A histogram must sum to the delivered units of each leaf. Where both are present, the
-group's count must match the bins at or below its limit.
+`RequestNetwork` has the links that carry traffic in `link_rows`, and the node rows of their ends in `a` and
+`b`. `capacity`, `metric` and `delay` each have the columns `from_a` and `from_b`, in the same order, for the
+two sending ends. Capacity is in the rate unit and delay is the one-way propagation time in `units.time`.
+`leaves` has the rows of the nodes without children, and `routing_domains` the routers of each domain and
+which of them carry transit. `units` is a `RequestUnits` with the unit of rates and that of times, `s` or
+`ms`, and with the `resolution`, which is `q` or `"auto"`, and the `precision` with which to choose `q` in the
+second case, 1/1000 by default.
 
-Counts use signed int64 or, outside that range, object arrays of exact Python integers. Replay projects the
-walk's quantities into `leaf_amounts` in request-tree order, including `admitted`, `unadmitted` and `dropped`.
-Read only the quantities applicable to the capture. A failed computation has zero counts in its stored cells
-and a diagnostic, not readable zero quantities. Leaf counts must sum to each demand's counts. In a successful
-case, `delivered + lost_capacity + lost_path` equals `offered` for a computed placement and `admitted` for a replay,
-for each leaf and each demand. `attach` checks the identities, shape and accounting.
+A direction without a known delay has a ready refusal in `delay_refusals`, under `DirectedLink(link, from_)`.
+`require_delay()` returns the delays if all directions have one, and otherwise raises `Refused` with all these
+refusals. `node_local_repair` and `node_switchover` have the written flags by node row, and `None` where
+nothing is written. A solver whose answer depends on an unwritten flag refuses with `missing-fact` and names
+the node and the field.
 
-`attach` also checks a result against the request's replay plan, case by case. With a plan, each case needs the
-`BoundTable` its `TableReplay` names in `tables` and a `ReplayAmounts` in `replay`. Its `admission` is the plan's:
-`none` for every demand when the table records offers, which are sent as recorded, and otherwise the walk's
-`admission`. Its `demand` gives `offered`, `delivered`, `excused`, `admitted`, `unadmitted` and `dropped`, each a
-tuple with one whole, nonnegative integer per demand, not a `bool` or a float; each count equals the sum of the
-demand's leaves, and the study's own count where the study also counts it. Each leaf offers what it admits or leaves
-unadmitted, and admits what it delivers or drops. When the table records offers, the result's `q` is theirs, nothing
-is unadmitted, and in a successful case each leaf offers its recorded units, or excuses them where the case leaves its
-pair unsent. Without a plan, `tables` must be empty and `replay` `None`. `attach` checks each case in full before the
-next. A result that departs, such as one that routes the cases afresh instead of replaying the tables, is refused
-with a `ValueError` that names the question, the study and the first case that departs.
+#### The plan states
 
-| Optional-output record | Fields and axes |
+A `PlanState` has the identities of the tasks and what they do. `exclude`, `last_resort` and `soft` list
+nodes, links and directions. `last_resort.nodes` marks only the addresses of the nodes, whose outgoing
+directions are in `last_resort.links` and `last_resort.edges`. `down` has the causes of the tasks that took
+their elements down. `metric` has (link row, sending node row, metric in force), and `prefix_metric` (node
+row, metric added to its addresses). Under `bgp`, `as_path_prepend` has (node row, N) for a drained node and
+`link_as_path_prepend` (link row, node row, N) for an end that repeats its AS number N more times on this
+link. A link inside an AS is in `metric` instead.
+
+#### The demands
+
+`RequestDemands` has the demands in `rows`, by priority and then by address, and every other field follows
+this order. `source` and `destination` relate each demand to node rows, with labels in the order of these
+rows, `forwarding` gives the position of its forwarding model, and `exclude` what it must not use. `scale` is
+the product of the scales written on the demand and its sets, with the mean of a drawn one. An
+`ActionTargets`, as in `exclude`, has sorted node rows, link rows and directions (link row, sending node row).
+A link of which both directions are excluded is listed only as a link, and nothing excluded gives an empty
+record.
+
+A demand is split by its tree in `demand_trees`. A `DemandSplit` divides whole units over its ordered
+children, a `DemandFlow` names the rows of its ends and its branch, and a `DemandUnplaced` is a discarded
+share with its reason. `leaves` lists the flows of all trees as
+`Leaf(demand, expansion, source, destination)`: the position of the demand, the position of the leaf within
+it, and the node rows of both ends. A pool of nodes is one leaf with all its members.
+
+With [drawn demand](language.md#uncertain-demand), `drawn_scales` lists the drawn records and `drawn_by` the
+positions of those that multiply each demand. `drawn_range` gives the smallest and largest factor of each
+demand. Each draw of a static study is a case, whose factors are in `RequestStudy.demand_factors`, and
+`request.case_amounts(study, case)` gives its offers before exclusions and rounding. `attach` refuses a result
+whose offered and excused units differ from them. In a time question each draw is a run, and
+`request.run_amounts(study, run)` gives its offers.
+
+#### The flows
+
+The `FlowRequest` of a `max_flow` has the rows of `source` and `destination` and the `mode`, `combine` or
+`pairwise`. With grouping, `pairs` lists the pairs of source and destination rows, and otherwise it is `None`.
+Its `exclude` applies to every pair and case.
+
+#### The forwarding
+
+A `ForwardingModel` has the row of its `domain`, the name of its `mesh` or `None`, the `routing`, the
+`admission` and, for a mesh, `count` and `up_to`. `options` has each field that the routing reads, with the
+default of one that is not written; a field without a default is there only if it is written. `routes`,
+`supports`, `weights` and `forwarding_groups` use the names of this domain, and `wcmp_controller` gives the
+scope and the two device sets of such a controller. `place(path)` gives the place of a written field, for a
+refusal.
+
+For `open_r` in a static question, the metrics of the network and the states are already the larger of the two
+directions. A link with a capacity of zero on one side is in the `exclude` of every state, with its written
+capacities unchanged, and a `down` of one direction puts both into `cases.edges` when routes are computed
+again, while its cause keeps the direction that was picked. A time question instead has the metric of each
+direction, and `request.time.open_r_timers(model, domain)` gives the written timers. Under `bgp`,
+`options["igp"]` names the IGP inside each AS, `open_r` or `shortest_paths`, if there is one.
+
+| Record | Holds |
 | --- | --- |
-| `CaseOutputs` | `case_count` matches the study. `residual` and `edge_reservations` hold a `DenseOutput`. Ragged outputs, including `plan`, `by_tunnel`, `by_source` and `drops_by_edge`, map case indices to tuples of `OutputRow`; `failures` maps case indices to `ForwardingFailure`. |
-| `DenseOutput`, `DenseReading` | `values` is a read-only integer array indexed by stored case, optional output position, direction and forwarding-link position. `unavailable` and `ingress` map cases to diagnostics and ingress readings. A `DenseReading` is one direction × link slice in units of q. |
-| `OutputRow` | `position` names a demand or pair position and `expansion` its sub-demand, if present. `value` holds the reading or `OutputUnavailable(reason)`. |
-| `MinCut`, `DirectedEdge`, `PoolIngress` | A cut lists its edges in order. A physical edge carries the model link row `link` and sender row `from_`; a pool ingress carries the pool's model-node rows and the model-node row it reaches. |
-| `TunnelPlan`, `TunnelFlow`, `TunnelSource` | `plan` gives the mesh plan; `by_tunnel` and `by_source` give tuples of tunnels and source accounts for each row. Traffic amounts are in q units. A `TunnelHead` identifies either a model node row or the node rows of a pool. `drops_by_edge` gives (edge, dropped units) pairs. |
+| `BgpPlan` | what runs under `bgp` with nothing failed: the `domain`, the `asn` of each node row, the `sessions`, the `igp_links` inside an AS, the `drain_asn`, a private AS number that no node has, for the paths that a drained router sends inside its AS, and `decision_delay` and `spf_delay`, the latter `None` without an IGP |
+| `BgpSessions` | arrays with a position for each session, eBGP first: the `link` row, and the node rows `a` and `b`. An iBGP session runs between two loopbacks and has the link -1, with `a` < `b` |
+| `TunnelController` | the `domain`, its own `forwarding`, which `bgp` also uses, and the times `period` between two reads, `delay` from a read to the new tunnels, and `phase` from zero to the first read. `mode` says how the question chose the phase: `worst`, a whole period and the default, `mean`, half a period, or `given`, a number. A run writes `record()` as `run.controller` |
+| `TopologyEdge`, `TunnelOffer`, `Tunnel` | what a simulator and a placer of tunnels exchange at each read: a direction that the controller knows, with `link`, `from_`, `metric` and `capacity`; the `rate` that a `head` sends into a `mesh` toward a `tail`, where zero still asks for tunnels; and a path for these three, with its `links` in order from the head and an integer `weight` |
+
+#### Recorded tables
+
+A `TableReplay` has the `table` of its case and in `target` the walks through it. The traffic that enters
+comes from `offers`, a `RecordedOffers` with the `q` and the units of the capture, or, if the table records
+none, from `capture`, the walks in the state in which the table was captured. In a `TableWalks`, `walks` has
+for each of `request.pairs` its `TableVisit` records, the first at the ingress and each before those that it
+sends to, or `None` if the case leaves the pair unsent. A `TableVisit` has the `action`, the `context` as
+(domain row, destination node row) and `arcs` of (next visit, direction, weight). The next visit is -1 where
+the hop is down or drops, and a direction is `2 * i + side` for `link_rows[i]`, with `side` 1 if it is sent
+from `b`, or -1 for `hand_to`.
+
+### The result
+
+A `Result` has the `token` of the request, the exact `q` in the rate unit, a study for each study of the
+request, and optionally `native`, data of the solver's own. `evidence` reports on the whole question; if it
+has a `UnitsReport`, that states the same `q`. A time solver returns
+[`TimeStudy`](#what-a-time-result-must-hold) records, and all others `ResultStudy`:
+
+| `ResultStudy` field | Holds |
+| --- | --- |
+| `name`, `kind`, `state` | as in the request, with `state` as a position in `request.states` |
+| `status` | `ok` for each case, or `failed`, `reaction`, `loss_iteration` or `search`. A case that is not `ok` has one `ForwardingFailure` in `case_outputs.failures` with a message, and no case that is `ok` has one |
+| `offered`, `delivered`, `lost_capacity`, `lost_path`, `excused` | units of `q`, by case and demand |
+| `leaves`, `leaf_amounts` | for a placement, `request.leaves` and the same five quantities by case and leaf, also if there are no leaves. Both are empty for a capacity or scale search |
+| `declared`, `resolved`, `discarded`, `discard_reason` | rates before rounding, and the reason, by demand |
+| `scale` | for `max_scale`, a factor or `None` for each case, as a list or tuple |
+| `fullest` | with `max_utilization`, a `Fullest(edge, load, capacity)` in units of `q` for each case, or `None` if no direction has capacity. It is needed even if loads are not kept |
+| `delay_within` | with a delay limit, a row for each case with an entry for each limit: the count of units in time, or a `DelayRefusal(kind, demand, message)`. Its kind is `ambiguous` if the data fit several counts and `not-covered` if the method cannot decide. A case that failed or is not judged can have `None` |
+| `pairs`, `flow` | the pairs of ends by address, and the flow by case and pair |
+| `from_a`, `from_b` | the loads by case and link; for capacity by case, pair and link |
+| `scope_from_a`, `scope_from_b`, `load_scopes` | the loads by case, scope and link, and the scopes. They add up to the loads above. For `max_scale` they belong to the scale of the case and are zero without one |
+| `replay`, `tables` | for a replay, the `ReplayAmounts` and the `BoundTable` of each case |
+| `case_outputs`, `evidence` | the optional outputs, and what the solver reports for each case |
+
+Counts are signed 64-bit integers, or Python integers in an object array if they do not fit. A failed case has
+zeros in its cells, which are never read as quantities. In every other case the leaves of a demand add up to
+its counts, and `delivered + lost_capacity + lost_path` is what was `offered`, or in a replay what was
+`admitted`.
+
+`attach` works out the capacities of each case again. It refuses a `fullest` that names another direction,
+load or capacity than it finds; the shares of all directions can be compared only if the study keeps its
+loads. A count for a delay limit lies between zero and the delivered units of the demands, and these do not
+exceed the offered ones. If the case also has a delay distribution, the count must equal the sum of its bins
+up to the limit.
+
+A replay has further quantities in `leaf_amounts`: `dropped`, and if the capture records controlled admission
+`admitted` and `unadmitted`. For each case, `tables` has the table that the plan names, and `replay` the
+counts of each demand as whole numbers with the `admission` of the plan, which is `none` if the table records
+offers. Then `q` is that of the table, nothing is unadmitted, and each leaf offers its recorded units or
+excuses them. A result that computed new routes in place of the replay is refused with a `ValueError` that
+names the first case that differs. For any other question, `tables` is empty and `replay` is `None`.
+
+### Optional outputs of a result
+
+| Record | Holds |
+| --- | --- |
+| `CaseOutputs` | the `case_count`, the outputs by name and the `failures` by case. `residual` and `edge_reservations` are `DenseOutput` arrays; the others, such as `plan` and `drops_by_edge`, map a case to `OutputRow` records |
+| `DenseOutput`, `DenseReading` | `values` is a read-only integer array by stored case, position if there is one, direction and link. `unavailable` and `ingress` map cases to reasons and to readings of pool entrances. A `DenseReading` is one slice of direction × link |
+| `OutputRow` | the `position` of a demand or pair, the `expansion` of a leaf, if any, and the `value` or an `OutputUnavailable(reason)` |
+| `MinCut`, `DirectedEdge`, `PoolIngress` | a cut lists its edges in order. A `DirectedEdge` has the `link` row and the sending row `from_`, and a `PoolIngress(sources, source, tail)` the rows of the pool, of the source and of the node that it reaches |
+| `TunnelPlan`, `TunnelFlow`, `TunnelSource`, `TunnelHead` | the plan of a mesh, one tunnel, the account of one source, and a head that is a node or a pool of nodes. Traffic is in units of `q` |
+| `DeliveredByPathDelay`, `PathDelayBin` | `delay_distribution` has one record for each leaf of a measured case. Its bins `(delay, delivered_units)` have ascending exact delays and positive counts that add up to the delivered units |
+
+### The search for a maximum scale
+
+Each case of a `max_scale` result that did not fail gives its `ScaleSearch` in `evidence`. `attach` uses it to
+check that no larger multiple of the resolution could have been the answer, so it refuses a case without one.
+
+A probe is a positive multiple of `resolution`, at most `up_to`, with the evidence of its outcome: totals if
+the demands fit or do not fit, a `RangeRefusal` if the units cannot be offered, or a `ForwardingFailure`. The
+totals state the units requested at that factor, after each offer is split and rounded up and without
+discarded and excused shares. For example, rates of 4 and 2 at `q = 1` request 12 units at factor 2, and
+totals of 9 at this factor are refused. A placement depends on the factor only through these units, so two
+probes with the same offers must have the same outcome. No probe has totals at or above a factor whose units
+cannot be offered, since offers never fall as the factor grows.
+
+The scale of the case is its greatest feasible probe, and the best placement, if the evidence has one, has the
+totals of this probe. The stop reason says what settles the next multiple, which is the first one if nothing
+fits:
+
+| Stop reason | Means |
+| --- | --- |
+| `up_to` | the scale is `up_to` |
+| `resolution` | the next multiple was probed and does not fit |
+| `offer_range` | the next multiple was probed and its units cannot be offered |
+| `unbounded` | every multiple fits, because all demand with a positive rate is discarded or excused. The search has no scale, best probe, bound or `up_to` |
+
+A larger multiple can fit although the next one does not. The `bound` of the search is therefore the solver's
+claim that nothing above it fits, or `None` if `up_to` or a probe that cannot be offered already limits the
+search. Every multiple between the scale and that limit must have been probed without fitting, or have the
+same offers as such a probe above it, or lie at or above a probe that cannot be offered. A search without any
+limit proves nothing and is refused, as is one whose next probe failed. The bound itself is taken on trust.
+
+`project_answers` makes the same check. A document that is read back is checked as far as its own fields
+allow. Only a `max_scale` case can fail with the kind `search`, which says that the search could not finish.
+
+### The state of a run
+
+`request.time` is a `TimeRequest` with the `horizon`, `unit` and `quiet_time`, the `outages`, the failure
+`processes`, the plans in `maintenance`, and the [health policies](language.md#health-policies) in `health`.
+`groups` has the groups of all policies and `limits` the [limits](language.md#limits-on-unavailable-elements)
+of all domains; policies refer to both by position. `detection_time`, `fib_update_time` and `spf_delay` read a
+timer of the model. Each request study lists its runs in `time_runs` as `TimedRun` records with the failures
+at zero in `initial` and with a chance or number of draws. `run.process_faults(model, time)` yields the faults
+of the random processes.
+
+The module does not decide when a task starts, how routing reacts or how much traffic is lost. For each
+instant of a run, a `TimeCaseResolver(model)` works out what the active faults, the tasks under way and the
+drained groups do to the network. Keep one resolver for a model. `tasks` pairs each task with the position of
+its current phase, and `drains` each drained group with that of its own:
+
+| Call | Returns |
+| --- | --- |
+| `resolve(active, tasks=, drains=, capacities=)` | the `EffectiveTimeCase`: what is down and dropped, including tasks in a `down` phase, what is drained, and in `capacities` the links that no longer have the capacity of the model. Pass `capacities` as pairs of a link row and its capacity now |
+| `on_base(base, faults)` | what is down and dropped if more faults are added to such a case |
+| `broken(active, tasks)` | for each of `time.groups`, the bounds that do not hold, as `Breach(bound, index, value, limit)`. `index` is the item in the bound's list |
+| `usage(active, tasks, drains)` | for each of `time.limits`, how many elements count toward it |
+| `touched(task, active, tasks)` | the positions of the groups with a member that this task takes and that no active fault or other task has taken |
+| `failed(task, active)` | whether faults already take down or drop everything that the task works on. Its gate is not asked then |
+| `unmet(task, active, tasks, replacing=)` | the bounds of the plan's own `require` that would not hold if the task started now. `min_up` leaves out the faults in `replacing`, those of a value that waiting work replaces |
+
+For `usage` and `touched`, a task or a drained group takes everything that would be down if its element were,
+whatever its phase.
+
+`TimedFault.known_from` is the instant from which a forecast may use the `start` and `end` of a fault. If it
+is `None`, the fault was not announced, and its end is unknown until it comes. An `end` at the horizon
+promises no repair.
+
+`case_capacities(model, network, circuits, capacities=())` gives the capacity of the links that lost some
+circuits or that work gave [another capacity](language.md#capacity-in-a-campaign), as a pair for the ends `a`
+and `b` under each link row. Pass `case.failures.circuits` and `case.capacities`. All other links have the
+capacity of the network. `open_capacities(model, network, case, q, *, drained=None, capacities=())` gives what
+each link leaves to traffic, as a pair for each of `link_rows` in whole units of `q`. A direction that is
+down, hard drained or drops its traffic has zero, and an open one with less than a unit is refused.
+`max_utilization` is judged by these numbers.
+
+Tasks, faults, groups, runs and time requests remember the model that they come from, because their rows mean
+nothing in another. The calls that read such rows, including `resolve`, `process_faults`, the timers and
+`attach`, refuse a record from another model or one made by hand, before they read any row. A model read again
+from the same document counts as the same, and one with another seed does not.
 
 ### Campaigns of a time request
 
-A time request with [campaigns](language.md#campaigns) names each element and value once and refers to them by
-position:
+With [campaigns](language.md#campaigns), a time request names each element and value once and refers to them
+by position:
 
 | Name | Holds |
 | --- | --- |
 | `time.targets` | a `TimedTarget(kind, name)` for each element that the campaigns or the failures by value can take |
-| `time.fields` | a `TimedField` for each field the campaigns set: `values`, all it can have, `initial`, the position of the value of each target at zero, and `forms`, each value as events write it. A `None` in `values` is a field that is not written |
-| `time.campaigns` | a `TimedCampaign` for each campaign, by `start`: its `targets`, `set`, pairs of a field and a value, `judges`, the positions in `time.groups` of the groups that judge each target, and `stages` |
-| `CampaignStage` | `done`, `hold`, `plans`, the plan for each target of the campaign, `rollback`, a `Rollback(after, plans)` or `None`, and `ordered`, whether work takes the targets in the order of the stage |
-| `time.maintenance` | the plans that the campaigns use too, with `campaign` true. Each `TimedTask` of such a plan has its `target` |
+| `time.fields` | a `TimedField` for each field that campaigns set: in `values` all that it can have, with `None` for a field that is not written, in `initial` the position of the value of each target at zero, and in `forms` each value as events write it |
+| `time.campaigns` | a `TimedCampaign` for each campaign, by `start`: its `targets`, the pairs of a field and a value in `set`, its `stages`, and in `judges` the positions in `time.groups` of the groups that judge each target |
+| `CampaignStage` | `done`, `hold`, the plan for each target of the campaign in `plans`, the `rollback` as `Rollback(after, plans)` or `None`, and in `ordered` whether work takes the targets in the order of the stage |
+| `time.maintenance` | also the plans that campaigns use, with `campaign` true. Each `TimedTask` of such a plan has its `target` |
 
-`request.run_stages(study, run)` gives the targets of each stage of each campaign in a run, the earlier ones first, and
-`request.run_value_faults(study, run)` a `ValueFault` for each failure by value: its `target`, its `carriers`, the
-values at which it holds, and its `start`, `after` and `lasts`, drawn already. `fault.at(start, end)` gives the
-`TimedFault` for the resolver.
+`request.run_stages(study, run)` gives for a run the targets of each stage of each campaign, in the order of
+the stages. `request.run_value_faults(study, run)` gives a `ValueFault` for each failure by value, with its
+`target`, its `carriers`, the values at which it holds, and its `start`, `after` and `lasts`, already drawn.
+`fault.at(start, end)` turns it into a `TimedFault` for the resolver.
 
-`time.value_sources` says what these failures are drawn from: a `ValueSource` for each policy or set under an item of
-`outages`. Its `form`, an `OutageForm`, has `start`, `after` and `lasts` as numbers or laws, and `expand_groups` is
-that of the policy. Each `ValueCase` in `cases` is one combination of values, named in `label`, with the `modes` of the
-policy and their cumulated weights in `bounds`. A mode has a `ValuePick` for each of its sets: `name`, the `targets`
-and `causes` it can take, and either `chances`, one for each, or `count`, how many are picked, with `weights`, the
-logarithms of their weights.
-
-A simulator records the [events](#campaigns-in-a-time-answer) and the `tasks`. `attach`
-derives `campaigns` and `values` from them if they are left out, and refuses rows that differ.
+`time.value_sources` tells what these failures are drawn from, with a `ValueSource` for each policy or set
+under an item of `outages`. Its `form`, an `OutageForm`, has `start`, `after` and `lasts` as numbers or
+distributions, and `expand_groups` is that of the policy. Each `ValueCase` in `cases` is one combination of
+values, named in `label`, with the `modes` of the policy and their cumulated weights in `bounds`. A mode has a
+`ValuePick` for each of its sets: the `name`, the `targets` and `causes` that it can take, and either
+`chances`, one for each, or `count`, how many are picked, with the logarithms of their weights in `weights`.
 
 ### Demand timelines
 
-A time solver reads `request.run_amounts(study, run)` for the opening offers, and creates a
-`DemandTimeline` with `request.demand_timeline(study, run)` to read later changes.
-`timeline.next_change(after)` finds the next boundary strictly after a moment within the run. It returns
-`None` if there is no later boundary before the horizon. At that boundary, `timeline.changed_at(at)`
-lists the addresses whose scale inputs step and
-`timeline.amounts(at)` gives the full exact offer in request demand order. The matrices are before
-exclusions and rounding. Each reader keeps its own trajectory state and can read times out of order.
-Pass `mean=True` to read the mean series and their boundaries. With changing demand, recorded
-`demand_factors` describe the opening draw, and `request.offer_range()` gives the range across opening offers.
-For each scheduled boundary within coverage after zero, record one `demand_change` event per address
-returned by `changed_at`, with `element: {demand: address}`.
+A time solver starts with the offers from `request.run_amounts(study, run)`. For demand that changes during
+the run, `request.demand_timeline(study, run)` returns a `DemandTimeline`:
 
-For gate projections, `request.next_gate_change(questions, after)` reads the boundaries of the named
-checks, including their own draws if they state `iterations`. It returns `None` at or beyond the horizon.
-Use `ask(model, question, base=case, at=moment)` to evaluate a check there. At a closing boundary, pass
-`before=True` to read the offers in effect immediately before it. This lets a projection check its final
-state at the horizon with a finite series covering the run.
+| Call | Returns |
+| --- | --- |
+| `next_change(after)` | the next moment at which demand can step, strictly after the given one, or `None` if there is none before the horizon |
+| `changed_at(at)` | the addresses of the demands and sets whose scale steps then |
+| `amounts(at)` | the exact offers of all demands in request order, before exclusions and rounding |
 
+Moments can be read in any order, and each timeline keeps its own state. With `mean=True` it follows the means
+instead of the draw. For each step after zero within the coverage, record one `demand_change` event for each
+address of `changed_at`, with the element `{demand: address}`. The `demand_factors` of a run and
+`request.offer_range()` describe the offers at zero.
 
-## Time answers
+A scheduler that forecasts a gate finds the moments at which its questions can change with
+`request.next_gate_change(questions, after)`. It includes the draws of the questions themselves and returns
+`None` if there is none before the horizon.
 
-`read_results` and `build_results` read a simulator's `time_runs` list. They do not reconstruct the simulation.
-Each entry has a `context` with `model: {digest, document_digest}`, the question address, the study name if named
-and the case index. A drawn occurrence adds its zero-based `occurrence`; a run of an exact study has none. An
-undrawn control is marked `control: true`. The each-task-alone form adds the task identity to the context. The
-list form records task changes as events instead. An entry does not repeat the case's causes, chance or count: the context's
-coordinates name one planned run, and the module writes its case from the request (see
-[Answers documents](#answers-documents)). An entry with a `case` is refused.
+### What a time result must hold
 
-| Table in one context | Additional key | Values |
-| --- | --- | --- |
-| `run` | — | `status`, asked `horizon`, actually `covered` interval, `time_unit`, `rate_unit`, `precision`, the question's `quiet_time`, the stop reason when relevant, and for a question that uses a mesh `controller: {period, delay, phase, mode}`. `mode` is `worst`, `mean` or `given`, as the question wrote `controller_phase`. Read it there: a phase equal to the period may also be a number given |
-| `loss` | `period`, `leaf: {demand, expansion}` | Lost `volume` in rate unit × time unit |
-| `downtime` | `period`, `demand` | `duration` for which that demand was short across its leaves |
-| `delivery` | `interval`, `leaf` | Optional constant `offered`, `delivered`, `excused` and `loss` by cause, in rate units |
-| `peak` | — | Exact `utilization`, first attaining offset `start` and all tied `directions` there, in typed address order. A direction is `{link, from}`, with `to` when needed to identify one wire |
-| `convergence` | — | `start` of the final stable interval, if certified, separate from `last_fib_update`. An unestablished reading may carry its `reason` |
-| `events` | `instant`, `position`, `element` or task identity | The event `kind`, its cause and the change to the effective case. Waits record what held the task and any violating cases. Tunnels have two kinds, below |
-| `health` | `group` | One row per group of the [health policies](language.md#health-policies): the intervals `broken`, when a bound did not hold, and `drained`, as `[start, end, phase]`, when a phase was in force |
-| `tasks` | `plan` | One row per plan: the numbers of tasks `done`, `not_started` and `not_finished`, and `end`, when the last task ended, or `null` until all are done. For a plan that a campaign uses they count jobs, see [campaigns](#campaigns-in-a-time-answer) |
-| `campaigns` | `campaign` | One row per campaign: its `stages`, when it was `sick` and `displaced`, and how it stood at the end |
-| `values` | `field` | One row per field that campaigns set: how many targets held each value over time |
-| `tables_at` | `instant` | Optional `table` naming a recorded forwarding snapshot under `results`, or its unavailability `reason` |
+A time solver returns a `TimeStudy(runs, records=captures)` for each study of the request, with a
+`TimeRunResult` for each of its runs. The [tables of a run](#the-tables-of-a-run) list the fields. The
+`context` names one planned run: both digests, the question, the study if it has a name, the case, and
+`occurrence` for a draw or `control: true` for the undrawn control. If tasks are taken one at a time, `task`
+is the identity from the request's state. The causes and the chance of a run are not repeated, because the
+module takes them from the request, and an entry with a `case` is refused.
 
-`tunnel_down` is recorded when a link that a tunnel uses goes down. Its element is `{tunnel: {mesh, head, tail, links,
-weight}}` and its cause the first such link from the head. `tunnels_installed` is recorded when
-every router that a controller cycle changes has its groups, or those of a later cycle. Its element is the domain, with the number `cycle` (1 for the first read
-after zero), the time `read`, and the tunnels `removed` and `added`. A cycle that changes nothing records no event.
+`attach` checks a run against its request and refuses the whole answer if they disagree. The horizon, units,
+precision, `quiet_time` and controller are those of the request, and so is the resolution if it is fixed.
+These rules apply to the rows:
 
-Intervals are pairs `[start, end]` that mean **start inclusive, end exclusive**. Events at a covered instant
-are ordered as they happened. Simultaneous unordered changes form one batch with one effective transition.
-A table captures forwarding after all events at its instant. Capture offsets come from the runner's
-`outputs.tables_at` in model units and are recorded as `run.requested_tables`. An offset outside the horizon
-is invalid. An offset inside the horizon but outside actual coverage gets a reason instead of a table.
+- `loss` has a row for each leaf and `downtime` one for each demand in request order, both for the covered
+  period. A demand with downtime has lost traffic.
+- `delivery`, if kept, offers what `request.run_amounts` gives for the run, rounded up to whole units.
+- A direction in `peak` names exactly one wire and its sending end, once. A run with empty coverage has no
+  peak.
+- `health` and `tasks` must agree with the events before the end of the coverage. All runs of a study have the
+  same groups and plans, except those without a baseline, which have neither table.
+- `campaigns` and `values` are derived from the events if you leave out both, and compared with them
+  otherwise.
 
-A solver returns the same rows in `Result.studies` as `TimeStudy(runs, records=captures)` for each request
-study. Each `TimeRunResult` carries the model digests, question, named study if any, case index, and the
-expected occurrence or control marker. For maintenance taken one task at a time, `context.task` is the task
-identity from the request's state. The simulator reports a fixed outage at zero as an event. The module also
-includes its picks in the published source case. `attach` checks
-these identities, the request's fixed resolution if stated, and the context, run units, horizon and demand
-axis. Each peak direction must name exactly one wire in
-the request and a sending end on that wire, even when no capture was requested. Record each wire and sending end
-only once per peak, regardless of spelling. `Answer.studies` exposes the validated studies.
+Use `int` or `Fraction` for times and amounts. A `float` keeps its exact binary value, so write
+`Fraction("0.1234567890123456")` for this decimal: 13 Gb/s lost for that long is then exactly
+1.6049382571604928 Gb. `TimeRunResult.record()` writes a run in the form of a document, without its load
+series, whose directions only the study knows.
 
-A study that records loads gives the tuple from `bind_loads` as `TimeStudy.scopes`. Set
-`loads=(LoadSeries(roster.scope, directions, loop_intervals),)` on each of its runs. `directions[j]` holds the
-`LoadInterval(start, end, value, capacity)` rows of the roster's direction `j`. `TimeRunResult.record()` leaves
-the series out, because only the study names its directions. `value` is the traffic rate that passed and `capacity`
-the rate in force, both in the run's rate unit.
+#### Events
 
-`attach` and `project_answers` check a series, and refuse the whole answer if one of these does not hold:
+Events at one instant are listed as they happened. A change of the network is in `change`. If several events
+at an instant take effect together, one has the `change` and the others name its position in `batch`; it can
+come before or after them. Only the reports `task_never_started`, `task_still_running` and `stop` can stand at
+the end of the coverage. A run with a baseline reports `task_still_running` for each task under way there,
+even if it stopped early. A task that ended earlier has a `task_end` at its start plus its `duration`. A task
+whose time is up exactly at the end of the coverage counts as done, although no event can say so.
 
-- All studies and runs of the question have series, or none has.
-- The roster is the one `bind_loads` returns for its links, and every run has its scope and one entry per direction.
-- The intervals of each direction cover `run.covered` exactly, in order. A direction that carried nothing has an
-  interval with `value` 0. Neighbours with equal amounts are merged. With empty coverage every direction has no interval.
-- `value` and `capacity` are multiples of `Result.q`, and `value` lies between 0 and `capacity`.
-- `loop_intervals` are `(start, end)` pairs in order, inside the coverage, and neither overlap nor touch.
-- Every row is a `LoadInterval`, every sequence a tuple, and every amount and time an `int` or a `Fraction`.
-
-A solver that drops a question's series because they grew too large returns `scopes` and `loads` as `None` in
-every study and run, and says why in `Result.load_size_limit`. A `LoadSizeLimit(name, value, unit, context)`
-names the limit and the run that exceeded it, by that run's context. If the roster alone exceeds the limit, the
-context holds only `model` and `question`. `attach` checks these coordinates and keeps the diagnostic in
-`Answer.load_size_limit`. An answers document does not hold it.
-
-Amounts and times are exact integers or `Fraction` values in Python. A document can give a fractional
-value as text, for example `'10/11'`. `TimeRunResult.record()` writes fractions in that form. A float
-retains its exact binary value. Use `Fraction("0.1234567890123456")` for that exact decimal duration.
-A rate of 13 Gb/s lost for that duration gives exactly 1.6049382571604928 Gb.
-
-Write one covered-period row per leaf for loss and per demand for downtime. Write downtime in the request's
-demand order. Positive downtime for a demand must have covered-period loss evidence for that demand.
-Outside coverage, a capture records the run's stop reason. A captured table has a matching model digest
-and `offers.q`. Supply `offers.rows` for every demand expansion and each of its sources, even for zero
-offers. Attachment and replay check those keys against the demand leaves. An identity, quantum, coverage or
-request token mismatch still refuses the whole answer.
-
-If `attach` cannot walk a validated capture's table, it keeps the time measurements, records the refusal
-as the `reason` at that instant, and omits the table from `TimeStudy.records`. For example, it cannot walk
-a pooled demand as singleton pairs. Other captures are kept, and reasons supplied by the solver stay unchanged.
-
-A scheduler gate callback returns `GateResult`, a tuple of blocking questions. Return the empty tuple
-when every question holds. Ask each gate question with `ask(model, name, base=candidate_case)`. For a
-violated answer, use `gate_violations(answer)`. It gives the question's address and measured bound
-violations with study, plan state and case coordinates. If the question is refused, use
-`gate_refusal_reason(name, error)` for it. Both helpers refuse an answer or request asked without a base, and
-evidence of another question. `gate_refusal_reason` takes a `BoundRefused` from attachment, or a refusal that
-`ask` on its request raised, which records the question's address however the caller spelled it. A refusal
-a solver raised inside `request.answering()`, such as NetGraph's refusal of a recorded table's sharing, reads
-the same way.
-Any other refusal, such as one from `read_results` while the arguments of `ask` are read, names no question and
-is refused.
-
-A gate's `max_delay` violation also keeps `within`, `delivered` and `offered` in whole units. The gate
-check verifies their order and the late-or-lost share they imply. The time answer also checks the group
-key and the permitted share against the gate question.
-
-A `BoundRefused` from attachment keeps the diagnostic and the state, study and case coordinates of each
-failed reading. Its `q` is the gate question's quantum. For example, 20 delivered units at gate `q: "1/2"`
-are 10 in the rate unit, regardless of the run's quantum. Any other refusal came before a case was measured,
-such as a `forwarding: {table: missing}` that names no recorded table. It has no `q` or `cases`. Its `places`
-list where the refusal is in the model, each as a key path with list positions as integers:
-
-```json
-{
-  "kind": "gate_refused",
-  "question": "operating/one-more",
-  "message": "Write the address of one forwarding result. 'missing' names no result",
-  "places": [["questions", "operating", "questions", "one-more", "forwarding", "table"]]
-}
-```
-
-A place never holds a file path or a line, and the message names a file's statement by its key path, so two
-checkouts of one model write the same evidence bytes. The refusal's own text, for a person, keeps its files. A
-refusal that is not about a written statement has no key path and leaves `places` empty, as does a value
-supplied by `with_vars`; the message keeps its variable, as in "Read $tab ('cap' from vars)". A place that
-starts `[results, <table>]` names the recorded table read, whether the model or `results=` states it. The name
-is unique, since a table named in both is refused as `stated-twice` ("'cap' names cap at results/cap, cap at
-results/cap"). For example, `[results, cap, model, digest]` places a table computed on another model. A
-declaration with `count: 2` states `cap[1]` and `cap[2]` under one key; the place names the one read, as in
-`[results, "cap[2]", model, digest]`. Attaching a time answer checks a refusal of this kind for its form and
-gate question only: it names no case, so no case is enumerated again.
-
-The scheduler asks a gate for each state its forecast goes through, from now to the end of the work. Add to each entry
-`at`, the exact instant of the state that the question refused or found violated. For a blocked wait or a stopped run,
-`gate_reason(checks)` then writes `{kind: gate, checks: [...]}`. It refuses an entry without `at`.
-Write one entry per blocking question, never a group-level reason or a label such as `case-1` in place
-of a coordinate. A stopped run with `status: gate_refused` needs at least one refused question in its
-reason. An unavailable capture outside coverage preserves the run's reason.
-
-A physical transition records its `change` or names the position of that change at the same instant under
-`batch`. The record with the change can appear before or after a reference to it. Only terminal reports
-(`task_never_started`, `task_still_running` or `stop`) may appear at the covered interval's end. In every run with a
-baseline a task that is under way there needs its `task_still_running`, also when the run stopped early.
-Use `outage_start` and `outage_end` for an outage, at the start and the end of the interval that its cause states.
-`attach` refuses one that the question does not have. If the outage is
-[announced](language.md#announced-outages), record one `outage_notice` at `known_from` for each of its causes, before the
-`outage_start` of the same instant:
+`outage_start` and `outage_end` stand at the start and the end of the interval in their cause, also for an
+outage at zero, and `attach` refuses one that the question does not have. For an
+[announced outage](language.md#announced-outages), record an `outage_notice` at `known_from` for each cause,
+before an `outage_start` of the same instant:
 
 ```json
 {
@@ -1129,412 +1588,100 @@ Use `outage_start` and `outage_end` for an outage, at the start and the end of t
 }
 ```
 
-Leave out `end` if the repair is at the horizon or later. A notice changes nothing in the network, so it has no `change`
-and does not interrupt the quiet time. `attach` compares the notices with the question's outages up to the end of coverage.
-An outage that starts at the horizon or later has none.
+Leave out `end` if the repair is at the horizon or later. An outage that starts at the horizon or later has no
+notice. A notice does not change the network, so it has no `change` and does not interrupt the quiet time.
 
-Write a task element as `{task: [upgrade, nodes, B]}`
-and a health group as `{group: [plane, domains, planes/one]}`, with the plan or policy as the `cause`:
+The value that a job installs must be one that a campaign with this target gives or that the target had at
+zero.
 
-| Event | When | Fields |
-| --- | --- | --- |
-| `health_broken` | a group stops meeting its policy | `breaches`, each `{bound, index, value, limit}` as `TimeCaseResolver.broken` gives them |
-| `health_restored` | the group meets it again | |
-| `health_wait` | the policy is due to drain the group, and a limit holds it | `reason` |
-| `health_phase` | a phase of the policy begins | `phase` from 0, and the change |
-| `health_end` | the policy releases the group | the change |
-| `task_start`, `task_end` | the first phase begins; the work is done | the change |
-| `task_phase` | a later phase begins | `phase` from 1, and the change |
-| `task_wait` | the task is due, and something holds it | `reason` |
-| `task_return` | started work is withdrawn before anything went down, and waits again | `reason` and the change |
+#### Captures
 
-A `reason` to wait or return has one of these forms. `at` is the instant in the forecast, never before the event:
+The solver's run is asked for tables at certain instants, which it records in `run.requested_tables`. An
+instant outside the horizon is an error, and one that the run did not reach gets the reason why it stopped. A
+captured table has the digest of the model and the `q` of the result in `offers.q`. `offers.rows` has a row
+for each source of each expansion of each demand, even if it offers nothing. If `attach` cannot walk a valid
+table, as with a pooled demand, it keeps the rest of the run, records the refusal as the `reason` for this
+instant and leaves the table out of `records`.
 
-| Reason | What holds the task or the policy |
+#### Load series
+
+`network.bind_loads(loads)` resolves which directions to record. `True` selects both directions of every wire,
+and a tuple of link addresses those of the wires at each address, written exactly as in
+`model.links.addresses`. The call returns a tuple with one `LoadRoster`, or `None` for `False`. It refuses a
+network without a routing domain that holds every router. Give this tuple as `TimeStudy.scopes`, and one
+`LoadSeries` with the same scope in the `loads` of each run. The rows are described under
+[Load series](#load-series). `attach` and `project_answers` also check that:
+
+- All studies and runs of the question have series, or none has.
+- The intervals of each direction cover `run.covered` in order and without gaps, and neighbours with equal
+  amounts are merged. With empty coverage there are no intervals.
+- `value` and `capacity` are multiples of `q`, and `value` is at most `capacity`.
+- `loop_intervals` are in order inside the coverage and do not overlap or touch.
+- Loss rows are in the order of their place (`out`, `in_`, `at`), then of the direction or router address, the
+  cause and the priority.
+- Every sequence is a tuple, and every amount and time an `int` or a `Fraction`.
+
+If the series grow too large, return `None` as `scopes` and `loads` in every study and run, and say why in
+`Result.load_size_limit`. Its `context` is that of the run that exceeded the limit, or only the `model` and
+`question` if the roster did.
+
+### Maintenance gates
+
+A gate asks static questions about each state that the scheduler forecasts, from now to the end of the work.
+Ask them with `ask(model, name, base=case, at=moment)`, where `case` is the `EffectiveTimeCase` from
+`resolve`, with the task that wants to start. The request has one plan state, the drains of the base. Its case
+0 is the base alone, and the failures of the question are added to what is already down. A drawn question
+draws independently of the run, even if the run has the same seed.
+
+`at` gives the time at which demand is read, a nonnegative number in the time unit of the model. At the
+closing moment of an interval, such as the horizon, `before=True` reads the demand just before it. The network
+has the capacities of the base, so do not pass these to `open_capacities` again. Attributes that campaigns set
+are read as at the start, and the time question refuses a gate whose answer could depend on them.
+
+`ask` accepts a base only on the model that it was resolved on or an equal one, such as the same file read
+again. The empty state fits every model. A time question cannot be asked on a base, and neither can a question
+that writes `maintenance`, `forwarding.from`, `at`, or a `scale` from another question. The answer serves only
+as evidence for the gate, and `project_answers` refuses it.
+
+The gate callback of a scheduler returns a `GateResult`, a tuple with one entry for each question that blocks
+the work, or an empty tuple:
+
+| Call | Use it for |
 | --- | --- |
-| `{kind: windows}` | no window of the plan holds the whole task now |
-| `{kind: limits, domain, of, limit, usage}` | `max_unavailable` of `domain` for its `of` (`nodes`, `links` or `domains`), with `usage` already out of service. The only reason of `health_wait` |
-| `{kind: health, policy, group, bound, index, value, limit, at}` | a policy of the plan's gate would be broken |
-| `{kind: gate, checks}` | questions of the gate, each entry with its `at` |
-| `{kind: horizon, at}` | the work would end at `at`, after the horizon |
-| `{kind: order, at, members}` | the forecast meets `members`, tasks or groups that compete and that `order` does not rank |
+| `gate_violations(answer)` | an answer that is `violated`. The entry has the question and each violation with its state, study and case. For `max_delay` it also has the counts `within`, `delivered` and `offered` |
+| `gate_refusal_reason(name, error)` | a question without an answer. `error` is the `BoundRefused` from `attach`, or a `Refused` from `ask` or from a solver inside `request.answering()`. A refusal raised elsewhere, such as in `read_results`, names no question and is not accepted |
+| `gate_reason(checks)` | the reason of a waiting task or a stopped run, `{kind: gate, checks: [...]}`. Add to each entry `at`, the exact instant of the state that it is about |
 
-If such members compete in the run itself, nothing says which goes first. The run stops with `status: disputed` and
-`reason: {kind: order, instant, members}`, where `instant` is the end of its coverage. It keeps its readings up to there
-and its place among the runs.
-
-With [drawn demand](language.md#uncertain-demand) every draw is a run, and a run's `delivery` must offer the amounts of
-`Request.run_amounts(study, run)`, rounded up to whole quanta. Add up losses by class with `Answer.lost_by(field)`:
-
-`answer.lost_by("attrs.class")` has a row per study with a map per run, for example `{"gold": 100, "bulk": 0}`, and
-`answer.lost_by("priority")` groups the same volumes by priority.
-
-The field is any one value a demand states or inherits. Demands without it are under `None`. A flag and an equal
-number, such as `true` and `1`, are one key of a map, so a field that has both is refused. The maps cover the same
-period as the rows of `loss`, and a run that measured nothing has `None` instead of a map.
-
-`answer.maintenance_finish()` sums up the `tasks` of all runs but the undrawn control, one record per study: `in_time`
-is the share of runs in which every task was over by the question's `finish_by`, and `unfinished` the number of draws,
-or in an exact study the chance of the cases, in which a task was not over when coverage ended. A run that stopped
-early, for example as disputed, is unfinished if a task was not over by then. Without `finish_by`, `in_time` is `None`. The answers document keeps `finish_by` with the `finish` of each study and derives them again.
-
-`attach` derives `health` and `tasks` from the events before the end of coverage and refuses rows that differ. A task
-that ends before then needs its `task_end` at its start plus its `duration`. A task whose time is up exactly at that
-end is done, though no event can say so. It is the only started task with neither an end nor a report. A run without a baseline has neither table, and all other runs of a study keep
-the same groups and plans. Reading an answers document checks both tables against its events again.
-
-### Campaigns in a time answer
-
-A campaign changes the value of a field on its targets, one stage after another. A value changes when a job ends.
-These events have the element `{campaign: sw}`:
-
-| Event | When | Fields |
-| --- | --- | --- |
-| `campaign_stage` | a stage begins, the first at the start of the campaign | `stage` from 0 |
-| `campaign_sick` | the campaign becomes unhealthy, or other targets are unhealthy than before | `ill`, `of`, and `targets`, every unhealthy one |
-| `campaign_well` | it is healthy again | |
-| `campaign_affected` | a target is unhealthy with the campaign's values for the first time, even if too few are for the campaign to be sick. It stands before the `campaign_sick` of the same instant | `affected`, how many different targets were so far, and `targets`, those that are new. It does not grow while the campaign is displaced or after it is closed |
-| `campaign_displaced`, `campaign_restored` | later campaigns take all its targets, or give some back | |
-| `campaign_closed` | it was sick for as long as its `rollback` allows, and its targets go back | `stage` |
-| `campaign_finished` | its last stage is done, again after `campaign_restored` | `stage` |
-
-A job is a task of a plan that the campaign uses. Its `task_start` and `task_end` carry `set`, the values it installs,
-for example `{"attrs.version": {"value": 41}}`. `task_interrupt` says that a failure of the target ended the job without
-installing them. The same target can start another job after an end or an interruption. `task_withdrawn` ends a wait
-because the target needs no job any more: its campaign was closed or displaced, or it already has the value wanted. It
-follows the event that changed this, of a campaign or of another job on the target, at the same instant. It can also
-follow the `task_return` of the same task at once, if a gate sent back a job that nothing needs any more. A target that
-needs a job again waits anew. A `task_wait` of a job has these further reasons:
-
-| Reason | What holds the job |
-| --- | --- |
-| `{kind: parallel, plan, limit}` | the plan has `max_parallel` jobs under way |
-| `{kind: require, bound, index, value, limit}` | the plan's own `require` would not hold |
-| `{kind: busy}` | another job is under way on the target |
-| `{kind: campaign, campaign}` | that campaign is sick, so no new job starts for it |
-
-A value of a field has one of three forms: `{value: 41}` for text, a whole number, a flag, a list or a map,
-`{number: 41/10}` for the decimal 4.1, and `{absent: true}` for a field that is not written. The items of a list or a
-map have forms too: `{tag: 0.5, on: true}` is `{value: {tag: {number: 1/2}, on: {value: true}}}`. The text `"41/10"`,
-the flag `true` and the number `1` are thus all different values, also inside others.
-
-A row of `campaigns` holds:
-
-| Key | Value |
-| --- | --- |
-| `stages` | `{stage, start}` for each stage that began |
-| `sick` | intervals `[start, end, ill, of]`: `ill` of the `of` targets were unhealthy |
-| `affected` | `[instant, affected]` for each `campaign_affected`. The last one before the closing says how many different targets were hurt before the values went back |
-| `displaced` | intervals `[start, end]` |
-| `finished` | when it first finished, or `null` |
-| `outcome` | how it stood at the end of coverage: `not_started`, `running`, `finished`, `displaced` or `closed` |
-| `end` | when that `outcome` began, or `null` for `not_started` and `running` |
-
-A row of `values` has `steps`, each `{start, stop, counts}` with the number of targets at each value, for example
-`[{value: 40, count: 30}, {value: 41, count: 2}]`. The order of `counts` has no meaning. `most` is the
-largest number of different values at once, and `most_time` for how long there were so many.
-
-A plan that campaigns use counts jobs in `tasks`: `done` have ended, `not_finished` are under way at the end, and
-`not_started` are the targets that still wait for one there, each with its `task_never_started`. An interrupted job
-and a withdrawn wait count in none of them.
-
-`maintenance_finish` counts a run as in time only if each campaign had also finished by the deadline, or was displaced
-at the end. A campaign that was closed did not meet it.
-
-The answers document states each campaign beside `studies`, with its `start`, its numbers of `stages` and
-`targets`, its `plans` and the values it gives in `set`, and in `fields` the value of each target at zero. With them the
-reader derives `campaigns`, `values` and `tasks` from the events and refuses rows that differ. It also refuses work that
-installs a value which no campaign gives and its target did not have at zero. `attach` knows the targets of each
-campaign too, so it refuses the value of a campaign that does not have the target.
-
-### Targets and changes in events
-
-A task on one expanded wire can name `{link: fan, ends: [A, B]}` as its target. A task on just
-the sending direction uses `{link: fan, from: A, to: B}`.
-A hard drain of B writes `change: {drained: {hard: {nodes: [B]}}}`. A soft drain records its
-targets under `soft`. The realized metrics and last-resort marks follow from those targets and the
-model's drain policy, so the document does not repeat them. An omitted part of a change is unchanged.
-An explicit empty part clears that part.
-In an effective change's `links` list, identify one wire with `{link: fan, ends: [A, B]}` when the address
-makes several wires. Use `{links: fan}` to select the whole record. The exported change identifies concrete
-wires and gives the ends wherever the address alone would be ambiguous.
-Attachment checks these time records against the same document contract as export. An invalid event or
-reason is refused at attachment, with its path in the answer document.
-
-For example, the cut of B–D in a 10 Gb/s diamond can stop 5 Gb/s until a FIB installation at 0.05 s. Over
-`[0, 0.1)` the loss is 0.25 Gb and the demand is short for 0.05 s. If the remaining two links each have capacity
-11 Gb/s, both sending directions peak at 10/11 at 0.05 s. The same run in ms has horizon 100, downtime 50 and
-lost volume 250 Gb/s × ms. Two leaves can each be short for one second with equal individual losses. The
-demand's downtime is two seconds if their shortages are disjoint, or one if they coincide.
-
-Read the raw contexts and tables through `Results.time_runs`. In `Results.time_studies`,
-`study.value("lost", case)` sums the covered-period leaf volumes, or returns `None` if those totals are
-absent. `"downtime"` returns covered-period
-durations in demand order, `"peak"` returns the exact maximum and `"convergence"` reads the certified offset
-or `None`. Supply `occurrence=1`, for example, if the case number alone is ambiguous. Read a separate undrawn control with `control=True`.
-
-`converged` records a final stable interval of positive duration that meets the question's `quiet_time`;
-attaching refuses a run that states another one. A complete window
-without such a certificate is `deadline_exceeded` and still has its loss. An earlier stop, such as a
-`budget_exceeded`, `gate_refused` or `disputed`, keeps its status and only the covered period. A metric that needs the
-complete window cannot use it as if it were complete. An empty covered interval has no peak.
-`incomplete_baseline` establishes no interval reading.
-
-## Answers documents
-
-Use `project_answers(model, answers, versions=...)` to export answers attached to that same model object
-without `base`. Supply `ngraph`
-and `netgraph-core` versions for answers from NetGraph and `netlab-sim` for answers from NetLab-Sim.
-The module records its own version. Leave out engines that supplied no answer. NetGraph answers a
-recorded-table replay, also where a placement's `forwarding.from` installs a recorded table: the answer
-exports replay readings, and its solver and versions identify NetGraph.
-The document stores the model view digest
-and keeps the answers in the order you supply.
-
-Static results keep the plan states and the cases of each study, with a case's readings next to its
-failure consequences. A bounded placement keeps its verdict and every violation in study and case
-order. A max-scale case keeps its own search: every case that did not fail gives its `ScaleSearch` in
-`evidence`, and `attach` refuses a case without one, naming the case. Every probe is a positive multiple of `resolution`, at most
-`up_to`. For a finite maximum, the case's scale is its greatest feasible probe. A probe gives the evidence of its
-outcome: totals when it fits or does not, a `RangeRefusal` at the case's quantum when it cannot be offered, a
-`ForwardingFailure` when it failed. Its outcome agrees with its totals. Each measured probe reports the requested
-units at its own scale, after splitting the rounded demand offers and omitting discarded and excused shares. For
-example, rates 4 and 2 at the quantum 1 offer 8 and 4 units at factor 2, so a probe at 2 asks 12 units; totals of
-9 units belong to another scale and are refused. Two probes with the same offers have the same outcome, and no
-probe fits or fails to fit at or above one whose units cannot be offered. The best placement's totals, when given,
-are those of the best probe. The stop reason names what settles the next multiple: `up_to` when
-the scale is `up_to`, `resolution` when the next multiple was probed and does not fit, and `offer_range` when the
-next multiple was probed and its units cannot be offered. With no feasible probe, the next multiple is the first.
-The next multiple not fitting does not show that no larger one fits. The search's `bound` is the solver's claim
-that no multiple above it fits, or `None` when `up_to` or a probe that cannot be offered limits the search.
-`attach` accepts the scale only if every multiple above it, up to the bound or `up_to`, was probed and does not
-fit, has the same offers as such a probe above it, or lies at or above a probe that cannot be offered (offers only
-grow with the factor). Placement reads the factor only through the demands' offers, each rounded up to whole
-units of `q`, so two multiples with the same offers fit alike. The bound itself is the solver's claim; the module
-does not check it. A search with no bound, no `up_to` and no probe that cannot be offered proves nothing. Stop
-`unbounded`, with no scale, no best probe, no bound and no `up_to`, states that every multiple fits. A case with
-stop reason `unbounded` has no greatest feasible probe and imposes no limit; its probes, if any, all fit and ask
-nothing. A case is unbounded only when every positive-rate share is discarded or excused. Otherwise the counted
-demand eventually exceeds any finite capacity.
-`attach` refuses a search that proves nothing, such as one whose next probe failed. `project_answers` runs the
-same check on every study it publishes, and `build_answers` checks what the document's own
-fields show: the evidence of each outcome, totals that agree with outcomes and never fall as the scale grows, no
-measured probe at or above one that cannot be offered, the best probe, the bound, a stop reason with its probe above
-the scale, a stop `up_to` with a scale and no probe above it, one outcome for the measured probes at one scale, and
-at least one limited case. Only a `max_scale` case can fail with kind `search`. A static solver supplies its units
-report in `Result.evidence` and row delivery,
-controller readings or search evidence through the typed result records. Projection refuses missing
-required evidence. It does not read the engine's native object. Row residuals and reservations belong to their rows.
-A case's residual is what remains after every row, not the sum of those snapshots.
-
-A placement row's `cost_distribution`, when the run asked for it, counts delivered units by the cost of the
-path they took: bins of `{cost, physical_path_cost, delivered_units}` in ascending, distinct `cost`. Each bin
-delivers at least one unit, and the bins add up to the row's `delivered_units`; a row that delivers nothing has
-no bins. `cost` is measured in the reading's `cost_domain`. `physical_path_cost` leaves out a synthetic pool
-entrance. A demand split evenly over two paths of cost 2 has one bin. If the cost-2 path carries 5 units and a
-cost-4 path carries 11, the bins are 5 at 2 and 11 at 4. A scale search's best rows and probe rows follow the
-same rule. A capacity pair's `cost_distribution` is that analysis's own reading and can also be a marginal cost
-curve.
-Each row's `edge_flows` and `edge_reservations` keeps physical directions in its `links` map and
-any synthetic pool entrances in a separate `pool_ingress` list beside it. A physical link named
-`pool_ingress` is an ordinary entry in `links`.
-Each entrance identifies its source set, sending source and destination tail as `{sources, source, tail}`.
-If A sends 2 units into the pool for U and 2 into the pool for V, the row contains two 2-unit readings
-with different tails, even though their source set is the same. In Python, supply the tail's model
-node row to `PoolIngress(sources, source, tail)`.
-
-A static case and a time run's `case` write a source case the same way. `down` and `drop` list what the
-case takes down and what it drops, as `{nodes, links, edges}`, the form of a time change and of `drained`.
-`circuits` lists partial circuit losses. `causes` lists each distinct pick once, as `{failure, effect, element}`:
-
-| Field | Value |
-| --- | --- |
-| `failure` | the address of the failure set that picked the element: a named set, an inline set's path such as `storm/modes/[0]/failures/[0]`, or a group's held set such as `pair/rr` |
-| `effect` | `down` or `drop`: the set's own effect, else its mode's, else `down` |
-| `element` | `{node}`, `{link}` with `ends` when the address makes several wires, `{link, from}` with `to` when needed, `{physical}` or `{domain}` |
-
-A node, a physical element or a domain names itself, and what it takes with it is in the consequences. Causes
-are in order of failure address, then element kind, effect (`down` before `drop`), element and sending node.
-A mode that picks one element twice, as in `failures: [cut, cut]`, lists that cause once. A drawn case's
-`trace.causes` keeps its first draw's picks, repeats included, in rule and pool order. Each record states what
-its failure picked. The consequences are what all the case's causes take together, relative to the healthy
-network: a drop adds nothing where another cause of the case already takes the element entirely down, but its
-cause is still listed. An `outage_start` or `outage_end` event
-names its cause with the same record and the outage's authored interval, `{cause: {failure, effect, element},
-interval}`; both parts are required. For example, a failure `cut: {links: B-D}` gives this case:
+The entry for a `BoundRefused` has the coordinates and diagnostic of each failed case, with the `q` of the
+gate question, which need not be that of the run: 20 units at `q: "1/2"` are 10 in the rate unit. Any other
+refusal came before a case was measured and has the places in the model that it is about:
 
 ```json
 {
-  "down": {"nodes": [], "links": [{"link": "B-D"}], "edges": []},
-  "drop": {"nodes": [], "links": [], "edges": []},
-  "circuits": [],
-  "causes": [{"failure": "cut", "effect": "down", "element": {"link": "B-D"}}]
+  "kind": "gate_refused",
+  "question": "operating/one-more",
+  "message": "Write the address of one forwarding result. 'missing' names no result",
+  "places": [["questions", "operating", "questions", "one-more", "forwarding", "table"]]
 }
 ```
 
-A static study combines picks with equal consequences into one case and lists all their causes. Its `cause_weights` array
-records the exact weight of each combination. Each entry has sorted zero-based `causes` indices into that case's list and
-a reduced `weight` fraction. The weights add up to the case's chance or occurrence count. A combination can have no causes. A case
-with zero weight has an empty array. Every static case has the field. A
-placement or scale search can also include `selected_loads` with scoped load readings or an `unavailable` reason.
+A place is a path of keys, with positions in lists as integers. Neither it nor the message has a file path or
+a line, so two checkouts of a model give the same evidence. A place that starts with `results` and a name is
+in that recorded table, and a member of a table declared with `count` has its index, as in
+`[results, "cap[2]", model, digest]`. `places` is empty if the refusal is not about a written statement or is
+about a value from `with_vars`; the message then names the variable.
 
-With [drawn demand](language.md#uncertain-demand) each draw is a case of its own with `occurrences: 1`, also when two
-draws have the same failures. Its `demand_factors` gives the factor of every record with a drawn scale by address, for example
-`{"matrix": "9/10"}`. The result lists those records in `drawn_scales`: the `address`, `distribution` and `sigma`, and the
-`demands` it multiplies. The offer of a demand in a draw, before exclusions, is its `declared` amount in `accounting` times its factors.
-Case 0 has factors of 1 and is not a draw, so count frequencies over the other cases. There is one case for each of
-the `iterations`, in the order of the draws, and its `trace` names the draw. `attach` refuses a result whose offered and excused units of a demand
-differ from the demand of that draw. A `max_scale` result
-writes `demand: mean` beside `drawn_scales`, and `traffic_matrix: measured` where the model writes `forecast`: its
-paths were computed for each demand it tried.
+A run with the status `gate_refused` has at least one refused question in its reason.
 
-A time study
-keeps one run for each set of picks, because different picks can resolve differently over time. A run
-publishes the joint consequences of its study picks and the fixed outages active at zero. Static and time cases
-match when the same picks are subject to the same group-expansion rules. Its `causes` list those picks; an
-outage that starts later is only an event. With `redcut:
-{physical: red}` as an outage over the whole run on a link of two red circuits and one blue, a run that picks
-`gray: {physical: blue, effect: drop}` lists both causes and drops the link, as the static case of a mode
-`[redcut, gray]` does; its control lists `redcut` and two red circuits down. A time run therefore joins the
-static case with the same `down`, `drop` and `circuits`. Its causes
-are some of that case's causes, and the chances of the runs that join a case add up to the case's chance.
-With `first: {links: B-D}` and `second: {links: B-D}` as two modes of weight 1 and 3, the static study has one
-case with chance 1 and both causes, and the time study has two runs with chances 1/4 and 3/4 and one cause
-each. Cause lists alone do not identify the case. With `p: {links: [B-D, C-D], probability: 0.5}` and
-`q: {links: B-D}` as two modes of equal weight, the run whose only cause is `p` on B-D has chance 1/8. It joins
-the case with only B-D down, which has chance 5/8 and the causes `p` and `q` on B-D. Its cause is also one of
-the causes of the case with both links down.
+### Targets and changes in events
 
-`project_study(study)` writes one attached static study as the document does, without its readings: `name`,
-`kind`, `state` (task identities by address), `drained` (`soft` and `hard`, each `{nodes, links, edges}`) and
-`cases`, with `seed` and `iterations` for a drawn study. Every case has `index`, `down`, `drop`, `circuits` and
-`causes`. Exact cases have `chance`. Drawn cases have `occurrences` and include `trace` when the case was drawn at
-least once. For the failure `cut` above, case 1 is the record shown with `index: 1` and `chance: 1`. A tool that
-publishes its own readings of a case writes the case with this call, so its cases match the document's, and it
-needs no solver evidence: a run that kept no placement rows has the same cases as one that kept them.
-`project_answers` writes each static study from the same record and adds the readings. `project_study` refuses time studies and static studies asked on a base.
-`project_answers` accepts time answers and refuses answers asked on a base.
+The target of a task on one of several wires is `{link: fan, ends: [A, B]}`, and that of a task on one
+direction `{link: fan, from: A, to: B}`.
 
-For example, one surviving route of capacity 10 delivers 10 of an offer of 12. A `max_loss: [{demands: gold, limit: 0}]`
-bound on that case reads `value: 2, limit: 0`, even when the solver counts eight lost units at
-`q: "1/4"`. Fields ending in `_units` count quanta. Scope and capacity-pair `loads` give exact
-amounts in the model's rate unit, with `load_basis: traffic`. A case of a scale search that kept its loads has `scopes`
-with the `scope` and the `loads` at the scale it found. The amount 2 is a JSON integer and one third is the string
-`"1/3"`. A directed wire is `{link, from}`, with `to` where needed to distinguish wires that share
-an address. An empty cut is `[]`. An unrequested cut is absent, an inapplicable cut carries its
-reason, and a failed case has a diagnostic instead of measured zeros. This distinction also applies
-to requested delivery details on diagonal capacity pairs. In a tunnel plan, a headroom penalty that
-was not defined is `null`. A measured zero is `0`.
+A `change` states only the parts that changed, and an empty part says that nothing is left in it. A hard drain
+of B is `change: {drained: {hard: {nodes: [B]}}}`, and a soft drain stands under `soft`. The metrics and
+last-resort marks that follow from a drain are not written. In the `links` of a change, `{links: fan}` stands
+for all wires of a record. The document names each wire, with its ends if the address alone is not enough.
 
-`loss_bounds` lists the loss limits of a placement: `bound` (`max_loss`, `max_loss_ratio` or `max_excused`), `key` (the place in the list,
-null for a single number), `limit` and the `demands` it covers. The limits of one list stand in its order. A violation of
-a limit from a list repeats its `key`. Reading the document checks that the violations follow from the lost and excused
-traffic of the demands.
-
-`max_utilization` is the limit on utilization. With it, each measured case has `fullest`, the direction that the limit
-judges, with its `load_units` and the `capacity_units` in force in the case, or null if no direction has capacity.
-Reading checks that the violations follow from these directions and, for a recorded table, that none of its
-`most_loaded_wires` is fuller. The `configured` there is the capacity before the failures of the case.
-
-Ordinary and recorded-table placement documents keep `time_unit`, `delay_percentile` and `delay_bounds`
-when delay is bounded. Each group has a `key` as in `loss_bounds`, a time `limit` and its demand
-addresses. Each measured case keeps `delay_within` in the same order, with the key and three counts or
-an unjudged case's refusal. If supplied, `delay_distribution` gives the bins on the corresponding leaf
-rows or replay pairs. A histogram without a bound still has a `time_unit`. Reading the document checks
-the form and arithmetic, including that the delay violations follow the counts. It does not authenticate
-the counts against the solver's result.
-
-Time answers keep each run's interval and status, its loss and downtime rows, the directions and
-first instant of a witnessed peak, and whether convergence was established. Intervals are pairs
-`[start, end]` and exclude the end. A drawn time study states the `seed` and `iterations` it drew
-with, and its runs' draw counts sum to `iterations`. An exact study, whose runs carry chances, states
-neither. A capture marked `recorded` names a record in that study's
-`records`. Each record writes the bound forwarding and capture condition with concrete addresses.
-Use both `ends` when a whole-wire target belongs to a record that makes several wires. Give those
-records to `build_results({"results": records})` to replay the forwarding.
-A capture marked `not_replayable` keeps the reason without a snapshot. A capture outside coverage
-is `not_captured` and keeps the reason the run stopped.
-
-A study with load series writes `load_basis: traffic` and one entry in `scopes`, with the `scope` and the `directions`
-as `{link, from, to}`. Each of its runs writes one entry in `loads`: the same `scope`, `directions` in the order of the
-study's, and `loop_intervals`. A direction is `{"intervals": [[start, end, value, capacity], ...]}`. In this excerpt
-the direction from A to C carries 5 and then 10 of a capacity of 11. The direction from C to A is idle.
-
-```json
-{"load_basis": "traffic",
- "scopes": [{"scope": {"kind": "domain", "address": "net"},
-             "directions": [{"link": "A-C", "from": "A", "to": "C"}, {"link": "A-C", "from": "C", "to": "A"}]}],
- "runs": [{"loads": [{"scope": {"kind": "domain", "address": "net"},
-                      "directions": [{"intervals": [[0, 50, 5, 11], [50, 100, 10, 11]]},
-                                     {"intervals": [[0, 100, 0, 11]]}],
-                      "loop_intervals": [], "loss": null}]}]}
-```
-
-The `loss` rows of a load series give the loss by cause and demand priority. For a direction A→B
-that carries 100 Gb/s out of 130 over 10 seconds, with all 30 Gb/s of loss in priority 1, the series includes
-`{"out": 0, "cause": "capacity", "priority": 1, "intervals": [[0, 10, 30]]}` if A→B is direction 0.
-That is 37.5 GB lost. Each `LoadLoss` locates the loss with one of `out` (sending side), `in_` (receiving
-side, written as `in` in JSON), or `at` (the router that originated the traffic). Each `LossInterval` holds
-`start`, `end` and the loss rate. Rows are ordered by location kind (out, in, at), then by direction index or
-router address order, cause and priority.
-
-A recorded `loop` loss falls within a `loop_intervals` mark. A direction carries zero traffic throughout
-each interval of `out` loss caused by `down` or `drop`.
-
-An empty `loss` array records zero for the selected directions and all routers over the run's coverage.
-Python `None` says that the loss was not recorded, and the document writes it as `"loss": null`. A series without the
-field is refused, so a removed reading does not pass for one that was never taken.
-
-A time run that used tunnels writes `run.controller` and the two tunnel events.
-
-Every document has the version `netlab-answers/7`, whatever readings it holds. Reading refuses any other version and names
-it: compute the answers again.
-
-The packaged [JSON Schema](../src/netlab_model/ANSWERS.json) defines the document's fields.
-`read_answers` and `build_answers` also check relationships such as case indices and capture references. The counts of
-a static answer must add up: a request is what was admitted and refused, an offer what was delivered and lost, and
-totals, demands and scopes are the sums of their rows, as is the traffic on each direction. Three counts of a row
-differ on purpose. `reference_request_units` is what it asked, `offered_units` what the case still offers of that, and
-`requested_units` what the row sends once a failure has dropped traffic, so the losses of a case can be less than its
-`reference_shortfall_units`. A row whose sources or destinations are all down offers nothing, and the totals leave it
-out.
-
-A document alone shows only that its verdicts follow from the limits and capacities that it states. Pass the `model`
-that the answers are for to compare these too. The network must have the `view_digest` in the document. The limits of each
-answer must be those of its question, with the same demands and percentile and none missing, and so must the limits
-that a gate found broken. With `max_utilization`, `fullest` must name a direction that the case leaves open, with its
-capacity in whole units, or be `null` when no direction is open. When the document has the loads, it must also be the
-fullest one. The model does not show whether the engine placed the traffic correctly.
-
-Both check time answers less closely, since a simulator can write rounded numbers: a volume or a downtime that
-disagrees with the recorded delivery is not refused.
-Neither needs an engine. They refuse missing or unexpected fields and floating-point values. `read_answers`
-refuses a JSON object that repeats a member name at that member, for example `answers /answers/0/q: duplicate JSON member 'q'`.
-
-## Other exported types
-
-The package exports exactly the names this page and [the language reference](language.md) describe. The types
-below are the records the calls above take or return.
-
-| Types | What they are |
-| --- | --- |
-| `Number`, `RecordValue` | an `int`, `float` or `Fraction`; a written value: text, a number, a flag, or maps and lists of them |
-| `Column`, `ValueColumn`, `NumericColumn`, `FlagColumn`, `ReferenceColumn`, `NumberPath` | the column kinds `Table.column` returns, by the field's type; `NumberPath` says how a numeric cell is stored: `INT64`, `BINARY64` or `EXACT` |
-| `Relation`, `Family`, `Coordinates`, `CoordinateKind`, `LinkTable` | `Table.relation`'s several-elements-a-row form; a table's families and their member coordinates; the links table |
-| `CaseRows`, `Picked`, `PlanState`, `RoutingDomain`, `TableKey` | one case's down and dropped rows; one cause of a case, `("down" or "drop", (failure address, element kind, element row))`, as `Cases.causes` lists it; one maintenance state's tasks and drains; a routing domain's row, routers and transit; one recorded-forwarding instruction |
-| `DemandTree`, `ReplayPairs`, `DirectionalColumns`, `ScopeKey`, `LoadBasis` | a request's demand tree node; a replay's pairs; numeric columns by sending end (`from_a`, `from_b`); a forwarding scope, `("domain", name)` or `("mesh", name)`; `"traffic"` or `"wire"` |
-| `CaseContext`, `Load`, `Delivery` | the model, question, state, study and case a reading belongs to; one scope's load on one sending direction; one leaf's quantities in whole quanta |
-| `Units` | `model.units`: `rate`, `resolution`, `precision`, `length` and `time`, each `Stated(value, place)` or `Absent()`. `effective_rate`, `effective_length` and `effective_time` give the unit in force: the stated one, or `Gb/s`, `km` and `s` |
-| `ResultEdge`, `EdgeDrops`, `OutputPosition` | a `DirectedEdge` or `PoolIngress`; drops by edge; a (demand or pair position, expansion) key of an optional output |
-| `TimeRequest`, `TimedRun`, `TimedFault`, `TimedTask`, `TimedPlan`, `FailureProcess`, `Duration` | a [time request](#asking-a-question) and its runs, faults, tasks, plans, failure processes and their duration laws |
-| `MaintenanceFinish` | the share of runs whose maintenance met its deadline, and the runs left unfinished |
-| `TimedCampaign`, `CampaignStage`, `Rollback`, `TimedTarget`, `TimedField`, `ValueFault`, `ValueSource`, `ValueCase`, `ValuePick`, `OutageForm` | the [campaigns of a time request](#campaigns-of-a-time-request): their stages and way back, the elements and fields they change, the failures that follow a value and what these are drawn from |
-| `Phase`, `Window` | what a task or a policy does from `after` on: `drain` or `down`; when tasks may run |
-| `HealthPolicy`, `HealthGroup`, `Breach`, `Limit` | a health policy; one element it selects; one broken bound of a group; one limit of a domain, as a whole number |
-| `StaticEvidence`, `UnitsReport`, `InputBound`, `SplitBound`, `RangeConstraint`, `RangeRefusal`, `WeightApproximation`, `QuestionReference`, `RosterReference` | a static solver's question-wide evidence: how it chose `q` and what bounded it |
-| `CaseEvidence`, `RowEvidence`, `RowDelivery`, `PlacementTotals`, `DeadCap`, `LinkEvidence`, `DiscardedShare` | a static solver's evidence for one case: rows in leaf or pair order, their delivery, totals, capped forwarding groups, a link by model row, discarded demand shares |
-| `ScaleSearch`, `ScaleProbe`, `ProbeRows` | how a solver reached a case's factor on the question's grid: its stop reason, bound, probes and retained probe rows |
-| `ControllerTable`, `ProgrammedRouter`, `MemberWeight`, `SourceWeight` | a WCMP controller's programmed weights by destination, router and member, and its source weights |
-| `DeliveredByPathCost`, `PathCostBin`, `MarginalCurve`, `MarginalCostBin` | optional distributions of delivered units by path cost and by marginal cost |
-| `GateRefusal`, `GateViolations` | the typed evidence of one refused or violated gate question, to which the scheduler adds `at` |
-
+`attach` checks these records by the same rules as the document, and refuses an invalid event or reason with
+its path in the document.
