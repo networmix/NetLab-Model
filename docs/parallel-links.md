@@ -1,10 +1,12 @@
 # Read a placement result in capacity units
 
-A placement question shows how much of a demand the selected forwarding can deliver.
-For setup, see [Install](../README.md#install) and [Calculate delivery with NetGraph](../README.md#calculate-delivery-with-netgraph).
+A placement question asks how much of each demand the network delivers. NetGraph answers it in whole units of
+a quantum `q`, so a count in its JSON output becomes a rate when it is multiplied by `q`. This page reads one
+such answer. The README covers [installation](../README.md#install) and shows how to
+[read delivery in Python](../README.md#calculate-delivery-with-netgraph), where the rates come out in Gb/s.
 
-Save this as `three_node.yaml`. Two parallel links connect `A` to `B`, and one connects `B` to `C`.
-The demand from `A` to `C` is 9 Gb/s.
+Save the model below as `three_node.yaml`. Two parallel links of different capacity connect `A` to `B`, one
+link connects `B` to `C`, and the demand from `A` to `C` is 9 Gb/s.
 
 ```yaml
 # three_node.yaml
@@ -21,6 +23,8 @@ questions:
   fit: {type: placement, demands: ac}
 ```
 
+Python shows the demand as the question reads it:
+
 ```python
 from netlab_model import ask, read_model
 
@@ -33,14 +37,14 @@ print(model.demands.address(request.demands.rows), request.demands.rate.decode([
 ['ac'] [9]
 ```
 
-Run the NetGraph CLI to solve the placement question.
+The NetGraph command solves the question and, with `--results -`, prints the answer as JSON:
 
 ```sh
 ngraph run three_node.yaml --results -
 ```
 
-The JSON output gives the unit size in `answers[0].q` and the healthy case's demand records in
-`answers[0].result.studies[0].cases[0].demands`. Here are those two fields together.
+The quantum is in `answers[0].q`, in the model's rate unit, which is Gb/s here. The demands of the healthy
+network are in `answers[0].result.studies[0].cases[0].demands`. Together the two fields read:
 
 ```json
 {
@@ -51,6 +55,7 @@ The JSON output gives the unit size in `answers[0].q` and the healthy case's dem
 }
 ```
 
-Multiply each count by `q` in Gb/s to get the rate. Every A–C path crosses B–C, so its 8 Gb/s capacity
-limits delivery under any split. With equal splitting, 4 Gb/s travels over each A–B link. The remaining
-1 Gb/s is lost to capacity.
+The demand offers 18432 / 2048 = 9 Gb/s, of which 16384 / 2048 = 8 Gb/s arrive and 1 Gb/s is lost for lack of
+capacity. All traffic from `A` to `C` crosses `bc`, so its 8 Gb/s is the most that any split over the parallel
+links could deliver. Shortest-path routing splits the traffic equally between them, because their metrics are
+equal, and each carries 4 Gb/s.
