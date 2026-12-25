@@ -1,4 +1,4 @@
-"""Check recipe builds against a cold run of the same model stages."""
+"""Group the builds of a recipe, and check some of them against a second build from the same inputs."""
 
 from __future__ import annotations
 
@@ -27,12 +27,16 @@ _sections = ContextVar[CompactSections | None]("recipe", default=None)
 
 
 class BuildMismatch(BaseException):
-    """Stop the run even when the caller handles ordinary errors per job."""
+    """Two builds from the same inputs differ. Code that catches `Exception` for each job lets it through."""
 
 
 @contextmanager
 def build_session() -> Generator[None]:
-    """Group a recipe's builds, checking every 32nd build unless full checking is enabled."""
+    """Group the builds of a recipe, so that compact text is reused for sections that did not change.
+
+    Every 32nd build made in the sessions of a process is checked against a second one, and every build with
+    `NETLAB_CHECK_EVERY_BUILD=1`. A difference raises `BuildMismatch`.
+    """
     token = _sections.set(CompactSections())
     try:
         yield
@@ -143,7 +147,10 @@ def _verify(candidate: Model, cold: Model) -> None:
 
 
 def checked_build(build: Callable[[], Model]) -> Model:
-    """The input is frozen already. Never call the recipe step or repeat its I/O."""
+    """Return the built model after comparing it with a second build.
+
+    `build` starts from inputs already read, so the second call repeats no step of the recipe and no I/O.
+    """
     issues: object = None
     try:
         candidate = build()

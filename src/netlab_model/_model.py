@@ -688,7 +688,7 @@ class Model:
         return self._places[id]
 
     def link_capacity_place(self, link: int, sender: int) -> Place:
-        """Return where the capacity of link row `link` is written for the direction from node row `sender`."""
+        """Return where the capacity of row `link` is written for the direction from node row `sender`."""
         from ._link_directions import LinkDirections, resolved_maps
 
         column = self.links.column("capacity")
