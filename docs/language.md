@@ -3394,57 +3394,127 @@ unknown-key demand 'ab': undeclared field 'volume'
 
 ## 19. Time questions
 
-Use `loss_over_time` to ask what a cut, outage, failure process or maintenance plan costs while the network
-reacts. It starts from the model's settled forwarding and covers `[0, horizon)`. A run converges at the start
-of its final stretch without events once that stretch, within the covered period, lasts at least the
-question's `quiet_time`. With the default 0, any such stretch of positive length settles the run. A
-`quiet_time` at or beyond the horizon could never be met and is refused at the field. A run whose last event
-at 40 s is followed by covered time to a horizon of 50 s converges at 40 s under `quiet_time: 10` and does not
-converge under `quiet_time: 11`. The module binds the question
-and its causes for NetLab-Sim and reads recorded [time tables](results.md#time-answers). The simulator
-can return typed time tables through the
-`Result(request.token, q, (TimeStudy(runs, records=captures),))` and `attach(model, request, result)` calls.
-Time questions refuse demands with an exclusion (`not-implemented`).
-Supply one `TimeStudy` per request study and one `TimeRunResult` per expected run, identified by its context.
-The module writes each run's case, its causes, consequences and chance or count, from the planned run.
-A run's `initial` fault holds only its picks. The simulator reports a fixed outage at zero as an event. The
-module also includes its picks in the published source case. The records map contains captured forwarding tables by name, in the same
-form as the `results` section of a results document. Use integers or `Fraction` for amounts and times that must be
-exact. A float passed by a solver in a time reading keeps its exact binary64 value. Authored model
-timers and offsets use the written decimal rule above.
+A `loss_over_time` question asks what a cut, an outage, random failures or planned work cost while the network reacts.
+The run starts from settled forwarding and covers the time from 0 up to but not including `horizon`. NetLab-Sim computes
+it. The answers are described under [time answers](results.md#time-answers), and what a solver has to return under
+[solver front ends](results.md#for-solver-front-ends).
+
+A run has converged at the start of its last stretch without events if this stretch is long enough within the time
+covered. How long is said by `quiet_time`, and with the default 0 any length will do. If the last event is at 40 s and
+the horizon at 50 s, the run converged at 40 s with `quiet_time: 10` and did not converge with 11.
+
+Demands with an `exclude` are refused (`not-implemented`).
 
 ### Time facts
 
-All times are finite numbers in `units.time`. Timers may be zero. The horizon and each task's duration must
-be positive. The timer and process fields below can be written on their elements or set by rules.
+These fields say how fast the network reacts and how often it fails. Write them on their elements or set them by rules.
+All times are in `units.time`. Timers may be 0.
 
-| Field | Where | When it starts or what absence means |
+| Field | Where | From what to what |
 | --- | --- | --- |
-| `detection_time` | node | From the loss of an adjacent link or neighbour until the router reports it |
-| `spf_delay` | routing domain | From learning a change until the new routing table is ready. Under `bgp`, the table of its `igp`. For Open/R this is the minimum delay, doubled on another publication up to the greater of `debounce_max` and the minimum |
-| `decision_delay` | routing domain | Under `bgp`: from learning a change until the new BGP table is ready and its updates are sent |
-| `controller_period` | routing domain | Between two reads of the network by the controller of the meshes. 30 s if not written |
-| `controller_delay` | routing domain | From such a read until the routers have the new tunnels: collecting, computing and delivering |
-| `fib_update_time` | node | From a new routing table or new tunnels until the whole forwarding table is installed |
-| `time_to_failure`, `time_to_repair` | node, link or physical element | Durations from the end of the process's last fault (or the start of the run), and from its next failure, respectively. Neither is needed on elements that do not run a process |
+| `detection_time` | node | from the loss of a link or neighbour until the router notices it |
+| `spf_delay` | routing domain | from learning of a change until the new routing table is ready; under `bgp`, the table of the `igp`. With Open/R this is the shortest delay, which doubles with each further publication up to `debounce_max` |
+| `decision_delay` | routing domain | under `bgp`, from learning of a change until the new BGP table is ready and its updates are sent |
+| `controller_period` | routing domain | between two reads of the network by the controller of the meshes; 30 s if not written |
+| `controller_delay` | routing domain | from such a read until the routers have the new tunnels |
+| `fib_update_time` | node | from a new routing table or new tunnels until the whole forwarding table is installed |
+| `time_to_failure`, `time_to_repair` | node, link or physical element | from the end of the last failure, or the start of the run, to the next one, and from there to the repair; only for elements that fail at random |
 
-A question that needs a missing fact is refused with its element or domain. A short failure that ends before
-detection is not reported. A new change joins an already waiting SPF calculation or FIB installation without
-restarting its timer. The first new table from any routing source starts the installation. A port change alone does
-not. A table from another source joins it. Local repair removes an installed member at the router's own detection. A drop itself
-is invisible to routing: only a [health policy](#health-policies) reacts to it. A hard drain withdraws its sending
-directions at once.
+A question is refused if a fact that it needs is missing, with the name of the element or domain.
+
+A failure that ends before it is detected is not noticed. A change that comes while an SPF calculation or an
+installation is waiting joins it and does not restart the timer. The first new table starts an installation, and tables
+from other sources join it, while the change of a port alone does not start one. Local repair acts as soon as the router
+itself detects the failure. Routing never notices a failure with the effect `drop`, and only a [health
+policy](#health-policies) reacts to it. A hard drain takes effect at once.
+
+### Faults and random draws
+
+A time question has four sources of failures:
+
+- `failures` applies each case of a set or policy at time zero and keeps it until the horizon. Each record is a study of
+  its own.
+- `outages` applies failure sets at fixed times. An item names one set, a `start` and, if the outage ends before the
+  horizon, an `end`, with `0 <= start < end`. The set must have a single outcome, as `any: all` has, or `any: 2` over
+  two elements. It keeps its effect. With `drop`, name the nodes, links or physical elements themselves and not a
+  failure domain (`not-implemented`). `notice` says that people [know of the outage beforehand](#announced-outages).
+- `outages` can also name sets that [follow a value](#failures-that-follow-a-value) which campaigns change.
+- `random_failures` selects elements that fail and are repaired by themselves, for example
+  `{links: '**', match: {attrs.kind: long}}`. Each one starts healthy and goes down and up by its `time_to_failure` and
+  `time_to_repair`. Other failures do not affect its clock.
+
+All causes that are active at the same time are combined before their consequences are worked out. A failure of a
+carrier takes away only the circuits that use it, `down` prevails over `drop`, and a hard drain over a soft one.
+
+`time_to_failure` and `time_to_repair` are written as `{mean: T}` with an optional `distribution`. The mean is above
+zero for failures and may be zero for repairs. A physical element can have [a rate](#failure-rates-and-availability) in
+place of the mean time to failure.
+
+| Distribution | Parameter | Meaning |
+| --- | --- | --- |
+| `exponential` (default) | none | constant failure rate of `1 / mean` |
+| `constant` | none | always the mean |
+| `weibull` | positive `shape` | the scale is the mean divided by Γ(1 + 1/shape). With shape 1 the draws are those of `exponential` |
+| `lognormal` | positive `sigma` | standard deviation of the logarithm, whose mean is ln(mean) − sigma²/2 |
+
+A parameter is refused with any other distribution. Repairs that take no time leave the network as it was. Failures
+start before the horizon, and a repair that would end after it keeps its length.
+
+`random_failures` needs `iterations` and `seed`. Every element has one stream of random numbers for its failures and one
+for its repairs, so selecting another element does not change the failures of the first, and another law for repairs
+does not change how long it works between them. Equal cases are not combined, and each has its own runs. The control run
+has no random failures and does not count. Fixed outages and maintenance are the same in every run.
+
+A process whose durations are partly constant is computed with exact constants, and a purely random one in 64-bit
+numbers. Times must stay finite, and a positive duration must move the time forward.
+
+A link that fails every 100 s and takes 10 s to repair goes down twice in 250 s:
+
+```yaml
+# timed-link.yaml
+units: {time: s, resolution: 1}
+network:
+  nodes:
+    A: {detection_time: 0, fib_update_time: 0, local_repair: true}
+    B: {detection_time: 0, fib_update_time: 0, local_repair: true}
+  links:
+    ab:
+      ends: [A, B]
+      capacity: 10
+      time_to_failure: {mean: 100, distribution: constant}
+      time_to_repair: {mean: 10, distribution: constant}
+domains:
+  net: {nodes: '**', spf_delay: 0, forwarding: {routing: shortest_paths, admission: none}}
+demands:
+  d: {source: A, destination: B, rate: 5}
+questions:
+  interruption: {type: loss_over_time, demands: d, horizon: 250, random_failures: {links: ab},
+                 seed: 3, iterations: 1}
+```
+
+```python
+from netlab_model import ask, read_model
+
+request = ask(read_model("timed-link.yaml"), "interruption")
+study = request.studies[0]
+assert request.time is not None
+run = study.time_runs[1]  # Occurrence zero, after the undrawn control.
+print([(fault.start, fault.end) for fault in run.process_faults(request.model, request.time)])
+```
+
+```text
+[(100, 110), (210, 220)]
+```
+
+The next failure would start at 320 s, after the horizon.
 
 ### Tunnels in time
 
-A time question can use the `centralized_te` meshes of one domain. A controller places their LSPs as strict paths and
-places them again as the network changes. Write the domain's own `forwarding` too: the demands no mesh takes use it,
-and the meshes rely on it. Use `shortest_paths`, `open_r` or `bgp` on the domain. With Open/R, including
-`igp: open_r` under BGP, both loopbacks follow the same IGP. The controller reads the published adjacencies
-and the higher cost of each pair of directions, including soft drains. It combines the newest whole publication
-per router from all enabled routers, even across a partition. A change still awaiting publication can miss a read.
-Sim has no Open/R TTL timer, so a stopped router’s last publication can survive in a peer’s database until replaced or lost.
-`ask` checks the routing modes of the selected scopes before requiring controller and detection times.
+A time question can use the `centralized_te` meshes of one domain. A controller places their LSPs and places them again
+as the network changes. The domain needs a `forwarding` of its own as well, `shortest_paths`, `open_r` or `bgp`. It
+routes the demands that no mesh takes, and the meshes depend on it. NetLab-Sim runs meshes with `admission: none` whose
+heads have `switchover: false`. Maintenance together with meshes needs Open/R, alone or as the `igp` of BGP, and soft
+drains by a metric.
 
 ```yaml
 # tunnels-in-time.yaml
@@ -3492,48 +3562,55 @@ worst 30000 1000 30000 worst
 middle 30000 1000 15000 mean
 ```
 
-**Which tunnels a flow takes.** A router first finds the route, then the demand's mesh picks the LSPs to the end that
-the route names. Under `bgp` that end is the router where the traffic leaves the AS, so a mesh has LSPs between every
-two routers of an AS that have an eBGP session or are an end of one of its demands. The routes of meshed demands name
-a second loopback of that router, and BGP follows both loopbacks through the IGP, not through the LSPs. Under
-`shortest_paths` the ends are those of the demand. A flow never moves to another mesh or to the domain's own
-forwarding because its LSPs failed.
+#### Which tunnels a flow takes
 
-**When tunnels change.** The controller reads the links and metrics that the IGP knows, and the traffic each head
-sends into each mesh toward each tail. After `controller_delay` the routers have the new LSPs, and each replaces its
-groups at once when its `fib_update_time` ends. The next read is a period after the previous one. Between reads a
-failure further along an LSP loses the share of that LSP. A head repairs a failed link of its own as `local_repair`
-says.
+A router first finds the route, and the mesh then uses the LSPs to the router where that route ends. Under `bgp` this is
+where the traffic leaves the AS, so a mesh has LSPs between every two routers of an AS that have an eBGP session or are
+an end of its demands. For the demands of meshes, that router has a second loopback, which BGP follows through the IGP
+and not through the LSPs. Under `shortest_paths` the ends are those of the demand. When LSPs fail, a flow does not
+change to another mesh or to the domain's forwarding.
 
-**Where the failure falls in the cycle.** `controller_phase` sets the time from zero to the first read:
+#### When tunnels change
+
+The controller reads the links and metrics that the IGP knows, and the traffic that each head sends into each mesh to
+each tail. With Open/R it uses the newest publication of each router, also across a partition, and the higher cost of
+the two directions of a link, with soft drains. A change that has not been published yet is missed. After
+`controller_delay` the routers have the new LSPs, and each replaces its groups when its `fib_update_time` ends. The next
+read is one period after the last. In between, an LSP that fails further along its path loses its share, while a head
+repairs a failed link of its own by `local_repair`. A router that has stopped can leave its last publication with the
+others, because Open/R publications do not expire in NetLab-Sim.
+
+#### Where the failure falls in the cycle
+
+`controller_phase` is the time from zero to the first read:
 
 | Written | First read | A failure at zero waits for a read |
 | --- | --- | --- |
-| `worst`, or nothing | a whole period after zero | the longest: it has just missed a read |
-| `mean` | half a period after zero | the average, if it is equally likely at any moment of the cycle |
+| `worst`, or nothing | after a whole period | the longest: it has just missed a read |
+| `mean` | after half a period | the average, if it can happen at any moment of the cycle |
 | a time | then | that time |
 
-A word keeps its meaning when `controller_period` changes. The words describe the wait of a failure at zero, not that
-of a later one. A read that comes before the IGP knows of the failure does not help, so a phase shorter than that time
-can lose slightly more than `worst`. The run's `controller` record states the phase used and, as `mode`, how it was chosen: `worst`, `mean`
-or `given` for a number, even one equal to the period. In the example a cut further along a gold LSP would last
-30 000 + 1000 + 50 ms by default and 15 000 ms less in `middle`.
+The words describe the wait of a failure at zero, not of a later one. A read that comes before the IGP knows of the
+failure does not help, so a phase shorter than that can lose slightly more than `worst`. The `controller` record of a
+run states the phase and, as `mode`, how it was chosen: `worst`, `mean`, or `given` for a number. In the example, a cut
+further along a `gold` LSP would last 30 000 + 1000 + 50 ms by default and 15 000 ms less in `middle`.
 
-`mean` gives the loss at the average wait. The average loss over all phases is the same only if the loss grows linearly
-with the wait. To get that average, ask with phases spread evenly over the period and average the answers. Write
-`controller_phase: $phase` and bind each value with `with_vars`. A question cannot list several phases itself.
+`mean` gives the loss for the average wait, which is the average loss only if the loss grows in proportion to the wait.
+For the average loss, ask with phases spread evenly over the period and average the answers. A question has one phase,
+so write `controller_phase: $phase` and set the variable with `with_vars`.
 
-**Work on a router that carries LSPs.** A drain moves an LSP only at the controller's next read, so a phase
-`{after: N, effect: down}` can cut LSPs that have not left yet. Their traffic is lost until the controller replaces them.
-Over Open/R nothing is lost if
+#### Work on a router that carries LSPs
+
+A drain moves an LSP only when the controller next reads, so a phase `{after: N, effect: down}` can cut LSPs that have
+not moved yet, and their traffic is lost until the controller replaces them. With Open/R nothing is lost if
 
 `N >= adjacency_delay + controller_period + controller_delay + fib_update_time`,
 
-counting the largest `fib_update_time` of the heads, and once more if an LSP is longer than six links. The rule needs a
-way round with enough capacity that costs less than the drained one. It is about traffic through the router: what
-starts or ends there does not leave.
+with the largest `fib_update_time` of the heads, counted twice if an LSP has more than six links. This requires another
+path with enough capacity and a lower cost than the drained one. It applies to traffic through the router, since traffic
+that starts or ends there cannot move.
 
-Here `R` sends 40 through `P1`, which is drained at 0 and down after `wait` seconds. The way round is `P2`:
+Here `R` sends 40 through `P1`, which is drained at 0 and goes down after `wait` seconds. The other path is over `P2`:
 
 ```yaml
 # drain-tunnels.yaml
@@ -3586,115 +3663,63 @@ for wait, phase in ((10, "worst"), (10, 0.9), (32.05, 0.9)):
 32.05 0.9 0
 ```
 
-The first read, at 30, puts the new LSPs in place at 30 + 1 + 0.05 = 31.05, and 40 × (31.05 − 10) = 842 Gb are lost.
-`worst` is not the worst here. `P1` publishes its drain only at 1, after `adjacency_delay`. A read at 0.9 misses it, the
-next one comes at 30.9 and 40 × (31.95 − 10) = 878 are lost. The rule covers every phase: 1 + 30 + 1 + 0.05 = 32.05.
+The read at 30 has the new LSPs in place at 30 + 1 + 0.05 = 31.05, and 40 × (31.05 − 10) = 842 Gb are lost. `worst` is
+not the worst here. `P1` publishes its drain only at 1, after `adjacency_delay`, so a read at 0.9 misses it, the next
+one comes at 30.9, and 40 × (31.95 − 10) = 878 Gb are lost. The rule above covers every phase: 1 + 30 + 1 + 0.05 =
+32.05.
 
-A [`gate`](#maintenance-in-time) does not replace the rule. It places the LSPs anew for each state of the work, as if
-the controller had already finished. With `max_loss: 0` it holds back work without a way round, but not work with a
-short `N`: it sees neither the LSPs still on the router nor a controller that is late or misses the drain. Ask it about
-the demands of the meshes and those that Open/R carries in separate questions.
-
-NetLab-Sim runs meshes with `admission: none` whose heads write `switchover: false`. Maintenance with meshes
-uses Open/R and numeric soft drains. Under BGP the IGP must be `open_r`.
-
-### Faults and random draws
-
-`failures` applies each initial case at zero and holds it through the horizon. Each named set or policy is a
-separate study. An `outages` row names one failure set under `failures`, with `start` and optionally `end`
-(default the horizon). [Failures by value](#failures-that-follow-a-value) have more forms. The set must have one static outcome. For example, `any: 2` and `any: all` both
-qualify on a pool of two elements. The outage has the set's effect and requires `0 <= start < end`.
-To drop elements in a time question, name the concrete nodes, links or physical records instead of a failure domain.
-
-`notice` says that people [know of the outage beforehand](#announced-outages).
-
-`random_failures` selects whole elements by kind, for example `{links: '**', match: {attrs.kind: long}}`. Each
-selected element runs its own process. It starts healthy, alternates time to failure and repair, and fails
-`down`. Other active causes do not move its clock. A physical fault removes only circuits that use the
-failed carrier. At each change, combine the active causes before resolving their consequences. Down takes
-precedence over drop, and hard drain over soft drain.
-
-Write each process time as `{mean: T}` with an optional `distribution`. The mean is arithmetic. It is
-positive for time to failure and nonnegative for time to repair. On a physical element the time to failure can be
-[a rate](#failure-rates-and-availability) instead. An element whose rate gives no failures has no process.
-
-| Distribution | Parameter | Reading |
-| --- | --- | --- |
-| `exponential` (default) | none | Constant failure rate of `1 / mean` for a positive mean |
-| `constant` | none | Always the stated mean |
-| `weibull` | positive `shape` | Scale is mean divided by Γ(1 + 1/shape). Shape 1 has the same draw as exponential |
-| `lognormal` | positive `sigma` | Standard deviation of the logarithm. Its mean on the log scale is ln(mean) − sigma²/2 |
-
-Give `shape` or `sigma` only with its distribution. Constant durations and zero-duration repairs consume no
-random draw. Each other duration consumes one uniform draw. A zero-duration repair produces an empty fault
-interval, leaving the network unchanged.
-
-A process with a positive constant duration adds each constant as the exact authored number and each sampled
-duration as the exact value of its binary64 draw. Other processes accumulate their times in binary64. For
-each required step, the process adds the binary64 projections of the current time and duration. The sum must
-be finite, and a positive duration must advance the projected time. An exact endpoint must also convert to a
-finite binary64 value.
-
-Faults start strictly before the horizon. A repair that reaches or passes the horizon keeps its full duration
-and ends the process for that run.
-
-With processes, write `seed` and `iterations` together. In each occurrence, every concrete element has one stream
-for its times to failure and another for its times to repair. Adding another selected element cannot change an
-existing element's draws. Another repair law keeps the same draws of the time to failure: an element works as long
-before its n-th failure, and only the repairs in between differ. Repeated initial cases still get separate runs. An undrawn healthy control has no process faults and counts zero.
-Without processes, cases retain their exact chance or draw count. Time studies do not combine cases merely
-because their initial effective rows match. Different authored causes keep their own events.
-Fixed outages and the plan apply in every run.
+A [`gate`](#maintenance-in-time) does not replace the rule. It places the LSPs for each state of the work as if the
+controller had already finished. With `max_loss: 0` it holds back work without another path but not work with a short
+`N`, because it sees neither the LSPs that are still on the router nor a controller that is late. Ask about the demands
+of the meshes and the ones that Open/R carries in separate questions.
 
 ### Maintenance in time
 
-Each task of a plan used in time needs a `duration`, longer than the `after` of its last phase. A question that names a list of plans executes them together
-starting at zero, constrained by the domains' `max_unavailable` and the plans' `windows` and `gate`. A window is
-`{start, end, period}` with `0 <= start < end`. The whole task must fit. With a `period` the window opens again
-after each one, for example `{start: 0, end: 3600, period: 86400}` for one hour a day. When no windows are stated a
-task may start any time before the horizon.
+A time question runs the plans that `maintenance` lists together, starting at zero. Each task needs a `duration`, longer
+than the `after` of its last phase. These fields of a plan decide when a task may start:
 
-`gate` is a list. Each name is a group of static placement questions or a [health policy](#health-policies), and a
-name that is both is refused. All of them must hold for a task to start. A policy in a gate is a bound on the groups
-the task takes a member of, alone or together with the tasks under way: they must be healthy at once, whatever the policy's `for`. Give each question of a gate
-an effective bound.
-A `max_loss`, `max_loss_ratio`, `max_excused` or `max_delay` list in a gate question needs at least one limit. Reading or building the model
-rejects an empty list at that field (`invalid-question`), even if no time question uses the plan.
-`require` is a condition of the plan itself, with `min_up` and `min_passing` as in a [health policy](#health-policies):
-before a task starts, the element it takes must meet it. `require: {min_up: 100%}` starts no work on an element that is
-down. `max_parallel` is how many tasks of the plan may be under way at once.
+| Field | Value | Unwritten |
+| --- | --- | --- |
+| `windows` | list of `{start, end, period}`, in which a whole task must fit. With a `period` the window opens again after each one: `{start: 0, end: 3600, period: 86400}` is an hour every day | any time before the horizon |
+| `gate` | list of groups of placement questions and of [health policies](#health-policies) that must all hold | nothing to check |
+| `require` | `min_up` and `min_passing` as in a health policy, which the element must meet before its task: `{min_up: 100%}` starts no work on an element that is down | nothing to check |
+| `max_parallel` | how many tasks of the plan can run at once | no limit |
+| `order` | list of fields such as `[attrs.rank]`, or `[name]` for the address: who goes first | tasks that compete stop the run |
 
-A task waits for the actual end of other work. The planned end is not used to admit it earlier, since the work may be
-interrupted and end otherwise.
+The `max_unavailable` of domains applies as well. A task waits until other work has really ended and does not count on
+its planned end, since work can be interrupted. If a hard and a soft drain meet on one element, the hard one prevails.
 
-A limit of zero is valid, for example `max_loss: [{demands: gold, limit: 0}]`. Add `max_excused` when the work must not
-go on while an end of the traffic is down: such traffic is not offered, so `max_loss` does not see it.
-The gate sees the candidate drain
-together with all already active causes. If a running task's policy breaks, the task finishes, but no new task
-starts while it is broken.
+Tasks compete when several are ready at the same moment and not all may start, and so do a task and a group of a health
+policy. They are tried in rising order of their `order`, which must then be present, different and comparable. Nothing
+checks this in advance: a run in which nothing decides between two of them stops as disputed. The place of a plan in the
+list does not matter.
 
-Each gate member is asked on the run's state: its drains, and its active causes. The member's own failures are
-added to those causes and resolved together with them, as at any change in the run, not merged with the
-state's rows afterwards. A member therefore writes no `maintenance`, no `forwarding.from` and no `scale` from
-another question, since each would give it a state or an answer besides the run's. The time question is refused
-with the gate and the member that writes one.
+`maintenance: {upgrade: {any: 1}}` asks about each task by itself. It starts at zero and stops after its duration, and
+the order, windows, gates and limits do not apply.
 
-On a run's state a member's cases are numbered by their authored causes. Case 0 has no cause of its own and reads
-the state alone. Each further set of causes follows in order of first appearance, as for a time study. Two
-cases are never combined because their rows match, since the state's causes can resolve them differently. For
-example, a link `l3` rides one segment with two rails, and
-`one-rail: {physical: ['path-a/rail[1]', 'path-a/rail[2]'], any: 1}` takes either rail. Asked alone, both outcomes leave `l3` up and form one case. On a
-state where rail 2 is already down, the member has three cases: 0 (the state, chance 0), 1 (rail 1, chance
-1/2, `l3` down) and 2 (rail 2, chance 1/2, `l3` up).
+#### Gates
 
-Give an `order` such as `[attrs.rank]` or `[name]`, by address, where tasks compete. Two tasks, or a task and a group of a health policy,
-compete when both are ready at the same instant and only one may start. Their ranks must then be present, distinct
-and comparable, and are tried in rising order. The model does not check ranks beforehand: `rank` holds `None` for a
-field an element does not state, and a run in which nothing decides between two of them stops as disputed. A plan's
-position in the list sets no priority. A hard drain wins over a soft one on the same element.
+A gate checks the state that the work would create, with the drain of the task and everything that is already active. A
+policy in a gate concerns the groups that the task takes a member of, alone or with the tasks under way, and they must
+be healthy regardless of the `for` of the policy. If the gate of a running task fails, the task goes on, but no new one
+starts.
 
-Two routers are upgraded one at a time, in a nightly window of an hour. Each is drained for 10 minutes, reloads for
-20 and stays drained for 5 more. A start needs the pair to keep one router up through all of it:
+A question in a gate must have a limit. A limit of zero, such as `max_loss: [{demands: gold, limit: 0}]`, is allowed,
+while an empty list is refused when the model is read, even if nothing uses the plan (`invalid-question`). Add
+`max_excused` if work must not go on while an end of the traffic is down, because such traffic is not offered and
+`max_loss` does not count it. A group of questions and a policy must not have the same name.
+
+The question is asked on the state of the run, so it cannot have `maintenance`, `forwarding.from` or a `scale` from
+another question. The time question is refused if a gate question has one. Its own failures are added to the active
+causes and all are worked out together. The cases are therefore numbered by their causes: case 0 is the state alone, and
+the others follow in the order in which their causes first appear. Cases with the same effect stay separate. For
+example, a link `l3` has one segment with two rails, and
+`one-rail: {physical: ['path-a/rail[1]', 'path-a/rail[2]'], any: 1}` takes either rail. By itself, the set has one case
+besides the healthy one, with `l3` up. If rail 2 is already down, there are two: rail 1 with chance 1/2, which takes
+`l3` down, and rail 2 with chance 1/2, which does not.
+
+In this example, two routers are upgraded one at a time in an hour each night. Each is drained for 10 minutes, reloads
+for 20 and stays drained for 5 more. A start requires that one router of the pair stays up all the time:
 
 ```yaml
 # works.yaml
@@ -3768,37 +3793,33 @@ R2 is down: ((Breach(bound='min_up', index=0, value=0, limit=1),),)
 static: [('R1', 'soft'), ('R1', 'down'), ('R2', 'soft'), ('R2', 'down')]
 ```
 
-The first night has room for one router: 2,100 s of work do not fit into the 1,500 s that remain. The second starts at
-86,400 and is over at 88,500, before the deadline. `finish_by` does not change what a run does. It asks the answer in
-what share of runs every task was over by then, and in how many a task was not over at the horizon
-([reading](results.md#time-answers)). It must not exceed the horizon. A question that has only `campaigns` takes it
-too: each campaign must then have finished by the deadline, or be displaced at the end.
-
-Use `maintenance: {upgrade: {any: 1}}` to ask about each task alone. It starts at zero and stops at its duration,
-without reading its record's order, windows or gate, and without limits. Other values of `any` are refused.
+The first night has room for one router only, since 2,100 s of work do not fit into the remaining 1,500 s. The second
+starts at 86,400 and ends at 88,500, before the deadline. `finish_by` does not influence the run. The
+[answer](results.md#time-answers) gives the share of runs in which all tasks were over by then and the number in which
+some were not over at the horizon. With `campaigns` only, each campaign must have finished by the deadline or be
+displaced at the end.
 
 ### Announced outages
 
-A provider writes that it will cut a link from 5 to 9. `notice: 3` on the outage says that its start and its end are known
-3 before the start, here from 2 on, or from 0 if the start is nearer than that. A gate then sees the outage coming:
+A provider announces that it will cut a link from 5 to 9. `notice: 3` on the outage means that both times are known 3
+before the start, here from 2 on, or from 0 if the start is nearer than that. The gate of a plan then takes the outage
+into account:
 
 | Written | What a gate knows |
 | --- | --- |
-| no `notice` | the outage once it has started, as any failure, and never when it ends |
-| `notice: 0` | both times, from the start of the outage |
+| no `notice` | the outage once it has started, like any failure, but never its end |
+| `notice: 0` | both times, once the outage starts |
 | `notice: 3` | both times, from 3 before the start |
-| `notice` without `end`, or with an `end` at the horizon or later | the start as above, and no repair within the run |
+| `notice` without an `end`, or with one at the horizon or later | the start as above, and that no repair comes within the run |
 
-Before a task takes anything down, the gate is asked about every state from now until the work and what follows from it are
-over, with the announced starts and ends in their places. It is asked only about states that the work changes. While the element
-would be down without the work too, there is no question. Once an announced end would bring the element up and the work
-still keeps it down, there is one. A notice does not take the outage back, does not move it, and does not make a task
-return that is being drained already.
+Before a task takes anything down, the gate checks all states from now until the work and its consequences are over,
+with the announced starts and ends at their times. It checks only states that the work changes. While the element would
+be down anyway, nothing is asked. If an announced end would bring it back and the work still holds it down, the gate is
+asked. An announcement does not move or cancel the outage, and it does not end a drain that has begun. Only outages at
+fixed times can have a `notice`, so random failures and those that [follow a value](#failures-that-follow-a-value) come
+unannounced.
 
-`notice` belongs to outages at fixed times. An outage whose elements [follow a value](#failures-that-follow-a-value) refuses
-it, and random failures come unannounced.
-
-Here link `x` needs 7 s of work, and its neighbour `y` will be cut on [5, 9). From 7 on the demand is 9:
+Here link `x` needs 7 s of work, and its neighbour `y` will be cut from 5 to 9. From 7 on the demand is 9:
 
 ```yaml
 # notice.yaml
@@ -3841,41 +3862,41 @@ for lead in (3, 0, 10):
 10 5 9 0
 ```
 
-Work from 3 to 10 would leave only `z` with its 6 from 7 to 9. With `notice: 3` the gate sees this at 3 and holds the
-work until `y` is back. With `notice: 0` nobody knows of the cut at 3. The work starts, and (9 − 6) × 2 = 6 are lost.
+Work from 3 to 10 would leave only `z`, with a capacity of 6, from 7 to 9. With `notice: 3` the gate knows this at 3 and
+holds the work until `y` is back. With `notice: 0` the cut is unknown at 3, the work starts, and (9 − 6) × 2 = 6 are
+lost.
 
 ### Health policies
 
-A policy under `health` says what must be up or pass traffic in each group it selects, and what automation does when
-it is not. Every time question reads all policies of the model.
+A policy under `health` says what must be up or pass traffic in each group that it selects, and what automation does if
+not. Every time question uses all the policies of the model.
 
 | Field | Value | Unwritten |
 | --- | --- | --- |
-| `nodes`, `links` or `domains`, with `match` | the groups: each selected element is one | refused |
+| `nodes`, `links` or `domains`, with `match` | the groups: each element that is selected is one | refused |
 | `require` | `min_up`, `min_passing` or both | refused |
-| `for` | time a group stays broken before automation acts | 0 |
-| `phases` | drains, as for maintenance: a list of `{after, drain}` | unhealthy time is only reported |
-| `hold` | time a group stays healthy before its drain ends | 0 |
-| `counts` | a list of `failures` and `maintenance`: whose work breaks the bounds | both |
-| `respect_limits` | domains whose `max_unavailable` a drain waits for | waits for none |
-| `order` | a list of field paths, or `name`, as for maintenance | groups that compete stop the run as disputed |
+| `for` | how long a group must be unhealthy before automation acts | 0 |
+| `phases` | drains, as in a maintenance plan: a list of `{after, drain}` | unhealthy time is only reported |
+| `hold` | how long a group must be healthy before its drain ends | 0 |
+| `counts` | list of `failures` and `maintenance`: whose work can make a group unhealthy | both |
+| `respect_limits` | domains whose `max_unavailable` a drain has to observe | none |
+| `order` | list of fields or `name`, as in a maintenance plan | groups that compete stop the run as disputed |
 
-`min_up` counts elements that are not down. `min_passing` counts those that are neither down nor drop traffic, as a
-perfect probe between the ends would see. Consequences count: a cut cable takes down the links it carries. A drain
-breaks neither bound, so automation never reacts to a drain, its own included.
+`min_up` counts the elements that are not down, and `min_passing` those that are neither down nor drop traffic, as a
+perfect probe between their ends would find. Consequences are included, so a cut cable also takes down the links on it.
+A drain breaks neither limit, so automation does not react to drains, not even to its own.
 
-A bound is a whole number or a share, which rounds up: 75% of 6 needs 5. It counts the group's own element, or for a
-domain the leaf nodes, forwarding links and physical elements it contains. To count other elements, write a list such
-as `min_up: [{links: '*', limit: 100%}]`. Each item selects inside the group: in a link, the links it holds; at a
-node, the links that end at it; in a domain, what it contains. Where a selection takes a holder and something it
-holds, only what is held counts. A holder is up while any leaf in it is up. A bound that needs more than its
-selection has is refused.
+A limit is a whole number or a share that is rounded up, so 75% of 6 is 5. It counts the element itself, or for a domain
+the leaf nodes, forwarding links and physical elements in it. To count something else, write a list such as
+`min_up: [{links: '*', limit: 100%}]`. An item selects within the group: the links that a link holds, the links that end
+at a node, or what a domain contains. If the selection finds a holder and something in it, only the latter counts. A
+holder is up as long as one leaf in it is up. A limit larger than what it counts is refused.
 
-`respect_limits` waits only for the domains it names. A policy without it drains at once, and the drain still uses
-the limits that count `health`, so new work waits.
+A policy without `respect_limits` drains at once. Its drain still uses the limits that count `health`, so new work has
+to wait.
 
-The next network has a bundle of two lines and a router that can drop traffic silently. One line of the bundle is not
-enough, so automation moves traffic off the bundle after 5 s:
+The next network has a bundle of two lines and a router that can drop traffic unnoticed. One line of the bundle is not
+enough, so automation moves the traffic off the bundle after 5 s:
 
 ```yaml
 # health.yaml
@@ -3935,110 +3956,116 @@ drained ['ab/line[1]', 'ab/line[2]']
 
 ### Campaigns
 
-A campaign takes a value, such as a software version, to a set of elements in stages. It says what the elements should
-have. Plans of maintenance do the work, and an element has the new value when its job ends. Until then it has the old
-one.
+A campaign brings a value, such as a software version, to a set of elements in stages. It says what the elements should
+have. Maintenance plans do the work, and an element has the new value when its job ends.
 
 | Field | Value | Unwritten |
 | --- | --- | --- |
-| `select` | a selection of nodes, links, physical elements or domains | refused |
-| `set` | a map of fields to values: attributes, such as `{attrs.version: 42}`, and the [`capacity`](#capacity-in-a-campaign) of links | refused |
+| `select` | selection of nodes, links, physical elements or domains | refused |
+| `set` | map of fields to values: attributes such as `{attrs.version: 42}`, and the [`capacity`](#capacity-in-a-campaign) of links | refused |
 | `start` | when the first stage begins | refused |
-| `stages` | a list of stages, below | refused |
+| `stages` | list of stages (below) | refused |
 | `healthy` | names of [health policies](#health-policies) that judge the elements with the new values | the campaign is never sick |
-| `done` | the share of a stage that must have the values and be healthy | 100% |
-| `hold` | for how long without a break it must be so before the next stage | 0 |
-| `via` | the plans of maintenance that do the work. Exactly one must cover each element | refused, unless each stage states it |
-| `rollback` | `{after, via}`: after being sick for `after`, the campaign is closed and its elements go back | a sick campaign stands |
+| `done` | share of a stage that must have the values and be healthy | 100% |
+| `hold` | how long this must last before the next stage | 0 |
+| `via` | the plans that do the work; exactly one must cover each element | refused, unless every stage has it |
+| `rollback` | `{after, via}`: a campaign that has been sick for `after` is closed, and its elements go back. Needs `healthy` | a sick campaign stands still |
 
 | Field of a stage | Value | Unwritten |
 | --- | --- | --- |
-| `select`, `first` or `any` | write one: named elements, the first ones by `order`, or random ones. `first` and `any` take a number or a share, rounded up | refused |
-| `order` | with `first`: a list of field paths, or `name` for the address, that tell all elements apart | refused with `first` |
+| `select`, `first` or `any` | exactly one: named elements, the first ones by `order`, or random ones. `first` and `any` are a number or a share, rounded up | refused |
+| `order` | with `first`: list of fields, or `name` for the address, that tell all elements apart | refused with `first` |
 | `per` | with `first` or `any`: a field. Each group of equal values gets the number or the share | all elements are one group |
 | `weight_by` | with `any`: a field with a number of 0 or more. An element of weight 0 is not picked | equal weights |
 | `done`, `hold`, `via`, `rollback` | as for the campaign | those of the campaign |
 
-**What reads the values of the moment.** The network has the [capacities](#capacity-in-a-campaign) of the moment. The
-`match` of a failure set, at any depth of its selection, reads values of the moment too:
+#### Stages and health
 
-| Failure set in | Its `match` reads |
-| --- | --- |
-| `outages` | every field that the campaigns set, [at each moment](#failures-that-follow-a-value) |
-| a question of a `gate` | the capacities when the gate asks |
+Stages build on each other. Each contains the ones before it and adds elements up to its own size, or none if they
+already have more. The next begins once `done` of all elements up to here have had the values and been healthy for
+`hold`, which counts anew in each stage. With `hold: 0` several stages can begin at the same moment.
 
-A gate asks about the network of the moment, and it does not know what attributes the elements have by then. So a run is
-refused if a question of its gates has a failure set that would take other elements once a campaign of the run changes
-an attribute. Only elements that the selection can reach count: `domains: west` with `match: {nodes.attrs.version: 40}`
-reads the nodes in `west`, and a campaign on other nodes does not matter. But if one of the nodes in `west` changes its
-version, the run is refused even if `west` would be taken either way. The same holds if `demands` of such a question, or
-of its bounds, reads a field that these campaigns change on the demands it selects or on their ends. Select by name
-there, or by a field that stays.
+Which elements belong to a stage does not depend on how the work goes. `any` is drawn once in each run, so the question
+needs `iterations` and `seed`. Work takes the elements of `first` in its `order`, those of `any` as drawn, and those of
+`select` by the `order` of the plan. If that does not decide between two, the run stops as disputed.
 
-Every other selection is made once, with the values at the start, and keeps its elements for the whole run: `select` of
-campaigns, stages and plans, the members of domains and so what `max_unavailable` counts, the groups of health policies
-and what `min_up` and `min_passing` count in them and in `require`, `random_failures`, and `failures` of the time
-question itself. `order`, `per` and `weight_by` read the start too.
+An element is unhealthy if it has the values and is in a group of a policy in `healthy` that is broken. The campaign is
+sick when more than `1 - done` of its stages so far are unhealthy, and then starts no jobs. Planned work never makes it
+sick. It is judged after its last stage too. An element that a later campaign has taken over while unhealthy still
+counts for the earlier one.
 
-**Stages.** A stage includes the stages before it and adds elements up to its own size. If they already have more, it
-adds none, but its `hold` counts anew. The next stage begins once `done` of all elements up to here have had the values
-and been healthy for `hold`. With `hold: 0` several stages can begin at one instant. Which elements a stage has does not
-depend on how the work goes. `any` is drawn once in each run, so each run has other elements, and the question needs
-`iterations` and `seed`. Work takes the elements of `first` in its `order`, those of `any` as drawn, and those of
-`select` by the `order` of the plan. Without one that decides, the run stops as disputed.
+#### Several campaigns
 
-**Sick.** An element is unhealthy if it has the values and a group of a policy in `healthy` with this element is broken.
-The campaign is sick when the unhealthy ones are more than `1 - done` of its stages so far. It then starts no jobs.
-Planned work never makes it sick. It is judged after its last stage too. An element that a later campaign took over
-while unhealthy still counts as unhealthy for the earlier one.
+An element should have the value of the campaign with the latest `start` among those that have reached it and are not
+closed. Two campaigns with the same `start` cannot set different values of one field on one element. A later campaign
+that takes every element of an earlier one displaces it, and the earlier one opens no more stages. If the later one is
+closed, the earlier one counts its `hold` anew. One job brings an element everything that is due on it, if the campaigns
+name the same plan. Unless an `order` says otherwise, work for an earlier campaign goes first.
 
-**Several campaigns.** An element should have the value of the campaign with the latest `start` among those that have
-reached it and are not closed. Two campaigns cannot set different values of one field on one element from the same
-`start`. A later campaign that takes all elements of an earlier one displaces it, and the earlier one opens no more
-stages. If the later one is closed, the earlier one counts its `hold` anew. One job installs everything due on the element,
-if the campaigns name the same plan for it. Without an `order` that says otherwise, work for an earlier campaign goes first.
+#### Jobs and rollback
 
-**Work.** What a job installs is fixed when it starts, and it is finished even if the campaign becomes sick. A failure of the
-element ends the job, the old value stays and the element waits again. An element that is down already takes no second
-place in `max_unavailable`, and a `gate` is not asked about work on an element while failures keep it down or dropping
-traffic. Nobody knows when a repair will end unless the outage was [announced](#announced-outages). So the gate does not
-object if work keeps the element down for longer than the repair would. For example, each of two routers can carry all
-12 Gb/s, and the gate allows no loss. The first is down until second 2, and work on it from second 0 keeps it down until
-second 10. The second fails for good at second 1. With the work 108 Gb are lost, without it 12. In a gate and in
-`require`, `min_up` does not count a [failure by value](#failures-that-follow-a-value) if a job that replaces the value
-waits and its campaign may start it.
+What a job installs is decided when it starts, and the job is finished even if the campaign becomes sick. A failure of
+the element ends the job, the old value stays, and the element waits again. An element that is down already takes no
+second place in `max_unavailable`, and no `gate` is asked about work on an element that a failure keeps down or
+dropping. If the repair is not [announced](#announced-outages), nobody knows when it ends, so a gate does not object if
+the work keeps the element down longer than the repair would. For example, each of two routers can carry all 12 Gb/s,
+and the gate allows no loss. The first is down until second 2, and work on it from second 0 keeps it down until second
+10. The second fails for good at second 1. With the work, 108 Gb are lost, and without it 12.
 
-**Going back.** Being sick for `after` closes a campaign for good, whichever elements are unhealthy in the meantime. Make
-`after` longer than an ordinary repair. On each element that has its value, or is getting it:
+In a gate and in `require`, `min_up` does not count a [failure by value](#failures-that-follow-a-value) if a job that
+replaces the value waits and its campaign may start it.
+
+A campaign that has been sick for the `after` of its `rollback` is closed for good, whichever elements were unhealthy in
+that time. Choose `after` longer than an ordinary repair. On each element that has its value, or is getting it:
 
 1. If a later campaign has reached the element and is neither sick nor displaced, the element does not go back. The job
-   of the later campaign comes next, even if a window, a gate or a limit holds it.
-2. Otherwise the plan of `rollback` restores the last value the element had whose campaign is not closed, or the one from the
-   start. If the later campaign recovers while the job waits, the job is withdrawn. A job under way is finished.
-3. An earlier campaign whose value the element never had installs it afterwards in its usual way, as a second job.
-4. A restored value belongs again to the campaign that installed it. A value whose installation was interrupted was never
-   there.
+   of the later campaign comes next, even if a window, a gate or a limit still holds it.
+2. Otherwise the plan of `rollback` restores the last value that the element had from a campaign that is not closed, or
+   the one from the start. If the later campaign recovers while the job waits, the job is withdrawn. A job under way is
+   finished.
+3. If an earlier campaign has a value that the element never had, it installs it afterwards in its usual way, as a
+   second job.
+4. A restored value belongs again to the campaign that installed it. A value whose installation was interrupted was
+   never there.
 
-So an element can go back to the value of a campaign that is sick but not closed. Without `via`, `rollback` uses the plans
-that installed the values.
+An element can therefore return to the value of a campaign that is sick but not closed. Without `via`, `rollback` uses
+the plans that installed the values.
+
+#### What sees the new values
+
+Most selections are made once, with the values at the start, and keep their elements for the whole run: `select` of
+campaigns, stages and plans, the members of domains and with them what `max_unavailable` counts, the groups of health
+policies, what `min_up` and `min_passing` count, `random_failures`, and `failures` of the time question itself. So do
+`order`, `per` and `weight_by`. The following use the values of the moment:
+
+- the network, for the [capacities](#capacity-in-a-campaign);
+- the `match` of a failure set in `outages`, for every field that campaigns set ([failures that follow a
+  value](#failures-that-follow-a-value));
+- the `match` of a failure set in a question of a `gate`, for capacities only.
+
+A gate does not know which attributes the elements have by the time it asks. A run is therefore refused
+(`not-implemented`) if a question of its gates has a failure set that a campaign of the run would change by an
+attribute. Only elements that the selection can reach matter. `domains: west` with `match: {nodes.attrs.version: 40}`
+reads the nodes in `west`, so a campaign on other nodes does no harm. If one of the nodes in `west` changes its version,
+the run is refused even if `west` would be taken either way. The same holds for the `demands` of such a question and of
+its limits, if they read a field that these campaigns change on the demands or on their ends. Select by name there, or
+by a field that stays.
 
 #### Capacity in a campaign
 
-`set: {capacity: 20}` replaces the capacity of links, for example when faster ports go in. The value is one number above
-zero, the capacity of the whole link in each direction, and a link must have one number above zero before it too. A link
-that already has it needs no work. A link that holds links has their sum, so select the links in it: `bun/*` instead of
-`bun`.
+`set: {capacity: 20}` replaces the capacity of links, for example when faster ports are installed. The value is a number
+above zero for both directions, and the link must have had such a number before. A link that already has it needs no
+work. The capacity of a holder is the sum of its links, so select those, as in `bun/*`.
 
-The value is what is installed. Lost circuits do not change it, only what the link can carry: a link that went from 10
-to 20 and has lost half of its circuits carries 10. A failure set with `match: {capacity: 20}` follows the installed
-value, and `weight_by: capacity` reads the capacities at the start of the run. The set draws from the links in a bundle
-under `**`. One that names the bundle itself is refused in `outages`, since its sum changes.
+The value is the installed capacity, and lost circuits reduce only what the link can carry: a link that went from 10 to
+20 and has lost half of its circuits carries 10. A failure set with `match: {capacity: 20}` follows the installed value,
+while `weight_by: capacity` uses the capacities at the start of the run. A set that names a bundle itself is refused in
+`outages`, since its sum changes. With `**` it takes the links in the bundle.
 
-A gate question sees the installed capacities in its network and in what its failure sets match: with `x` at 20
-instead of 10, `match: {capacity: 20}` takes `x` too, and a bundle that holds `x` has the new sum. Weights are those at
-the start here too. A gate question that matches [an attribute that the campaigns change](#campaigns) is refused.
+A question in a gate sees the installed capacities in its network and in the failure sets that it matches. If `x` has 20
+now and had 10, `match: {capacity: 20}` takes `x`, and a bundle that holds `x` has the new sum.
 
-Two links of 10 carry a demand of 12. They get 20 one after another, and each is down for 4 seconds:
+Two links of 10 carry a demand of 12. They get 20 one after the other, and each is down for 4 seconds:
 
 ```yaml
 # faster.yaml
@@ -4085,12 +4112,12 @@ down (0,) capacity [10, 10]
 down (1,) capacity [20, 10]
 ```
 
-While `x` is down, `y` carries 10 of the 12, and 2 are lost for 4 seconds: 8 Gb. While `y` is down, `x` has 20 already and
-nothing is lost.
+While `x` is down, `y` carries 10 of the 12, and 2 are lost for 4 seconds, 8 Gb in all. While `y` is down, `x` already
+has 20 and nothing is lost.
 
 #### Failures that follow a value
 
-A failure set whose `match` reads a field that the campaigns set follows the value: `match: {attrs.version: 42}` fails
+A failure set whose `match` reads a field that campaigns set follows the value: `match: {attrs.version: 42}` fails
 elements only while they have version 42. Its item in `outages` says when:
 
 | Written | An element with the value fails |
@@ -4099,35 +4126,35 @@ elements only while they have version 42. Its item in `outages` says when:
 | `while: matches, after: {mean: 3600}` | that long after the installation, until the value changes |
 | `after: {mean: 3600}, time_to_repair: {mean: 600}` | that long after the installation, for the time of the repair |
 | `while: matches, start: 7200` | from this instant, or from the installation if that is later, until the value changes |
-| `start: 7200, end: 9000` | in this interval if it has the value at 7200 |
+| `start: 7200, end: 9000` | in this interval, if it has the value at 7200 |
 
-A set without `any` or `probability` is refused if more than one element can match in the run. An element can match if
-the campaigns that take it can give it all the values that the set reads at the same moment, in an order that they
-allow:
+`after` is 0 if not written. `after` and `time_to_repair` are laws as for [random failures](#faults-and-random-draws).
+After a repair, an element fails again only when a value is installed on it again. Each installation of a value that
+matches starts `after` anew, also on an element under repair. If this time runs out during the repair, the element is
+down already and there is no second failure.
 
-- Campaigns open in the order of `start`, and one that starts at the horizon or later gives nothing. Any job and any
-  stage after the first can come late.
-- One job sets everything that its plan has to set on the element then, also for several campaigns. So if a campaign
-  takes a link from 10 Gb/s and version 1 to 20 Gb/s and version 2, the link never has 20 Gb/s with version 1. If two
+A set needs `any` or `probability` if more than one element can match during the run. An element can match if the
+campaigns can give it all the values that the set reads at the same time, in an order that is possible:
+
+- Campaigns open in the order of `start`, and one that starts at the horizon or later gives nothing. Any job, and any
+  stage after the first, can be late.
+- One job brings an element all that its plan has to set at that time, also for several campaigns. If one campaign takes
+  a link from 10 Gb/s and version 1 to 20 Gb/s and version 2, the link never has 20 Gb/s with version 1. If two
   campaigns with different plans do it, it can.
-- A campaign with `rollback` can close, and the element gets the values from before it. Work of a campaign with
-  `healthy` can stand still while it is sick.
+- A campaign with `rollback` can close, and the element returns to earlier values. Work of a campaign with `healthy` can
+  stop while it is sick.
 
-This looks at one element at a time. It does not weigh how long work takes or how other elements do, so an element can
-count although no run gets that far. `any: k` can then pick it, and in such a run it does not fail.
+This looks at one element at a time, without asking how long work takes. An element can therefore count although no run
+gets that far. If `any: k` picks it, it does not fail in such a run.
 
-`after` and `time_to_repair` are laws as for [random failures](#faults-and-random-draws). A repaired element does not fail again until
-a value is installed on it again. Each installation of a value that matches starts `after` anew, also on an element
-under repair. If this time runs out during the repair, no separate failure follows, since the element is down already.
+Whether a mode of a policy applies is drawn once in each run for each policy and value, and which elements it takes and
+how long `after` lasts for each element. The draws do not depend on the plan or on other elements, so two plans with the
+same seed meet the same bad releases. Two policies that name one set draw it separately, and so does a mode that names
+it twice. A failure belongs to the element and the value. If a version kills an element, installing it again kills the
+element again.
 
-Whether a mode of a policy applies is drawn once in each run for each policy and value. Which elements it takes and how
-long `after` lasts are drawn for each element too. The draws do not depend on the plan or on other elements, so two plans
-with the same seed face the same bad releases. Two policies that name one failure set draw it apart, and so does a mode
-that names it twice. A failure belongs to the element and the value, not to an
-attempt: an element that a version kills is killed again when the version is installed again.
-
-Here a release comes every week. It starts with one random leaf in each hall. One release in twenty is bad, and then it
-kills four leaves in ten:
+In this example a release comes every week. It starts with one random leaf in each hall. One release in twenty is bad
+and then kills four leaves in ten:
 
 ```yaml
 # releases.yaml
@@ -4214,57 +4241,18 @@ leaf/a2 after 2278
 leaf/a3 after 1246
 ```
 
-In run 1 each week starts in one leaf of each hall, `first: 60%` adds one to make three of five, and the last stage takes
-the rest. The leaves of the first stage are done one after another by 7,200 and stay healthy for three days, so the second stage
-begins at 266,400.
+In run 1, each week starts with one leaf of each hall. `first: 60%` adds one, which makes three of five, and the last
+stage takes the rest. The leaves of the first stage are finished by 7,200 and stay healthy for three days, so the second
+stage begins at 266,400.
 
-In run 18 version 41 is bad for `a2` and `a3`. A leaf dies this many seconds after it gets the version, and stays dead
-until another version is installed. The second stage gives it to `a2` at 270,000. `a2` dies at 272,278, and an hour later
-the campaign is closed and `urgent` takes version 40 back to the leaves that had 41.
+In run 18, version 41 is bad for `a2` and `a3`. The number is how many seconds after the installation a leaf dies, and
+it stays dead until another version is installed. The second stage gives the version to `a2` at 270,000, and `a2` dies
+at 272,278. An hour later the campaign is closed, and `urgent` brings version 40 back to the leaves that had 41.
 
-**What campaigns do not say.** An installation does not break an element by itself: a failure belongs to the element and
-the version. Two versions side by side do no harm. The order in which layers of a network must be upgraded follows only from stages with
-`select`, or from `start`, and the model does not show the harm of a wrong order. "One whole random hall" cannot be written in one
-line, so name the hall and vary it as an axis. Damage that only a growing share of new versions does cannot be written.
-A release that takes down a whole domain is a failure set of its own.
+#### What campaigns do not cover
 
-### A constant failure process
-
-```yaml
-# timed-link.yaml
-units: {time: s, resolution: 1}
-network:
-  nodes:
-    A: {detection_time: 0, fib_update_time: 0, local_repair: true}
-    B: {detection_time: 0, fib_update_time: 0, local_repair: true}
-  links:
-    ab:
-      ends: [A, B]
-      capacity: 10
-      time_to_failure: {mean: 100, distribution: constant}
-      time_to_repair: {mean: 10, distribution: constant}
-domains:
-  net: {nodes: '**', spf_delay: 0, forwarding: {routing: shortest_paths, admission: none}}
-demands:
-  d: {source: A, destination: B, rate: 5}
-questions:
-  interruption: {type: loss_over_time, demands: d, horizon: 250, random_failures: {links: ab},
-                 seed: 3, iterations: 1}
-```
-
-```python
-from netlab_model import ask, read_model
-
-request = ask(read_model("timed-link.yaml"), "interruption")
-study = request.studies[0]
-assert request.time is not None
-run = study.time_runs[1]  # Occurrence zero, after the undrawn control.
-print([(fault.start, fault.end) for fault in run.process_faults(request.model, request.time)])
-```
-
-```text
-[(100, 110), (210, 220)]
-```
-
-The next start at 320 s lies outside the horizon.
-The module hands the fault list to the simulator.
+An installation does not break an element by itself, since a failure belongs to the element and the version. Two
+versions side by side do no harm, and damage that depends on the share of new versions cannot be written. The order of
+work on layers of a network follows only from stages with `select` or from `start`, and the model does not show the harm
+of a wrong order. A stage cannot say "one whole random hall". Name the hall and vary it between questions. For a release
+that takes down a whole domain, write a failure set for that domain.
