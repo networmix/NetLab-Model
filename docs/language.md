@@ -114,28 +114,19 @@ a plain scalar read differently by YAML 1.1 and 1.2: '1e3'. Write the number as 
 The refusal gives its rule (`type`), the file, line and column of the value, and what to write. With `1000` the model is
 read.
 
-**Building many models from a program.** A program that builds many similar models can do so inside
-`with build_session():`. There, `write_model(model, compact=True)` reuses the text of sections that have not changed. As
-a safeguard, the library assembles every 32nd model that a process builds in its sessions a second time from the same
-input, and compares the tables, places, written output, digests and refusals of the two. A difference raises
-`BuildMismatch`, which names the stage where it was found. It derives from `BaseException`, so that it stops the run even
-if the program catches the ordinary errors of a single build. Set `NETLAB_CHECK_EVERY_BUILD=1` to compare every model,
-for example in CI.
-
 ## 2. Records, families and blueprints
 
-Most sections map names to records. `network` groups `nodes` and `links`, `rules` is a list,
-`units` holds settings and `vars` holds named values.
+Most sections map names to records: `network.nodes`, for example, maps the name of each node to what the model says
+about it. `rules` is a list, `units` holds settings and `vars` holds named values.
 
-**Names.** A name is not empty, holds no white space and none of `/ . [ ] $ * ~ ,`, and is none of `match`,
-`nodes`, `links`, `network`, `physical`, `blueprints`, `rules`, `domains`, `demands`, `failures`,
-`maintenance`, `health`, `campaigns`, `questions`, `components` and `results`. `units` and `vars` hold settings and values, not records,
-so both are allowed as names (`nodes: {units: {}, vars: {}}`).
-A record that states nothing is `{}` (`edge: {}`); `edge:` alone is null and refused.
+### Names and holding
 
-**Holding.** A record holds records of its own section under a holding key. What is held is addressed through its
-holder (`DC2/hall[1]/rack[2]`), lies inside it, and fails with it. Detail is added by writing deeper, in the same
-records.
+A name is any text without white space and without the characters `/ . [ ] $ * ~ ,`. The words `match`, `nodes` and
+`links` are reserved, and so are the names of the sections except `units` and `vars`. A record that says nothing is
+written `{}`, as in `edge: {}`, because `edge:` alone is a null and is refused.
+
+A record can hold further records of its section under a holding key, so detail is added by writing deeper in the same
+tree. What a record holds lies inside it, fails with it and is addressed through it, as in `DC2/hall[1]/rack[2]`.
 
 | A record of | holds under |
 | --- | --- |
@@ -149,80 +140,92 @@ records.
 | `components` | `components` |
 | `blueprints` | whatever its instance may hold |
 
-Under a holding key, each name's value is a record (a map). An empty map, `nodes: {}`, holds none. Any other value
-there (an address, a list, a map with `match`) is refused: write each held record under its name, or use a domain
-to group records that exist (part 8).
+The value under a holding key maps names to records, and `nodes: {}` holds none. An address, a list or a map with
+`match` is refused there. To group records that already exist, use a domain (part 8).
 
-**Common fields.** These apply to nodes, links, physical elements, domains, demands, failures, questions,
-components and results.
+### Common fields
+
+These fields apply to nodes, links, physical elements, domains, demands, failures, maintenance plans, campaigns,
+questions, components and results.
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `attrs` | free tags: a map of text keys to text, numbers, flags, lists or maps | none | read only by selections; `attrs.kind` is the record's sort by convention |
-| `count` | whole number | one record | **defining**; `count: n` makes members `name[1]` to `name[n]`; `count: 0` makes none; a negative count is refused |
+| `attrs` | free tags: a map of text keys to text, numbers, flags, lists or maps | none | read only where a selection, a grouping or an ordering names them; by convention, `attrs.kind` says what sort of thing the record is |
+| `count` | whole number of 0 or more | one record | **defining**; `count: n` makes members `name[1]` to `name[n]` |
 | `expand` | `{vars: [{i: [1, 2]}], mode: cartesian}` or `mode: zip` | none | **defining**; makes one member per row of its columns |
-| `blueprint` | a blueprint's name | none | **defining**; the record takes the blueprint's inside |
+| `blueprint` | a blueprint's name | none | **defining**; the record takes what the blueprint holds |
 | `params` | a map from a field's dotted path to its value | none | **defining**; on a blueprint, its defaults; on an instance, its own values |
 
-**Families and members.** `count` and `expand` make a family of members. A key with an index is those members' own
-record, merged with the family's: `'leaf[3]'`, a range `'leaf[1..2]'`, or a counting form (part 3). A key naming no
-member is refused. A member record may state a field the family leaves out, take its own `blueprint`, or give its own
-value for a fact the family states: with `leaf: {count: 4, hardware: {component: X}}`, the record
-`'leaf[3]': {hardware: {component: Y}}` upgrades that member. A defining field (`count`, `ends`, a demand's `rate`)
-must agree between the family and its member. A value the family takes from its blueprint is changed for one member
-through a parameter: the blueprint writes it in its `params` rather than its body, and the member gives its own
-`params` (below). A rule's value must agree with the family's and the member's.
+### Families and members
 
-**`expand`.** `vars` is a list of columns, each `{<name>: <values>}`. A column is a list of names or whole
-numbers, or a selection with `group_by` that takes the distinct values of its field. The written order of the
-columns fixes the order of the addressing indices. `mode: cartesian` (the default) takes every combination.
-`mode: zip` pairs the columns position by position. `pod: {expand: {vars: [{site: [east, west]}]}}` makes
-`pod[east]` and `pod[west]`. `count: n` beside a zipped `expand` or a single column copies each row n times, adding
-1 to n as its last index.
+`count` and `expand` turn a record into a family of members. `count: 4` numbers them from 1. `expand` makes a member for
+each row of its `vars`, a list of columns `{<name>: <values>}`. The values of a column are names or whole numbers, or a
+selection with `group_by`, which gives the distinct values of a field. By default the rows are all combinations of the
+columns (`mode: cartesian`), and `mode: zip` pairs the columns position by position. The order of the columns is the
+order of the indices in an address. For example, `pod: {expand: {vars: [{site: [east, west]}]}}` makes `pod[east]` and
+`pod[west]`. With a single column or with `mode: zip`, `count: n` can stand beside `expand`. It makes n copies of each
+row and adds their number as the last index.
 
-**Variables.** A whole field value such as `metric: $max-metric` reads the named value. A name from `vars` may
-also fill one part of an address pattern, such as `'spine[$k]'`, `'$site/leaf'` or `'$x[$b]'`, if that part does
-not bind or relate a variable. The address position decides what number or text it accepts. A list or map can supply
-a whole field but cannot fill part of an address. An `expand` column can also supply a whole field value, as in
-`set: {length: $km}`.
+To say something about particular members, write a second record whose key has an index: one member (`'leaf[3]'`), a
+range (`'leaf[1..2]'`) or a counting form (part 3). It is merged with the family's record, and a key that names no
+member is refused. Such a record can add a field, take its own `blueprint` or replace a fact that the family states.
+With `leaf: {count: 4, hardware: {component: X}}`, the record `'leaf[3]': {hardware: {component: Y}}` upgrades one leaf.
+Two kinds of value cannot be replaced this way. A defining field, such as `count`, `ends` or a demand's `rate`, must
+agree between the family and its members, and a value from a blueprint is changed through a parameter, as described
+next. A value set by a rule must agree with the one that the family or the member states.
 
-A member record's key such as `'plane[$p]'` binds the member's number for everything under it. A member key or an
-`expand` column may not bind a name also visible in `vars`. The same conflict is refused in a rule selection, a
-counting form or an index variable shared by both ends of a link. `binding-conflict` names both the binding and the
-definition in `vars`. Rename one of them.
+### Blueprints
 
-`count` alone binds no variable. An index variable written at both ends of a link and not bound above
-relates them. For example, `ends: ['a[$i]', 'b[$i]']` makes `a[1]`-`b[1]` and `a[2]`-`b[2]`, and no pair with
-different indices (part 4). Uses outside a binding or end relation can read the same name from `vars`, even twice
-in one record. For example, one `$k` can name a link's end and the key for that end's capacity. A read with no
-binding is refused (`unbound-variable`).
+A blueprint is a named set of contents, and `blueprint: B` gives a record everything that `B` holds. Addresses inside
+the blueprint are read from the instance, so a blueprint means the same wherever it is used.
 
-**Blueprints.** A blueprint is a named inside. `blueprint: B` gives a record everything `B` holds, read from the
-instance, so a blueprint means the same wherever it stands. `params` on the blueprint gives defaults for its own
-fields by dotted path (`params: {leaf.count: 2}`), in place of a value in its body: a parameter never fills a field
-the body states, though it fills one the body writes `required`. `params` on an instance, or on one member of a family
-of instances, overrides them. A field written `required` in a blueprint is a gap each instance fills, by a parameter
-or in its own record; one left unfilled is refused, naming the instance. A parameter fills only a field the
-blueprint's `params` declare, and never builds a name; one they do not declare is refused. A nested blueprint's
-parameter is given by the nested instance's own `params`.
+What varies between instances is declared under the blueprint's `params`, which maps the dotted path of a field to its
+default, as in `params: {leaf.count: 2}`. An instance, or one member of a family of instances, gives its own values in
+its own `params`. Only declared parameters can be given, a parameter fills a field and never builds a name, and a field
+that the body of the blueprint already states cannot be a parameter as well. An instance cannot simply restate a value
+that comes from its blueprint, since the two statements would conflict.
 
-**Libraries and `vars`.** Top-level `vars` maps each name to a number, text, flag, list or map. A model reads its
-own definitions and those of its libraries. A library reads only its own definitions, with no reads into the model
-or another library. There is one definition per name across the files. Pass a per-instance value to a blueprint
-through `params`. Definitions cannot read variables or do arithmetic. An unused definition is allowed.
+A field can also be written as `required`, in the body or as the default of a parameter. Each instance then has to fill
+it, through the parameter if one is declared or in its own record, and an instance that does not is refused by name. A
+blueprint can use other blueprints. The parameters of a nested one are given by the nested instance's own `params`.
 
-A value is checked as if written where it is read. A refusal names the variable when its read can be traced from the
-refused field or record, including at `ask`. A later check that names a different record, such as a node whose prefix
-metric came from its routing domain, may not name the variable. A refusal attributed to a `with_vars` replacement
-names the argument rather than a file position.
+### Variables
 
-A library also defines `blueprints` and `components` for the models that read it. The writer includes the
-libraries' definitions, keeps `vars` and `$name` references, and writes the same bytes after reading its own
-output. It does not keep source whitespace, comments or YAML style. Printable text such as `Москва`, `漢字` and
-`café` stays literal. The writer emits `🌐` as `"\U0001F310"`. The emitter can also change the layout of long
-keys and the wrapping of long quoted strings. The exact UTF-8 output determines the answer's document digest.
+A field can take its value from a variable, as in `metric: $max-metric`. The name comes either from the model's `vars`
+or from a column of an `expand` around the record, as in `set: {length: $km}`. The variable stands for the whole value
+of the field, and a list or a map can be supplied this way too. In an address, a variable can also fill one step or one
+index: `'spine[$k]'`, `'$site/leaf'` or `'$x[$b]'`. Any other text with a `$` in it is refused.
 
-This model takes a pod blueprint from a library, upgrades one leaf of the second pod, and makes one edge router a
+An index variable can get its value from the address in which it stands. The key of a member record such as
+`'plane[$p]'` binds `$p` to the member's number for everything under it, where it can be used in addresses and
+conditions but not as the value of a field. An index variable that is written at both ends of a link and bound nowhere
+above relates the ends: `ends: ['a[$i]', 'b[$i]']` joins `a[1]` with `b[1]` and `a[2]` with `b[2]` (part 4). `count`
+alone binds no variable, and a variable that nothing binds is refused (`unbound-variable`).
+
+A name can have only one source. If a member key, an `expand` column, a rule's selection, a counting form or the two
+ends of a link bind a name that `vars` also defines, the model is refused with `binding-conflict`, which gives both
+places. Rename one of them. Where an address binds nothing, it can read the name from `vars` several times in one
+record, for example at one end of a link and in the key for that end's capacity.
+
+`vars` maps each name to a number, a text, a flag, a list or a map. The values are literal: they cannot read other
+variables or do arithmetic. A model file reads its own `vars` and those of its libraries, whereas a library reads only
+its own, so a value that differs between instances reaches a library's blueprint through `params`. An unused definition
+is allowed.
+
+A value is checked as if it had been written where it is read, and the refusal names the variable where the read can be
+traced. For a value supplied by `with_vars`, the refusal names that argument in place of a position in a file.
+
+### Written models
+
+`write_model` writes a model as one file that includes the definitions of its libraries and keeps `vars` and the `$name`
+references. Reading that file and writing it again gives the same bytes. Comments, white space and YAML style of the
+source are not kept, some long keys and strings are laid out differently, and a character such as `🌐` is written as
+`"\U0001F310"`, while other printable text such as `Москва` or `漢字` stays as it is. The digest of the document in an
+answer is that of these bytes.
+
+### Example
+
+This model takes a pod blueprint from a library, upgrades one leaf of the second pod, and makes an edge router for each
 site with `expand`:
 
 ```yaml
@@ -288,76 +291,86 @@ pod[2]/spine Absent() Absent()
 border
 ```
 
-The second pod's parameter makes three leaves, so the pods hold 2 + 3 uplinks. `edge[east]` and `edge[west]` are
-addressed by their column's values. `Absent()` marks a field no
-statement gives. Tables list rows in the order of addresses (part 3).
+The parameter of the second pod gives it three leaves, so the two pods hold 2 + 3 uplinks. The edge routers are
+addressed by the values of their column. `with_vars` makes a variant of the model with another edge role and leaves the
+original as it was. Tables list their rows in the order of addresses (part 3).
 
 ## 3. Addresses and selections
 
-An address is a path in a tree. It can name one element, a family or a pattern of members.
-A selection can further filter the matches. Fields that require a single address say so.
+An address is a path in one of the model's trees. It names an element, a whole family or a pattern of members, and a
+selection can filter what an address finds. A field that takes a single element says so in its table.
 
-**An address is read from the holder.** In a record held by another, a name is looked up among the holder's records;
-a leading `/` reads from the root of the section. There is no search outward: a name missing where the lookup starts
-is refused even where the root has it. Top-level rules, failure sets and demands read from the root, and so does a
-reference into another section (a node's `location`, a question's `demands`, a domain's `nodes`).
+### Addresses
 
-**Steps.** An address is steps joined by `/`:
+An address is read from the holder of the record in which it stands. In a record that another one holds, a name is
+looked up among the holder's records. The search does not go outward, so a name that is missing there is refused even if
+the root of the section has it, and a leading `/` makes an address start at the root. Addresses in top-level rules,
+failure sets and demands start at the root anyway, and so do references into another section, such as a node's
+`location`, a question's `demands` or a domain's `nodes`.
+
+The steps of an address are joined by `/`:
 
 | Step | Names |
 | --- | --- |
 | `edge` | the record `edge`; for a family, every member |
 | `edge[3]`, `edge[1..2]` | a member by its number, or a range of members, in increasing order |
-| `pod[east]`, `long[north][a]` | an `expand` member by its values; once brackets are written, every coordinate is written |
+| `pod[east]`, `long[north][a]` | an `expand` member by its values; once brackets are written, every index is written |
 | `long[north][*]` | every member with `north` as its first value |
-| `rack[group 2 of size 4]` | the second group of four consecutive members (4 must divide the count) |
-| `rack[position 1 in cycles of 2]` | the members at position 1 of each cycle of two (the last may be short) |
-| `$k`, `edge[$k]` | a bound variable (part 2) |
-| `*` | every record at this level, whole |
-| `**` | everything the field can take, at any depth below |
+| `rack[group 2 of size 4]` | the second group of four consecutive members (the group size must divide the count) |
+| `rack[position 1 in cycles of 2]` | the first member of each cycle of two (the last cycle may be short) |
+| `$k`, `edge[$k]` | a variable (part 2) |
+| `*` | every record at this level, as a whole |
+| `**` | everything that the field can take, at this level and below |
 
-`**` draws what its place can take: the leaves at a link's or a demand's end; under a failure set, the links that
-forward, the leaf nodes, the domains with a `failure` facet and every physical element; any record in a rule or a
-domain.
+What `**` finds depends on the field. At an end of a link or a demand it finds the leaves. In a failure set it finds
+what can fail by itself: leaf nodes, links that forward, domains with a `failure` facet and every physical element. In a
+rule or a domain it finds every record.
 
-**A selection** is `{<section>: <address, list or selection>, match: <condition>}`. A field that takes one section
-may omit its section key. A selection that writes only `match` then reads every element of that field's section.
-A string is an address, never a regular expression. A field that takes a single element refuses a selection that
-names more than one or names an element of the wrong kind.
+### Selections
 
-**Selecting one direction.** In a failure set, a maintenance selection or an exclusion,
-`{links: ab, from: a}` selects only the direction that
-leaves `a`. Resolve the links and apply `match` first. The sending node must be an end of every link
-that remains. Other fields that take whole links refuse the directional selection. A whole wire can
-still be identified by its record and both concrete ends.
+A selection is `{<section>: <address, list or selection>, match: <condition>}`, for example
+`{nodes: '**', match: {attrs.role: leaf}}`. A field that takes elements of only one section accepts a bare address too,
+and a selection there may consist of `match` alone, which then filters every element of the section. A string is always
+an address and never a regular expression.
 
-**Conditions.** `match` maps a field's path to a condition, and all must hold; a list of such maps holds when one does.
-Comparisons on `capacity` or `metric` require one numeric value on every link being filtered.
-A value written by direction is refused in a comparison, and a match cannot read inside its map.
-Use `exists` to test whether the whole field is present.
+In a failure set, a maintenance plan and an exclusion, a selection of links can name one direction of them:
+`{links: ab, from: a}` is the direction that leaves `a`. The links are found and filtered first, and `a` must be an end
+of each one that remains. Other fields take whole links and refuse `from`.
+
+### Conditions
+
+`match` maps the path of a field to a condition. All conditions of a map must hold, and a list of maps holds when one of
+its maps does.
 
 | Condition | Holds when |
 | --- | --- |
-| `v` | the field's whole value equals `v`; on an address field, the value is at or inside `v` |
+| `v` | the field's whole value equals `v`; for a field that holds an address, the address is `v` or lies inside it |
 | `[v, w]` | the value is one of the items |
-| `{not: c}` | `c` does not hold |
-| `{'<': n}`, `{'>': n}`, `{'<=': n}`, `{'>=': n}` | a number compares; the operator is quoted |
-| `{contains: v}` | a field holding several values holds `v` (never part of a text) |
+| `{not: c}` | the field is there and `c` does not hold |
+| `{'<': n}`, `{'>': n}`, `{'<=': n}`, `{'>=': n}` | the number compares so; the operator is quoted |
+| `{contains: v}` | the field holds several values and `v` is one of them (never a part of a text) |
 | `{exists: b}` | the field is there (`true`) or not (`false`) |
 
-A path walks fields with `.`, through a reference into the record it names (`location.attrs.kind`), and over a list of
-references, holding when it holds of all (`segments.attrs.owner: x`). On `ends`, the condition holds when each end is
-at or inside one of the two, either way round. A field that is not there fails every condition but `{exists:
-false}`. `match` reads a declared field, a derived column such as `forwards`, or a tag; any other path is refused
-(`invalid-condition`).
+The path can name a field that the record declares, a tag, or the derived column `forwards`. Any other path is refused
+(`invalid-condition`). A path goes through fields with `.` and through a reference into the record that it names, as in
+`location.attrs.kind`. Over a list of references, the condition must hold for all of them, as in
+`segments.attrs.owner: x`. A condition on the `ends` of a link gives two addresses, and it holds when each end of the
+link is at or inside one of the two, in either order.
 
-**Nothing found.** An address without `*` or `**` that names no declaration is refused (`name-does-not-resolve`).
-A selection that must match at least one element is refused if empty (`selection-finds-nothing`). A `*` step over
-a branch with no next step skips that branch. A comparison on an unstated `length` is refused, naming the elements.
+A field that is not there fails every condition except `{exists: false}`. The `length` of a physical element is an
+exception. Comparing it where it is unknown is refused, and the refusal names the elements, so select the elements that
+have a length first: `{physical: {physical: '**', match: {length: {exists: true}}}, match: {length: {'>': 5}}}`. A
+condition on `capacity` or `metric` needs one value on every link that it filters. If the value of a link differs by
+direction, only `exists` can be asked of it.
 
-An out-of-service element can be left out of the model. A network without it is another model.
+### When nothing is found
 
-From Python, `select(model, selection)` takes a selection with its section key and gives the rows it names:
+An address without `*` or `**` that finds no record is refused (`name-does-not-resolve`), and so is a selection in the
+model that matches nothing (`selection-finds-nothing`). In a pattern such as `*/leaf`, a branch that has no `leaf` is
+skipped.
+
+From Python, `select(model, selection)` takes a selection with its section key and gives the rows it finds. It is less
+strict and returns no rows if nothing matches.
 
 ```yaml
 # sites.yaml
@@ -397,42 +410,60 @@ for selection in (
 ['east/spine[1]', 'east/spine[2]', 'west', 'west/spine[1]', 'west/spine[2]']
 ```
 
-The last selection keeps the spines and `west`, whose region is `us`. A Python selection that finds nothing gives
-no rows. An address that does not resolve is refused.
+The last selection keeps the spines and `west`, whose region is `us`.
 
-`failure_pool(model, selection)` returns `Rows` in the same form as `select`, but applies the
-[failure set's selection rules](#10-failures-and-maintenance), including refusing an empty pool unless called
-with `allow_empty=True`.
+`failure_pool(model, selection)` returns rows in the same form but follows the [rules of a failure
+set](#10-failures-and-maintenance): `**` finds only what can fail, and an empty pool is refused unless the call has
+`allow_empty=True`.
 
 ## 4. Nodes and links
 
-The network is one tree of nodes, written under `network.nodes`, and the links between them, written under
-`network.links` or inside the node that holds both ends. An address says what an element is in the network, never
-where it stands: where a node stands is its `location` (part 6).
+The network is a tree of nodes under `network.nodes` and the links between them. A link is written under `network.links`
+or inside a node that holds both of its ends. The address of a node says what it is in the network. Where it stands is
+its `location` (part 6).
 
-**Only leaves carry traffic.** A node that holds nodes, and a link that holds links, forwards nothing. The ends of a
-forwarding link, of a demand and of a `max_flow` question are leaves; naming a holder there is refused
-(`names-holder`), and the message lists its leaves.
+Only the leaves of these trees carry traffic. A node that holds nodes, or a link that holds links, forwards nothing. The
+ends of a forwarding link, of a demand and of a `max_flow` question are therefore leaves, and a holder there is refused
+(`names-holder`) with a message that says which leaves it has or how to select them.
 
-**Node fields** (`network.nodes`; holds `nodes` and `links`):
+### Nodes
+
+Fields of a node (`network.nodes`; holds `nodes` and `links`):
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `location` | address of a physical place | none: stands in no place | **held**: a held node stands where its holder does unless it states a finer place inside it (part 6) |
-| `requires` | `{min_up: [{physical: ..., limit: n}]}` | stays up whatever fails elsewhere | how many physical elements, such as power feeds, must be up for the node to be up ([part 6](#what-a-node-requires)) |
-| `hardware` | `{component: C, count: n, default_optic: O}` | none | on a leaf only; the node's platform and the optic its links' ends take where a link names none (part 13) |
-| `local_repair` | flag | refused where an answer depends on it | before recomputation, the router drops a member that leaves over a failed link of its own from its group, and splits traffic over the remaining members. The group holds ECMP or WCMP next hops, or the LSPs of a tunnel head |
+| `location` | address of a physical place | none: the node stands in no place | **held**: a node inside another stands where its holder does, or at a finer place inside that one (part 6) |
+| `requires` | `{min_up: [{physical: ..., limit: n}]}` | the node needs nothing | how many physical elements, such as power feeds, must be up for the node to be up ([part 6](#what-a-node-requires)) |
+| `hardware` | `{component: C, count: n, default_optic: O}` | none | on a leaf only: the node's platform, and the optic for the ends of its links where a link names none (part 13) |
 | `asn` | whole number from 1 to 4294967295 | refused where the node routes by `bgp` | the node's AS number (part 8) |
-| `switchover` | flag | refused where an answer depends on it | the tunnel head moves traffic from an LSP that failed beyond its first link to the live LSPs of its mesh (RFC 4427) |
+| `local_repair`, `switchover` | flag | refused where an answer depends on it | how the node reacts to a failure before routing does (below) |
 
-Write either flag as `true` or `false` on a node under `network.nodes`. They matter only when traffic uses
-forwarding installed before a visible failure (part 11). A failed first link of an LSP is the head's own link and
-belongs to `local_repair`. A failure further along belongs to `switchover`. No failure is covered by both. An answer
-needs `local_repair` where a router's group holds a member over a failed link of its own beside another member, and
-`switchover` where a head sends traffic into an LSP that failed further along, even its last.
-Routing that computes on the case already goes around the failed element, and neither fact reacts to a
-`drop` failure (part 10). If a question needs an unwritten fact, the solver refuses it with `missing-fact`,
-naming the node and the fact. One rule can set both flags on all nodes.
+Its timers and its failure process are described with [time questions](#time-facts). The derived columns are `is_leaf`
+and `forwards`, and `forwards` cannot be written.
+
+### Reactions to a failure
+
+Routing that is computed for the failed network already goes around the failure. A router's own reaction matters only
+while traffic still follows forwarding that was installed before: in a time question, and in a placement that delivers
+on the forwarding of another question or a recorded table (part 11). Two flags on a node say how it reacts to a failure
+that it can see.
+
+`local_repair` is about the node's own links. With `true`, the router drops from a forwarding group the members that
+leave over its failed link and splits the traffic over the others. The group can hold the next hops of ECMP or WCMP, or
+the LSPs of a tunnel head. Local repair does not find a backup hop outside the group, as a loop-free alternate would, so
+traffic is lost if every member has failed.
+
+`switchover` is about a tunnel head and an LSP that failed beyond its first link. With `true`, the head moves the
+traffic to the live LSPs of the same mesh (switchover in the sense of RFC 4427), and drops it if none is left. With
+`false`, it keeps sending and the traffic is lost at the break. The first link of an LSP is the head's own link and
+belongs to `local_repair`, so no failure falls under both.
+
+For example, a head splits 40 over two LSPs and has `local_repair: true` and `switchover: false`. If the first link of
+one LSP fails, all 40 take the other. If its second link fails, 20 are lost.
+
+Neither flag reacts to a failure with the effect `drop`, which routers do not see (part 10). A question that depends on
+a flag that is not written is refused with `missing-fact`, naming the node and the flag. One rule can set both on all
+nodes:
 
 ```yaml
 # reactions.yaml
@@ -453,72 +484,63 @@ print(network.node_local_repair, network.node_switchover)
 (True, True) (True, True)
 ```
 
-Local repair removes members from the installed group. It does not choose a backup hop outside that group
-(a loop-free alternate). If every first link of a head has failed, its traffic is lost on them. A head with
-`switchover: true` and no live LSP left drops at the head. With `switchover: false`, the head keeps sending and
-traffic is lost at the break. For example, a head splits 40 over two LSPs and writes `local_repair: true` and
-`switchover: false`. If the first link of one LSP fails, all 40 take the other. If its second link fails, 20 are lost.
+### Links
 
-Derived columns: `is_leaf`, `forwards`. Writing `forwards` is refused.
-
-**Link fields** (`network.links`; holds `links`):
+Fields of a link (`network.links`; holds `links`):
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `ends` | two selections of nodes | a held link's are its holder's; else refused | **defining**, **held**; unordered; a forwarding link joins leaves; a holder can also name node holders |
-| `capacity` | quantity in the rate unit, or a map by sending end | refused on a forwarding link | a scalar applies to both directions; a holder's is the sum of what it holds (part 5) |
-| `metric` | whole number, or a map by sending end | 1 | **held**: a held link takes its holder's |
-| `delay` | nonnegative number, or a map by sending end, in the time unit | its carriers' shared delay, else its holder's | measured one-way propagation delay. See [Propagation delay](#propagation-delay). |
-| `via` | address of a carrier, or a map of carriers to circuit counts | none | one physical carrier or several in circuits (part 6) |
-| `hardware` | one `{component, count, exclusive}`, or a map by end | none | on a forwarding link only; the optics at its ends (part 13) |
+| `ends` | two selections of nodes | those of the holder; without a holder, refused | **defining**, **held**; in any order |
+| `capacity` | quantity in the rate unit, or a map by sending end | refused on a forwarding link | one number applies to both directions; the capacity of a holder is the sum of what it holds (part 5) |
+| `metric` | whole number of 0 or more, or a map by sending end | 1 | **held** |
+| `delay` | nonnegative number in the time unit, or a map by sending end | the shared delay of its carriers, else its holder's | measured one-way [propagation delay](#propagation-delay) |
+| `via` | address of a carrier, or a map of carriers to circuit counts | none | the physical element that carries the link, or several in circuits (part 6) |
+| `hardware` | one `{component, count, exclusive}`, or a map by end | none | on a forwarding link only: the optics at its ends (part 13) |
 
-Derived columns and relations: `member` (the link record that made it), `end_a`, `end_b`, `held_by`, `forwards`,
-`runs_over` (part 6), and the routing pair `pair_a`, `pair_b`, `pair_reason`, `pair_owners`,
-`pair_names_a`, `pair_names_b` (part 8).
+The failure process of a link is described with [time questions](#time-facts). The derived columns and relations are
+`member` (the record that made the link), `end_a`, `end_b`, `held_by`, `forwards`, `runs_over` (part 6) and the routing
+pair: `pair_a`, `pair_b`, `pair_reason`, `pair_owners`, `pair_names_a` and `pair_names_b` (part 8).
 
-**What a link record makes.** Its two ends make one link for each unordered pair of different nodes, one from
-each end, once however the ends overlap. A forwarding link joins leaves: `ends: [leaf, spine]` over two leaves and
-two spines makes four links, and `ends: [x, x]` over a family joins every pair of its members once. A holder can
-also name node holders (part 5). A record that makes no link (both ends the same single node) is refused.
-A link record joins what lies inside its node: a link between two sites is written in a holder of both,
-`network.links` for sites. `count: n` on a link record makes members `name[1]` to `name[n]`, each joining every
-pair its ends make. `name[i]` names member i's links.
+### The links that a record makes
 
-**Variables at both ends.** A variable written at both ends relates them, making links only where it agrees:
-`ends: ['a[$i]', 'b[$i]']` joins `a[1]` with `b[1]` and `a[2]` with `b[2]`. Where the ends share a variable, every
-operand of both ends writes it.
+A link record joins every node of one end with every node of the other, once for each pair of different nodes, also
+where the two ends overlap. `ends: [leaf, spine]` over two leaves and two spines makes four links, and `ends: [x, x]`
+over a family joins each pair of its members once. With `count: n`, the record makes the members `name[1]` to `name[n]`,
+and each of them has all these links. A record that makes no link, because both ends are the same single node, is
+refused.
 
-To pair two sets one to one, write a shared index or a shared fact at their ends. For example,
-`ends: ['l[position $i in cycles of 2]', 's[$i]']` matches each pair of indices.
+A record joins nodes inside the node that holds it, so a link between two sites is written in a holder of both, such as
+`network.links`.
 
-**Nodes without a pair.** When shared variables leave selected nodes without a different node at the
-other end, Model reports `unpaired-link-ends` in `model.warnings`. Each `UnpairedLinkEnds` names the
-record and the variables and contains an `UnpairedEnd` for each affected end. For example, `['a[$i]', 'b[$i]']`
-over six `a` nodes and four `b` nodes leaves `a[5]` and `a[6]` without a pair. An explicit range in
-a selector limits which nodes are counted. The comparison uses the full tuple of shared variables,
-including values captured by counting forms such as `position`. Values already bound by `expand`
-and node field conditions restrict the selection before pairing.
+To pair two sets one to one, write the same index variable at both ends. `ends: ['a[$i]', 'b[$i]']` joins `a[1]` with
+`b[1]` and `a[2]` with `b[2]`. The variable can also stand in a counting form, as in
+`ends: ['l[position $i in cycles of 2]', 's[$i]']`. If an end lists several addresses, each of them must contain the
+variable.
 
-Each written `ends` has one warning, even when both ends have missing pairs or a blueprint repeats
-the record. The warning counts affected instances. Each end's counts include the instances affected at
-that end. Other link records do not affect these counts. A record that makes no link is still refused.
-Warnings describe the build and are separate from its network and answers.
+A shared variable can leave nodes without a partner. With six `a` nodes and four `b` nodes, `a[5]` and `a[6]` get no
+link. The model still builds, and `model.warnings` has one `UnpairedLinkEnds` for each written `ends`, with the code
+`unpaired-link-ends`, the record, the shared variables and an `UnpairedEnd` for each end with nodes left over. If a
+blueprint repeats the record, the warning counts the instances. Only the nodes that the ends select are counted, after
+ranges, `match` and the values bound by `expand`.
 
-**Values by direction.** A scalar `capacity` or `metric` holds for both directions. A map gives each
-sending end its own value. Write an address for each end. A key that is not an end and a map that leaves
-an end out are refused. A record that makes several wires can use concrete end addresses or the
-addresses and variables used in its ends. For example, `{leaf: 10, spine: 40}` applies to every wire
-with one end from each family. A rule reads keys the same way, over the union of the links it
-selects. It can write an address from the root or use an end or variable of the selected record.
-Each wire takes its own values. A key that names both ends of a wire, or no end of any selected
-wire, is refused. A direction with capacity 0 is excluded from routing in that
-direction.
+### Values by direction
 
-**Naming a link.** The address of a record names its links. A directed reference `{link: ab, from: a}`
-identifies the direction from `a`. To name one wire of a record that makes several, give both ends,
-as in `{link: up, from: 'leaf[1]', to: 'spine[2]'}`. If a reference fits several wires where one is
-required, the refusal lists the matching wires. Display text such as `up (leaf[1], spine[2])` is not
-an address. Two records joining the same pair give two separate links.
+One number for `capacity`, `metric` or `delay` holds in both directions. A map gives each sending end its own value and
+has to name both ends. Its keys are the addresses of the ends or, for a record that makes several links, the addresses
+and variables that its `ends` use. For example, `capacity: {leaf: 10, spine: 40}` applies to every link between the two
+families. A key that is not an end is refused, and so is a key that names both ends of one link. A rule can set such a
+map for all the links it selects. Each link then takes the values of its own ends, and every key must be an end of some
+selected link.
+
+A direction with capacity 0 is left out of routing.
+
+### Naming a link
+
+The address of a record names all the links that it makes. Where one link is needed and the record makes several, add
+both ends: `{link: up, from: 'leaf[1]', to: 'spine[2]'}`. A direction is `{link: ab, from: a}`, with `to` if the record
+and the sending end still leave a choice. A reference that fits several links is refused with their list. The text
+`up (leaf[1], spine[2])`, which tables and messages show, is not an address. Two records that join the same pair of
+nodes make two separate links.
 
 ```yaml
 # fabric.yaml
@@ -548,9 +570,10 @@ print(links.effective("metric").value.decode(rows))
 [5, 5, 1, 1, 1, 1]
 ```
 
-`up` makes four links, one for each leaf and spine; `pairs` makes two, where `$i` agrees. The unwritten metric is 1.
+`up` makes four links, one for each leaf and spine, and `pairs` makes two, where `$i` agrees. The metric of `up` is not
+written and therefore 1.
 
-A satellite wire carries only downlink, while a second wire has a different routing metric at each end.
+In the next model, a satellite link carries traffic only downwards, and another link has a different metric at each end:
 
 ```yaml
 # directions.yaml
@@ -591,33 +614,30 @@ xz {'X': 100, 'Z': 100} {'X': 10, 'Z': 10}
 zy {'Y': 100, 'Z': 100} {'Y': 10, 'Z': 10}
 ```
 
-With shortest-path routing, SAT can send 100 of the offered 150 and GW has no route to SAT. X sends 50
-over the direct wire of metric 10. Y sends its 50 via Z at a total metric of 20 rather than using the
-direct wire at metric 30.
+With shortest-path routing, SAT can send 100 of the offered 150, and GW has no route to SAT. X sends its 50 over the
+direct link of metric 10. Y sends its 50 through Z at a total metric of 20, because the direct link costs 30 in that
+direction.
 
 ## 5. Links that hold links
 
-A link that holds links stands for what it holds: a site link holding its wires, a bundle holding its members. It
-forwards nothing; its held links carry the traffic.
+A link can hold other links, as a connection between two sites holds the links between their routers, or a bundle holds
+its members. The holder stands for what it holds and forwards nothing itself. The held links carry the traffic, and
+failing the holder fails all of them.
 
-- Each link a holder makes holds those held links whose ends lie inside its own ends. A held link inside none of
-  them is refused; one inside two is refused.
-- A held link's ends are read from the holder's node, as any link written there. Both a holder and its held
-  links can use `match` in their end selections.
-- The holder's `capacity` is the sum of what it holds (0 where it holds none). A holder writes no `capacity`.
-- A held link that writes no `metric` takes its holder's, 1 where neither writes one.
-- A holder's `via` names one carrier, never circuit counts.
-- A rule names held links by their path (`dc1-dc2/wan`). A rule naming the holder whose `match` only its held links
-  meet is refused.
+The ends of a holder can name nodes that hold nodes, such as the two sites. The ends of a held link are read from the
+node that has the holder, like those of any link written there, and default to the ends of the holder. Each held link
+has to lie inside one link of the holder, with an end inside each of its ends. A held link inside none of the holder's
+links, or inside two, is refused. Both records can use `match` in their ends.
 
-Directional capacities are summed by their corresponding holder ends. An inherited directional metric
-follows the same correspondence. Where both child ends lie inside both holder ends, that correspondence
-may not be unique. For example, a holder `h` with ends `A` and `A/B` can contain the wire
-`A/B/r`–`A/B/s`. Scalar facts and whole-link failures still work. If the wire has capacities
-`{A/B/r: 100, A/B/s: 5}`, the model is refused because the holder's 100 could belong to either end.
-The same applies if the holder writes `metric: {A: 10, A/B: 30}` and the wire inherits it.
-A failure `{links: h, from: A}` is refused even when the facts are scalar, because it does
-not identify which direction of the wire goes down. Name that wire and its sending end instead.
+The capacity of a holder is the sum of the capacities it holds, or 0 if it holds none, and cannot be written. Its
+`metric` passes to the held links that do not state their own, and so does its `delay` where a held link has none from
+its own carriers. Its `via` names one carrier and no circuit counts. A rule reaches held links by their path, as in
+`dc1-dc2/wan`. If a rule names the holder but only the held links meet its `match`, it is refused, and the message names
+them.
+
+`links.column("capacity")` shows what is written, so it is `Absent()` for a holder. `links.effective("capacity")` has
+the sum for a holder and the capacity of each forwarding link, as a map by sending end where the directions differ. Use
+the effective value in computations.
 
 ```yaml
 # nested-holder.yaml
@@ -665,10 +685,13 @@ metric ambiguous-ends
 failure ambiguous-ends
 ```
 
-A link's capacity has two columns. `links.column("capacity")` shows what is written: `Absent()` where
-a link writes no capacity. `links.effective("capacity")` gives a holder's sum or the forwarding wire's
-capacity, with a map keyed by sending-end address for directional values. In a case a link in circuits
-keeps the live share of each direction's capacity. Read `effective` for computation.
+### Directions of a holder
+
+Capacities by direction are added up for the matching ends of the holder, and an inherited metric by direction follows
+the same match. If both ends of a held link lie inside both ends of the holder, the match is not unique. A holder with
+the ends `A` and `A/B` can contain the link `A/B/r`–`A/B/s`. That is no problem while the values are the same in both
+directions, or when the whole link fails. A value or a failure by direction is refused with `ambiguous-ends`, since the
+model cannot tell which end of the holder it belongs to. For a failure, name the held link and its sending end instead.
 
 ```yaml
 # holder.yaml
@@ -707,55 +730,55 @@ print(links.column("forwards").decode(rows))
 
 ## 6. The physical world
 
-The physical world is a second tree, under `physical`: the places things stand in (sites, buildings, rooms, patch
-panels) and the elements that join two places (fibre paths, routes, rails, segments). A node stands at a place by
-its `location`; a link runs over an element by `via`. These are the only references between the two
-trees. A network can omit `physical` when it needs no locations or carriers.
+The physical world is a second tree, under `physical`. It has places, such as sites, buildings, rooms and patch panels,
+and carriers, which join two places: fibre paths, routes, rails and segments. Two fields connect it to the network. A
+node stands at a place by its `location`, and a link runs over a carrier by its `via`. A model that needs neither can
+leave `physical` out.
 
-**Physical element fields** (`physical`; holds `physical`):
+Fields of a physical element (`physical`; holds `physical`):
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `ends` | two addresses of places | the chain's or the holder's | **defining**, **held**; an element with ends joins them, one without is a place |
-| `segments` | ordered list of addresses | none | what the element consists of, end to end; a gap, a branch or a ring is refused (`broken-chain`) |
-| `length` | quantity, in the unit of length | derive from its segments or inherit from its holder | a chain writes a total only if a segment has no length, and the total must cover the measured segments |
-| `delay` | nonnegative number in the time unit | derive from its pieces | measured one-way delay of an element with ends |
-| `delay_per_length` | nonnegative number in time units per length unit | the nearest holder's, if stated | coefficient for the medium. No default. |
-| `hardware` | `{component: C}` | none | priced by `capex` or by length at `capex_per_length` (part 13) |
+| `ends` | two addresses of places | those of its chain or its holder | **defining**, **held**; an element with ends is a carrier, and one without is a place |
+| `segments` | ordered list of addresses of carriers | none | the pieces that the element consists of, from end to end |
+| `length` | quantity in the unit of length | the sum of its segments, else the length of its holder | a chain states a total only if a segment has no length |
+| `delay` | nonnegative number in the time unit | derived from its pieces | measured one-way delay of a carrier |
+| `delay_per_length` | nonnegative number, time units per length unit | that of the nearest holder | **held**; the medium. There is no default |
+| `hardware` | `{component: C}` | none | priced by `capex`, or by length at `capex_per_length` (part 13) |
 
-Derived columns: `end_a`, `end_b`.
+The failure process of an element is described with [time questions](#time-facts). The derived columns are `end_a` and
+`end_b`.
 
-**Inside.** What an element holds lies inside it. A carrier has ends, its own or those of its chain or holder.
-A record without ends is a place. A `via`, a key of its map, and an entry of `segments` name a carrier with ends
-(`wrong-kind` if they name a place).
+### Places and carriers
 
-**`segments`.** Each address in a list written in a record or set by a rule must find one carrier per element
-using that list. Several distinct matches cause `names-two`. An empty result, for example when naming a
-family with `count: 0`, causes `selection-finds-nothing`. To use several members of a family in one chain,
-list their addresses in order.
+A node without a `location` of its own stands where its holder does. It fails with that place and with any place that
+holds it, but not with a place inside it.
 
-**`location`.** A node stands at its own location or, if unwritten, its holder's. A node fails with that place or
-any place that holds it, not with a place inside it. A node with no location stands nowhere.
+`segments` lists the pieces of a chain in order. Each address must find exactly one carrier, so the members of a family
+are listed one by one, and the pieces must join up: a gap, a branch or a ring is refused (`broken-chain`). A chain whose
+segments all have a length must not state its own. If some have none, it can state the total, which must be at least the
+sum of the known lengths.
 
-**`via`.** Name the element the link runs over. A carrier with carriers inside it is refused (`names-two`), with
-their names. Each node at the link's ends needs a location. Its location and the carrier end must be the same
-place, or one must hold the other (`end-outside-carrier`).
+`via` names the carrier that a link runs over. If that carrier holds others, such as the rails of a path, the link has
+to name one of them (`names-two`). Both nodes of the link need a `location`, and each must match an end of the carrier:
+the same place, or one inside the other (`end-outside-carrier`).
 
-**Circuits.** `capacity: 75, via: {path-a: 2, path-b: 1}` states three circuits, each carrying an equal share of 25.
-When `path-a` fails, the link keeps 25. A key names one carrier with ends and may use the record's variables.
-A `via` map needs at least one positive count unless `capacity` is 0. Nonzero capacity with all counts zero is
-refused (`rule-refused`).
+A link can also run in several circuits. `capacity: 75, via: {path-a: 2, path-b: 1}` states three circuits of 25 each,
+and if `path-a` fails, the link keeps 25. A key names one carrier and can use the variables of the record. At least one
+count must be positive, unless the capacity is 0.
 
-**Length.** A link has no length of its own. For one carrier, use
-`{links: '**', match: {via.length: {'>': 5}}}`. For circuits, select the carriers themselves.
+A link has no length of its own. To select links by length, use that of the carrier:
+`{links: '**', match: {via.length: {'>': 5}}}`. For links in circuits, select the carriers themselves.
 
-**Shared fate.** A thing fails with what holds it. A carrier fails with a place at either end or with any of its
-segments. A carrier that holds carriers fails when they all fail. A link fails with its carrier, and a failure
-domain fails its members (part 8). A node also fails when too few of the elements it
-[requires](#what-a-node-requires) are up.
+### What fails together
 
-Two sites joined by two fibre paths, one of them holding two rails. Link `main` runs over one rail; link `spare` runs
-in three circuits, two over the other rail and one over the second path:
+An element fails with what holds it. A carrier also fails with the place at either of its ends and with any of its
+segments, and a carrier that holds others fails when all of them have failed. A link fails with its carrier, and one in
+circuits fails when it has lost them all. A failure domain takes down its members (part 8), and a node also fails when
+too few of the elements that it [requires](#what-a-node-requires) are up.
+
+The next model has two sites joined by two fibre paths, one of which holds two rails. Link `main` runs over one rail.
+Link `spare` has three circuits, two over the other rail and one over the second path.
 
 ```yaml
 # physical.yaml
@@ -807,23 +830,22 @@ for case, circuits in enumerate(cases.circuits):
 1 ['main'] [('spare', 'path-a/rail[2]', 2)]
 ```
 
-Cutting `path-a` takes both rails: `main` is
-down, and `spare` keeps one circuit of three, 25. Case 0 is the healthy network; part 10 says how cases are made.
+Cutting `path-a` takes both rails. `main` is down, and `spare` keeps one circuit of three, which is 25. Case 0 is the
+healthy network. Part 10 explains how cases are made.
 
 ### What a node requires
 
-A `location` is one place, and the node fails with it. A router with two power feeds stays up while either works. Write
-what it needs in `requires`: each item of `min_up` selects physical elements, and at least `limit` of them must be up.
-Otherwise the node is down, with all it holds and all its links.
+A node stands at one place and fails with it. A router with two power feeds is different, since it stays up while either
+feed works. `requires` describes this. Each item of its `min_up` selects physical elements, and at least `limit` of them
+must be up. If any item is not met, the node is down, with all that it holds and all its links.
 
-`limit` is a whole number or a share, which rounds up: 2 of three feeds, or `60%`, which is also 2. All items must
-hold. Addresses are read from the root of `physical`, unlike a bound of a [health policy](#health-policies), which
-selects inside its group. An empty selection, or a limit above its size, is refused.
+`limit` is a whole number or a share, which is rounded up, so 2 and `60%` mean the same for three feeds. Addresses start
+at the root of `physical`. An empty selection is refused, and so is a limit larger than the selection.
 
-The feeds are checked after every physical consequence, so a feed that fails with its room counts. Only `down` counts: a
-`drop` failure takes no power. The node takes no feed with it.
+The feeds are checked after all physical consequences, so a feed that fails with its room counts as failed. A feed that
+only drops traffic (the effect `drop`) still gives power. A node that goes down does not take its feeds with it.
 
-Router `x` needs one feed of two. Feed A fails on [1, 6) and an electrician works on feed B on [4, 8):
+In this model, router `x` needs one feed of two. Feed A fails on [1, 6), and an electrician works on feed B on [4, 8):
 
 ```yaml
 # power.yaml
@@ -877,85 +899,86 @@ for start, failures, tasks in ((1, time.outages, ()), (4, time.outages, (work,))
 6 [] [] []
 ```
 
-`x` is down on [4, 6), when both feeds are out, and the repair of A brings it back. The demand is 8 until 5 and 12 after,
-so 8 + 12 = 20 Gb are lost. A policy or a limit first keeps the causes its `counts` names and then counts the feeds:
-`faults` sees the failure of A alone, and for it the router is healthy.
+`x` is down on [4, 6), when both feeds are out, and comes back when A is repaired. The demand is 8 until 5 and 12 after
+that, so 8 + 12 = 20 Gb are lost.
 
-Work on several feeds acts together: while both are drained, so is the node. A failure does not widen a drain. If A has
-failed, a phase `drain: soft` on B moves no traffic off `x`, and `x` goes down when B does. A [gate](#maintenance-in-time)
-that names a health policy of `x` holds the work on B back.
+A [health policy](#health-policies) or a [limit](#limits-on-unavailable-elements) that counts only some causes looks at
+the feeds with those causes alone. The policy `faults` counts failures only. It sees feed A out and feed B working, so
+for it the router is healthy all the time.
+
+Work on several feeds acts together: the node is drained while all the feeds it needs are drained. A failure does not
+extend a drain in this way. If A has failed, `drain: soft` on B moves no traffic off `x`, and `x` goes down when B does.
+A [gate](#maintenance-in-time) that names a health policy of `x` holds back the work on B in that case.
 
 ### Propagation delay
 
-The model accounts for one-way propagation. It does not add queuing, serialization or node processing time.
-A known fixed contribution may be included in a measured `delay`. Delay does not change routing, which reads
-`metric`.
+The model covers one-way propagation. It does not add queuing, serialization or processing in a node, although a
+measured `delay` may include a known fixed part of them. Delay has no influence on routing, which reads `metric`.
 
-**From a physical element.** A stated `delay` measures the whole element. It contributes that amount and covers
-its length, if known. Otherwise a chain unfolds its segments in order. A non-chain with a stated length
-contributes that length. One that uses its holder's length takes the holder's pieces. A piece with neither
-length nor delay leaves a gap.
+The delay of a carrier is put together from its pieces:
 
-An unmeasured length contributes length × `delay_per_length`. A chain's total length closes its gaps by
-subtracting the lengths of its other pieces, measured pieces included. This requires all those lengths to be
-known and every gap to have the same coefficient. A chain without a total leaves its gaps open for an outer
-chain. The medium belongs to the pieces, not the chain. A held element using its holder's pieces can state its
-own coefficient to retime known lengths and gaps. Use that coefficient for the inherited gaps before checking
-that they share one. The holder itself still needs its gaps to have a known, common coefficient. The remainder
-length must be known, and a measured piece can be kept only if the coefficient agrees with that of the measurement.
+- A carrier with a stated `delay` contributes exactly that, and the measurement covers its whole length.
+- Otherwise a chain is taken apart into its segments, which are treated the same way.
+- A carrier that is not a chain and has its own `length` contributes the length times `delay_per_length`. If it takes
+  its length from a holder, it consists of the holder's pieces.
+- A piece with neither length nor delay is a gap. A chain that states its total length closes the gaps inside it: they
+  share what remains after the lengths of all other pieces, measured ones included. For that, those lengths must be
+  known, and all the gaps must have the same `delay_per_length`. A chain without a total leaves its gaps to the chain
+  around it.
 
-With km and ms, a coefficient of 0.005 means 5 µs per km. With m and s, the same coefficient is 0.000000005.
-Choose the medium by rules over nonoverlapping selections. A rule for glass might match `attrs.medium: glass`
-and set `delay_per_length: 0.005`. Two rules that assign different coefficients to the same piece are refused
-with `stated-twice`.
+`delay_per_length` describes the medium, so it belongs to the pieces and is not read from a chain. In km and ms, 0.005
+means 5 µs per km. In m and s, the same medium has 0.000000005. A rule can set it by material, for example for all
+elements with `attrs.medium: glass`. Two rules that give one piece different values are refused (`stated-twice`).
+
+An element that uses the pieces of its holder can state its own `delay_per_length`, as a hollow-core pair inside a glass
+cable does. It then applies to all the lengths and gaps that the element takes from the holder. A piece whose delay was
+measured cannot be converted to another medium, so the element is refused if its value differs from the one that belongs
+to the measurement.
 
 | Physical element or chain | Delay in ms, or what must be written |
 | --- | --- |
 | `NY-CLE`, 800 km of glass | 4 |
-| `CLE-CHI`, 500 km measured at 3.1 ms | 3.1, not 2.5 |
-| `north`, the chain of those two | 7.1, not 6.5 |
-| `route`, 1,500 km with `west` measured at 7 ms over 800 km and a glass gap | 10.5. If the measurement is 8 ms, 11.5. |
-| The 1,500 km route with two glass gaps | 10.5. Together they occupy 700 km. |
-| The route if `west` has no length | `missing-fact` at `west`. Write its length so the gap can be closed. |
-| The route with gaps of two media | `missing-fact` naming both gaps. Write the length of a gap. |
-| The route with a gap of unknown medium | `missing-fact` naming that gap. Write its coefficient or delay. |
-| A gap without a containing total | `missing-fact` naming the gap. Write its length or delay, or the length of a containing chain. |
-| A known length without a coefficient | `missing-fact` naming the piece. Write its coefficient or delay. |
-| A held glass pair in a 1,400 km glass cable | 7. If the cable is measured at 7.3 ms, 7.3. |
-| A held pair of coefficient 0.0034 in that cable | 4.76 if unmeasured. If measured under the glass coefficient, `missing-rule` naming the measured cable. State the pair's delay. |
-| That same pair held by a chain of 800 km and 600 km of unmeasured glass | 4.76. If one segment was measured, `missing-rule` names that segment. |
-| Fibre at 0.0034 ms/km held by a 1,000 km duct with an unmeasured 400 km piece and gaps | 3.4 even if the gaps have no medium or different media. The duct itself is refused. |
-| `north` states 3 ms, but `CLE-CHI` states 3.1 ms | `rule-refused` at model build, naming `north` and both amounts. |
+| `CLE-CHI`, 500 km measured at 3.1 ms | 3.1, although the length alone would give 2.5 |
+| `north`, the chain of those two | 7.1 |
+| `north` with a stated delay of 3 ms | `rule-refused` when the model is built, since `CLE-CHI` alone takes 3.1 |
+| `route`, 1,500 km, with `west` measured at 7 ms over 800 km, and glass gaps | 10.5, as the gaps share 700 km. With 8 ms measured, 11.5 |
+| the same route, if `west` has no length | `missing-fact` at `west`: its length is needed to close the gaps |
+| the same route with gaps of two media | `missing-fact` naming the gaps: write the length of one |
+| a gap or a length of unknown medium | `missing-fact` naming the piece: write its `delay_per_length` or its delay |
+| a gap that no total covers | `missing-fact` naming the gap: write its length or delay, or the length of a chain around it |
+| a glass pair held by a 1,400 km glass cable | 7, or 7.3 if the cable is measured at 7.3 ms |
+| a pair with 0.0034 held by that cable | 4.76. If the cable is measured, `missing-rule` naming the cable: write the pair's delay |
+| the same pair held by a chain of 800 km and 600 km of glass | 4.76. If one segment is measured, `missing-rule` naming it |
+| a fibre with 0.0034 held by a 1,000 km duct with gaps of unknown or different media | 3.4, although the duct itself has no delay |
 
-**One layout, two forms.** The 1,500 km layout below has 800 km measured at 7 ms, a glass gap and a glass tail
-of 100 km. In either form, the glass contributes 700 × 0.005 ms. The result is 10.5 ms.
+Nesting chains does not change the result. The layout below has 800 km measured at 7 ms, a glass gap and a glass tail of
+100 km, 1,500 km in all, so the glass contributes 700 × 0.005 ms.
 
 | Layout | Delay in ms, or what must be written |
 | --- | --- |
-| Flat, with `whole` made of `west`, `gap`, `tail` | 10.5 |
-| Folded, with `sub` made of `west`, `gap`, and `whole` made of `sub`, `tail` | 10.5 |
-| Folded, `gap` without a coefficient | `missing-fact` naming `gap`. The coefficient on either chain does not supply it. |
-| Folded, `whole` states only 850 km | `rule-refused` naming `whole`. Its known pieces already occupy 900 km. |
-| Folded, with 1,400 km stated on `sub` instead of 1,500 km on `whole` | 10.5 |
-| Folded, with `sub` measured at 9.5 ms | 10, even if `sub` has no length. There is no gap to close. |
+| `whole` made of `west`, `gap` and `tail` | 10.5 |
+| `sub` made of `west` and `gap`, and `whole` made of `sub` and `tail` | 10.5 |
+| the same, with 1,400 km stated on `sub` in place of 1,500 km on `whole` | 10.5 |
+| the same, with `sub` measured at 9.5 ms | 10, even if `sub` has no length, since no gap remains |
+| the same, with `gap` lacking a `delay_per_length` | `missing-fact` naming `gap`, even if either chain states one |
+| the same, with only 850 km stated on `whole` | `rule-refused` naming `whole`, whose known pieces are already 900 km long |
 
-**From a link.** A link's own measurement takes precedence. A number supplies both directions. A map must
-name both sending ends (`presence` for omission, `not-its-end` for a key that is not an end). Without a
-measurement, a link uses the shared delay of all carriers with positive counts, or its holder's delay if
-it has no such carriers. If carriers have known unequal delays, the link cannot be timed even when it
-states its own `delay`. Write each circuit as a held link.
+A link takes its own `delay` first, one number for both directions or a map that names both ends. Without one, it takes
+the delay of its carriers, and without carriers that of its holder. In circuits, the carriers with a positive count must
+all have the same delay. If they are known to differ, the link is refused even if it states its own delay, and each
+circuit has to be written as a held link.
 
 | Link | Delay in ms, or what must be written |
 | --- | --- |
 | `{via: north}` | 7.1 from each end |
 | `{via: north, delay: {ny: 7.3, chi: 7}}` | 7.3 from `ny`, 7 from `chi` |
-| Two or more circuits over glass pairs, each at 7 ms | 7 |
-| Circuits over glass and hollow-core pairs, or over `north` and a 12.5 ms `south` | `missing-rule`, naming the carriers. A stated link delay does not lift it. |
-| No measurement and no carrier or holder with a value | `missing-fact` naming the link and sending end. State the link's delay or supply the carrier's missing fact. |
+| circuits over several glass pairs of 7 ms each | 7 |
+| circuits over `north` and over a `south` of 12.5 ms | `missing-rule` naming the carriers |
+| no delay of its own, of a carrier or of a holder | `missing-fact` naming the link and the sending end |
 
-A model can leave delays unknown. A complete delay reading needs both directions of every forwarding link,
-even on links the traffic does not use. An author may, for example, set `delay: 0` on links inside a site
-if that is the intended assumption. See [solver requests](results.md#for-solver-front-ends).
+A model can leave delays unknown until a question needs them. A [delay bound](#delay-bound) needs the delay of both
+directions of every forwarding link, even of links that the traffic does not use. If links inside a site can be
+neglected, write `delay: 0` on them.
 
 ```yaml
 # fibre-delay.yaml
