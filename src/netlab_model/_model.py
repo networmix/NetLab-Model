@@ -145,8 +145,8 @@ class _Source:
     data: bytes
     producer: bool = False
     library: bool = False
-    # Values supplied in place of written ones: the path in this document, a map key as text and a sequence
-    # position as a whole number, and the marshalled value.
+    # Values supplied in place of written ones, each with its path in this document and marshalled. In a path,
+    # a map key is text and a sequence position a whole number.
     overrides: tuple[tuple[tuple[str | int, ...], bytes], ...] = ()
     part: KeyPath = ()
 
@@ -312,7 +312,7 @@ class Model:
     _view_digest: str | None = field(init=False, default=None, repr=False)
 
     def __post_init__(self, _tables: Mapping[str, Table]) -> None:
-        # Tables are one assembly. They cannot be supplied or replaced separately.
+        # The tables are assembled together, so none can be supplied or replaced on its own.
         for kind in KINDS:
             object.__setattr__(self, kind, _tables[kind])
 
@@ -373,7 +373,7 @@ class Model:
 
     @property
     def question_studies(self) -> Relation | None:
-        """Resolved failure rows per question, or None when no question selects failures."""
+        """Return the failure rows that each question selects, or None if no question selects failures."""
         return self._failure_records.studies.get("questions")
 
     @property
@@ -394,7 +394,11 @@ class Model:
         return {kind: cast(Table, getattr(self, kind)) for kind in KINDS}
 
     def with_vars(self, changes: Mapping[str, object]) -> Model:
-        """Rebuild the model after replacing named values in their defining documents."""
+        """Return a model in which the values in `changes` replace named values of the same names.
+
+        Each is replaced in the document that defines it and checked where it is used. A name that no document
+        defines is refused. This model does not change.
+        """
         if not changes:
             return self
         pending = dict(changes)
@@ -435,7 +439,11 @@ class Model:
         return _load(entries, tuple(sources), issues, self._max_rows)
 
     def with_seed(self, question: str, seed: int) -> Model:
-        """Rebuild the model with a drawn question's written seed replaced by `seed`."""
+        """Return a model in which a drawn question draws with `seed`.
+
+        The seed is replaced where it is written, on the question or in the rule that sets it. One that other
+        questions or fields share is refused. This model does not change.
+        """
         hint = "with_seed: write seed as a whole number of 0 or more"
         if isinstance(seed, bool):
             raise refuse("type", hint)
@@ -680,7 +688,7 @@ class Model:
         return self._places[id]
 
     def link_capacity_place(self, link: int, sender: int) -> Place:
-        """Locate a forwarding wire's written capacity for its sending node."""
+        """Return where the capacity of link row `link` is written for the direction from node row `sender`."""
         from ._link_directions import LinkDirections, resolved_maps
 
         column = self.links.column("capacity")
@@ -927,10 +935,11 @@ def _supply(entry: Entry, named: NamedValues) -> Entry:
 
 
 def bind_sections(document: Mapping[str, object]) -> dict[str, DocumentValue]:
-    """Bind the vars of a model fragment without requiring its referenced objects to exist yet.
+    """Return sections of a model with the values of their `vars` filled in, to insert into another document.
 
-    Whole values become concrete. Address patterns keep their named definitions. Local bindings are
-    checked before dropping any definition. Build the combined model to check references and limits.
+    The definitions that address patterns read are kept, and variables bound inside the sections stay as
+    written. The grammar is checked, including conflicts between bindings. References and row limits are
+    checked when the whole document is built.
     """
     issues: list[Refusal] = []
     entry = producer_entry(document, Place("<records#1>"), issues)
@@ -983,7 +992,7 @@ def _load_entries(
     authored = authored_values.set(originals)
     admission = row_limit.set(max_rows)
     try:
-        # Keep the written token for writing, but validate the supplied value.
+        # The written `$name` is kept for writing the model, and the value supplied for it is validated.
         for index, entry in enumerate(entries):
             try:
                 entry = _supply(entry, named)
@@ -1082,7 +1091,7 @@ def read_model(
     *,
     max_rows: int = DEFAULT_MAX_ROWS,
 ) -> Model:
-    """Read one YAML model and its libraries of definitions."""
+    """Read a model from a YAML file and the library files whose definitions it uses."""
     return _read_documents((path, *libraries), libraries=True, max_rows=checked_max_rows(max_rows))
 
 
@@ -1117,7 +1126,7 @@ def build_model(
     *,
     max_rows: int = DEFAULT_MAX_ROWS,
 ) -> Model:
-    """Build one model, from a producer's mapping or a read document, and its libraries of definitions."""
+    """Build a model from a mapping or a `Document`, with its libraries of definitions as mappings."""
     written = tuple(libraries)
     if any(isinstance(library, Document) for library in written):
         raise TypeError("libraries must be mappings: a Document is accepted only as the model document")
@@ -1126,7 +1135,7 @@ def build_model(
 
 @dataclass(frozen=True, slots=True)
 class Results:
-    """Recorded results read separately from the network they describe."""
+    """Recorded forwarding tables and time runs, read apart from the model they belong to."""
 
     _model: Model = field(repr=False)
     time_runs: tuple[TimeRunResult, ...] = ()
@@ -1184,7 +1193,7 @@ def _diagnostic_null(place: Place) -> bool:
 
 
 def build_results(document: Mapping[T, object], *, max_rows: int = DEFAULT_MAX_ROWS) -> Results:
-    """Read a producer's recorded results without composing them into a model."""
+    """Read recorded results from a mapping."""
     source = "<results#1>"
     issues: list[Refusal] = []
 
@@ -1193,7 +1202,7 @@ def build_results(document: Mapping[T, object], *, max_rows: int = DEFAULT_MAX_R
 
 
 def read_results(path: str | PathLike[str], *, max_rows: int = DEFAULT_MAX_ROWS) -> Results:
-    """Read a file holding recorded results."""
+    """Read recorded results from a file."""
     filename = Path(path)
     require_document_reader(str(filename))
     issues: list[Refusal] = []
@@ -1247,7 +1256,10 @@ def model_document(model: Model) -> dict[str, DocumentValue]:
 
 
 def write_model(model: Model, *, compact: bool = False) -> str:
-    """Write the composed declarations as YAML, or compact JSON when requested."""
+    """Return the model as YAML text, or as compact JSON.
+
+    The text includes the library definitions, and a model read from it equals this one.
+    """
     if compact:
         return compact_document(model_document(model))
     with model._digest_lock:  # pyright: ignore[reportPrivateUsage]
@@ -1260,7 +1272,7 @@ def write_model(model: Model, *, compact: bool = False) -> str:
 
 
 def select(model: Model, selection: object) -> Rows:
-    """Select rows from a declared table and evaluate its conditions."""
+    """Return the rows that a selection, written with its section key, finds in the model."""
     refusals: list[Refusal] = []
     entry = producer_entry(selection, Place("<selection>"), refusals)
     if refusals:
@@ -1269,9 +1281,9 @@ def select(model: Model, selection: object) -> Rows:
 
 
 def failure_pool(model: Model, selection: object, *, allow_empty: bool = False) -> Rows:
-    """Return the rows selected for a failure set on this model.
+    """Return the rows that a failure set with this selection would draw from.
 
-    With `allow_empty`, a selection that is valid and finds nothing gives no rows instead of a refusal.
+    A selection that finds nothing is refused, or gives no rows with `allow_empty`.
     """
     place = Place("<selection>")
     sources = model._sources  # pyright: ignore[reportPrivateUsage]

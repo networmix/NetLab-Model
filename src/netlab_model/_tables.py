@@ -1,4 +1,4 @@
-"""Frozen tables and row views."""
+"""The read-only tables of a model and the rows that a selection finds in them."""
 
 from __future__ import annotations
 
@@ -170,9 +170,9 @@ class Table:
         return int(rows[0])
 
     def value(self, name: str, row: int) -> object | None:
-        """Return the value that the model uses for a field of one row, or None where it has none.
+        """Return the value that the model uses for a field of one row, or None if the row has none.
 
-        A field that this kind of record cannot have is refused. A declared one that no row writes is None.
+        A field that records of this kind cannot have is refused.
         """
         (row,) = row_positions((row,), len(self), "value")
         if (read := self.effective_at(name, row)) is not None:
@@ -230,11 +230,11 @@ class Table:
         )
 
     def get_column(self, name: str) -> Column | None:
-        """Return the stored column with the given name, or None."""
+        """Return the column stored under exactly this name, or None. A path into a field needs `column`."""
         return self._columns.get(name)
 
     def get_effective(self, name: str) -> Effective | None:
-        """Return the stored effective column with the given name, or None."""
+        """Return the effective value stored under exactly this name, or None."""
         return self._effective.get(name)
 
     def effective_at(self, name: str, row: int) -> tuple[object, tuple[int, ...]] | None:
@@ -312,10 +312,10 @@ class Table:
         return self._relations.get(name)
 
     def _declaration(self, name: str, *, column: bool, effective: bool) -> Table:
-        """Keep only the freshly published parts of a field before applying its edits.
+        """Return the table without what earlier edits published for the field `name`.
 
-        A rule may have installed both a map and any number of its projections.
-        None of those old projections or effective values belongs to the new input.
+        A rule can have published a map, projections of it and effective values, and none of them holds for a
+        new declaration. `column` and `effective` keep the field's own column and effective value.
         """
         return replace(
             self,
@@ -336,13 +336,13 @@ class Table:
         )
 
     def _republished(self, updated: Table) -> Table:
-        """Keep the original positions of previously written fields."""
+        """Return this table with the fields of `updated`, in the order the fields had here."""
         return self._with_fields(
             columns=updated._columns, effective=updated._effective, relations=updated._relations
         )
 
     def _fields_last(self, names: Sequence[str], effects: Sequence[str] | None = None) -> Table:
-        """Publish later phases in field order without recomputing the columns."""
+        """Return the table with the named fields moved to the end, in the order given."""
         columns, effective = dict(self._columns), dict(self._effective)
         for name in names:
             if name in columns:
@@ -444,7 +444,7 @@ class LinkTable(Table):
         return reference
 
     def link_rows(self, triples: Iterable[tuple[str, str, str]]) -> NDArray[np.int64]:
-        """Return the rows for triples of link member address and two ends."""
+        """Return the rows of links given as (address, end, end), with the ends in either order."""
         a = cast(ReferenceColumn, self.column("end_a"))
         b = cast(ReferenceColumn, self.column("end_b"))
         rows: list[int] = []
