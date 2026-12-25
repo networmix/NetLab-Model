@@ -38,7 +38,7 @@ class DemandFlow:
 
 @dataclass(frozen=True, slots=True)
 class DemandUnplaced:
-    """A discarded share of a demand and the reason."""
+    """A demand that has no flow, so that all of it is discarded, and the reason."""
 
     reason: _Reason
 

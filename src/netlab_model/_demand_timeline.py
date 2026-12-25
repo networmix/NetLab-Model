@@ -91,7 +91,10 @@ class DemandTimeline:
         )
 
     def amounts(self, at: Number) -> tuple[Exact, ...]:
-        """The exact offer of each demand at this moment, in the order of the request."""
+        """The exact offer of each demand at this moment, in the order of the request.
+
+        A demand without leaves offers nothing, but its rate is given here too.
+        """
         instant = self._time(at)
         if (
             self._last is not None

@@ -464,13 +464,19 @@ class Request:
         return replace(self, studies=(kept,), replays=replays)
 
     def case_amounts(self, study_index: int, case_index: int) -> tuple[Exact, ...]:
-        """The exact offer of each demand in one case, before exclusions and rounding."""
+        """The exact offer of each demand in one case, before exclusions and rounding.
+
+        A demand without leaves offers nothing, but its rate is given here too.
+        """
         if self.time is not None and (self.demands.drawn_scales or self.demands.profiles):
             raise ValueError("A time question offers demand by run. Read run_amounts")
         return self._amounts(study_index, case_index)
 
     def run_amounts(self, study_index: int, run_index: int) -> tuple[Exact, ...]:
-        """The exact offer of each demand at the start of one run, before exclusions and rounding."""
+        """The exact offer of each demand at the start of one run, before exclusions and rounding.
+
+        A demand without leaves offers nothing, but its rate is given here too.
+        """
         self._demand_run(study_index, run_index)
         if self.demands.profiles is not None:
             return self.demand_timeline(study_index, run_index).amounts(0)
@@ -996,7 +1002,7 @@ class Study:
 
     @property
     def discard_reasons(self) -> tuple[str | None, ...]:
-        """Why part of each demand was discarded, or None where nothing was."""
+        """Why each demand was discarded, or None if it was not."""
         return self._result.discard_reason
 
     @property

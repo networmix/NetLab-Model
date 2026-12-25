@@ -452,8 +452,8 @@ Case numbers can be Python or NumPy integers, but not booleans.
 | `value("scale", case)` | the largest scale of a `max_scale` case, a number without a unit, or `None` |
 | `search(case)` | the `ScaleSearch` that found the scale, with its `stop_reason`, `bound` and the probes in `history`, or `None` for a case without an answer |
 | `account(name)` | the `declared`, `resolved` or `discarded` rate of each demand, the same in every case |
-| `discard_reasons` | why part of a demand was discarded: `self_pair`, `filtered` or `None` |
-| `leaves`, `leaf_value(name, case)` | the leaves of a placement, one for each pair of end groups that a demand is split into, and a quantity for each of them. Leaves that offer nothing are included, discarded shares are not |
+| `discard_reasons` | why a demand was discarded: `self_pair`, `filtered`, or `None` if it was not |
+| `leaves`, `leaf_value(name, case)` | the leaves of a placement, one for each pair of end groups that a demand is split into, and a quantity for each of them. Leaves that offer nothing are included. A discarded demand has no leaves |
 | `delivery(case)` | the same quantities as `Delivery` rows with their context, in whole units of `q` |
 | `delay_within(case)` | the counts that a [delay limit](#limits-and-verdicts) is judged by |
 | `pairs` | the (sources, destinations) address pairs of a `max_flow`, or those of a replay in leaf order |
@@ -663,7 +663,7 @@ st t 0 Gb/s traffic True
 
 | Quantity | Means |
 | --- | --- |
-| `offered` | what the demand sends in this case, rounded up to whole units of `q`, without discarded and excused shares |
+| `offered` | what the demand sends in this case, rounded up to whole units of `q`, without excused shares. A discarded demand offers nothing |
 | `delivered` | what reaches the destinations |
 | `lost_capacity` | what found no room |
 | `lost_path` | what found no permitted path, or was dropped by a `drop` failure |
@@ -671,10 +671,10 @@ st t 0 Gb/s traffic True
 
 In every case `offered = delivered + lost_capacity + lost_path`.
 
-`account` gives the rates before rounding, which no case changes. `declared` includes all scales, `resolved`
-is the part that has a leaf to carry it, and `discarded` is the rest, for the reason in `discard_reasons`:
-`self_pair` for traffic from a node to itself, `filtered` where grouping leaves no pair. A demand with a
-`resolved` rate of 3/8 offers one unit at `q = 1`.
+`account` gives the rates before rounding, which no case changes. `declared` includes all scales. A demand
+that has leaves is `resolved` at this rate. One without any is `discarded` whole, for the reason in
+`discard_reasons`: `self_pair` for traffic from a node to itself, `filtered` where grouping leaves no pair. A
+demand with a `resolved` rate of 3/8 offers one unit at `q = 1`.
 
 A placement with `forwarding.from` keeps the reason why traffic could not be placed when the forwarding was
 installed. That share counts once, as `lost_path` if no permitted route existed and as `lost_capacity` if
@@ -1142,8 +1142,8 @@ With [drawn demand](language.md#uncertain-demand), each draw is a case with `occ
 the draws, even if its failures repeat. `drawn_scales` lists the records that are drawn, with their
 `distribution`, `sigma` and `demands`, and the `demand_factors` of a case give the factor of each, such as
 `{"matrix": "9/10"}`. The offer of a demand in the draw is its `declared` rate in `accounting` times its
-factors, before exclusions. Case 0 has factors of 1 and is not a draw, so leave it out when you count
-frequencies.
+factors, rounded up, or zero if the demand is discarded. Case 0 has factors of 1 and is not a draw, so leave
+it out when you count frequencies.
 
 ### Scale searches
 
@@ -1307,8 +1307,8 @@ A link of which both directions are excluded is listed only as a link, and nothi
 record.
 
 A demand is split by its tree in `demand_trees`. A `DemandSplit` divides whole units over its ordered
-children, a `DemandFlow` names the rows of its ends and its branch, and a `DemandUnplaced` is a discarded
-share with its reason. `leaves` lists the flows of all trees as
+children, a `DemandFlow` names the rows of its ends and its branch, and a `DemandUnplaced` stands for a demand
+that is discarded whole, with the reason. `leaves` lists the flows of all trees as
 `Leaf(demand, expansion, source, destination)`: the position of the demand, the position of the leaf within
 it, and the node rows of both ends. A pool of nodes is one leaf with all its members.
 
@@ -1316,8 +1316,10 @@ With [drawn demand](language.md#uncertain-demand), `drawn_scales` lists the draw
 positions of those that multiply each demand. `drawn_range` gives the smallest and largest factor of each
 demand. Each draw of a static study is a case, whose factors are in `RequestStudy.demand_factors`, and
 `request.case_amounts(study, case)` gives its offers before exclusions and rounding. `attach` refuses a result
-in which the offered and excused units of a demand do not add up to its offer, rounded up. In a time question
-each draw is a run, and `request.run_amounts(study, run)` gives its offers at the start.
+in which the offered and excused units of a demand do not add up to its offer, rounded up. For a demand
+without leaves, such as one from a node to itself, they must be zero, although `case_amounts` still gives its
+rate. In a time question each draw is a run, and `request.run_amounts(study, run)` gives its offers at the
+start.
 
 #### The flows
 
@@ -1523,7 +1525,7 @@ the run, `request.demand_timeline(study, run)` returns a `DemandTimeline`:
 | --- | --- |
 | `next_change(after)` | the next moment at which demand can step, strictly after the given one, or `None` if there is none before the horizon |
 | `changed_at(at)` | the addresses of the demands and sets whose scale steps then |
-| `amounts(at)` | the exact offers of all demands in request order, before exclusions and rounding |
+| `amounts(at)` | the exact offers of all demands in request order, also of those without leaves, before exclusions and rounding |
 
 Moments can be read in any order, and each timeline keeps its own state. With `mean=True` it follows the means
 instead of the draw. For each step after zero within the coverage, record one `demand_change` event for each
@@ -1553,8 +1555,9 @@ These rules apply to the rows:
   the rows of its leaves with the same interval, is the demand's offer rounded up once to a whole number of
   `q`. If demand does not change during the run, that offer is the one in `request.run_amounts`. Otherwise it
   is `amounts(at)` of the run's [`DemandTimeline`](#demand-timelines) at every moment of the interval, so a
-  row ends where the rounded offer changes. `attach` checks this sum for demand that is drawn or changes with
-  time.
+  row ends where the rounded offer changes. A demand without leaves, such as one from a node to itself, has no
+  rows here, although `run_amounts` and the timeline still give its rate. `attach` checks the sum for demand
+  that is drawn or changes with time.
 - A direction in `peak` names exactly one wire and its sending end, once. A run with empty coverage has no
   peak.
 - `health` and `tasks` must agree with the events before the end of the coverage. All runs of a study have the
