@@ -92,7 +92,7 @@ class UnitsReport:
 
 @dataclass(frozen=True, slots=True)
 class LinkEvidence:
-    """A physical link identified by its model row, not an engine index."""
+    """A link by its row in the model, not by an index of the engine."""
 
     row: int
 
@@ -134,7 +134,7 @@ class ControllerTable:
 
 @dataclass(frozen=True, slots=True)
 class RowDelivery:
-    """Full delivery evidence for a physical row or capacity pair, in units of q."""
+    """The units of one leaf or capacity pair, from the request to the delivery."""
 
     requested_units: int | None
     offered_units: int | None
@@ -155,7 +155,7 @@ class RowDelivery:
 
 @dataclass(frozen=True, slots=True)
 class RowEvidence:
-    """An entry in leaf or pair order, or in one scale probe's leaf order."""
+    """The evidence of one leaf or pair, in the order of the request, or of one leaf in a scale probe."""
 
     result: RowDelivery
     pool: tuple[int, ...] | None = None
@@ -260,7 +260,7 @@ class ScaleSearch:
 
 @dataclass(frozen=True, slots=True)
 class CaseEvidence:
-    """Requested static evidence for one case. None does not mean zero."""
+    """What a static solver reports for one case. None marks a reading that was not requested."""
 
     rows: tuple[RowEvidence, ...] | None = None
     totals: PlacementTotals | None = None
@@ -280,7 +280,7 @@ class DiscardedShare:
 
 @dataclass(frozen=True, slots=True)
 class StaticEvidence:
-    """Question-wide evidence supplied by a static solver."""
+    """What a static solver reports for a whole question."""
 
     units_report: UnitsReport | OutputUnavailable
     controller: tuple[ControllerTable, ...] | None = None

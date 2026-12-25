@@ -76,7 +76,7 @@ def _read_exact(entry: Entry, spec: Cells) -> RecordValue:
 
 @dataclass(frozen=True, slots=True)
 class TimeRunResult:
-    """One run's coordinates and time tables in their recorded units. The module writes the run's case."""
+    """The tables of one run in the units that the run states."""
 
     context: Row
     run: Row
@@ -134,13 +134,13 @@ class TimeRunResult:
 
     @property
     def lost_volume_unit(self) -> tuple[str, str]:
-        """Volume is quoted in rate-unit times time-unit, without conversion."""
+        """The rate unit and the time unit whose product measures a lost volume."""
         return cast(str, self.run["rate_unit"]), cast(str, self.run["time_unit"])
 
 
 @dataclass(frozen=True, slots=True)
 class TimeStudy:
-    """One question and study, and one maintenance task when taken alone."""
+    """The runs of one study of a time question, for one task if tasks are taken one at a time."""
 
     runs: tuple[TimeRunResult, ...]
     records: Row = field(default_factory=dict[str, RecordValue])
@@ -162,7 +162,10 @@ class TimeStudy:
         occurrence: SupportsIndex | None = None,
         control: bool = False,
     ) -> Exact | tuple[Exact, ...] | None:
-        """Read a covered-period value. Supply the occurrence if the case has several runs."""
+        """Return a quantity of one run over the time it covered.
+
+        Give the `occurrence` if the case has several runs. `control` selects the undrawn control.
+        """
         if quantity not in ("lost", "downtime", "peak", "convergence"):
             raise ValueError(f"Unknown time quantity {quantity!r}")
         case = case_index(case)

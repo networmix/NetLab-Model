@@ -31,7 +31,12 @@ _PLACE = Place("<failure cause>")
 
 @dataclass(frozen=True, slots=True)
 class FailureAction:
-    """Compare by effect and whole addresses. Row numbers describe only the source model."""
+    """What a cause takes from the network, by the addresses of whole elements.
+
+    Actions are equal if `effect`, `nodes` and `links` are, also between models. `node_rows` and `wire_rows`
+    are rows of the model they were read from. `resolved` is false for a cause that the model refuses on its
+    own.
+    """
 
     effect: FailureEffect
     nodes: tuple[str, ...]
@@ -43,7 +48,7 @@ class FailureAction:
 
 @dataclass(frozen=True, slots=True)
 class FailureChoice:
-    """An answer cause, the selected table row and its action in isolation."""
+    """A cause as an answer writes it, the table row of its element, and what the cause does on its own."""
 
     cause: Object
     section: str
@@ -57,7 +62,7 @@ def _whole(
     children: Mapping[int, Sequence[int]],
     directions: LinkDirections | None = None,
 ) -> dict[int, _Loss]:
-    """Replace complete sibling sets from the leaves up, comparing the same sending side."""
+    """Put a holder in place of its members where all of them lose the same shares, from the leaves up."""
     pending = {parent for child in leaves if (parent := int(parents[child])) >= 0}
     while pending:
         parent = pending.pop()
@@ -89,7 +94,7 @@ def _whole(
 
 
 def _rules(plan: StudyPlan) -> Iterator[tuple[StudySet, FailureEffect]]:
-    """A named set can recur in modes with the same or different default effects."""
+    """Yield each set of the plan's modes with its effect once, though several modes can name it."""
     seen: set[tuple[str, FailureEffect]] = set()
     for mode in plan.modes:
         if mode.weight == 0:
@@ -102,7 +107,7 @@ def _rules(plan: StudyPlan) -> Iterator[tuple[StudySet, FailureEffect]]:
 
 
 class FailureEffects:
-    """Reuse one instance per model for repeated cause and study lookups."""
+    """What the causes of a model's studies do. Create one for a model and reuse it."""
 
     def __init__(self, model: Model) -> None:
         self._model = model
@@ -112,16 +117,16 @@ class FailureEffects:
         self._sets: dict[tuple[str, FailureEffect, bool], list[tuple[FailureAction, list[int]]]] = {}
 
     def ends(self, row: int) -> tuple[int, int]:
-        """Return the end_a and end_b node rows of a link."""
+        """Return the node rows of a link's `end_a` and `end_b`."""
         return self._view.topology.rows(row)
 
     def capacities(self, row: int) -> tuple[Number, Number]:
-        """Return effective capacities from end_a and end_b, respectively."""
+        """Return the effective capacities of a link from `end_a` and from `end_b`."""
         value = self._model.links.effective("capacity").value.value_at(row)
         return pair(value, self._view.topology.names(row))
 
     def expands(self, study: str | None) -> bool:
-        """Whether the named policy expands direct failure memberships."""
+        """Whether the policy also fails the domains that a failed element is a direct member of."""
         if study is None:
             return False
         try:
@@ -181,7 +186,10 @@ class FailureEffects:
         return "links", row
 
     def resolve(self, cause: Mapping[str, object], *, expand_groups: bool = False) -> FailureChoice | None:
-        """Resolve an answer cause, retaining known targets even when refused in isolation."""
+        """Return what a cause from an answer does on its own, or None if the model has no such element.
+
+        A cause that the model refuses on its own has an empty action with `resolved` false.
+        """
         failure, effect, raw = cause.get("failure"), cause.get("effect"), cause.get("element")
         if not isinstance(failure, str) or effect not in ("down", "drop") or not isinstance(raw, Mapping):
             return None
@@ -200,7 +208,7 @@ class FailureEffects:
         row = target if isinstance(target, int) else target.selected.link
         cause = self._view.cause(picked)
         if "ends" in cause["element"]:
-            # Multi-wire links carry a tuple internally and a list in projected answers.
+            # The ends of a link are a tuple here and a list in an answers document.
             cause = cast(Object, _encode(cause))
         return FailureChoice(cause, section, row, action)
 
@@ -212,9 +220,10 @@ class FailureEffects:
         like: Mapping[str, object] | None = None,
         include_zero: bool = False,
     ) -> Iterator[FailureChoice]:
-        """Yield possible causes once, optionally matching a cause of the same rule and effect.
+        """Yield each cause that a study can pick, once.
 
-        With include_zero, enumerate the full declared pools of positive-weight modes.
+        `like` keeps the causes of the same failure rule with the same effect and an equal action.
+        `include_zero` adds the elements that have no chance to be picked. Modes of zero weight stay out.
         """
         try:
             rows = self._model.questions.rows(question)
@@ -302,7 +311,7 @@ class FailureEffects:
         try:
             case = consequences.resolve((picked,), expand)
         except Refused:
-            # Partial drop can be valid together with a simultaneous down.
+            # A partial drop can be valid together with a failure that takes the rest down.
             return FailureAction(effect, (), (), (), (), resolved=False)
         if effect == "down":
             nodes, full, edges = case.nodes, case.links, case.edges

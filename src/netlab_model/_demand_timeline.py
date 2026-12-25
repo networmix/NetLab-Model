@@ -44,7 +44,7 @@ def next_demand_change(clocks: Iterable[Clock], after: Exact, horizon: Exact) ->
 
 
 class DemandTimeline:
-    """One reader of exact offers and their boundaries, before rounding or splitting."""
+    """The exact offers of a run over time, before exclusions and rounding."""
 
     def __init__(
         self,
@@ -74,12 +74,12 @@ class DemandTimeline:
         return instant
 
     def next_change(self, after: Number) -> Exact | None:
-        """The next scheduled boundary strictly after this time and before the horizon."""
+        """The next moment after this one at which demand can change, or None before the horizon."""
         at = self._time(after)
         return next_demand_change(self._clocks, at, self._horizon)
 
     def changed_at(self, at: Number) -> tuple[str, ...]:
-        """Addresses with a scheduled boundary, once per record."""
+        """The addresses of the demands and sets whose scale can change at this moment, each once."""
         instant = self._time(at)
         return tuple(
             dict.fromkeys(
@@ -91,7 +91,7 @@ class DemandTimeline:
         )
 
     def amounts(self, at: Number) -> tuple[Exact, ...]:
-        """The exact demand matrix in effect at this time."""
+        """The exact offer of each demand at this moment, in the order of the request."""
         instant = self._time(at)
         if (
             self._last is not None

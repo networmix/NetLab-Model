@@ -232,7 +232,7 @@ def _own_leaf_counts(values: _Counts) -> _Counts:
 
 @dataclass(frozen=True, slots=True)
 class RequestUnits:
-    """The model's rate and time units and settings for choosing the quantum."""
+    """The units of rates and times, and what the model states for choosing the quantum."""
 
     rate: str = "Gb/s"
     resolution: Literal["auto"] | int | Fraction = "auto"
@@ -250,7 +250,7 @@ class RequestUnits:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class DirectionalColumns:
-    """Numeric columns aligned with a request network's a and b endpoints."""
+    """Two columns in the order of a request's links, for sending from end `a` and from end `b`."""
 
     from_a: NumericColumn
     from_b: NumericColumn
@@ -258,7 +258,7 @@ class DirectionalColumns:
 
 @dataclass(frozen=True, eq=False)
 class RequestNetwork:
-    """Model node and forwarding link rows with the resolved network columns."""
+    """The links that carry traffic, as rows of the model, with their ends, capacities, metrics and delays."""
 
     link_rows: _Units
     a: _Units
@@ -282,16 +282,16 @@ class RequestNetwork:
 
     @property
     def delay(self) -> DirectionalColumns:
-        """Exact propagation delay per sender, with absent cells where refused."""
+        """The one-way propagation delay of each direction. A direction in `delay_refusals` has no value."""
         return self._delay_reading[0]
 
     @property
     def delay_refusals(self) -> Mapping[DirectedLink, Refusal]:
-        """Why each absent delay cell could not be resolved."""
+        """The refusal for each direction whose delay the model does not give."""
         return self._delay_reading[1]
 
     def require_delay(self) -> DirectionalColumns:
-        """Read delay only when every forwarding direction has a value."""
+        """Return `delay` if every direction has one, or raise the refusals of those that do not."""
         if self.delay_refusals:
             raise Refused(tuple(self.delay_refusals.values()))
         return self.delay
@@ -307,7 +307,7 @@ class RequestNetwork:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class RequestDemands:
-    """Demand rows, resolved ends and options in placement order."""
+    """The demands in placement order, by priority and then address, with their ends and options."""
 
     rows: _Units
     source: Relation
@@ -331,7 +331,7 @@ class RequestDemands:
 
 @dataclass(frozen=True, slots=True)
 class RequestStudy:
-    """The materialized cases and settings of an exact or drawn study.
+    """The cases and settings of an exact or drawn study.
 
     With drawn demand every draw is a case, or a run of a time question. `demand_factors` gives the factor of
     each of the request's `demands.drawn_scales`, by case or by run.
@@ -349,7 +349,7 @@ class RequestStudy:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class FlowRequest:
-    """The selected node rows, pairing mode and explicit pairs for grouped ends."""
+    """The ends of a maximum flow as node rows. `pairs` lists the pairs of a question with grouped ends."""
 
     source: _Units
     destination: _Units
@@ -360,7 +360,7 @@ class FlowRequest:
 
 @dataclass(frozen=True, slots=True)
 class InstalledBefore:
-    """A placement recipe to compute on the target plan state's base."""
+    """How another placement installs the forwarding that this request repeats on its own plan states."""
 
     question: str
     forwarding_models: tuple[ForwardingModel, ...]
@@ -373,7 +373,7 @@ _CaseValue = TypeVar("_CaseValue")
 
 @dataclass(frozen=True, eq=False)
 class Request:
-    """An engine-independent request built by asking a question."""
+    """What a question asks of a solver, with the names of the model resolved to rows."""
 
     token: object
     model: Model
@@ -408,12 +408,12 @@ class Request:
 
     @cached_property
     def demand_trees(self) -> tuple[DemandTree, ...]:
-        """The healthy demand trees aligned with ``demands.rows``."""
+        """How each of ``demands.rows`` is split into flows before any failure."""
         return prepare_demand_trees(self)
 
     @cached_property
     def pairs(self) -> ReplayPairs:
-        """The healthy pairs of a placement or time question, before failures and drains."""
+        """The pairs of ends of a placement or time question, before failures and drains."""
         if self.type not in {"placement", "loss_over_time"}:
             raise AttributeError("pairs are available on requests for placement or time")
         return prepare_pairs(self)
@@ -434,11 +434,11 @@ class Request:
 
     @cached_property
     def leaves(self) -> tuple[Leaf, ...]:
-        """The delivery keys expected from the solver, in request-tree order."""
+        """The leaves whose delivery the solver reports, demand by demand in the order of `demand_trees`."""
         return demand_leaves(self.demand_trees) if self.type in {"placement", "loss_over_time"} else ()
 
     def for_case(self, study_index: int, case_index: int) -> Request:
-        """Keep a static case and its healthy control for an exact remeasurement."""
+        """Return a request with one static case and case 0, to measure the case again."""
         if not 0 <= study_index < len(self.studies):
             raise ValueError("Choose a study from the request")
         study = self.studies[study_index]
@@ -470,7 +470,7 @@ class Request:
         return self._amounts(study_index, case_index)
 
     def run_amounts(self, study_index: int, run_index: int) -> tuple[Exact, ...]:
-        """The exact opening offer of each demand, before rounding."""
+        """The exact offer of each demand at the start of one run, before exclusions and rounding."""
         self._demand_run(study_index, run_index)
         if self.demands.profiles is not None:
             return self.demand_timeline(study_index, run_index).amounts(0)
@@ -487,7 +487,7 @@ class Request:
         return runs[run_index]
 
     def demand_timeline(self, study_index: int, run_index: int, *, mean: bool = False) -> DemandTimeline:
-        """Open an independent reader of this run's offers or their means."""
+        """Return a reader of the offers of one run over time, or of their means with `mean`."""
         run = self._demand_run(study_index, run_index)
         assert self.time is not None
         profiles = self.demands.profiles
@@ -520,7 +520,11 @@ class Request:
         return clocks
 
     def next_gate_change(self, questions: Iterable[str], after: Number) -> Exact | None:
-        """Read the next mean or independent draw boundary of the named gate questions."""
+        """The next moment after `after` at which demand of the named gate questions can change.
+
+        It includes the draws of the questions themselves. The result is `None` if there is none before the
+        horizon.
+        """
         if self.time is None:
             raise ValueError("Only a time question has gate boundaries")
         instant, horizon = model_number(after), model_number(self.time.horizon)
@@ -624,7 +628,7 @@ LoadBasis = Literal["traffic", "wire"]
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ResultStudy:
-    """A study's main quantities and optional outputs on a common case axis."""
+    """A solver's quantities and optional outputs for one study of the request, by case."""
 
     name: str | None
     status: tuple[str, ...]
@@ -683,7 +687,7 @@ _ResultStudyT = TypeVar("_ResultStudyT", bound=ResultStudy | TimeStudy, covarian
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Result(Generic[_ResultStudyT]):
-    """A solver's quantum, studies, and question-level result for the request token."""
+    """What a solver returns for the request with this token: its quantum and its studies."""
 
     token: object
     q: Fraction
@@ -695,7 +699,7 @@ class Result(Generic[_ResultStudyT]):
 
 @dataclass(frozen=True, slots=True)
 class CaseContext:
-    """The model, question and case to which an answer reading belongs."""
+    """The model, question, plan state, study and case that a reading belongs to."""
 
     view_digest: str
     document_digest: str
@@ -707,7 +711,7 @@ class CaseContext:
 
 @dataclass(frozen=True, slots=True)
 class Delivery:
-    """The quantities of one resolved leaf in whole quanta."""
+    """The quantities of one leaf in a case, in whole units of `q`."""
 
     context: CaseContext
     leaf: Leaf
@@ -719,7 +723,7 @@ class Delivery:
 
 @dataclass(frozen=True, slots=True)
 class Load:
-    """The carried load of one scope on one physical direction."""
+    """The load of one scope, or of the whole placement, on one direction of a link."""
 
     context: CaseContext
     scope: ScopeKey | Literal["placement"]
@@ -733,7 +737,7 @@ class Load:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Study:
-    """Read an attached study at a case in one plan state."""
+    """One study of an answer in one plan state. Its readings take the number of a case."""
 
     _result: ResultStudy
     _request: Request
@@ -743,7 +747,7 @@ class Study:
     _planned: RequestStudy
 
     def context(self, case: SupportsIndex) -> CaseContext:
-        """Identify a case, including a failed case."""
+        """Return the coordinates of a case. A failed case has them too."""
         return CaseContext(
             self._view_digest,
             self._document_digest,
@@ -755,48 +759,48 @@ class Study:
 
     @property
     def name(self) -> str | None:
-        """Return the study's name, or None for the unnamed study."""
+        """The address of the failure record, or None for an unnamed study."""
         return self._result.name
 
     @property
     def state(self) -> tuple[StateTask, ...]:
-        """The plan tasks in force for this study."""
+        """The maintenance tasks in force in this study."""
         return self._request.states[self._result.state].tasks
 
     @property
     def drained(self) -> Mapping[str, ActionTargets]:
-        """The physical targets of hard and soft drains in this study."""
+        """What is drained in this study, under `soft` and `hard`."""
         state = self._request.states[self._result.state]
         return MappingProxyType({"soft": state.soft, "hard": state.exclude})
 
     @property
     def kind(self) -> Literal["exact", "drawn"]:
-        """Return whether the study is exact or drawn."""
+        """Whether the study is exact or drawn."""
         return self._result.kind
 
     @property
     def cases(self) -> Cases:
-        """Return the request's cases, including its first-draw traces."""
+        """The failures and causes of each case, and the first draw behind each drawn one."""
         return self._planned.cases
 
     @property
     def chances(self) -> tuple[Fraction, ...] | None:
-        """Return the exact case probabilities, if available."""
+        """The exact probability of each case, or None for a drawn study."""
         return self.cases.chances
 
     @property
     def occurrences(self) -> tuple[int, ...] | None:
-        """Return the draw count for each case, if available."""
+        """How often each case was drawn, or None for an exact study."""
         return self.cases.occurrences
 
     def failure(self, case: SupportsIndex) -> ForwardingFailure | None:
-        """Return this case's failure diagnostic, or None for a case that was answered."""
+        """Return why a case has no answer, or None if it has one."""
         case = self._index(case)
         outputs = self._result.case_outputs
         return None if outputs is None else outputs.failures.get(case)
 
     def delay_within(self, case: SupportsIndex) -> tuple[DelayWithin | DelayRefusal, ...] | None:
-        """Read delay counts in request group order, or None when no counts were supplied."""
+        """Return the counts of each delay limit in a case, or None if the case has none."""
         case = self._index(case)
         grid = self._result.delay_within
         if grid is None or (entries := grid[case]) is None:
@@ -823,12 +827,12 @@ class Study:
 
     @property
     def scopes(self) -> tuple[ScopeKey, ...]:
-        """Forwarding scopes in typed address order."""
+        """The domains and then the meshes that carry demands, each kind in address order."""
         return tuple(sorted(self._request.scope_keys, key=lambda key: (key[0], address_order(key[1]))))
 
     @property
     def scope_of(self) -> tuple[int, ...]:
-        """Position in scopes of each demand's forwarding."""
+        """The position in `scopes` of the forwarding of each demand."""
         positions = {key: i for i, key in enumerate(self.scopes)}
         keys = self._request.scope_keys
         return tuple(positions[keys[i]] for i in self._request.demands.forwarding)
@@ -892,7 +896,7 @@ class Study:
         as_float: bool = False,
         scope: ScopeKey | None = None,
     ) -> list[Exact] | list[float] | Exact | float | None:
-        """Read a case's dimensionless scale or its quantities in the model's rate unit."""
+        """Return the scale of a case, or a quantity for each demand or pair in the model's rate unit."""
         if name == "scale":
             factors = self._result.scale
             if factors is None:
@@ -931,11 +935,11 @@ class Study:
 
     @property
     def leaves(self) -> tuple[Leaf, ...]:
-        """Identify every resolved delivery leaf in request-tree order."""
+        """The leaves that each demand of a placement is split into, in the order of the request."""
         return self._request.leaves
 
     def leaf_value(self, name: str, case: SupportsIndex) -> list[Exact]:
-        """Read each resolved placement leaf's quantity in the model's rate unit."""
+        """Return a quantity of a placement for each of `leaves`, in the model's rate unit."""
         case = self._position(case)
         if self._request.type != "placement":
             raise ValueError("leaf quantities require a placement")
@@ -947,7 +951,7 @@ class Study:
         return self._amounts(counts[name][case])
 
     def delivery(self, case: SupportsIndex) -> tuple[Delivery, ...]:
-        """Read the delivery rows of a placement, each with its case context."""
+        """Return the delivery of a placement case, one row for each leaf."""
         case = self._position(case)
         if self._request.type != "placement":
             raise ValueError("delivery leaves require a placement")
@@ -977,14 +981,14 @@ class Study:
         )
 
     def table(self, case: SupportsIndex) -> str:
-        """Name the recorded table used for this case."""
+        """Return the name of the recorded table that a replay used in this case."""
         case = self._index(case)
         if not self._result.tables:
             raise ValueError("Select a table replay to read a recorded table")
         return self._result.tables[case].name
 
     def account(self, name: str) -> list[Exact]:
-        """Read the declared, resolved or discarded rate per demand."""
+        """Return the declared, resolved or discarded rate of each demand, which no case changes."""
         if name not in ("declared", "resolved", "discarded"):
             raise ValueError(f"no demand account {name!r}")
         values = cast(tuple[Number, ...], getattr(self._result, name))
@@ -992,12 +996,12 @@ class Study:
 
     @property
     def discard_reasons(self) -> tuple[str | None, ...]:
-        """Return the reason for discarding each demand, if any."""
+        """Why part of each demand was discarded, or None where nothing was."""
         return self._result.discard_reason
 
     @property
     def pairs(self) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
-        """Return source and target address groups in pair order."""
+        """The addresses of the sources and destinations of each pair."""
         return self._result.pairs
 
     @overload
@@ -1034,7 +1038,7 @@ class Study:
     def output(self, name: str, case: SupportsIndex) -> OutputValue: ...
 
     def output(self, name: str, case: SupportsIndex) -> OutputValue:
-        """Read one optional output for a case."""
+        """Return an optional output of a case, its failure, or None if the run did not keep the output."""
         case = self._index(case)
         if name not in OUTPUT_NAMES:
             raise ValueError(f"no output {name!r}")
@@ -1050,7 +1054,7 @@ class Study:
         scope: ScopeKey | None = None,
         basis: LoadBasis = "traffic",
     ) -> list[dict[int, Exact]]:
-        """Read a sending-node map for each requested wire, in the caller's order."""
+        """Return for each requested link row the load from each of its sending nodes."""
         _load_basis(basis)
         case = self._position(case)
         network = self._request.network
@@ -1106,7 +1110,10 @@ class Study:
     def loaded(
         self, case: SupportsIndex, *, basis: LoadBasis = "traffic"
     ) -> list[tuple[int, int, Exact, Exact]]:
-        """Return nonzero replay loads in descending order, with each direction's pre-failure capacity."""
+        """Return the loaded directions of a replay, the largest load first.
+
+        Each comes with its capacity before the failures of the case.
+        """
         _load_basis(basis)
         if self._result.replay is None:
             raise ValueError("ordered directed loads require a table replay")
@@ -1139,7 +1146,7 @@ class Study:
         scope: ScopeKey | None = None,
         basis: LoadBasis = "traffic",
     ) -> tuple[Load, ...]:
-        """Read placement loads with canonical link, sending and receiving addresses."""
+        """Return the loads of a placement on the requested links, a row for each direction."""
         if self._request.type == "max_flow":
             raise ValueError("scope load rows require a placement")
         selected = tuple(row_positions(rows, len(self._request.model.links), "load_rows"))
@@ -1176,7 +1183,7 @@ class Fullest:
 
 @dataclass(frozen=True, slots=True)
 class Violation:
-    """One failed limit in one study case.
+    """One limit that one case breaks.
 
     `key` is the limit's place in the written list, or None where the bound is a single number.
     """
@@ -1193,7 +1200,11 @@ class Violation:
 
 
 class BoundRefused(Refused):
-    """No verdict was established. The studies are observations, not verdicts."""
+    """A question with limits, or a largest scale, has no answer because a case that counts has none.
+
+    `studies` still has the readings of the other cases. `cases` gives the study and case of each failed
+    reading.
+    """
 
     def __init__(
         self,
@@ -1218,7 +1229,7 @@ _StudyT = TypeVar("_StudyT", bound=Study | TimeStudy, covariant=True)
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Answer(Generic[_StudyT]):
-    """The result attached to its model and request, with verdict and provenance where applicable."""
+    """A solver's result attached to its model and request, with the verdict on the question's limits."""
 
     question: str
     rate_unit: str
@@ -1286,7 +1297,7 @@ class Answer(Generic[_StudyT]):
         return tuple(tuple(lost(run) for run in cast(TimeStudy, study).runs) for study in self.studies)
 
     def maintenance_finish(self) -> tuple[MaintenanceFinish, ...]:
-        """In what share of runs the maintenance of a time question met `finish_by`, for each study."""
+        """Return for each study in what share of its runs the maintenance met `finish_by`."""
         request = self.request
         if request is None or request.time is None or not request.time.maintenance:
             raise ValueError("maintenance_finish reads an attached time answer with maintenance")
@@ -1336,7 +1347,7 @@ def _exact_column(column: NumericColumn) -> NumericColumn:
 
 
 def resolved_network(model: Model) -> RequestNetwork:
-    """Return the model's resolved forwarding network without asking a question."""
+    """Return the network that a request of this model has, without asking a question."""
     links, nodes = model.links, model.nodes
     forwards = cast(FlagColumn, links.column("forwards")).values
     rows = immutable(forwards.nonzero()[0], np.int64)
@@ -1782,7 +1793,7 @@ def _dependency(questions: Table, row: int, field: str) -> int | None:
 
 
 def question_dependencies(model: Model) -> Mapping[str, tuple[str, ...]]:
-    """Return each question leaf's direct references by canonical address."""
+    """Map the address of each question to the questions that its `scale` and `forwarding` name."""
     table = model.questions
     groups = table.column("is_group")
     return MappingProxyType(
@@ -1801,7 +1812,10 @@ def question_dependencies(model: Model) -> Mapping[str, tuple[str, ...]]:
 
 
 def question_order(model: Model, names: Iterable[str] = ()) -> tuple[str, ...]:
-    """Order selected questions and the answers they need by ready address."""
+    """Return the named questions, or all, each after those whose answers it needs.
+
+    Where that leaves a choice, questions follow the order of their addresses.
+    """
     table = model.questions
     selected = (names,) if isinstance(names, str) else tuple(names)
     groups = table.column("is_group")
@@ -1835,7 +1849,7 @@ def question_order(model: Model, names: Iterable[str] = ()) -> tuple[str, ...]:
             needed[reader] -= 1
             if not needed[reader]:
                 heappush(ready, (address_order(table.addresses[reader]), reader))
-    # Answer edges end at searches, which cannot read another question.
+    # A question that others take a scale from is a search, and a search reads no other question.
     assert len(ordered) == len(needed)
     return tuple(ordered)
 
@@ -1920,10 +1934,11 @@ def ask(
     at: Number | None = None,
     before: bool = False,
 ) -> Request:
-    """Build an engine-independent request for a question.
+    """Build the request of a question, for the solver that `Request.solver` names.
 
-    `base` asks a static question on a time run's state.
-    `at` is the run's time there. `before` reads its left limit at a closing boundary.
+    `answers` has the answers that the question takes its `scale` from, and `results` the recorded tables that
+    the model does not hold. A gate asks a static question on the state of a run with `base`, at the time `at`
+    of the run. With `before` it reads the demand just before `at`, as at the end of an interval.
     """
     asked = name
     try:
@@ -1945,7 +1960,10 @@ def ask(
 
 
 def _open_r_adjacencies(network: RequestNetwork, study: RequestStudy) -> RequestStudy:
-    """A directed down fault breaks the adjacency. Keep the original causes and data drops."""
+    """Take both directions of a link down where one is, since Open/R then loses the adjacency.
+
+    The causes and the drops of the study stay as they are.
+    """
     cases = study.cases
     if not any(cases.edges):
         return study
@@ -1964,7 +1982,7 @@ def _open_r_adjacencies(network: RequestNetwork, study: RequestStudy) -> Request
 def _settled_open_r(
     network: RequestNetwork, states: tuple[PlanState, ...]
 ) -> tuple[RequestNetwork, tuple[PlanState, ...]]:
-    """Use one cost at both ends, including each end's own drain increments."""
+    """Give both directions of a link the larger of their costs, drains included."""
     a, b = network.metric.from_a, network.metric.from_b
     costs = (
         a if a is b else numbers([max(x, y) for x, y in zip(a.values(), b.values(), strict=True)], a.place)
@@ -3111,7 +3129,7 @@ def _bound_verdict(
 
 
 def _answer_scale(request: Request, result: Result[ResultStudy], readings: tuple[Study, ...]) -> Exact | None:
-    """The smallest factor over the eligible cases; a case with no answer leaves the maximum unknown.
+    """The smallest factor over the cases that count. A case with no answer leaves the maximum unknown.
 
     A case in which every multiple fits limits nothing and takes no part. When no case is limited, the
     question has no largest scale.
@@ -3597,7 +3615,7 @@ def _attach_leaves(request: Request, study: ResultStudy, label: str) -> ResultSt
 
 
 def time_peak_rows(request: Request, peak: Mapping[str, RecordValue]) -> tuple[tuple[int, int], ...]:
-    """Bind the written peak directions to distinct forwarding wires and senders."""
+    """The link and sender rows of the directions in a peak, each named once and without ambiguity."""
     links, nodes = request.model.links, request.model.nodes.addresses
     network = request.network
     seen: dict[tuple[int, int], None] = {}
@@ -3673,7 +3691,7 @@ def bind_time_runs(
     view: str,
     document: str,
 ) -> tuple[TimeRunResult, ...]:
-    """Bind run coordinates and metadata at the same paths for attachment and export."""
+    """Match the runs of a time result with those of the request, and check what each states about itself."""
     assert request.time is not None
     tasks = request.states[planned.state].tasks
     task = tasks[0] if tasks else None
@@ -3747,7 +3765,7 @@ def check_time_input(
     view: str,
     document: str,
 ) -> tuple[Results, tuple[TimeRunResult, ...]]:
-    """Read the recorded shape before comparing it with the producing request."""
+    """Check the form of a time result, and then compare it with its request."""
     with answer_field((*here[:2], "q")):
         _exact_q(q)
     checked = read_time_study(tuple(run.record() for run in study.runs), study.records, here)
@@ -3786,7 +3804,7 @@ def check_time_input(
 
 
 def _check_notices(request: Request, run: TimeRunResult) -> None:
-    """Bind the notices of outages to those the question announces while the run lasts."""
+    """Compare the outage notices of a run with those that the question announces while the run lasts."""
     assert request.time is not None
     missing: Counter[tuple[object, ...]] = Counter(
         (at, failure, effect, start, end)
@@ -3806,7 +3824,7 @@ def _check_notices(request: Request, run: TimeRunResult) -> None:
 
 
 def _check_demand_events(timeline: DemandTimeline | None, run: TimeRunResult) -> None:
-    """Bind the demand records to the run's scheduled boundaries."""
+    """Compare the demand changes that a run records with those of its timeline."""
     events: dict[Exact, set[str]] = {}
     for event in run.events:
         if event["kind"] == "demand_change":
@@ -3831,7 +3849,7 @@ def _check_demand_events(timeline: DemandTimeline | None, run: TimeRunResult) ->
 def _check_profile_offers(
     request: Request, timeline: DemandTimeline, run: TimeRunResult, q: Fraction
 ) -> None:
-    """Check constant delivery rates against every offer within their recorded interval."""
+    """Check that a delivery row's constant rates match the offers throughout its interval."""
     positions = {address: i for i, address in enumerate(request.model.demands.address(request.demands.rows))}
     by_interval: dict[tuple[Exact, Exact], dict[str, Exact]] = {}
     for row in run.delivery or ():
@@ -4019,7 +4037,7 @@ def attach(
 def attach(
     model: Model, request: Request, result: Result[ResultStudy | TimeStudy]
 ) -> Answer[Study | TimeStudy]:
-    """Bind a result to the request that produced it."""
+    """Check a solver's result against the request that it answers, and return the answer."""
     if request.model is not model:
         raise ValueError("request belongs to another model")
     if result.token is not request.token:
@@ -4197,7 +4215,7 @@ def _check_bound_evidence(request: Request, study: ResultStudy, here: PathKey) -
 
 
 def _check_failures(study: ResultStudy, label: str, kinds: tuple[str, ...]) -> None:
-    """Each case that was not answered carries one diagnostic of its kind; an answered case carries none."""
+    """Check that each case without an answer has one diagnostic of its kind, and no answered case has one."""
     failures: Mapping[SupportsIndex, ForwardingFailure] = (
         {} if study.case_outputs is None else study.case_outputs.failures
     )
@@ -4317,7 +4335,10 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
 def forwarding_records(
     answer: Answer[Study], names: Mapping[tuple[int, int], str], *, producer: str | None = None
 ) -> dict[str, RecordValue]:
-    """Record the selected capture for each (study index, case index)."""
+    """Return the tables of a replay's answer as recorded results.
+
+    `names` gives the name of the table of each (study index, case index).
+    """
     snapshots = [
         ((study_index, i), table)
         for study_index, study in enumerate(answer.studies)

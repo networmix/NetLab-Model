@@ -113,7 +113,7 @@ class _GateViolation(_GateCase):
 
 
 class GateViolations(TypedDict):
-    """The measured breaks of one gate question. The scheduler adds `at`, the instant of the state."""
+    """The limits that one gate question breaks. The scheduler adds `at`, the instant of the state."""
 
     question: str
     at: NotRequired[Number]
@@ -121,7 +121,7 @@ class GateViolations(TypedDict):
 
 
 class GateRefusal(TypedDict):
-    """The diagnostic of one refused gate question.
+    """Why one gate question has no answer.
 
     A refusal of measured cases has `q` and `cases`. A refusal before any case was measured has `places`
     instead: each a key path to the refused statement in the model, list positions as integers. The scheduler
@@ -1950,7 +1950,7 @@ def _gate_request(request: Request) -> Request:
 
 
 def gate_violations(answer: Answer[Study]) -> GateViolations:
-    """Make a gate callback entry from one attached violated answer asked on a base."""
+    """Return the entry of a gate question whose answer, asked on a base, is violated."""
     if answer.verdict != "violated":
         raise ValueError("answers: a gate violation entry requires a violated answer")
     request = _gate_request(_need(answer.request, "attached gate request"))
@@ -1984,7 +1984,10 @@ def _group_counts(group: DelayWithin) -> dict[str, int]:
 
 
 def gate_reason(checks: GateResult) -> Mapping[str, RecordValue]:
-    """Record the blocking questions in a scheduler wait or stop, each with the instant `at` of its state."""
+    """Return the reason of a wait or stop from the questions that block it.
+
+    Each entry needs `at`, the instant of the state that it is about.
+    """
     reason = {"kind": "gate", "checks": checks}
     check_time_reason(_encode(reason))
     return cast(Mapping[str, RecordValue], reason)
@@ -2017,10 +2020,10 @@ def _evidence_message(error: Refused) -> str:
 
 
 def gate_refusal_reason(question: str, error: Refused) -> GateRefusal:
-    """Record why gate question `question` gave no verdict.
+    """Return the entry of a gate question that has no answer.
 
-    A `BoundRefused` keeps the quantum and the coordinates of its failed cases. Any other refusal came
-    before a case was measured and keeps where it is in the model.
+    A `BoundRefused` keeps the quantum and the coordinates of its failed cases. Any other refusal came before
+    a case was measured and keeps where it is in the model.
     """
     if not isinstance(error, BoundRefused):
         origin = error.context.origin
@@ -2104,7 +2107,7 @@ def _unbased(request: Request) -> Request:
 
 
 def project_study(study: Study) -> Object:
-    """Write an attached static study's plan state and cases as an answers document does, without readings."""
+    """Return the plan state and cases of an attached static study as an answers document writes them."""
     if not isinstance(study, Study):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise ValueError("answers: project_study takes a static study; a time study's cases are in its runs")
     request = _unbased(study._request)  # pyright: ignore[reportPrivateUsage]
@@ -2127,7 +2130,10 @@ def project_answers(
     *,
     versions: Mapping[str, str] | None = None,
 ) -> Object:
-    """Project attached answers for one model and validate the resulting document."""
+    """Return the answers document of attached answers of one model, checked as when it is read.
+
+    `versions` has the version of each engine that answered.
+    """
     versions = versions or {}
     if "netlab-model" in versions:
         raise ValueError("answers: the module supplies its own version identity")

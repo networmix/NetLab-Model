@@ -40,7 +40,7 @@ _ACTION_FIELDS = ("next_hops", "hand_to", "action")
 
 @dataclass(frozen=True, slots=True)
 class TableKey:
-    """The instruction for one device, routing domain and destination leaf."""
+    """What one row of a recorded table is about: a device, a routing domain and a destination."""
 
     node: int
     domain: int
@@ -54,7 +54,7 @@ class TableKey:
 
 @dataclass(frozen=True, slots=True)
 class BoundTable:
-    """A verified snapshot in the request's model."""
+    """A recorded forwarding table, checked and resolved to the rows of the request's model."""
 
     name: str
     digest: str

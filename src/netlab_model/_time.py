@@ -95,7 +95,7 @@ class FailureProcess:
 
 @dataclass(frozen=True, slots=True)
 class TimedTask:
-    """One element's work. `rank` holds `None` for a field of `order` that the element does not state."""
+    """The work of a plan on one element. `rank` has None for a field of `order` that the element lacks."""
 
     identity: TaskIdentity
     rank: Rank
@@ -137,7 +137,7 @@ class TimedPlan:
 
 @dataclass(frozen=True, slots=True)
 class TimeRequest:
-    """Inputs to a simulator, in the model's time unit."""
+    """What a time question asks of a simulator, in the model's time unit."""
 
     unit: Literal["ms", "s"]
     horizon: Number
@@ -182,17 +182,17 @@ class TimeRequest:
                 yield fault.known_from, cause, fault.start, fault.end if fault.end < self.horizon else None
 
     def detection_time(self, model: Model, node: int) -> Number:
-        """Read the live router's timer when observing a lost adjacency."""
+        """Return how long the router takes to notice a lost adjacency, or refuse if it is not written."""
         check_producer(self.model, model, "detection_time: the time request")
         return model_number(cast(Number, required_fact(model, model.nodes, node, "detection_time")))
 
     def fib_update_time(self, model: Model, node: int) -> Number:
-        """Read the node's timer when there is a routing table to install."""
+        """Return how long the node takes to install new routes, or refuse if it is not written."""
         check_producer(self.model, model, "fib_update_time: the time request")
         return model_number(cast(Number, required_fact(model, model.nodes, node, "fib_update_time")))
 
     def open_r_timers(self, model: Model, domain: int) -> dict[str, Number]:
-        """Written Open/R overrides in the domain's time unit."""
+        """Return the Open/R timers that the domain writes, by field and in the model's time unit."""
         check_producer(self.model, model, "Open/R timers: the time request")
         timers: dict[str, Number] = {}
         for field in (
@@ -213,7 +213,7 @@ class TimeRequest:
         return timers
 
     def spf_delay(self, model: Model, domain: int) -> Number:
-        """Read the domain's timer when routing changes."""
+        """Return how long the domain waits before it computes routes, or refuse if it is not written."""
         check_producer(self.model, model, "spf_delay: the time request")
         return model_number(cast(Number, required_fact(model, model.domains, domain, "spf_delay")))
 

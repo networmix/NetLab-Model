@@ -59,7 +59,7 @@ class SourceCase:
 
 @dataclass(frozen=True, slots=True)
 class TimedRun:
-    """One exact history, sampled occurrence or undrawn control.
+    """One run of a study: an exact case, one draw, or the undrawn control.
 
     `model` identifies the model that produced it.
     """
@@ -75,7 +75,7 @@ class TimedRun:
     model: str | None = dataclass_field(default=None, kw_only=True, compare=False, repr=False)
 
     def process_faults(self, model: Model, time: TimeRequest) -> Iterator[TimedFault]:
-        """Draw this occurrence's faults from its study's seed in start order, apart from fixed outages.
+        """Yield the faults of the random processes in this draw, by start. Fixed outages are not among them.
 
         The run and the time request must come from `model` or a model equal to it.
         """
@@ -155,7 +155,7 @@ def _process_faults(
 
 @dataclass(frozen=True, slots=True)
 class EffectiveTimeCase:
-    """Snapshot consequences and drain actions of all causes active together.
+    """What all active faults, tasks and drains do to the network at one moment.
 
     Two cases with the same failures, drains and capacities are the same state: equality leaves out `causes`,
     the active faults, and the `tasks` and `reactions`, each with the position of its phase. The faults and
@@ -177,7 +177,7 @@ class EffectiveTimeCase:
 
 
 class TimeCaseResolver:
-    """Resolve active causes after each change. Retain one resolver to reuse the network indices."""
+    """Work out the state of the network after each change in a run. Keep one for a model."""
 
     def __init__(self, model: Model) -> None:
         self.model = model
@@ -309,9 +309,10 @@ class TimeCaseResolver:
         return self._consequences.resolve(ordinary, False, grouped=expanded)
 
     def on_base(self, base: EffectiveTimeCase, faults: Iterable[TimedFault]) -> CaseRows:
-        """Resolve added faults together with all that is down in the base, without reading time facts.
+        """Return what is down and dropped if more faults are added to a state.
 
-        The base's faults and the added ones must come from this resolver's model.
+        It does not read the timers that these faults need in a run. The faults of the base and the added ones
+        must come from this resolver's model.
         """
         faults = tuple(faults)
         self._check_events(base.causes, base.tasks, added=faults)
@@ -333,7 +334,7 @@ class TimeCaseResolver:
             required_fact(self.model, self.model.nodes, node, "detection_time")
 
     def validate(self, faults: tuple[TimedFault, ...]) -> CaseRows:
-        """Check facts read by these active faults and return their snapshot consequences."""
+        """Check that the model has what a run needs for these faults, and return what they take together."""
         self._check_events(faults)
         return self._failures(faults)
 
@@ -569,7 +570,7 @@ def time_cases(
     *,
     drawn_demand: bool = False,
 ) -> tuple[Cases, tuple[TimedRun, ...]]:
-    """Retain authored causes and per-occurrence histories alongside the initial cases.
+    """Plan the cases and runs of a study, with the causes of each run as picked.
 
     With `drawn_demand` every draw is a run of its own, as with failure processes.
     """

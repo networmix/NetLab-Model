@@ -57,7 +57,7 @@ HEALTHY = CaseRows()
 
 @dataclass(frozen=True, slots=True)
 class Cases:
-    """Consequences and their causes in case order.
+    """The failures of each case and their causes.
 
     A cause is an effect with a failure address, an element kind and an element row, or a direction in place
     of the row. A set written in a mode has its path through the policy's modes and failures. `cause_labels`
@@ -241,7 +241,10 @@ class _PhysicalConsequences:
         self.requirements = Requirements(model)
 
     def root_key(self, row: int) -> int | tuple[int, ...]:
-        """Leaves that can only fail their courses have identical consequences per course list."""
+        """A key that is equal for elements whose failure has the same consequences.
+
+        An element that nothing but courses depends on can only make these fail, so its courses are the key.
+        """
         if (
             row in self.children
             or row in self.end_a

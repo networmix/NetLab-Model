@@ -1995,7 +1995,7 @@ def answers_version() -> str:
 
 
 def build_answers(document: Mapping[str, object], *, model: Model | None = None) -> Object:
-    """Check and copy a detached answers document, keeping exact numbers in wire form.
+    """Check a program's own answers document and return a copy. Exact numbers keep their written form.
 
     With the `model` that the answers are for, their limits and the capacities of their fullest directions
     must be those of the model.

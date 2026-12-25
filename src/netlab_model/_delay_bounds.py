@@ -23,7 +23,7 @@ class DemandBound:
 
 @dataclass(frozen=True, slots=True)
 class DelayRefusal:
-    """Why one demand prevents a count for the group, with its request position."""
+    """Why the solver could not count the units in time, and the position of the demand that prevents it."""
 
     kind: Literal["ambiguous", "not-covered"]
     demand: int
@@ -32,7 +32,7 @@ class DelayRefusal:
 
 @dataclass(frozen=True, slots=True)
 class DelayWithin:
-    """The measured counts for one group, all in whole units of the answer's q."""
+    """The units within one delay limit, and those delivered and offered, in whole units of `q`."""
 
     key: int | None
     limit: Exact
@@ -42,7 +42,7 @@ class DelayWithin:
 
     @property
     def share(self) -> Fraction | None:
-        """The share within the bound, absent when there was no offer."""
+        """The share of the offered units that arrived in time, or None if nothing was offered."""
         return Fraction(self.within, self.offered) if self.offered else None
 
 

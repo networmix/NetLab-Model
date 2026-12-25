@@ -34,6 +34,13 @@ _FIELDS = (*_BASES, *_POWERS)
 
 @dataclass(frozen=True, slots=True)
 class Installed:
+    """Components of one kind at a node, or at the end of a link there. `link` is None for a platform.
+
+    `count` can be a share of a component. `bom_count` is the number to buy: `count` rounded up if the
+    hardware is `exclusive`, and `count` itself otherwise. `by` tells whether the model writes the component
+    or an optic is there by default.
+    """
+
     node: int
     link: int | None
     component: int
@@ -45,6 +52,8 @@ class Installed:
 
 @dataclass(frozen=True, slots=True)
 class Apart:
+    """Optics at the end of a link whose node has no platform. The totals leave them out."""
+
     link: int
     node: int
     component: int
@@ -57,6 +66,8 @@ class Apart:
 
 @dataclass(frozen=True, slots=True)
 class PhysicalPrice:
+    """The price of one physical element. `length` is None if the model does not give it."""
+
     element: int
     component: int
     length: Exact | None
@@ -65,6 +76,8 @@ class PhysicalPrice:
 
 @dataclass(frozen=True, slots=True)
 class CostRow:
+    """The cost and power of all equipment under one node path, or in the whole model for the path `''`."""
+
     level: int
     path: str
     platform_capex: Exact
@@ -77,6 +90,8 @@ class CostRow:
 
 @dataclass(frozen=True, slots=True)
 class CostPart:
+    """One part of the totals: all platforms, the optics of one link, or one physical element."""
+
     kind: Literal["platforms", "optics", "physical"]
     address: str | None
     capex: Exact
@@ -86,6 +101,8 @@ class CostPart:
 
 @dataclass(frozen=True, slots=True)
 class Cost:
+    """The exact cost and power of the installed equipment, by node path and by part."""
+
     rows: tuple[CostRow, ...]
     installed: tuple[Installed, ...]
     apart: tuple[Apart, ...]
@@ -444,7 +461,7 @@ def installed_equipment(model: Model) -> tuple[Installed, ...]:
 
 
 def model_cost(model: Model) -> Cost:
-    """Return exact equipment cost and power at all levels: installed components and apart optics."""
+    """Return the exact cost and power of the model's equipment."""
     inventory = installed_equipment(model)
     platforms = {use.node for use in inventory if use.link is None}
     components = _component_fields(model.components)

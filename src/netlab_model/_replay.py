@@ -29,7 +29,7 @@ _MAX_UNITS = 2**63 - 1
 
 @dataclass(frozen=True, slots=True)
 class DemandFlow:
-    """The model rows of one flow and its branch."""
+    """One flow of a demand between two groups of node rows, and its branch in the demand's tree."""
 
     sources: tuple[int, ...]
     targets: tuple[int, ...]
@@ -38,14 +38,14 @@ class DemandFlow:
 
 @dataclass(frozen=True, slots=True)
 class DemandUnplaced:
-    """The reason a declared share has no flow."""
+    """A discarded share of a demand and the reason."""
 
     reason: _Reason
 
 
 @dataclass(frozen=True, slots=True)
 class DemandSplit:
-    """An equal split over children in remainder order."""
+    """An equal split of whole units. The first children get what is left over."""
 
     children: tuple[DemandTree, ...]
 
@@ -94,7 +94,7 @@ def demand_leaves(trees: tuple[DemandTree, ...]) -> tuple[Leaf, ...]:
 @array_views("demand", "source", "target")
 @dataclass(frozen=True, slots=True, eq=False)
 class ReplayPairs:
-    """The pairs in placement order, with accounting in request demand order."""
+    """The pairs of ends of the demands in placement order, and the units of each demand."""
 
     demand: Ints
     source: Ints

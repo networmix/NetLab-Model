@@ -75,14 +75,14 @@ def _case_map(records: Mapping[SupportsIndex, _T], cases: tuple[int, ...] | rang
 
 @dataclass(frozen=True, slots=True)
 class OutputUnavailable:
-    """The reason a requested output is inapplicable to a row or case."""
+    """Why an output that was asked for does not apply to a row or case."""
 
     reason: str
 
 
 @dataclass(frozen=True, slots=True)
 class ForwardingFailure:
-    """The kind and diagnostic of a case with no answer."""
+    """Why a case has no answer."""
 
     kind: str
     message: str
@@ -144,7 +144,7 @@ def check_owning_pool(sources: Iterable[_Node], owner: Iterable[_Node] | None) -
 
 @dataclass(frozen=True, slots=True)
 class PoolIngress:
-    """One source's entrance to the pool for a destination tail, in model node rows."""
+    """The entrance of one source to a source pool, for traffic to the node `tail`, as model rows."""
 
     sources: tuple[int, ...]
     source: int
@@ -162,14 +162,14 @@ ResultEdge = DirectedEdge | PoolIngress
 
 @dataclass(frozen=True, slots=True)
 class MinCut:
-    """The ordered edges in an applicable minimum cut, including an empty cut."""
+    """The edges of a minimum cut in order. A cut without edges is a result too."""
 
     edges: tuple[ResultEdge, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class TunnelHead:
-    """A physical head or the model node rows of a source pool."""
+    """The head of a tunnel: a node, or the nodes of a source pool, as model rows."""
 
     node: int | None = None
     sources: tuple[int, ...] = ()
@@ -196,7 +196,7 @@ class TunnelPlan:
 
 @dataclass(frozen=True, slots=True)
 class TunnelSource:
-    """An individual head's traffic accounts in units of q."""
+    """The traffic of one head, in units of q."""
 
     source: TunnelHead
     offered: int | None
@@ -208,7 +208,7 @@ class TunnelSource:
 
 @dataclass(frozen=True, slots=True)
 class TunnelFlow:
-    """One tunnel's traffic accounts in units of q."""
+    """The traffic of one tunnel, in units of q."""
 
     entry_id: int
     head: TunnelHead
@@ -220,7 +220,7 @@ class TunnelFlow:
 
 @dataclass(frozen=True, slots=True)
 class OutputRow(Generic[_T]):
-    """One pair or demand expansion and its output."""
+    """An output of one pair, or of one leaf of a demand."""
 
     position: int
     expansion: int
@@ -336,7 +336,7 @@ class DenseOutput:
         object.__setattr__(self, "ingress", MappingProxyType(ingress))
 
     def at(self, case: SupportsIndex) -> _DenseValue | None:
-        """Read a stored case using the declared link and row axes."""
+        """Return the reading of one case with the axes that this output has."""
         case = case_index(case)
         if case < 0:
             raise ValueError(f"no case {case}")
@@ -381,7 +381,7 @@ OUTPUT_NAMES = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class CaseOutputs:
-    """Optional outputs with coordinates inside the enclosing study axes."""
+    """The optional outputs of a study by case."""
 
     case_count: int
     residual: DenseOutput | None = None
@@ -440,7 +440,7 @@ class CaseOutputs:
     def read(self, name: str, case: SupportsIndex) -> OutputValue: ...
 
     def read(self, name: str, case: SupportsIndex) -> OutputValue:
-        """Read a named output, distinguishing an absent entry from case failure."""
+        """Return an output of a case, the failure of the case, or None if the output was not kept."""
         case = case_index(case)
         if not 0 <= case < self.case_count:
             raise ValueError(f"no case {case}")

@@ -42,14 +42,14 @@ class DrawnScale:
     before: bool = False
 
     def stream(self, seed: Seed, draw: int) -> Random:
-        """The stream of one draw reads the seed, the draw and this address only."""
+        """The random stream of one draw. It depends only on the seed, the draw and this address."""
         return seeded_stream((seed, draw, ("demands", self.address)))
 
     def sigma_at(self, at: Exact, *, before: bool = False) -> Exact:
         return self.sigma if self.spread is None else self.spread.value(at, before=before)
 
     def factor(self, seed: Seed, draw: int) -> Exact:
-        """Read the draw at the request's time with the original stream and arithmetic."""
+        """The factor of one draw at the time of the request."""
         if self.redraw is None:
             sigma = self.sigma if self.spread is None else self.spread.value(self.at, before=self.before)
             law = Law(1, "lognormal", sigma)
@@ -65,7 +65,7 @@ def _normal(stream: Random) -> float:
 
 
 class DrawCursor:
-    """Keep only the most recent normal variate of one seeded trajectory."""
+    """Follow one drawn scale over time. It keeps only its latest normal value."""
 
     def __init__(self, scale: DrawnScale, seed: Seed, draw: int) -> None:
         self.scale = scale

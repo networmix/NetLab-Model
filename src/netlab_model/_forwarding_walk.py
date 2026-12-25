@@ -365,7 +365,10 @@ def _closure_refusals(
 def check_table_exclusions(
     request: Request, table: BoundTable, supplied: Sequence[TableIngress], place: Place
 ) -> None:
-    """Check each restricted class's reachable rows without case masks."""
+    """Refuse a table that sends a demand over an element that the demand excludes.
+
+    The table is read without the failures of a case.
+    """
     excluded = {
         int(demand): (set(targets.nodes), set(targets.links), set(targets.edges))
         for demand, targets in zip(request.demands.rows, request.demands.exclude, strict=True)
