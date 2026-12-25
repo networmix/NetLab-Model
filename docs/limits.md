@@ -64,8 +64,11 @@ group is needed.
 - **Alternatives by dotted keys.** `forwarding.domain: {n: D}` beside `forwarding: {table: T}` is refused
   (`unknown-key`), since each dotted key is a statement of its own. Write one map,
   `forwarding: {table: T, domain: {n: D}}`.
-- **Two records for one member.** `r[1]` and `r[01]` are the same member. If both state a field, they must write it in
-  the same form. An address and a selection that finds the same element are refused together (`missing-rule`).
+- **Two records for one member.** `r[1]` and `r[01]` are the same member. If both state a field, the values must agree
+  (`stated-twice`), and equal values can still be refused because they are written differently (`missing-rule`): an
+  address beside a selection with `match` or a variable that gives the same element, or, under a holder, an address
+  written from the holder beside one written from the root, such as `segments: [s]` and `segments: [/h/s]`. At the root,
+  `A` and `/A` are the same address. State the field in one of the records.
 - **Grouping by the family's own section.** A grouped column over `'**'` of its own section would read the family that
   it makes (`cycle`). Name the source, as in `{nodes: seed, group_by: attrs.zone}`.
 - **Counting forms on families with columns** (`missing-rule`). `[position 1 in cycles of 2]` needs a family made by
@@ -83,8 +86,8 @@ group is needed.
 - **Fields taken as a whole.** A rule that matches `hardware.a.count` and sets `hardware.b.count` is refused (`cycle`),
   since a map by ends is one value. The same applies to `forwarding`. Select by a tag, or write both values in the
   record.
-- **What a rule cannot select.** Rules select elements of the model, and not blueprints, other rules or results. Put a
-  fact that the instances of a blueprint share in the blueprint, and a note on a result in the document of its producer.
+- **Blueprints and recorded tables.** A [rule](language.md#7-rules) cannot change either. Put a fact that the instances
+  of a blueprint share in the blueprint, and a note on a recorded table in the document of its producer.
 - **Holders and the links in them.** If only held links meet the `match` of a rule that names the holder, the rule is
   refused. The message names those links but omits one whose value comes from another rule. Name the held links in the
   rule.

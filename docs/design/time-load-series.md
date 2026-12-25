@@ -50,9 +50,12 @@ together.
 ## Selecting directions
 
 One field selects the series: `loads: bool | tuple[str, ...] = False`. It is added to `netlab_sim.frontend.Outputs`
-and to `netlab.TimeSelection`. It chooses which results to keep, so it exists only in the Python API. The YAML
-language, `loss_over_time`, `ask` and `TimeRequest` gain no setting. The solver call receives the `Request` and the
-`Outputs`.
+and to `netlab.TimeSelection`. It chooses which results of a run to keep, so it is no part of the question: the model
+language with its `loss_over_time`, `ask` and `TimeRequest` have no such setting. The solver call receives the `Request`
+and the `Outputs`.
+
+NetLab can also record every link without a Python program, with `netlab run --loads` or with
+`study: {time_outputs: {loads: true}}` in the model file. Only Python can list links.
 
 | `loads` | Selects |
 | --- | --- |

@@ -1025,7 +1025,7 @@ such as timers, delays or the metric of a group of links. Rules are the items of
 | --- | --- | --- |
 | `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `maintenance`, `campaigns`, `questions`, `components`, `results` | the selection, under the key of its section | exactly one of them; `blueprints`, `rules` and `health` cannot be selected |
 | `match` | condition | part 3 |
-| `set` | a map of fields to values | facts only: a defining or derived field is refused (`not-settable`) |
+| `set` | a map of fields to values | facts only: a defining or derived field is refused (`not-settable`), and so is every field of `results`, since a table is written by its producer |
 | `expand` | `{vars, mode}` | the rule applies once for each row, with the row's variables |
 
 A rule creates nothing and overrides nothing. If records and rules state the same fact more than once, the values must
@@ -3343,7 +3343,7 @@ read or a question is asked:
 | `stated-twice` | one fact stated twice with two values; a definition in two files | one value, in one place |
 | `held-by-two`, `end-outside-holder` | a held link inside two links of its holder, or outside all; a held node at a place outside that of its holder | a held link inside one link; a place inside that of the holder |
 | `end-outside-carrier`, `broken-chain` | a link whose nodes do not stand at the ends of its carrier; segments with a gap, a branch or a ring | a carrier between the places of both nodes; segments that join up |
-| `not-settable` | a rule that sets a defining or derived field | the field in the record |
+| `not-settable` | a rule that sets a defining or derived field, or a field of a recorded result | the field in the record |
 | `rule-refused` | a field that this record cannot have, such as the `capacity` of a holder; an `exclude` that names an end of its demand; a written route through an excluded element | the form that the message names |
 | `cycle` | rules, domains or blueprints that depend on each other in a circle | a value in the record in place of one of the rules, or another structure |
 | `unbound-variable`, `binding-not-allowed`, `binding-conflict`, `placeholder`, `invalid-binding` | a variable read where nothing binds it; a bound number used as a stored value; one variable bound twice; a variable building a name | bind it in a key or an `expand`, or define it in `vars`; write the value |
