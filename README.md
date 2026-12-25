@@ -1,10 +1,16 @@
 # NetLab-Model
 
-**Which links fail together when a fibre duct is cut?** NetLab-Model reads and validates YAML network
-models. It maps physical failures to network links and prepares questions for a solver.
+NetLab-Model is a Python library for describing networks in YAML. One model holds the nodes and links, the sites and
+fibres they depend on, the routing, the traffic, the failures to consider and the questions to ask. The library checks
+the model, works out which links and nodes each failure takes down, and turns a question into a request for a solver.
+It does not route traffic itself: [NetGraph](https://github.com/networmix/NetGraph/blob/v0.30.0/README.md) solves
+questions about the settled network, and
+[NetLab-Sim](https://github.com/networmix/NetLab-Sim/blob/v0.4.0/README.md) simulates loss over time.
 
-Two data centres connect through two points of presence (PoPs). Each path can carry 100 Gb/s. DC1 needs
-to send 80 Gb/s to DC2.
+It is for engineers who write network models by hand and for programs that generate or read them.
+
+The examples below use two data centres connected through two points of presence (PoPs). DC1 sends 80 Gb/s to DC2, and
+each of the two paths can carry 100 Gb/s, so one path is enough when the other fails.
 
         PoP1
        /    \
@@ -12,23 +18,23 @@ to send 80 Gb/s to DC2.
        \    /
         PoP2
 
-Start by inspecting a single link failure in Python. Then model a duct shared by both paths and see why
-one excavation can disconnect the two data centres.
+The first model cuts one link. The second adds the fibre routes under the links and shows how a single excavation can
+disconnect the two sites.
 
 ## Install
 
-With Python 3.11 or newer, run this in the environment you will use for the examples.
+NetLab-Model needs Python 3.11 or newer.
 
 ```sh
 pip install netlab-model
 ```
 
-Reading and writing YAML requires PyYAML with libyaml support.
+It reads and writes YAML through libyaml, so the installed PyYAML must be built with libyaml support.
 
 ## Check a single link cut
 
-In an empty directory, save this as `dc.yaml`. The routing domain `wan` gives all four nodes the same
-shortest-path forwarding policy. Both paths have equal cost, and rates and capacities default to Gb/s.
+Save this model as `dc.yaml` in an empty directory. Rates and capacities are in Gb/s, the default unit. The domain `wan`
+makes all four nodes forward along shortest paths, and since no link states a metric, the two paths cost the same.
 
 ```yaml
 # dc.yaml
@@ -48,8 +54,9 @@ questions:
   fit: {type: placement, demands: sync, failures: fibre-cut}
 ```
 
-Run this Python code in the same directory. `read_model` checks the YAML and rejects unknown link endpoints.
-`ask` resolves the demand and failure cases for the `fit` question.
+Run this code in the same directory. `read_model` checks the file and refuses a model with a mistake in it, such as a
+link to a node that does not exist, giving the line and column. `ask` prepares the question `fit`: it finds the demands
+and works out the cases to solve.
 
 ```python
 from netlab_model import ask, read_model
@@ -70,14 +77,15 @@ DC1 to DC2 demand is 80 Gb/s
 Links down after the cut dc1-pop1
 ```
 
-Case 0 is the healthy network, and case 1 applies the cut. The 80 Gb/s is the demand in the prepared request.
-A solver uses that request to work out how much traffic reaches DC2.
+Case 0 is the healthy network and case 1 is the cut. The request only states the problem: 80 Gb/s is what DC1 wants to
+send, and a solver computes how much of it arrives.
 
 ## Model a shared duct
 
-Save this variant as `dc-duct.yaml`. The two links leaving DC1 use different fibre routes (`via`), each with
-the same 3 km duct in its `segments` list, which follows the route end to end. The failure now names that
-physical segment.
+The two links that leave DC1 may look independent and still share a trench. In the next model, their fibre routes both
+start with the same 3 km duct. The `physical` section describes the places and fibres, with the `segments` of each route
+listed from end to end. A node stands at its `location`, and a link runs over the route named in `via`. The failure now
+names the duct. Save this variant as `dc-duct.yaml`.
 
 ```yaml
 # dc-duct.yaml
@@ -124,16 +132,18 @@ print("Links down after the excavation", ", ".join(model.links.address(cases.lin
 Links down after the excavation dc1-pop1, dc1-pop2
 ```
 
+The failure names only the duct, and the library finds the two links from the routes they use.
+
 ## Calculate delivery with NetGraph
 
-Install the optional static solver in the same environment.
+NetGraph solves the request. Install it in the same environment.
 
 ```sh
 pip install ngraph
 ```
 
-`run` computes the settled forwarding for each case and places the demand on it. `attach` checks that the
-result matches the request and lets you read delivery in Gb/s.
+`run` computes the forwarding of each case after routing has converged and places the demand on it. `attach` checks that
+the result belongs to the request and gives the delivered traffic in Gb/s.
 
 ```python
 from netlab_model import ask, attach, read_model
@@ -145,33 +155,33 @@ for filename, failure in [("dc.yaml", "One link down"), ("dc-duct.yaml", "Duct c
     study = attach(model, request, run(request)).studies[0]
     (healthy,) = study.value("delivered", 0)
     (after_cut,) = study.value("delivered", 1)
-    print(f"{failure} — {healthy} Gb/s before, {after_cut} Gb/s after")
+    print(f"{failure}: {healthy} Gb/s before, {after_cut} Gb/s after")
 ```
 
 ```text
-One link down — 80 Gb/s before, 80 Gb/s after
-Duct cut — 80 Gb/s before, 0 Gb/s after
+One link down: 80 Gb/s before, 80 Gb/s after
+Duct cut: 80 Gb/s before, 0 Gb/s after
 ```
 
-With both paths up, equal-cost multipath forwarding (ECMP) sends 40 Gb/s over each. After routing converges on
-a single surviving path, that path carries all 80 Gb/s. The duct cut leaves no path, even if you raise all four
-capacities to 200 Gb/s. In `dc-duct.yaml`, change `dc1-pop2` to `via: bypass` and rerun the solver example.
-The duct cut now leaves the PoP2 path in service and delivery returns to 80 Gb/s.
+While both paths are up, equal-cost multipath routing (ECMP) sends 40 Gb/s over each. When one link is down, the other
+path carries all 80 Gb/s. The duct cut leaves no path, so faster links would not help: with all four at 200 Gb/s the
+result is still 0. What helps is a separate fibre. The model already has one, `bypass`: change `dc1-pop2` to
+`via: bypass` and run the example again, and all 80 Gb/s arrive after the duct cut.
 
 ## Where to go next
 
-- **Read time loss by interface.** A load series can record loss by direction
-  or router, cause and priority. An empty loss series records zero over its
-  coverage.
-  [Answers documents](https://github.com/networmix/NetLab-Model/blob/v0.5.0/docs/results.md#answers-documents)
-
-- Build models with reusable blueprints or add equipment costs. [Language reference](https://github.com/networmix/NetLab-Model/blob/v0.5.0/docs/language.md)
-- Read delivery, loss and validation errors. [Results and outcomes](https://github.com/networmix/NetLab-Model/blob/v0.5.0/docs/results.md)
+- The [language reference](https://github.com/networmix/NetLab-Model/blob/v0.5.0/docs/language.md) describes every
+  section of a model, including blueprints for repeated structure, maintenance, questions about time and equipment cost.
+- [Results and outcomes](https://github.com/networmix/NetLab-Model/blob/v0.5.0/docs/results.md) covers the Python calls,
+  the tables of a model, the contents of an answer and the errors a call can raise.
 - [Read a placement result in capacity units](https://github.com/networmix/NetLab-Model/blob/v0.5.0/docs/parallel-links.md)
-- Check which inputs the language supports. [Modelling limits](https://github.com/networmix/NetLab-Model/blob/v0.5.0/docs/limits.md)
-- Solve static questions from the command line. [NetGraph](https://github.com/networmix/NetGraph/blob/v0.30.0/README.md)
-- Measure service loss during routing convergence. [NetLab-Sim](https://github.com/networmix/NetLab-Sim/blob/v0.4.0/README.md)
-- Build and run models as part of a study. [NetLab](https://github.com/networmix/NetLab/blob/v0.12.0/README.md)
+  works through the output of the NetGraph command line for a small network with parallel links.
+- [Known modelling limits](https://github.com/networmix/NetLab-Model/blob/v0.5.0/docs/limits.md) lists what the language
+  cannot express or refuses, and what to write instead.
+
+[NetLab-TopoGen](https://github.com/networmix/NetLab-TopoGen/blob/v0.11.0/README.md) generates models from sites and
+fibre routes, and [NetLab](https://github.com/networmix/NetLab/blob/v0.12.0/README.md) builds, runs and compares models
+as part of a study.
 
 ## Development
 
