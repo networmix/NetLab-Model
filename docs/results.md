@@ -24,7 +24,7 @@ models and results between tools.
 | `save_model(model, path)` | nothing. It stores the built model in one file |
 | `load_model(path)` | the `Model` that `save_model` stored, without reading its source files |
 | `model.with_vars(changes)` | a new `Model` in which existing [named values](language.md#2-records-families-and-blueprints) are replaced by those of the map `changes` |
-| `model.with_seed(question, seed)` | a new `Model` in which a drawn question has another [seed](#asking-a-question) |
+| `model.with_seed(question, seed)` | a new `Model` in which a drawn question has another [seed](#drawing-with-another-seed) |
 | `bind_sections(document)` | sections of a model with the values of their `vars` filled in, ready to insert into another document |
 | `read_document(source, *, name)` | the [`Document`](#a-tools-own-files) in the bytes or text of any YAML input whose root is a map |
 
@@ -50,8 +50,8 @@ rebuild it with `build_model(model_document(model), max_rows=N)`.
 
 A program that builds many variants of a model, such as a runner of build recipes, can put the builds of one
 recipe in a `with build_session():` block. Inside it, `write_model(model, compact=True)` keeps the JSON text
-of each section and writes only the sections that changed since the previous call. The text is the same as
-outside a session.
+of each section and serializes again only those that changed since the previous call. It still returns the
+whole document, the same as outside a session.
 
 A session also checks the library itself. Every 32nd build made inside sessions is assembled a second time
 from the same inputs, without running the program's own step again, and the two outcomes are compared: tables,
@@ -115,7 +115,7 @@ supplied.
 
 | Call | Returns |
 | --- | --- |
-| `ask(model, name, *, answers=None, results=None, base=None, at=None, before=False)` | the `Request` for a question. `answers` maps the questions that supply a scale to their answers, and `results` holds recorded tables. The last three serve a [question on the state of a run](#asking-a-question) |
+| `ask(model, name, *, answers=None, results=None, base=None, at=None, before=False)` | the `Request` for a question. `answers` maps the questions that supply a scale to their answers, and `results` holds recorded tables. The last three serve a [question on the state of a run](#maintenance-gates) |
 | `attach(model, request, result)` | the `Answer` made from a solver's result, after checking the two against each other |
 | `read_results(path, *, max_rows=10_000_000)`, `build_results(document, *, max_rows=10_000_000)` | the `Results` in a file or a map that holds `results`, `time_runs` or both: recorded forwarding for `ask` and time tables to read |
 | `forwarding_records(answer, names, *, producer=None)` | the forwarding tables of a replay answer as a document for `build_results`. `names` maps each (study index, case index) to the name of its table |
@@ -246,7 +246,7 @@ value given by a holder, a default, or the sum over the links that a link holds.
 `places` is a relation to every statement that the value rests on. If one row states the value, `source` is
 that row and `source_kind` the position of its table in `model.kinds`; both are -1 for a default, for an
 absent value and for a value that rests on several statements. The capacity that a partial cut leaves is a
-matter of the case, not of the table: see [`case_capacities`](#asking-a-question).
+matter of the case, not of the table: see [`case_capacities`](#the-state-of-a-run).
 
 A relation gives the target rows of one row with `targets_at(row)`, and those of all rows at once in `offsets`
 and `targets`. It also has a `state` for each row.
@@ -1316,8 +1316,8 @@ With [drawn demand](language.md#uncertain-demand), `drawn_scales` lists the draw
 positions of those that multiply each demand. `drawn_range` gives the smallest and largest factor of each
 demand. Each draw of a static study is a case, whose factors are in `RequestStudy.demand_factors`, and
 `request.case_amounts(study, case)` gives its offers before exclusions and rounding. `attach` refuses a result
-whose offered and excused units differ from them. In a time question each draw is a run, and
-`request.run_amounts(study, run)` gives its offers.
+in which the offered and excused units of a demand do not add up to its offer, rounded up. In a time question
+each draw is a run, and `request.run_amounts(study, run)` gives its offers at the start.
 
 #### The flows
 
@@ -1549,7 +1549,12 @@ These rules apply to the rows:
 
 - `loss` has a row for each leaf and `downtime` one for each demand in request order, both for the covered
   period. A demand with downtime has lost traffic.
-- `delivery`, if kept, offers what `request.run_amounts` gives for the run, rounded up to whole units.
+- `delivery`, if kept, has constant rates in each interval. For each demand, `offered + excused`, summed over
+  the rows of its leaves with the same interval, is the demand's offer rounded up once to a whole number of
+  `q`. If demand does not change during the run, that offer is the one in `request.run_amounts`. Otherwise it
+  is `amounts(at)` of the run's [`DemandTimeline`](#demand-timelines) at every moment of the interval, so a
+  row ends where the rounded offer changes. `attach` checks this sum for demand that is drawn or changes with
+  time.
 - A direction in `peak` names exactly one wire and its sending end, once. A run with empty coverage has no
   peak.
 - `health` and `tasks` must agree with the events before the end of the coverage. All runs of a study have the
