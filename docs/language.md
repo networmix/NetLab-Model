@@ -3101,7 +3101,8 @@ walks are checked by `ask` and replayed by NetGraph.
 must fit each.
 
 Traffic starts in the routing domain that has a router at its source. If several have one, name the domain for that
-source: `forwarding: {table: cut, domain: {b: blue}}`. A key that is no source of the question is refused.
+source, as in `forwarding: {table: cut, domain: {b: blue}}`. This is needed when a demand has several sources and one of
+them also belongs to another domain. A key that is no source of the question is refused.
 
 If a demand has an `exclude`, `ask` follows the rows with positive weights from its sources, whatever fails or is
 drained in the question, and refuses the table at a row that sends over an excluded element. This also holds if the
