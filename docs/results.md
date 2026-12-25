@@ -452,7 +452,7 @@ Case numbers can be Python or NumPy integers, but not booleans.
 | `value("scale", case)` | the largest scale of a `max_scale` case, a number without a unit, or `None` |
 | `search(case)` | the `ScaleSearch` that found the scale, with its `stop_reason`, `bound` and the probes in `history`, or `None` for a case without an answer |
 | `account(name)` | the `declared`, `resolved` or `discarded` rate of each demand, the same in every case |
-| `discard_reasons` | why all or part of a demand was discarded: `self_pair`, `filtered`, or `None` if nothing was |
+| `discard_reasons` | why all or part of a demand was discarded: `self_pair`, `filtered`, or `None` if there is no such reason |
 | `leaves`, `leaf_value(name, case)` | the leaves of a placement, one for each pair of end groups that a demand is split into, and a quantity for each of them. Leaves that offer nothing are included, discarded shares are not |
 | `delivery(case)` | the same quantities as `Delivery` rows with their context, in whole units of `q` |
 | `delay_within(case)` | the counts that a [delay limit](#limits-and-verdicts) is judged by |

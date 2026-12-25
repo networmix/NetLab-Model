@@ -1002,7 +1002,7 @@ class Study:
 
     @property
     def discard_reasons(self) -> tuple[str | None, ...]:
-        """Why all or part of each demand was discarded, or None if nothing was."""
+        """Why all or part of each demand was discarded, or None if there is no such reason."""
         return self._result.discard_reason
 
     @property
