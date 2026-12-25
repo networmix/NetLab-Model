@@ -532,7 +532,8 @@ families. A key that is not an end is refused, and so is a key that names both e
 map for all the links it selects. Each link then takes the values of its own ends, and every key must be an end of some
 selected link.
 
-A direction with capacity 0 is left out of routing.
+A direction with capacity 0 is left out of routing. A metric of 0 is accepted in the model, but computed routes need at
+least 1, and the question is refused otherwise.
 
 ### Naming a link
 
@@ -1017,27 +1018,32 @@ print(delay.from_a.value_at(0), delay.from_b.value_at(0), network.units.time)
 
 ## 7. Rules
 
-A rule sets facts on the elements a selection names. Rules sit in the top-level list `rules`.
+A rule sets facts on all the elements that a selection finds. It is the place for what many elements have in common,
+such as timers, delays or the metric of a group of links. Rules are the items of the top-level list `rules`:
 
 | Field | Value | Notes |
 | --- | --- | --- |
-| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `maintenance`, `campaigns`, `questions`, `components`, `results` | the selection, by its section key (one of them) | rules cannot select `blueprints`, `rules` or `health` |
+| `nodes`, `links`, `physical`, `domains`, `demands`, `failures`, `maintenance`, `campaigns`, `questions`, `components`, `results` | the selection, under the key of its section | exactly one of them; `blueprints`, `rules` and `health` cannot be selected |
 | `match` | condition | part 3 |
 | `set` | a map of fields to values | facts only: a defining or derived field is refused (`not-settable`) |
-| `expand` | `{vars, mode}` | the rule runs once for each row, its variables bound |
+| `expand` | `{vars, mode}` | the rule applies once for each row, with the row's variables |
 
-**A rule only sets facts.** It makes nothing and overrides nothing. A fact stated twice, by records or rules, must
-agree, else the model is refused naming both (`stated-twice`). A dotted field is set leaf by leaf; a domain's members
-and the `exclude` of a demand, demand set or `max_flow` question are united (parts 9 and 11).
+A rule creates nothing and overrides nothing. If records and rules state the same fact more than once, the values must
+agree, and otherwise the model is refused with both places (`stated-twice`). For a field with a dotted path, this holds
+for each leaf separately. Some fields collect instead: the members of a domain and the `exclude` of a demand, a demand
+set or a `max_flow` question are the union of all statements (parts 9 and 11).
 
-**No order.** A rule whose selection reads a field another rule sets is applied after it; the order rules are written
-in is never read. A cycle is refused, naming its rules and fields (`cycle`), and so is a rule that selects by a field
-it sets.
+The order in which rules are written has no meaning. A rule that selects by a field is applied after the rules that set
+this field. If rules depend on each other in a circle, or a rule sets the field by which it selects, the model is
+refused and the message names the rules and fields (`cycle`).
 
-**Variables.** A variable the selection binds (in its address, `'dev[$k]'`, or a counting form) may be read in `set`.
-If the same name is visible in `vars`, the pattern is refused with `binding-conflict`. A whole selection value such
-as `nodes: $pool` reads `vars` without binding a variable. A selection names elements, never records: a rule that meets some of a record's links sets the field on those links
-only.
+A rule applies to elements and not to records. When it finds some of the links that a record makes, it sets the field on
+those links only.
+
+A variable that the address of the selection binds, as in `'dev[$k]'` or in a counting form, can be used as an index of
+an address in `set`, for example `set: {location: 'site[$k]'}`. It cannot be a value by itself (`binding-not-allowed`).
+A column of `expand` can be both. The name must not be one of `vars` (`binding-conflict`). A selection that consists of
+one variable, such as `nodes: $pool`, reads it from `vars`.
 
 ```yaml
 # rules.yaml
@@ -1073,62 +1079,56 @@ print(model.nodes.column("attrs.drain").decode(range(len(model.nodes))))
 
 ## 8. Domains and routing
 
-A domain is a named set of nodes, links and physical elements, with facts about the set. Domains serve as failure
-domains (a duct, a power feed), as routing domains, and as plain groups. Domains of different kinds overlap freely.
+A domain is a named set of nodes, links and physical elements with facts about the set. It can stand for things that
+fail together, such as the links in a duct, for a part of the network with its own routing, or just for a group. Domains
+of different uses can overlap freely.
 
-**Domain fields** (`domains`; holds `domains`):
+Fields of a domain (`domains`; holds `domains`):
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `nodes`, `links`, `physical` | selection | none | the members; naming a holder contains what it holds; several statements are united |
-| `domains` | a map of held domains, or a selection of domains | none | held domains are addressed through it (`substation/feed[1]`); a domain contains the members of the domains it holds or names |
-| `failure` | `{}` | none | makes it a failure domain: its failure fails its members |
-| `forwarding` | a forwarding (below) | none | how the domain routes and admits the demands no mesh takes |
+| `nodes`, `links`, `physical` | selection | none | the members; a holder brings all that it holds, and several statements are united |
+| `domains` | a map of held domains, or a selection of domains | none | the domain contains the members of these domains too; a held one has the address `substation/feed[1]` |
+| `failure` | `{}` | none | makes it a failure domain, whose failure fails its members |
+| `forwarding` | a forwarding (below) | none | how the domain routes and admits the demands that no mesh takes |
 | `meshes` | a map of names to meshes (below) | none | LSP meshes, each for the demands it selects |
-| `drain` | `{soft: {metric: <whole number>, as_path_prepend: <whole number>} or last_resort, hard: exclude}` | none | how a drain of the domain's elements is carried out (below) |
+| `drain` | `{soft: {metric: <whole number>, as_path_prepend: <whole number>} or last_resort, hard: exclude}` | none | how the routing carries out a drain (below) |
 | `max_unavailable` | `{nodes, links, domains, counts}` | no limit | how much of the domain may be out at once ([limits](#limits-on-unavailable-elements)) |
 | `transit` | flag | `false` | whether the routing domain carries traffic between other domains (below) |
-| `linkflap_initial_backoff`, `linkflap_max_backoff` | time | 60 s, 300 s | Open/R penalty from port loss before readmission, doubled on each flap up to the maximum |
-| `link_down_delay`, `link_up_delay`, `adjacency_delay` | time | 1 ms, 100 ms, 1 s | Open/R interface notification on loss and return, then waiting to publish new neighbours or metric changes |
-| `hello_time`, `fastinit_hello_time` | positive time | 20 s, 500 ms | Open/R discovery intervals in normal and fast mode |
-| `debounce_max` | time | 250 ms | upper limit for doubling the Open/R decision delay, at least `spf_delay` |
-| `hold_time`, `route_delete_delay` | positive time, nonnegative time | 30 s, 1 s | Open/R neighbour expiry and delayed removal of a route without a replacement |
 | `spf_delay`, `decision_delay` | time | refused where an answer depends on it | how long the routing takes to compute ([time facts](#time-facts)) |
 | `controller_period`, `controller_delay` | time | 30 s; refused where an answer depends on it | how often the controller of the meshes reads the network, and how long it takes to program the tunnels ([tunnels in time](#tunnels-in-time)) |
+| `link_down_delay`, `link_up_delay`, `adjacency_delay` | time | 1 ms, 100 ms, 1 s | Open/R: the notice of a lost and of a returned interface, and the wait before new neighbours or metrics are published |
+| `linkflap_initial_backoff`, `linkflap_max_backoff` | time | 60 s, 300 s | Open/R: how long a port that was lost stays out; doubles on each flap up to the maximum |
+| `hello_time`, `fastinit_hello_time` | positive time | 20 s, 500 ms | Open/R: discovery intervals in normal and in fast mode |
+| `hold_time`, `route_delete_delay` | positive time, time | 30 s, 1 s | Open/R: when a silent neighbour expires, and how late a route without a replacement is removed |
+| `debounce_max` | time | 250 ms | Open/R: upper limit of the decision delay as it doubles; at least `spf_delay` |
 
-Derived relations: `contains_nodes`, `contains_links`, `contains_physical`, `contains_domains` (computed, never
-declared), `routers`. A cycle of domains that hold or name one another is refused.
+The derived relations are `contains_nodes`, `contains_links`, `contains_physical`, `contains_domains` and `routers`.
+Domains that hold or name each other in a circle are refused.
 
-**Routing domains.** A domain that writes `forwarding`, `meshes`, `drain` or `transit` is a routing domain. Its routers stand on
-the devices it names and at the ends of its links. One routing domain wholly inside another is refused
-(`routing-domain-inside`). Each link that a table may send on has a routing domain at each end, its pair (`pair_a`,
-`pair_b`): a link named under exactly one routing domain's `links` is that domain's at both ends; any other end takes
-the one routing domain that names its device. `pair_reason` says how the pair was found or why there is none.
+### Routing domains
 
-**Which routing carries a demand.** A demand is carried by the routing domain that holds all its sources: by the mesh
-of that domain that selects it, or else by the domain's `forwarding`. Either one computes its paths over the whole
-network, other domains' devices and links included. A placement that asks a demand is refused (`no-forwarding`)
-when the demand's sources lie in no routing domain or in two, or when no mesh selects it and its domain writes no
-`forwarding`; a model may hold demands that only other questions read. A mesh takes, of the demands it selects,
-those whose sources its domain holds, so two routing domains may each write `{match: {priority: 0}}`. A demand that
-two meshes of its domain take is refused, naming both (`two-meshes`).
+A domain with `forwarding`, `meshes`, `drain` or `transit` is a routing domain. Its routers are the nodes that it names
+and the nodes at the ends of the links that it names. A routing domain must not lie wholly inside another one
+(`routing-domain-inside`).
 
-**Transit.** A router can forward a flow when any routing domain holding the router permits transit or contains
-one of the flow's own ends. A router in no routing domain can carry any flow. This applies to every expanded flow
-and to independent maximum-flow pairs. For a demand from s to t1 and t2, a non-transit domain holding t1 and x
-allows the flow to t1 through x, but does not allow the flow to t2 through x. A pinned route or support that
-traverses a barred router is refused at that operand, naming the route and domain (`rule-refused`).
+A demand belongs to the routing domain that holds all its sources. Within that domain it goes to the mesh that selects
+it, or else to the domain's `forwarding`. The paths are computed over the whole network, including the nodes and links
+of other domains. A question about the demand is refused with `no-forwarding` if its sources are in no routing domain or
+in several, or if no mesh takes it and the domain has no `forwarding`. Demands that no placement asks for are not
+checked. A mesh takes only demands whose sources its domain holds, so two domains can both write
+`{match: {priority: 0}}`. A demand that two meshes of its domain take is refused (`two-meshes`).
 
-**Per-demand restrictions.** [A demand's `exclude`](#keeping-traffic-off-named-paths) narrows the network
-left by transit, failures and drains. Shortest paths and TE choose among the remaining paths. With
-destination-based forwarding, this assumes the restricted class is steered into its own forwarding
-context, such as a separate topology or VRF. The model describes the resulting paths, not the steering.
-A computed `wcmp_controller` cannot carry a restricted demand (`not-implemented`).
+Each end of a link has a routing domain too, given by `pair_a` and `pair_b`. A link that exactly one routing domain
+names under `links` belongs to it at both ends. Otherwise each end has the one routing domain that names its node, and
+none if several do. `pair_reason` says how the pair was found or why it is incomplete.
 
-A computed question checks every written hop of a carrying pinned route or support, including hops it
-gets from another route, before applying a case's failures. A hop through an excluded element is refused
-at the operand, even if the case already takes that hop down. With `forwarding: {from: q}`, the check
-applies to the forwarding from `q`. When `q` provides a recorded table, only the table's rows are checked.
+### Transit
+
+A router forwards a flow if it is in no routing domain, or if at least one of its routing domains has `transit: true` or
+holds an end of the flow. Every pair of a demand or of a `max_flow` question is judged by itself. Take a demand from `s`
+to `t1` and `t2` and a domain without transit that holds `t1` and `x`. The flow to `t1` can pass `x`, and the flow to
+`t2` cannot. A pinned route or a support through a router that is closed to the flow is refused (`rule-refused`).
 
 ```yaml
 # transit.yaml
@@ -1163,99 +1163,125 @@ for domain in request.network.routing_domains:
 ['b'] False
 ```
 
-`d` runs from `left` to `right`, and `middle` holds neither end, so with `transit: false` the shortest path `a-x-b`
-is closed to it. It takes `ab`, which admits 4 of its 10; 6 are `lost_capacity`. Written `transit: true`, `middle` carries all 10 on `a-x-b`. A demand from
-`a` to `x` may use `middle` either way: `middle` holds its destination.
+`d` goes from `left` to `right`, and `middle` holds neither end, so the shortest path `a-x-b` is closed. The demand
+takes `ab`, which admits 4 of its 10, and 6 are `lost_capacity`. With `transit: true`, all 10 pass `middle`. A demand
+from `a` to `x` could use `middle` in both cases, since its destination is there.
 
-**A forwarding** names its routing and its fields in one map: `{routing: shortest_paths, allocation: weighted}`.
+### Forwarding
+
+`forwarding` is one map with the routing and its fields, such as `{routing: shortest_paths, allocation: weighted}`:
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `routing` | `shortest_paths`, `open_r`, `bgp`, `centralized_te`, `pinned` or `wcmp_controller` | refused | shortest paths by metric; BGP between autonomous systems (below); a controller that places the traffic on any paths; routes the model writes; a controller that sets the weights of shortest-path groups |
-| `admission` | `controlled` or `none` | `controlled` | `controlled` admits the largest amount whose split fits on every link (admission control, RFC 2753); `none` sends the whole offer and drops what a link cannot take |
-| `allocation` | `equal`, `weighted` or `optimized` | `equal` | `shortest_paths`, `pinned`: how a router splits over its next hops; `weighted` follows the vector `edge_weights` names (**Weight vectors** below), or the capacities where it names none; `optimized` under `shortest_paths` only |
-| `source_allocation` | `equal` or `optimized` | `shortest_paths`: `optimized` with `allocation: optimized`, otherwise `equal`; `centralized_te`: `optimized` | `shortest_paths`, `centralized_te`: how the sources of one flow share its rate; `optimized` lets the controller choose, one synthetic head only for a counted optimized mesh. Uncounted TE optimizes over the physical sources. With equal or weighted next-hop splits the sources must split equally. Optimized next-hop routing also permits an explicit equal source split. `weighted` is refused (`not-implemented`) because the model has no field for source weights. |
-| `edge_weights` | the name of a vector under `weights` | none | with `allocation: weighted` |
-| `tie_break` | `fewer_hops`, `higher_capacity`, `higher_available_capacity` or `higher_headroom` | `fewer_hops` | `shortest_paths`: among paths of equal metric |
-| `multipath`, `parallel_edges` | flag | `true` | `shortest_paths`: every equal path, or one; parallel links as several next hops, or one. `bgp` reads `multipath` alone: every equal BGP path, or one; equal IGP paths to its next hop all stay in use |
-| `igp` | `shortest_paths` or `open_r` | none: no IGP | `bgp`: the routing inside each AS |
-| `scope`, `igp_domain`, `bgp_edge` | `next_hop`, `group` or `all_routers`; `{nodes: <selection>}` each | `next_hop`; refused | `wcmp_controller`: two disjoint, nonempty sets of devices |
-| `traffic_matrix` | `forecast` or `measured` | the constant demand; required for drawn demand and changing demand in time questions | `centralized_te`: the demand the paths are computed for ([uncertain demand](#uncertain-demand)) |
+| `routing` | see below | refused | how paths are found |
+| `admission` | `controlled` or `none` | `controlled` | `controlled` admits the largest amount whose split fits on every link (admission control, RFC 2753); `none` sends the whole offer, and links drop what they cannot take |
+| `allocation` | `equal`, `weighted` or `optimized` | `equal` | how a router splits over its next hops; `weighted` follows `edge_weights`, or the capacities without it; `optimized` only for `shortest_paths` |
+| `source_allocation` | `equal` or `optimized` | `optimized` for `centralized_te` and with `allocation: optimized`, otherwise `equal` | how the sources of one flow share its rate; `optimized` leaves it to the controller. With `equal` or `weighted` next hops only `equal` is possible |
+| `edge_weights` | name of a vector in `weights` | none | with `allocation: weighted` |
+| `tie_break` | `fewer_hops`, `higher_capacity`, `higher_available_capacity` or `higher_headroom` | `fewer_hops` | the choice among paths of equal metric |
+| `multipath`, `parallel_edges` | flag | `true` | all equal paths or one; parallel links as several next hops or one |
+| `igp` | `shortest_paths` or `open_r` | none | the routing inside each AS |
+| `scope` | `next_hop`, `group` or `all_routers` | `next_hop` | whose weights the controller sets: those of the source routers for each next hop, those of the source routers by their written `forwarding_groups`, or those of all routers |
+| `igp_domain`, `bgp_edge` | `{nodes: <selection>}` | refused | two disjoint sets of nodes |
+| `traffic_matrix` | `forecast` or `measured` | the constant demand; refused where the demand is drawn, or changes in a time question | the demand for which paths are computed ([uncertain demand](#uncertain-demand)) |
 | `headroom` | number of 1 or more | 1 | with `traffic_matrix: forecast`: how many times the forecast the paths are computed for |
-| `routes`, `supports`, `weights`, `forwarding_groups` | maps of named definitions | none; `routes` refused for `pinned` | below; `pinned` sends over every route of `routes` |
+| `routes`, `supports`, `weights`, `forwarding_groups` | maps of named definitions | none; `pinned` needs `routes` | written paths and shares (below) |
 
-A field is read under the routing its row names; written under another routing it is refused, naming the field and
-the routing (`unknown-key`). A `routes`, `supports`, `weights` or `forwarding_groups` entry that nothing in the
-forwarding names is refused the same way, naming the entry.
+Each routing reads its own fields, besides `routing` and `admission`. A field that the routing does not read is refused
+(`unknown-key`), and so is a named definition that nothing uses.
 
-A route gives one of `nodes`, `links` or the name of a `support`, and writes no direction: it starts at its first
-node, or is walked from the end its first two links do not share; `head` is written only where the walk leaves it
-open. A support lists the directed edges of an acyclic graph and can branch. A weight vector lists
-`{router, link, value}` entries, as **Weight vectors** below describes. A forwarding group gives its `router` and its groups, each with a share and either
-a link or children. The router is the sending node: a group's leaf and a weight entry name one of its links as part 4
-names a link, and a `from` that names another node is refused (`not-its-end`). An edge of a support is one direction
-of a link, `{link: <name>, from: <node>}`. Add `to` if the link record and sending node still match several wires
-(part 4). The module resolves addresses and NetGraph checks the forwarding on that topology.
+| Routing | Finds paths by | Reads |
+| --- | --- | --- |
+| `shortest_paths` | the metric, at each router | `allocation`, `source_allocation`, `edge_weights`, `weights`, `tie_break`, `multipath`, `parallel_edges` |
+| `open_r` | the metric, as Open/R does | |
+| `bgp` | BGP between autonomous systems | `igp`, `multipath` (BGP paths only; equal IGP paths to the next hop all stay in use) |
+| `centralized_te` | a controller that places the traffic on any paths | `source_allocation`, `traffic_matrix`, `headroom` |
+| `pinned` | routes written in the model | `routes`, `supports`, `allocation`, `edge_weights`, `weights` |
+| `wcmp_controller` | the metric, with the weights of the groups set by a controller | `scope`, `igp_domain`, `bgp_edge`, `forwarding_groups` |
 
-**Weight vectors.** With `allocation: weighted` and `edge_weights`, a router splits over its next hops by the
-entries it has in the vector. A router with no entry splits equally. A router with entries needs one for every next
-hop, and `value: 0` sends nothing over the link. A missing entry refuses the question (`rule-refused`) and names the
-router, the link and the case. The weights affect only the split at the router where they are written.
-With `admission: none`, traffic sent to a router whose next hops all have weight 0 is lost there.
-With `admission: controlled`, the solver admits only an amount whose split delivers every unit.
+### Written routes and groups
+
+`pinned` sends over every route in `routes`, in proportion to the route's `weight` (1 if not written). A route gives
+exactly one of three things:
+
+- `nodes`, the routers in order from source to destination;
+- `links`, the links in order. The route starts at the end of the first link that the second one does not touch. If that
+  does not decide it, as with a single link, write `head`, and otherwise leave it out;
+- `support`, the name of an entry in `supports`, together with its `head`. A support lists the directed edges of a graph
+  without cycles, such as `{link: ax, from: a}`, and can branch. `allocation` says how a router splits over the
+  branches.
+
+`forwarding_groups` give the shares of a WCMP controller. Each entry has a `router`, at most one entry for each, and a
+list `groups`, whose items have a `share` and either a `link` or `children` of the same form.
+
+In supports, groups and weights, a link is named as in part 4, with `to` where the record and the sender leave a choice.
+The sender is the router of the entry, and a `from` that names another node is refused (`not-its-end`).
+
+### Weight vectors
+
+A weight vector lists `{router, link, value}` entries. With `allocation: weighted` and `edge_weights: <name>`, a router
+splits by its entries, and `value: 0` sends nothing over a link. A router without entries splits equally. A router with
+entries needs one for each of its next hops, and if one is missing the question is refused (`rule-refused`) with the
+router, the link and the case.
 
 With `entries: [{router: S, link: sa, value: 3}, {router: S, link: sb, value: 1}]`, S sends three parts over `sa` and
-one over `sb`, and every other router splits equally. Without the second entry, a question in which S uses `sb` is
+one over `sb`, and all other routers split equally. Without the second entry, any question in which S uses `sb` is
 refused.
 
-A next hop is a link over which a router sends traffic of the question to its destination. A link that is never one
-needs no entry, such as the link back to the source, and neither does a router that no traffic reaches. Failures,
-maintenance and drains change the next hops, so every case of the question is checked before any is solved, and the
-first case with a missing entry is named. Parallel links are separate next hops. If `multipath: false` or
-`parallel_edges: false` picks one link with a `tie_break` other than `fewer_hops`, every link of equal metric that it
-picks from needs an entry.
+A next hop is a link over which the router sends traffic of the question towards its destination. Links that are never
+one, such as the link back to the source, need no entry. Parallel links are separate next hops. Failures, maintenance
+and drains change the next hops, and all cases of a question are checked before the first is solved. With
+`multipath: false` or `parallel_edges: false` and a `tie_break` other than `fewer_hops`, every link of equal metric that
+could be picked needs an entry. For `pinned`, the next hops are the edges of the support, whatever has failed.
 
-For `pinned`, the next hops are the links of the `support` on a way from the route's `head` to the destination,
-whatever fails, so `ask` refuses a missing entry itself. A route written with `nodes` or `links` has one next hop at
-each router, which needs no entry. For `shortest_paths` the solver checks the entries, because it finds the routes.
+If all next hops of a router have the weight 0, the traffic that reaches it is lost with `admission: none`. With
+`controlled`, only an amount is admitted that is delivered to the last unit.
 
-**Open/R.** For converged routing, write `forwarding: {routing: open_r, admission: none}`.
-Use a solver with Open/R support. A static question uses all equal shortest paths, including
-parallel links. Each link costs the larger of the two ends' metrics in both directions. Add
-a soft drain's increments on the affected end before taking the maximum. If the ends cost
-1 and 9, increasing the first by 5 leaves the link at 9. Increasing it by another 5 raises
-the link to 11. There is no separate increment on the destination's address. Static routing
-uses one domain covering every router and needs no protocol timers. Ask about mesh demands
-in a separate static question. The mesh controller uses the same Open/R costs and two-way
-adjacencies even when every selected demand uses a mesh.
+### Excluded paths
 
-An Open/R adjacency needs both directions. With zero capacity in either direction,
-the link is absent from static routes even in the initial state.
-A `down` failure in either direction removes
-the link from routes computed for the failed state. A directional `drop` loses data in
-that direction and leaves routes unchanged. When using a table installed before the
-failure, only the failed direction loses traffic.
+The [`exclude`](#keeping-traffic-off-named-paths) of a demand narrows the network that transit, failures and drains
+leave, and shortest paths and TE choose among the remaining paths. In a network that forwards by destination, this
+assumes that the demand has a forwarding context of its own, such as a topology or a VRF. The model describes the
+resulting paths and not how traffic is steered into them. A computed `wcmp_controller` cannot carry such a demand
+(`not-implemented`).
 
-For a `loss_over_time` question, write
-`forwarding: {routing: open_r, admission: none}` without AS numbers, or
-`forwarding: {routing: bgp, igp: open_r, admission: none}` with BGP. Use one routing domain
-covering every router. Set `spf_delay` on it and a positive `delay` in both directions on every link.
-The solver exchanges link state, takes the larger of the two advertised metrics and uses all equal
-first hops. A soft drain raises the advertised metric on the selected side. Use a numeric
-`drain.soft.metric` and also `as_path_prepend` under BGP. Static questions cannot compute BGP, including BGP over Open/R.
+A pinned route or support that crosses an excluded element is refused, even in a case where that element is down anyway.
+With `forwarding: {from: q}`, the check applies to the forwarding of `q`. If `q` has a recorded table, only the rows of
+the table are checked.
 
-**BGP.** Use `routing: bgp` for routing between autonomous systems (RFC 4271). Model derives the sessions.
-Route selection, announcements, drains and FIB installation require a BGP-capable NetLab-Sim.
-Write `asn` on every node, by record, rule or `expand` column, and `decision_delay` on the domain. The sessions
-follow from the numbers and the links:
+### Open/R
 
-- A link between two AS numbers carries one eBGP session, between its two ports.
-- A link inside an AS belongs to the IGP. Write `forwarding.igp: shortest_paths` or `forwarding.igp: open_r` and set `spf_delay` on the domain.
-  Without `forwarding.igp`, a link between two nodes of one AS is refused.
-- Nodes of one AS that such links connect form a full mesh of iBGP sessions, one between each two loopbacks. Parts of
-  an AS that no IGP link connects are separate meshes, with no session between them.
+Write `forwarding: {routing: open_r, admission: none}`. In a static question, all equal shortest paths are used,
+parallel links included. A link costs the larger of the metrics of its two ends in both directions, and a soft drain is
+added to the drained end before the larger one is taken. If the ends have 1 and 9, adding 5 to the first leaves the cost
+at 9, and adding another 5 makes it 11.
 
-Every node announces its own address. A failure closes a session; it does not change which sessions the network has.
+An adjacency needs both directions. A link with capacity 0 in one direction is therefore never used, and a `down`
+failure of one direction removes the link from the routes of the failed state. A `drop` in one direction loses the data
+sent that way and leaves the routes as they are.
+
+One routing domain has to hold every node. Static questions need no timers. A `loss_over_time` question needs
+`spf_delay` on the domain and a positive `delay` in both directions of every link, and it accepts Open/R alone, without
+AS numbers, or as the `igp` of BGP. A controller of meshes uses the same costs and adjacencies. Ask about the demands of
+a mesh in a static question of their own.
+
+### BGP
+
+`routing: bgp` is for routing between autonomous systems (RFC 4271). Only a `loss_over_time` question computes it, with
+a solver that supports BGP, such as NetLab-Sim. A static question that would have to compute it is refused
+(`not-implemented`), BGP over Open/R included. A `max_flow` question and a table recorded for the domain need no
+computation and are allowed.
+
+The model needs one routing domain that holds every leaf node, an `asn` on every node, `decision_delay` on the domain
+and a `delay` above zero in both directions of every link. The sessions follow from the AS numbers:
+
+- A link between two AS numbers has one eBGP session between its ports.
+- A link inside an AS belongs to the IGP, for which the domain needs `forwarding.igp` and `spf_delay`. Without an `igp`,
+  the link is refused.
+- The nodes of an AS that such links connect form a full mesh of iBGP sessions between loopbacks. Parts of an AS without
+  an IGP link between them are separate meshes.
+
+Every node announces its own address. A failure closes sessions but does not change which sessions the network has.
 
 ```yaml
 # bgp.yaml
@@ -1302,57 +1328,52 @@ E2 R iBGP
 IGP on R-E1 R-E2
 ```
 
-Only a `loss_over_time` question computes BGP. A static question that would compute it is refused (`not-implemented`). A
-recorded table under `domain: wan` and a `max_flow` question need no BGP computation. Use one routing domain
-covering every leaf node (`not-implemented`). A message crosses each link in the link's `delay`, so every link needs one
-above zero in both directions.
+The model of BGP is simplified in these points, where a real network can differ:
 
-These are defaults of this release, not properties of BGP. A real network can differ in each:
-
-| Default | Where a real network differs |
+| Here | In a real network |
 | --- | --- |
-| eBGP accepts and announces every route | without a written policy, RFC 8212 lets nothing through. Here any AS carries traffic between its neighbours |
-| no minimum interval between announcements (MRAI 0) | a nonzero interval slows the second and later changes |
-| a full iBGP mesh over one IGP, one address on each node | route reflectors, or planes with an IGP each |
-| among equal paths, a router prefers paths without the reserved drain ASN. It then compares AS paths lexicographically, ordering the reserved ASN above all ordinary ASNs, and uses node order if the paths still tie. The router announces one path and retains multipath forwarding | routers compare BGP identifiers |
-| a session comes up in the delay of its path once | an exchange of several messages |
+| eBGP accepts and announces every route, so any AS carries traffic between its neighbours | without a written policy, RFC 8212 lets nothing through |
+| announcements have no minimum interval (MRAI 0) | an interval slows the second and later changes |
+| an AS has a full iBGP mesh over one IGP, and a node one address | there are route reflectors, or planes with an IGP each |
+| among equal paths, a router announces the one without a drain inside the AS, then the one whose AS numbers are lower from left to right, then the first in node order; it still forwards over all of them | routers compare BGP identifiers |
+| a session comes up in one crossing of its path | several messages are exchanged |
 
-**A mesh** is a set of LSPs (RFC 4972, a TE mesh group): for the demands it selects, it lays `count` LSPs between each
-head and tail and places the traffic on them.
+### Meshes
 
-| Mesh field | Value | Unwritten | Notes |
+A mesh is a set of LSPs (a TE mesh group, RFC 4972). It lays `count` LSPs between each head and tail of the demands that
+it selects and places their traffic on them.
+
+| Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `demands` | selection of demands | refused | the demands it carries, of those its domain carries; `{match: {priority: 0}}` takes demands with a written or inherited zero priority; a selected set expands to its demand leaves once. Apply a match to those leaves' effective facts, including inherited priorities. A child's explicit priority takes precedence over its parent's |
-| `count` | whole number from 1 to 10000, or `{up_to: <whole number from 1 to 10000>}` | refused | the LSPs between each head and tail: exactly that many, or at most that many |
-| `routing` | `centralized_te` or `distributed_te` | refused | a controller places the LSPs; or each head computes its own (constrained shortest paths) |
-| `admission` | `controlled` or `none` | `controlled` | as for a forwarding |
-| `source_allocation` | `equal` or `optimized` | `optimized` | `centralized_te`; as for a forwarding: `optimized` is one head for a flow's sources together, `equal` a head for each source |
-| `prefer_headroom` | flag | `false` | `centralized_te`: among equal placements of the LSPs, the one that leaves more free capacity |
-| `traffic_matrix`, `headroom` | as for a forwarding | as for a forwarding | `centralized_te` |
-| `max_metric`, `max_stretch` | number | none | `distributed_te`: an LSP's metric at most this, or at most this times the shortest; one of them |
-| `min_unreserved_bandwidth` | quantity, in the unit of rate | 0 | `distributed_te`: the minimum rounds up at `q`. A link with less free capacity is not used |
-| `tie_break` | as for a forwarding | `fewer_hops` | `distributed_te` |
-| `parallel_edges` | flag | `true` | `distributed_te` |
+| `demands` | selection of demands | refused | those of the domain's demands that the mesh carries; `match` sees the leaves of demand sets with the values they inherit |
+| `count` | whole number from 1 to 10000, or `{up_to: <whole number from 1 to 10000>}` | refused | the LSPs between each head and tail: exactly or at most so many |
+| `routing` | `centralized_te` or `distributed_te` | refused | a controller places the LSPs, or each head computes its own (constrained shortest paths) |
+| `admission` | `controlled` or `none` | `controlled` | as in `forwarding` |
+| `source_allocation` | `equal` or `optimized` | `optimized` | `centralized_te`: one head for all sources of a flow, or with `equal` one for each source |
+| `prefer_headroom` | flag | `false` | `centralized_te`: among equal placements, take the one that leaves more capacity free |
+| `traffic_matrix`, `headroom` | as in `forwarding` | as in `forwarding` | `centralized_te` |
+| `max_metric`, `max_stretch` | number | none | `distributed_te`, one of the two: the largest metric of an LSP, or its largest ratio to the shortest |
+| `min_unreserved_bandwidth` | quantity in the rate unit | 0 | `distributed_te`: a link with less unreserved bandwidth is not used; rounded up to a whole unit |
+| `tie_break`, `parallel_edges` | as in `forwarding` | `fewer_hops`, `true` | `distributed_te` |
 
-A head is a source leaf of a flow, and a tail a destination leaf; with `source_allocation: optimized` the sources of
-one flow share one head, which the controller feeds. Demands of one head and tail in one mesh share its LSPs, and
-each keeps its own claim in the sharing of their priority (part 9). A shared set uses only paths that meet the hard
-restrictions of all its members and of the set. Demands that need different paths use separate sets.
-In particular, each member's exclusion binds the shared LSPs, so none can use a path another excludes.
-A mesh's demands share one priority; a mesh whose
-demands have two is refused, naming two of them. Answers name a mesh `<domain>/<mesh>` and give its loads and losses.
+Heads are the source leaves of a flow and tails its destination leaves. Demands with the same head and tail in one mesh
+share its LSPs, while each keeps its own claim when their priority is shared out (part 9). The shared LSPs obey the
+restrictions of all these demands together, so an element that one of them excludes is closed to all. Demands that need
+different paths belong in different meshes. All demands of a mesh must have the same priority. Answers name a mesh
+`<domain>/<mesh>` and give its loads and losses.
 
-**Priority order.** Demands are placed in priority order, lower first, each priority on what the earlier ones left,
-whatever mesh or forwarding carries them. Non-reserving sets choose paths independently on service available at the
-start of the priority. Controlled reserving sets choose paths once, in model address order. Each slot first tries
-its full nominal share on the reservable bandwidth left by earlier plans. If that does not fit, it may plan a
-smaller width using only the preceding slots of its own set. A planned width does not become a hold. Up slots
-share actual traffic in whole units, with equal weights, and each holds exactly what it carries. In signal order
-each link must have enough reservable bandwidth for the hold and for the slot's minimum unreserved bandwidth.
-With `admission: none`, each slot signals for its full nominal share. A down slot holds and carries nothing.
-Per-class bandwidth pools (DS-TE, RFC 4124) are not in the language.
+### Priorities
 
-Three meshes and the forwarding of the rest, over a direct link and a two-hop path:
+Demands are placed in the order of their priority, lower numbers first, each priority on what the earlier ones have
+left. Meshes and forwarding take part in the same order. Bandwidth pools per class (DS-TE, RFC 4124) are not modelled.
+
+LSPs of `centralized_te` reserve nothing, and each mesh chooses their paths from the capacity that is free when its
+priority begins. LSPs of `distributed_te` reserve bandwidth. The meshes are planned in the order of their addresses, and
+each LSP first asks for its equal share of the demand. If that does not fit, it is planned with a smaller one. The LSPs
+that are up then share the actual traffic equally, and each reserves what it carries. With `admission: none`, an LSP
+always asks for its full share. One that gets no path carries nothing.
+
+The next model has three meshes, forwarding for the rest, and two paths:
 
 ```yaml
 # meshes.yaml
@@ -1396,75 +1417,59 @@ backup bronze 500
 logs None 100
 ```
 
-The two paths together carry 800. The first two priorities reserve room for 300 and 200, leaving 300 for
-`backup`. The unmeshed `logs` comes last and finds both paths full. The module supplies the request shown above.
-The engine computes delivery and the directional loads.
+The two paths carry 800 together. After the 300 and 200 of the first two priorities, 300 are left for `backup`. `logs`,
+which no mesh takes, comes last and finds both paths full. The output above is the request; delivery and loads are
+computed by the solver.
 
-**Drain.** A drain (part 10) says what an element should do; the domain's `drain` says how its routing does it. A
-node follows the routing domains that hold it; one direction of a link follows the routing domain at its sending end,
-and where several routing domains hold the sending node, the node's rule (below).
+### Drains
 
-- `hard: exclude`: a hard-drained element is left out of routing. A hard-drained node carries no traffic at all,
-  its own included: a demand from it or to it delivers nothing.
-- `soft: {metric: M}`: add M to each drained direction. A router can drain by raising the metric on all its logical
-  interfaces, including its loopback. Other routers reach that loopback as a BGP next hop. Raising its cost breaks
-  the equal IGP cost to the next hops that lets iBGP split traffic across them. The model raises the node's outgoing
-  directions and, under `shortest_paths`, assigns its own address a prefix metric of M.
-  Open/R uses the maximum rule above for both directions and accepts only numeric soft drains.
-  A route through the node pays M on departure. With shortest paths, the node's first hops all rise equally, so its
-  outgoing choices do not change. M is written, as practice differs. Under `shortest_paths`, a network that drains by
-  AS-path prepend or MED can be approximated by this rise in metric. Under `bgp`, write `as_path_prepend`.
-- `soft: last_resort`: prefer a route that avoids all marked directions. A drained node marks both its outgoing
-  directions and its own address. Among routes to one destination, in hop-by-hop routing each router prefers a
-  clear continuation from its own position. In TE, each crossing of a marked direction counts once after admission,
-  so a path over two marked directions ranks behind one over a single mark when no clear path fits. An ordinary
-  metric breaks ties between paths with the same mark count.
+A drain (part 10) says that an element should be emptied, `hard` or `soft`, and the domain's `drain` says how its
+routing does it. A node follows the domains that hold it, and a direction of a link follows the domain at its sending
+end. A drain is refused with `no-drain-policy` if no routing domain holds the element, if its domain has no policy for
+that drain, or if several domains hold the node and their policies differ.
 
-- `soft: {as_path_prepend: N}`, under `bgp` only: make the paths through the element look N numbers longer, 1 to 255. A
-  drained node repeats its own AS number N more times to its neighbours in other ASes. To its neighbours in its own AS
-  it sends N copies of a number set aside for the drain, because they reject a path that holds their own. The model
-  picks that number: the largest private 32-bit AS number that no node has. The node's own choice of routes does not
-  change, so it keeps sending traffic out while the others move away. On a link between two ASes, a drain from A to B
-  makes B prepend in its announcements toward A. For a drain in both directions, both ends prepend. Node and link
-  prepends add up. With `forwarding.igp`, write `metric` too: `soft: {metric: M, as_path_prepend: N}`. M rises on the links
-  inside the AS, and a drained link inside it changes only its metric. `hard` and `last_resort` are refused under `bgp`
-  (`no-drain-policy`), so a [health policy](#health-policies) there can drain only with `soft: {metric: M}`.
-  N can be too small. If the other way out is longer by two numbers, N of 1 moves nothing. The model does not refuse
-  this, since the traffic must stay when there is no other way out. The answer shows it as loss when the element
-  goes down.
+- `hard: exclude` removes the element from routing. A demand from or to a node drained this way delivers nothing.
+- `soft: {metric: M}` adds M to each drained direction. For a node, these are its outgoing directions, and with
+  `shortest_paths` the cost of its own address rises by M as well. That corresponds to raising the metric on all
+  interfaces of a router including the loopback, and it makes other routers prefer a different BGP next hop of equal IGP
+  cost. The first hops of the drained node all rise equally, so its own choice of paths does not change. The metric rise
+  can also stand for a drain by AS-path prepend or MED in a network that is modelled without BGP.
+- `soft: last_resort` avoids the drained directions as long as any other route exists. For a node, these are its
+  outgoing directions and its address. In TE, a path over two such directions ranks behind a path over one, and a
+  direction is avoided only while the traffic fits elsewhere.
+- `soft: {as_path_prepend: N}`, only for `bgp`, makes the paths through the element N numbers longer, from 1 to 255. A
+  drained node repeats its own AS number N more times towards other ASes. Towards its own AS it sends N copies of a
+  number reserved for the drain, the largest private 32-bit AS number that no node has, because its neighbours would
+  reject their own. A drain of a link from A to B makes B prepend in what it announces to A, and a drain in both
+  directions affects both ends. The drains of a node and of a link add up.
 
-A computed question using a TE mesh is refused if any of its states requires a BGP prepend, even alongside a
-metric increase. An internal link drain changes only the metric and is allowed.
+Under `bgp`, `as_path_prepend` is required, and with an `igp` so is `metric`, which then applies to the links inside the
+AS. `hard` and `last_resort` are not available there, so a [health policy](#health-policies) can only drain softly. A
+small N may move nothing: if the other way out is two numbers longer, one more copy does not help. This is not refused,
+because traffic must stay when there is no other way out, and it shows as loss when the element goes down. A computed
+question with a TE mesh is refused if one of its states needs a prepend. A drained link inside an AS needs only the
+metric.
 
-A node's outgoing-direction actions apply in hop-by-hop routing and TE. `pinned` routes are written, so a soft drain
-does not change them; a hard drain still removes the element.
+What a drained address means depends on the routing:
 
-| Routing | Prefix metric | Last-resort address |
+| Routing | With `metric: M` | With `last_resort` |
 | --- | --- | --- |
-| Hop-by-hop (`shortest_paths`, `wcmp_controller`) | Add M to the cost of reaching the address | Use a marked address only when no clear member of the pool is reachable |
-| `open_r` alone or as an IGP | No extra cost at an address. The last link already includes the receiving end's metric | Refused |
-| `bgp` with `igp: shortest_paths` | Add M to the cost of reaching the address inside the AS | Refused |
-| TE (`centralized_te`, including meshes, and `distributed_te` meshes) | Not used. TE computes paths over the link metrics and adds no cost at an address | Use a marked tail only when no clear tail fits |
-| `pinned` | Not used. The routes are written | Not used. The routes are written |
+| `shortest_paths`, `wcmp_controller` | reaching the address costs M more | a drained address is used only if no other member of the pool is reachable |
+| `open_r`, alone or as `igp` | no extra cost, since the last link already has the metric of the receiving end | refused |
+| `bgp` with `igp: shortest_paths` | reaching the address inside the AS costs M more | refused |
+| `centralized_te`, `distributed_te` | no effect at the address, since TE works on the metrics of links | a drained tail is used only if no other tail fits |
+| `pinned` | no effect, since the routes are written; `hard` still removes the element | no effect |
 
-The address mark ranks before marked directions: a clear member (in TE, a clear tail) is used whenever it is
-reachable (in TE, fits), even over marked directions.
+With `last_resort`, an address that is not drained is preferred even if the way to it has drained directions. With
+`metric` and hop-by-hop routing, raising the cost of one of two equal exits moves the whole of a pooled demand to the
+other, while a demand to the drained exit alone still reaches it.
 
-With hop-by-hop routing, if two equal-cost exits each carry 5 of a pooled demand, raising the cost of one sends
-all 10 to the other. A demand to the drained exit alone can still reach it.
+An element that several tasks drain at the same time is drained once, and hard if any of them asks for it (part 10). A
+node and a link of it are different elements, so both add their metric. If node `X` and link `X-Y` are drained with M of
+10, a metric of 3 becomes 23 from `X` to `Y` and 13 from `Y` to `X`, and the address of `X` costs 10 more. A metric that
+reaches 2^62 is refused (`engine-refused`), with the direction and the drains that contribute to it.
 
-An element that several tasks drain in one case is drained once, hard where any of them is hard (part 10). Each
-element drained with `soft: {metric: M}` raises its directions once. If node `X` and link `X-Y` are both drained
-with M of 10, a metric of 3 becomes 23 from `X` to `Y` and 13 from `Y` to `X`. In hop-by-hop routing, reaching `X`
-costs 10 more at its address, in addition to the cost of the path. A drain whose element has no policy for it is
-refused, naming the element and the domain, or that no routing domain holds it (`no-drain-policy`). The same refusal
-applies to a node held by routing domains with different policies for that drain. Forwarding is computed with the
-drains of its case in force.
-The resulting directed metric must be in `1 <= metric < 2**62` and a prefix metric in `0 <= metric < 2**62`.
-An overflowing direction is refused (`engine-refused`), naming the direction and all contributing drains.
-An overflowing prefix metric is refused with the same rule, naming the node. Both diagnostics begin with `metrics:`.
-
-A shared duct as a failure domain, and two routing domains:
+The last model has a shared duct as a failure domain and two routing domains:
 
 ```yaml
 # domains.yaml
@@ -1505,98 +1510,173 @@ west [] ['dc2/r[1]', 'dc2/r[2]']
 [Absent(), 'east', 'east'] [Absent(), 'west', 'west']
 ```
 
-`duct-7` contains both wires, so the failure set `duct` cuts both at once. Each wire runs from `east` at one end to
-`west` at the other. A demand from `dc1` is carried by `east`'s forwarding, all the way to `dc2`.
+`duct-7` contains both links, so the failure set `duct` cuts them together. Each link has `east` at one end and `west`
+at the other. A demand from `dc1` belongs to `east` and is routed by its `forwarding` all the way to `dc2`.
 
 ## 9. Demands
 
-A demand is traffic from a set of leaves to another, at a rate. A set of demands holds demands and gives them a
-priority, a scale and a restriction on their paths. The routing domain of its sources carries a demand (part 8).
+A demand is traffic from some leaves of the network to others at a given rate. Demands can be collected in sets, which
+give them a common priority, scale and restriction on their paths. The routing domain of its sources carries a demand
+(part 8).
 
-**Demand fields** (`demands`; a record that holds `demands` is a set):
+Fields of a demand (`demands`; a record that holds `demands` is a set):
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `source`, `destination` | selection of nodes, with `group_by: <field>` allowed | refused | **defining**; leaves only; the selected leaves are the roster |
-| `rate` | quantity, in the unit of rate | refused | **defining**; 0 is a demand asking nothing; each member of a counted or expanded demand carries the full rate |
-| `mode` | `pairwise` or `combine` | refused where an end names several leaves | **defining**; how several leaves at an end share the rate |
-| `group_mode` | `per_group` or `group_pairwise` | refused where both ends are grouped | **defining**; how two grouped ends pair their groups; refused unless both ends are grouped |
-| `priority` | whole number | with no priority written in the placement, all its demands are one priority | **held**; lower is placed first; demands of one controlled priority share by turns (below); written for some of a placement's demands and not another, the placement is refused |
-| `scale` | number of 0 or more, or `{mean, distribution, sigma}` | 1 | multiplies the rate along with each containing set’s scale; the map states an uncertain volume ([uncertain demand](#uncertain-demand)) |
-| `exclude` | one capture target item or a list of them | nothing excluded | the paths of every leaf must avoid these nodes, links and sending directions |
+| `source`, `destination` | selection of leaf nodes, which can have `group_by: <field>` | refused | **defining** |
+| `rate` | quantity in the rate unit | refused | **defining**; may be 0. In a family, each member has the full rate |
+| `mode` | `pairwise` or `combine` | refused where an end has several leaves | **defining**; how several leaves share the rate |
+| `group_mode` | `per_group` or `group_pairwise` | refused where both ends are grouped | **defining**; how the groups of two grouped ends are paired; only for that case |
+| `priority` | whole number | none; if no demand of a placement has one, they all share one priority | **held**; lower numbers are placed first. A placement needs it on all its demands or on none |
+| `scale` | number of 0 or more, a series, or `{mean, distribution, sigma}` | 1 | multiplies the rate, together with the scales of all sets around the demand ([uncertain demand](#uncertain-demand), [demand profiles](#demand-profiles)) |
+| `exclude` | a capture target or a list of them | nothing | nodes, links and directions that the traffic must not use ([below](#keeping-traffic-off-named-paths)) |
 
-Derived columns: `is_set`, `source_group_by`, `destination_group_by`. A set states only `demands`, `priority`, `scale`,
-`exclude` and the fields every record takes. A `rate`, an end, or a `mode` on a set is refused.
-`{demands: '**', match: {source: DC1}}` selects the demands from `DC1`.
-An omitted priority with no inherited value stays absent for selection. The solver request and answer use 0
-for the single implicit priority. A mesh selector for `priority: 0` matches only written or inherited zero.
+A set has only `demands`, `priority`, `scale`, `exclude` and the common fields. The derived columns are `is_set`,
+`source_group_by` and `destination_group_by`.
 
-**Several leaves at an end.** `pairwise` gives each source-destination pair an equal fixed share: one pair's cut costs
-only its share. `combine` treats the sources as one pool and the destinations as one pool. `group_by` groups an end's
-leaves by a field's value; a leaf of a grouped end without the field is refused (write a `match` to leave it out).
-The one rate is divided equally among branches. With one end grouped, each of its groups is a branch to the whole
-other end. With both ends grouped, `group_mode` pairs them: `per_group` makes a branch of each label both ends share,
-`group_pairwise` one of each ordered pair of different labels. A demand from a leaf to itself is discarded whole
-(`self_pair`), shown apart from what is delivered or lost.
+A selection can use any of these fields, as in `{demands: '**', match: {source: DC1}}`. An unwritten priority stays
+absent there, so a mesh for `priority: 0` takes only demands with a written or inherited 0, although requests and
+answers show 0 for the single implicit priority.
 
-Placement and recorded-table replay divide units in the same group and pair order. Group labels compare by typed
-value, including the contents of a map. Numbers sort numerically, then text sorts by value, then other labels sort
-by their canonical spelling. An ungrouped end is one group with no written label. If `per_group`
-finds no shared label, the demand is refused, naming its ends and the field.
-Pairs within each branch are ordered by model address (`x[2]` before `x[10]`). Whole units divide equally at each
-split, with one extra unit for each of the first branches or pairs until the remainder runs out.
-At `resolution: 1`, two groups labelled 2 and 10 receive 6 and 5 of an 11-unit rate.
+### Several leaves at an end
 
-**Traffic with no path is lost.** Only a demand whose own end is down is excused: under `pairwise`, a leaf of an end
-that is down excuses its own pairs' share, and the rest is asked. A drained end or a dropped end (part 10) is not
-down: its traffic is asked, and what does not arrive is lost.
+With `pairwise`, every pair of a source and a destination gets an equal, fixed share of the rate, so cutting off one
+pair loses only that share. With `combine`, the sources form one pool and the destinations another. A demand from a leaf
+to itself is set aside as `self_pair` and is neither delivered nor lost.
+
+`group_by` splits an end into groups of leaves with the same value of a field. A leaf without the field is refused, and
+a `match` can leave it out. The rate is then divided equally among branches. If one end is grouped, each of its groups
+forms a branch with the whole other end. If both are, `per_group` makes a branch for each value that both ends have, and
+`group_pairwise` one for each ordered pair of different values. `per_group` without a common value is refused.
+
+A rate that does not divide into equal whole units gives one unit more to the first branches or pairs. Branches are
+ordered by the value of the group, numbers before text, and pairs by address, `x[2]` before `x[10]`. With
+`resolution: 1`, two groups with the values 2 and 10 get 6 and 5 of 11 units.
+
+Traffic without a path is lost. It is excused only if an end of the demand is itself down. With `pairwise`, a source or
+destination that is down excuses the share of its own pairs. An end that is drained, or that drops traffic (part 10), is
+not down, so its traffic counts as offered, and what does not arrive is lost.
+
+### Sharing within a priority
+
+Priorities are served in order, and each keeps its paths, traffic and reservations. All demands of a priority must have
+the same admission.
+
+With `admission: controlled`, the pairs and pooled branches of a priority take turns of one unit. The next turn goes to
+the smallest `(2x + 1)/(2a)`, where `a` is what a claim asks for and `x` what it already has, and a tie goes to the
+first address. Similar requests therefore get similar shares, but a small request can come away with nothing next to a
+very large one:
+
+| Requests | Capacity | Admitted |
+| --- | --- | --- |
+| 10, 10 | 9 | 5, 4 |
+| 16, 8 | 12 | 8, 4 |
+| 100, 1, 1 | 2 | 2, 0, 0 |
+
+A claim on fixed paths must fit each unit into its installed split. A controller takes the cheapest way that is still
+open and may move its own earlier traffic. A claim that cannot place a unit waits until the end of the round, when
+controllers release what they no longer use. Placement ends when all claims are served or a round adds nothing.
+
+The turns do not look ahead. Suppose two tails, one cheap and one dear, are each reached over a link of one unit. If a
+claim that could use either takes the cheap one, a later claim that can only use the cheap one gets nothing, although
+both could have been served.
+
+With `admission: none`, all requests are sent at once. A link that cannot carry everything passes its units one at a
+time to the demand with the largest ratio of arrivals to units already passed plus 1, and ties go to the first address.
+Requests of 8 and 4 on a link of 9 keep 6 and 3, and the rest is dropped there. Within a demand, the units are shared
+the same way between its sources. If losses depend on each other in a cycle that does not settle, the case has a
+forwarding failure and no loss.
+
+Where routing chooses the paths, what one priority leaves for the next depends on that choice, which the language does
+not fix.
+
+In this model, `gold` is placed first, and `bulk`, whose rate of 4 is scaled to 8, gets what is left:
+
+```yaml
+# demands.yaml
+network:
+  nodes: {s1: {}, s2: {}, t: {}}
+  links:
+    s1-t: {ends: [s1, t], capacity: 10}
+    s2-t: {ends: [s2, t], capacity: 2}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+demands:
+  gold:
+    priority: 0
+    demands:
+      pairs: {source: [s1, s2], destination: t, rate: 10, mode: pairwise}
+  bulk:
+    priority: 1
+    scale: 2
+    demands:
+      b: {source: s1, destination: t, rate: 4}
+questions:
+  fit: {type: placement, demands: '**'}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("demands.yaml")
+request = ask(model, "fit")
+print(model.demands.address(request.demands.rows))
+print(request.pairs.demand_units(1))
+```
+
+```text
+['gold/pairs', 'bulk/b']
+(10, 8)
+```
+
+The request lists the demands by priority. The two sources of `gold/pairs` offer 5 each. `ngraph run demands.yaml`
+places them first and delivers 5 from `s1` and 2 from `s2`. `bulk/b` then delivers 5 of its 8 over what is left of
+`s1-t`.
 
 ### Uncertain demand
 
-A forecast can be wrong. Write the spread of its error as a `scale`, and a placement or a time question with
-`iterations` and `seed` draws the demand of each case or run, together with its failures if the question has any.
+A forecast has an error. Write its spread as the `scale`, and a placement or a time question with `iterations` and
+`seed` draws the demand of each case or run, together with the failures if the question has any.
 
 | Field of `scale` | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `mean` | number of 0 or more | refused | the mean of the factor; 1 keeps the forecast as the mean |
+| `mean` | number of 0 or more, or a series | refused | mean of the factor; 1 keeps the forecast as the mean |
 | `distribution` | `lognormal` | refused | never negative |
-| `sigma` | positive number | refused | the standard deviation of the logarithm of the factor. Take it from past forecasts: the standard deviation of ln(actual / forecast) |
+| `sigma` | positive number, or a series | refused | standard deviation of the logarithm of the factor, which past forecasts give as that of ln(actual / forecast) |
+| `redraw` | `{every, correlation}` | one draw for the whole time | the error changes with time ([demand profiles](#demand-profiles)) |
 
-**One draw for each record that states the map.** All demands of a set with the map grow and shrink together. For an error
-of each demand's own, write the map on the demands, for example with a rule on `matrix/*`. For one of each pair of
-cities, give each pair a set. Maps on nested sets multiply. The seed, the number of the draw and the address of
-the record choose the random numbers, so another demand or another failure does not change them. A demand with
-several leaves at an end is drawn once and then divided. The language sets no limit on `sigma`, but a very large
-one can give a factor that the 64-bit calculation rounds to 0. Such a draw is refused (`range`).
+There is one draw for each record that has the map. All demands of a set with the map therefore grow and shrink
+together. If each demand has an error of its own, write the map on the demands, for example by a rule on `matrix/*`.
+Maps on nested sets multiply. A demand with several leaves is drawn once and then divided. The random numbers depend
+only on the seed, the number of the draw and the address of the record, so adding another demand or failure does not
+change them. The language does not limit `sigma`, but a draw whose factor is rounded to 0 in 64 bits is refused
+(`range`).
 
-**The paths.** A controller may have laid its tunnels before the traffic changed. So a `centralized_te`
-forwarding or mesh must say which demand they were laid for (`missing-rule`) if it carries drawn demand, or if drawn
-demand of the same or an earlier priority can take capacity from what it carries. Traffic in a part of the network
-that no link connects to the drawn demand needs no field. In a connected network the field is needed even if the
-paths turn out to share no link, because the question is checked before any path is computed. The field takes one of two values:
+Case 0 is the healthy network with the mean demand, and each draw adds a case. A placement of drawn demand needs
+`iterations`. `max_scale` searches with the mean demand instead and says so in its answer.
 
-- `traffic_matrix: forecast`: the paths and their shares are computed for the mean demand in each failure
-  state, and the drawn demand is sent over them. `headroom: 1.8` computes them for 1.8 times the mean. Demand that
-  did not fit then has no tunnel and is lost for lack of capacity. Demands are admitted in priority order.
-- `traffic_matrix: measured`: the paths are computed for the drawn demand of each case.
+A controller may have laid its tunnels before the traffic changed. A `centralized_te` forwarding or mesh must therefore
+say for which demand they are laid if it carries drawn demand, or if drawn demand of the same or an earlier priority can
+take capacity from it (`missing-rule`). This is checked before any path is known, so it applies to every part of the
+network that is connected to the drawn demand.
 
-`admission` still decides what happens to demand that does not fit on those paths. `shortest_paths` with equal or
-written weights, `pinned`, `bgp` and `open_r` do not read the volume and need no field. `distributed_te`,
-`wcmp_controller`, `allocation: optimized` and a `tie_break` by free capacity do, and are refused in the same
-places (`not-implemented`). `headroom` above 1 needs one forwarding or one mesh to carry all the domain's demand in the question.
+- `traffic_matrix: forecast` computes the paths and their shares for the mean demand in each failure state and sends the
+  drawn demand over them. With `headroom: 1.8` they are computed for 1.8 times the mean. Demand that does not fit in
+  that computation has no tunnel and is lost for lack of capacity. Headroom above 1 needs one forwarding or one mesh
+  that carries all the demand of the domain in the question.
+- `traffic_matrix: measured` computes the paths for the drawn demand of each case.
 
-**The questions.** Case 0 is the healthy network with the mean demand. Each draw is one more case. A placement
-that selects drawn demand requires `iterations`. `max_scale` searches the mean demand and says so in its answer; with `iterations`
-it is refused. It reads the capacity of the network, so it computes paths for each demand it tries, whatever
-`traffic_matrix` and `headroom` say.
+`admission` still decides what happens to demand that does not fit on these paths. Other routing that depends on the
+volume cannot be combined with drawn demand (`not-implemented`): `distributed_te`, `wcmp_controller`,
+`allocation: optimized` and the tie breaks `higher_available_capacity` and `higher_headroom`. Shortest paths with equal
+or written weights, `pinned`, `bgp` and `open_r` do not read the volume and need no field. `max_scale` computes paths
+for each demand that it tries, whatever `traffic_matrix` and `headroom` say.
 
-With constant `mean` and `sigma`, `loss_over_time` draws the demand once per run: the network carries that offer from
-zero to the horizon, through all failures, health reactions and maintenance. Run 0 is the control with the mean
-demand, and each draw is a run of its own, with `Request.run_amounts(study, run)` for its opening offer. Draw 5 has the
-same factor as draw 5 of a placement with the same seed. A `centralized_te` mesh needs `traffic_matrix: measured` with
-drawn demand or a demand profile, because its controller lays paths for the traffic it reads during the run (`forecast`
-is refused, `not-implemented`). A gate question draws its own demand, if it draws any: an operator who approves the work does
-not know the actual traffic of the run, even if both questions write the same seed.
+In a `loss_over_time` question, constant `mean` and `sigma` give one draw per run, which the network carries from zero
+to the horizon through all failures and maintenance. Run 0 has the mean demand. `Request.run_amounts(study, run)`
+returns the opening offer of a run, and draw 5 has the same factor as draw 5 of a placement with the same seed. A
+`centralized_te` mesh needs `traffic_matrix: measured` here, also with a profile, because its controller works from the
+traffic that it reads during the run. A gate question that draws demand does so independently of the run, even with the
+same seed, since whoever approves the work does not know the traffic to come.
 
 ```yaml
 # uncertain-demand.yaml
@@ -1641,13 +1721,17 @@ for case in range(3):
 
 ### Demand profiles
 
-Write a series instead of a numeric `scale`, `mean` or `sigma` to change it with time. Each series has a
-nonempty list of `values` and a positive `every`. Each value holds for one step. With `period`, the series
-repeats and the period must equal the number of values times `every`. Without it, the selected series must
-cover the entire time question's interval or the instant of a static question. `start` defaults to 0
-and can be negative. At time `t` the index is the floor of `(t - start) / every`, taken modulo the
-length for a repeating series. Time fields use the model's time unit. Variables can supply whole series,
-lists of values or individual fields.
+A `scale`, `mean` or `sigma` can be a series, which changes it with time:
+
+| Field | Value | Unwritten | Notes |
+| --- | --- | --- | --- |
+| `values` | list of numbers | refused | each value holds for one step |
+| `every` | positive time | refused | the length of a step |
+| `period` | time, equal to the number of values times `every` | the series does not repeat | repeats the series |
+| `start` | time, also negative | 0 | when the first value begins |
+
+A series without `period` has to cover the whole interval of a time question, or the instant of a static one. Otherwise
+the question is refused (`range`). Variables can supply a whole series or a part of it.
 
 ```yaml
 # demand-profile.yaml
@@ -1694,51 +1778,43 @@ evening 120
 draw 123.29
 ```
 
-Nested scales multiply, so an outer weekly series can reduce both values on weekends. For observed rates,
-use `rate: 1` and write the rates as the series.
+Scales of nested sets multiply, so a weekly series on an outer set can lower the values of a daily one on weekends. To
+use observed rates, write `rate: 1` and the rates as the series.
 
-A drawn scale can add `redraw: {every: 1800, correlation: 0.9}`. Write both fields. The positive step is
-measured from zero, separately from any series' clock. The correlation is between −1 and 1 inclusive.
-The initial standard normal `z` evolves at each redraw as `ρz + sqrt(1−ρ²)ε`, with independent standard
-normal innovations `ε`. The draw at time `t` multiplies the current mean by `exp(σ(t)z − σ(t)²/2)`.
-Without `redraw`, the initial `z` holds throughout, including when a series changes the current `sigma`.
-The process continues across the period boundary. Put a fixed forecast error and a changing deviation on
-different nested sets to use both. The solver rounds the final offer once before splitting demand.
+`redraw: {every: 1800, correlation: 0.9}` lets the error of a drawn scale change with time. Both fields are required,
+and the correlation is a number from −1 to 1. The steps are counted from time zero, independently of any series. At each
+step the standard normal `z` of the draw becomes `ρz + sqrt(1−ρ²)ε` with a new independent `ε`, and the factor at time
+`t` is the mean times `exp(σ(t)z − σ(t)²/2)`. Without `redraw`, the first `z` holds all the time, even if a series
+changes `sigma`. A fixed error of the forecast and a changing one can be combined on two nested sets.
 
-A static `placement` or `max_scale` that selects a series or a redraw requires `at`. The placement's
-draw at that time matches the same draw of a time question with the same seed. `max_scale` searches using
-the means at that time. A deterministic series can be used in a `max_scale` that samples failures.
-For `forwarding: {from: q}`, the two questions must have equal effective offers at their respective times.
-A gate question gets its time from the run. With `iterations` it uses its own
-trajectories, and without `iterations` it uses the means. See [the demand timeline](results.md#demand-timelines)
-for simulator and gate reads.
-
+A static question about demand with a series or a `redraw` needs `at`, the time that it asks about. The draw of a
+placement at that time is that of a time question with the same seed. `max_scale` uses the means at that time. With
+`forwarding: {from: q}`, both questions must have the same demand at their times. A gate question takes its time from
+the run and uses draws of its own if it has `iterations`, or else the means. How a solver reads the demand over time is
+described under [demand timelines](results.md#demand-timelines).
 
 ### Keeping traffic off named paths
 
-Write `exclude: L` to keep one demand off link L while other demands can still use it. The restriction
-belongs to the traffic, so it travels with the demand into placement and maximum-scale questions. It is
-the union of the demand's own exclusion, every enclosing set's exclusion and all rules that set it on
-any of them. A rule can add restrictions but cannot reopen a path. Selections in `exclude` resolve at
-`ask` after all rules, so a filter sees tags set by another rule, regardless of the order of those rules.
+`exclude` keeps a demand off certain nodes, links or directions that other demands can still use. It holds in
+placements, `max_scale` and wherever else the demand appears. A demand has to observe its own exclusion, those of all
+sets around it and those that rules add to any of them. A rule can add restrictions but never remove one. Tags that
+other rules set are seen, since `ask` resolves the selections after all rules.
 
-An item uses the [capture target forms](#15-recorded-forwarding-tables). A bare address names a node or
-link from the root. If both sections use the name, select the section explicitly. A node holder names its
-leaves and a link holder names its forwarding wires. A sending direction leaves the reverse usable.
-Excluding both directions is the same as excluding the whole wire. For example:
+An item is written like a [capture target](#15-recorded-forwarding-tables):
 
-- `{links: '**', match: {attrs.leased: true}}` names the tagged links.
-- `{links: L, from: A}` names L's direction from A. Add `to: C` to identify a specific wire.
-- `{links: {links: '**', match: {attrs.leased: true}}, from: A}` filters first and names the sending
-  directions. A flat `match` beside `from`, or a `to` without `from`, is refused.
+- `L` names a node or a link from the root. If both have that name, write the section. The holder of nodes stands for
+  its leaves and the holder of links for the links in it.
+- `{links: '**', match: {attrs.leased: true}}` names all links with the tag.
+- `{links: L, from: A}` names the direction of L that leaves A and leaves the other one usable. Add `to` if several
+  links fit.
+- `{links: {links: '**', match: {attrs.leased: true}}, from: A}` names this direction of all links with the tag. `A`
+  must be an end of each. A `match` directly beside `from`, or a `to` without `from`, is refused.
 
-The carrying domain does not change. The permitted paths also obey transit, failures and drains.
-An excluded element cannot become a last resort. If there is no permitted path, computed placement reads
-`lost_path`. That traffic is not excused. Excluding a source or destination leaf of the demand's flows,
-including any pooled member, is refused at `ask` even at rate zero. A recorded table is checked on its
-reachable rows rather than recomputed.
+A drain with `last_resort` does not reopen an excluded element. If no permitted path is left, the traffic is `lost_path`
+and not excused. Excluding an end of the demand itself is refused by `ask`, even if its rate is 0. With a recorded
+table, the rows that the traffic reaches are checked, and no path is computed.
 
-**Example 1 — A leased link.** User traffic can cross L. Replication must use the detour.
+In the first example, users can cross the leased link L, and replication must take the detour:
 
 ```yaml
 # leased.yaml
@@ -1771,12 +1847,9 @@ questions:
 | `most` | 5/4 | 71/100, the largest multiple of 1/100 at most 5/7 |
 | `flow`, healthy / ab down | 10 / 0 | 20 / 10 |
 
-The native healthy capacity for `flow` is 10 with the exclusion. The least permitted metrics in the
-healthy placement are 1 for user traffic and 2 for replication. Changing the replication exclusion to
-`{links: L, from: A}` gives the same readings for A to C. A replication demand of 8 from C to A with
-that direction excluded can still deliver 8 on L.
-
-Inspect the request and compare the unrestricted placement, scale and capacity:
+With `exclude: {links: L, from: A}` on replication, the readings from A to C are the same, while a demand of 8 from C to
+A with that exclusion can still use L. The next script shows what the request excludes and asks the same questions
+without the exclusion:
 
 ```python
 from pathlib import Path
@@ -1830,9 +1903,8 @@ most 71/100
 flow [20] [10]
 ```
 
-**Example 2 — Two planes meet at R.** To keep blue traffic in plane 1, exclude plane 2's links,
-even though they are cheaper. Excluding the shared router itself would cut both planes. A new plane 2
-link is kept out only if it carries the tag the filter reads.
+In the second example, two planes meet at the router R. To keep `blue` in plane 1, exclude the links of plane 2,
+although they are cheaper. Excluding R would cut both planes. A new link of plane 2 is covered only if it has the tag.
 
 ```yaml
 # planes.yaml
@@ -1883,10 +1955,9 @@ blue excludes ['rt2', 'sr2']
 [('rt2', 6), ('sr2', 6)]
 ```
 
-**Example 3 — One mesh or two.** In `leased.yaml`, give both demands priority 0 and use
-`units: {resolution: 1}`. Put both demands in one centralized TE mesh with `count: 1`,
-or put `user` and `bulk` in separate meshes with that same count and routing. A shared
-LSP set can use only paths allowed by every demand that uses it.
+The third example shows why demands with different restrictions belong in different meshes. In `leased.yaml`, give both
+demands priority 0 and carry them by `centralized_te` with `count: 1`, once in one mesh and once in two. With whole
+units the results are:
 
 | Layout | User delivered | Replication delivered | Loads |
 | --- | --- | --- | --- |
@@ -1895,9 +1966,8 @@ LSP set can use only paths allowed by every demand that uses it.
 | Two meshes, no exclusion | 4 | 6 | L 10 |
 | Two meshes, bulk excludes L | 6 | 8 | L 6, ab 8, bc 8 |
 
-The shared mesh's total grant is the same with or without the exclusion. Only the loads show the detour.
-With `resolution: auto` NetGraph chooses `q = 1/1024` for this network. The shared grant of 10 splits
-into 4389/1024 for the user and 5851/1024 for replication.
+The LSPs of the common mesh may use only what every member may use, so users leave L as well. The total stays the same,
+and only the loads show the detour.
 
 ```python
 from pathlib import Path
@@ -1942,9 +2012,7 @@ unrestricted 4 6 {'L': 10}
 unrestricted 4 6 {'L': 10}
 ```
 
-**Example 4 — One link, each answer kind.** Only L remains, and replication excludes it.
-The computed placement and its replay lose all 8 to path. A recorded table either contradicts the
-exclusion or drops by its own admission and forwarding rules.
+The last example compares computed paths with a recorded table. Only L exists, and replication excludes it:
 
 | Answer | Offered | Admitted | Unadmitted | Delivered | Dropped | Lost path | Lost capacity |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1954,7 +2022,8 @@ exclusion or drops by its own admission and forwarding rules.
 | Recorded drop at A, controlled | 8 | 0 | 8 | 0 | 0 | 0 | 0 |
 | Recorded drop at A, `none` | 8 | – | – | 0 | 8 | 8 | 0 |
 
-The computed rows above have the same loss under either admission mode. The Python example supplies the table's model digest before asking for replay.
+The computed rows are the same under either admission. A recorded table that sends over L contradicts the exclusion, and
+one that drops at A loses the traffic by its own rules.
 
 ```yaml
 # excluded-link.yaml
@@ -2014,161 +2083,71 @@ none bulk/replication {'offered': 8, 'delivered': 0, 'dropped': 8, 'lost_path': 
 rule-refused inst bulk/replication L (A, C) A
 ```
 
-**Sharing within a priority.** Lower priorities are served first. Each keeps its routes, its traffic and its
-reservations, and the next is placed on what is left.
-
-Under controlled admission, each resolved pair or pooled branch takes turns of whole units by a priority key,
-not a global max-min over routes. An unfinished claim with grant `x` and request `a` takes its next turn at
-`(2x + 1)/(2a)`. The smallest key goes first. An exact tie goes to the first model address. A fixed program must
-carry that unit on its installed split. A controller chooses the least-cost eligible next move under its declared
-preferences and may cancel its own earlier flow. A claim that cannot take a unit stops for the round. After a
-round the controller releases capacity it no longer uses and retries short claims. It stops when all asks are
-served or a round grants nothing.
-
-Two requests of 10 on a link of 9 receive 5 and 4. Requests of 16 and 8 on a link of 12 receive 8 and 4.
-Requests of 100, 1 and 1 on a link of 2 receive 2, 0 and 0. The first two keys of the large claim, 1/200 and 3/200,
-are both below 1/2, the first key of either small claim.
-
-A pooled branch may choose among installed tails without moving its earlier choices. With a cheap and a dear tail
-each reachable by a unit link, an earlier one-unit claim that can use either takes the cheap tail. A later one-unit
-claim that can use only that tail gets nothing. With `none`, the constrained claim can use the cheap tail and the
-other the dear tail, delivering one to each. This is a limit of the controlled rule, not a refusal.
-
-With `admission: none`, the full requests are sent together on their installed programs. A directed link that cannot
-carry all that arrives passes whole units by highest averages: each next unit goes to the demand with the largest
-arrivals ÷ (units already passed + 1), and an exact tie goes to the first address. A demand's part is shared the same
-way between its sources, then its entries. The rest is dropped at that link. Requests of 8 and 4 on a link of 9 keep
-6 and 3. When arrival dependencies form a cycle, NetGraph updates them together starting from zero carried
-traffic. A repeating period of two or exhaustion of the iteration limit is an engine failure, not a loss reading.
-
-A priority cannot mix the two admissions.
-Where forwarding chooses its routes, what a priority leaves to the next depends on the routes chosen, which the
-language does not fix.
-
-Two priorities sharing a link. `gold` is placed first; `bulk`'s rate of 4 is scaled to 8 and placed on what `gold`
-left:
-
-```yaml
-# demands.yaml
-network:
-  nodes: {s1: {}, s2: {}, t: {}}
-  links:
-    s1-t: {ends: [s1, t], capacity: 10}
-    s2-t: {ends: [s2, t], capacity: 2}
-domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
-demands:
-  gold:
-    priority: 0
-    demands:
-      pairs: {source: [s1, s2], destination: t, rate: 10, mode: pairwise}
-  bulk:
-    priority: 1
-    scale: 2
-    demands:
-      b: {source: s1, destination: t, rate: 4}
-questions:
-  fit: {type: placement, demands: '**'}
-```
-
-```python
-from netlab_model import ask, read_model
-
-model = read_model("demands.yaml")
-request = ask(model, "fit")
-print(model.demands.address(request.demands.rows))
-print(request.pairs.demand_units(1))
-```
-
-```text
-['gold/pairs', 'bulk/b']
-(10, 8)
-```
-
-The request orders the demands by priority. At `q = 1`, the pairwise demand `gold/pairs` offers 5 from each
-source, and the bulk set's scale of 2 raises the rate of `bulk/b` from 4 to 8 units.
-
-`ngraph run demands.yaml` places `gold` first. `s1` delivers 5 and `s2` delivers 2, for a total of 7.
-`bulk/b` delivers 5 of its 8 on the remaining capacity of `s1-t`.
-
 ## 10. Failures and maintenance
 
-A failure set says what may fail. A question names failure sets or policies, and each named one makes
-its own study: the cases it can produce, each with its chance. Maintenance says what is drained.
+A failure set says what may fail, and a maintenance plan what is taken out of service for work. A question names them.
+Each failure record that it names becomes a study of its own, with the cases that the record can produce and their
+chances.
 
-**Failure set fields** (`failures`):
+### Failure sets
+
+Fields of a failure set (`failures`):
 
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
-| `nodes`, `links`, `physical`, `domains` | selection | none | **defining**; one of them: the pool. `**` draws what can fail: leaf nodes, forwarding links, domains with a `failure` facet, every physical element; a name or `*` fails a holder whole |
-| `match` | condition | none | **defining**; selects from the stated pool |
-| `from` | address of a sending node | the whole link | with `links` only; selects the direction from this end of each link left after `match` |
-| `any` | whole number of 1 or more, or `all` | refused where the pool has several elements | **defining**; every combination of k, or all at once; k past the pool is refused |
-| `probability` | number from 0 to 1, or `steady_state` | none | **defining**; each element fails on its own with this chance, or with [the share of time it spends in repair](#failure-rates-and-availability) |
-| `weight_by` | a field's path | none | **defining**; beside a numeric `any`, picks in proportion to the field's value |
-| `effect` | `down` or `drop` | the mode's effect, otherwise `down` | what the selected elements do |
+| `nodes`, `links`, `physical`, `domains` | selection | none | **defining**; exactly one: the pool of elements that can fail |
+| `match` | condition | none | **defining**; filters the pool |
+| `from` | address of a node | the whole link | with `links`: the direction that leaves this end of each link left after `match` |
+| `any` | whole number of 1 or more, or `all` | refused where the pool has several elements | **defining**; every combination of so many elements, or all at once |
+| `probability` | number from 0 to 1, or `steady_state` | none | **defining**, in place of `any`; each element fails by itself with this chance, or with [the share of time it is in repair](#failure-rates-and-availability) |
+| `weight_by` | path of a field | none | **defining**; with a number in `any`: elements are picked in proportion to the field |
+| `effect` | `down` or `drop` | that of the mode, otherwise `down` | what happens to the elements |
 
-With no pick word, a singleton picks its only element. An empty pool is refused under every pick word. If `match` reads
-a field that [campaigns](#campaigns) set, the model may have no such element yet, and each question that uses the set is
-checked instead. A static question matches the values that elements have at the start, except that one asked on the
-state of a run matches the [capacities](#capacity-in-a-campaign) that links have in that state. A run whose gate would
-have to know other values that its campaigns change [is refused](#campaigns). A
-weighted pick reads a stated weight from every selected element, refuses a missing weight and never picks an
-explicit zero. `any: k` refuses a pool with fewer than k eligible elements. The chance of an exact weighted pick
-sums all orders of its subset, with each successive choice proportional to the remaining weights.
+The derived column is `failure_kind`: `set`, `policy` or `group`.
 
-For example, `{links: A-B}` picks the holder `A-B` once and fails all the wires it holds, including wires
-whose ends were selected with `match`. A recursive selection such as `A-B/**` puts each forwarding wire
-in the pool separately.
+A name or `*` puts an element into the pool as a whole, while `**` puts in everything that can fail by itself. The link
+`A-B` that holds other links therefore fails once, with all of them, and with `A-B/**` each of them fails by itself. A
+pool of one element needs neither `any` nor `probability`. An empty pool is refused, and so is `any` larger than the
+pool.
 
-Use `failure_pool(model, selection)` to read the pool on an existing model without adding a failure set.
+With `weight_by`, every element of the pool must have the field, and an element with the weight 0 is never picked. When
+several are picked, they are picked one after another, each in proportion to the weights that remain.
 
-Derived column: `failure_kind` (`set`, `policy` or `group`).
+`failure_pool(model, selection)` shows the pool of a selection without a failure set (part 3).
 
-**A policy** is a failure record with `modes`: alternatives, each `{weight: <number>, effect: <down or drop>,
-failures: [...]}`. Its sets fail together. A set's own effect wins over its mode's effect. A mode without an
-effect uses `down`. A weight is not negative, and at least one is above zero.
-`expand_groups: true` on a policy also fails, in turn, every failure domain a failed thing is a direct member of.
-Such a domain fails with all it contains, as when a set selects it. A domain that another holds or names is its direct
-member, and what lies deeper is not. The elements that a set selects start the expansion, and shared fate comes after
-it: a link that goes down with its node or cable fails no domain. A record that holds `failures` is a group of sets.
+If `match` reads a field that [campaigns](#campaigns) set, nothing may match before they do, and the pool is then
+checked for each question that uses the set. A static question compares the values from the start, except that a
+question asked on the state of a run sees the [capacities](#capacity-in-a-campaign) that links have in that state. A run
+whose gate would need other values that campaigns change [is refused](#campaigns).
 
-**What a case is.** A case lists the nodes, whole links and individual directions down or dropped after resolving
-their consequences. A down element is removed from routing. A dropped element is still used for routing and
-admission, but discards the traffic routed through it, including traffic to or from a dropped node itself. Down
-wins over drop on the same element. Only a down end excuses a demand's traffic. Dropped traffic is lost to path.
+### Policies and groups
 
-A dropped place drops the nodes standing at it, and a dropped carrier drops each link that runs over it. Count
-only live circuits when applying a drop. If only some of a link's live circuits would drop, the case is refused
-(`not-implemented`), naming the failure record, carrier and link. Write the circuits as member links, or use `effect: down`
-if routing sees the loss. Case 0 is the starting condition. In an ordinary static study it has no failures of its own.
-The maintenance state's drains still apply. A [replay](#15-recorded-forwarding-tables) or a
-[gate](#maintenance-in-time) can start with failures already in force.
+A policy is a failure record with `modes`, a list of alternatives
+`{weight: <number>, effect: <down or drop>, failures: [...]}`. One mode happens, with a chance in proportion to its
+weight, and all sets in it fail together. The weights must not be negative, and one at least must be above zero. The
+`effect` of a set takes precedence over that of its mode.
 
-**Exact and drawn studies.** Without `iterations`, a study is exact: every case of every mode of weight above zero,
-each with its exact chance (the mode's weight over the sum, times its sets').
-In a static study without a base, cases with the same consequences are combined. A study
-past one million outcomes is refused (`not-implemented`). With `iterations` and `seed`, `ask` draws the study's cases.
+`expand_groups: true` on a policy also fails, one at a time, the failure domains that a failed element is a direct
+member of, each with everything it contains. A held or named domain is a direct member, and what lies inside it is not.
+Only the elements that a set selects count, so a link that goes down with its node or cable does not fail its domains.
 
-Draw `i`, indexed from zero, seeds Python's `Random` with `[seed, i]` encoded as compact UTF-8 JSON, the same
-encoding used for time process streams, whose key also names the element and `time_to_failure` or
-`time_to_repair`. A [gate question](#maintenance-in-time) writes `["gate", seed]` in place of `seed`, in this key and in the
-key of its demand, so its draws are independent of every run, whatever the two seeds.
-The first uniform selects the first mode whose
-cumulative weight strictly exceeds the uniform times the total weight. The intervals use exact weights, and
-a zero-weight mode is never selected. The selected mode visits its rules in written order. Each rule visits
-its candidates in resolved pool order.
+A record that holds `failures` is a group, and a question that names it asks about each set in it.
 
-- An all rule takes its pool. A probability rule takes a uniform for each candidate and fails it if that
-  uniform is strictly below the exact probability, including when the probability is zero or one.
-- `any: k` without weights uses `Random.sample` for k positions in pool order. A weighted draw takes one uniform
-  `u` per positive-weight element and keeps the k smallest `log(-log(u)) - log(weight)` scores. An exact study
-  counts subsets.
+### Cases and effects
 
-For a static study without a base, `ask` combines draws with equal consequences. Case 0 has count zero
-if no draw produced the starting condition. The other cases follow in first-draw order. Each case keeps its count and the union
-of its direct causes. The trace retains the first draw's index, the selected mode's index, and the picks in rule and pool order.
+Case 0 is the starting state. In a static question it has no failures, but the drains of the maintenance state apply. A
+[replay](#15-recorded-forwarding-tables) or a [gate](#maintenance-in-time) can start with failures that already exist.
 
-A triangle with three failure records, each its own study:
+Every other case lists what is down or dropping once all consequences are drawn (part 6). An element that is `down` is
+removed from routing. One with `effect: drop` still takes part in routing and admission but loses the traffic that is
+sent through it, and for a node also the traffic from and to it. If both apply to an element, it is down. A demand is
+excused only if its own end is down, and dropped traffic counts as `lost_path`.
+
+A place that drops makes the nodes in it drop, and a carrier the links over it. A drop that would hit only some of the
+live circuits of a link is refused (`not-implemented`). Write the circuits as held links in that case, or use
+`effect: down` if routing notices the loss.
+
+A triangle with three failure records gives three studies:
 
 ```yaml
 # failures.yaml
@@ -2216,13 +2195,11 @@ works 1 3/4 ['ab']
 works 2 1/4 ['ab', 'bc']
 ```
 
-`flaky` fails nothing with chance 7/8 × 7/8 = 49/64. A pick of exactly one link gives the healthy case
-probability zero. The request still includes it at index 0.
+`flaky` fails nothing with the chance 7/8 × 7/8 = 49/64. `any-link` always fails one link, so its healthy case has the
+chance 0 and is still case 0. When `ngraph run failures.yaml` solves the question, the demand takes `ac` while it is up
+and delivers 6 of its 10, and with `ac` down it takes a–b–c and delivers all 10.
 
-With `ngraph run failures.yaml`, the demand takes the one-hop path `ac` while it is up and delivers 6.
-With `ac` down and `a-b-c` still available, the demand takes that path and delivers all 10.
-
-To compare down with drop, ask on these versions of the same triangle:
+The next model compares `down` with `drop` on the same triangle:
 
 ```yaml
 # effect.yaml
@@ -2263,62 +2240,87 @@ gray [] ['ac'] []
 gray-back [] [] [('ac', 'c')]
 ```
 
-`cut` routes all 10 over a–b–c. `gray` admits 6 on a–c and delivers 0. Of the 10 offered, 6 are lost to path
-and 4 to capacity. `gray-back` drops only what c sends. The demand still delivers 6.
+With `cut`, all 10 go over a–b–c. With `gray`, routing does not see the failure: 6 are admitted on `ac` and lost, so of
+the 10 offered 6 are `lost_path` and 4 `lost_capacity`. `gray-back` drops only what `c` sends, and the demand still
+delivers 6.
 
-**Maintenance** (`maintenance`) plans work on network elements. A task goes through phases: it drains the element,
-and it can take the element down. A hard drain excludes the element, including a node's own traffic. It does not
-excuse a demand. A soft drain keeps the element available but moves traffic off it where another path exists. The
-routing domain's `drain` policy realizes either action (part 8).
+### Exact and drawn studies
+
+Without `iterations`, a study is exact and has every case of every mode with a weight above zero, each with its exact
+chance. A study of more than one million outcomes is refused (`not-implemented`). With `iterations` and `seed`, `ask`
+draws the cases instead. In a static question on the network as written, cases with the same consequences are combined.
+Case 0 has the count 0 if no draw produced it, and the others follow in the order of their first draw. Each case has its
+count and its direct causes, and the trace keeps the index of the first draw, the mode and the picks.
+
+The draws can be reproduced outside the package:
+
+- Draw `i`, counted from 0, uses Python's `Random` seeded with `[seed, i]` as compact UTF-8 JSON. The processes of time
+  questions use the same encoding, with the element and `time_to_failure` or `time_to_repair` in the key. A [gate
+  question](#maintenance-in-time) has `["gate", seed]` in place of `seed`, also for its demand, so its draws are
+  independent of any run.
+- The first uniform number picks the mode: the first one whose cumulative weight exceeds the number times the total
+  weight.
+- The sets of the mode follow in written order, with the elements in the order of the pool. `any: all` takes the pool. A
+  `probability` uses one number for each element, which fails if the number is below the probability. `any: k` is
+  `Random.sample` of k positions, or with weights the k smallest `log(-log(u)) - log(weight)`, with one number `u` for
+  each element of positive weight.
+
+### Maintenance plans
+
+A plan under `maintenance` selects elements and says what happens to them:
 
 | Field | Value | Unwritten |
 | --- | --- | --- |
-| `select` | a selection of nodes, links, physical elements or domains, with `from` allowed on links | the elements of the [campaigns](#campaigns) that name the plan; a question cannot name it then. A rule cannot set it (`not-settable`) |
-| `phases` | a list of phases, each until the next one starts. `[]` is work that takes nothing out of service, for campaigns | refused |
+| `select` | a selection of nodes, links, physical elements or domains; `from` is allowed on links | the elements come from the [campaigns](#campaigns) that name the plan, and no question can name it. A rule cannot set it (`not-settable`) |
+| `phases` | list of phases, each of which lasts until the next one starts | refused. `[]` is work that takes nothing out of service, for campaigns |
 
 | Field of a phase | Value | Unwritten |
 | --- | --- | --- |
-| `after` | time from the start of the task | 0 |
-| `drain` | `soft` or `hard` | write exactly one of `drain` and `effect` |
-| `effect` | `down`: the elements fail with all consequences, as in a failure set | |
+| `after` | time from the start of the task | 0, for the first phase, which always starts then; later phases must follow in order |
+| `drain` | `soft` or `hard` | each phase has either `drain` or `effect` |
+| `effect` | `down`: the elements fail with all consequences | |
 
-The first phase starts at 0 and each next one later. The last phase lasts until the end of the task. For example, an
-upgrade that drains, reloads and lets routing settle before traffic returns is
-`phases: [{drain: soft}, {after: 600, effect: down}, {after: 2280, drain: soft}]`. A static question has no clock,
-so it asks about every effect that a task has in some phase: here drained softly, and down. A time question follows the
-phases one after another.
+A soft drain moves traffic away where there is another path, and the element stays usable. A hard drain excludes the
+element, including the own traffic of a node, and does not excuse a demand. The `drain` of the routing domain says how
+either is done (part 8). An upgrade that drains a node, reloads it and lets routing settle has the phases
+`[{drain: soft}, {after: 600, effect: down}, {after: 2280, drain: soft}]`.
 
-Each selected element is one task. A holder or domain is one task and drains what it contains. A task on a physical
-element, such as a cable or a site, drains the nodes and links that would be down with it. A link that would only lose
-some of its circuits stays in service, and `effect: down` takes those circuits away. Tasks under way at once act
-together: work on both cables of a link with one circuit on each drains that link, and takes it down once both
-cables are down. If either cable is drained softly, the link is too, unless it would be down or drained hard without
-that cable. A failure never extends a drain. The plan's states
-are all sets of its tasks within the domains' [limits](#limits-on-unavailable-elements), in order by size, then by
-typed task address. The empty set comes first. If the phases of a plan have different effects, a set of its tasks gives
-a state for every combination of them, and the identity of each task ends with its effect: `soft`, `hard` or `down`.
-In a state with a task that is down, the question's failures come on top of it. Case 0 is the state without failures, and
-every set of causes keeps a case of its own, as on a [gate's](#maintenance-in-time) state.
-A state's task identities include the plan address, the target section and the concrete target, using the link
-identity from part 4 for wires. A directed target pairs that wire identity (`link`) with its sending node (`from`),
-so it cannot be confused with the whole wire. Repeating an action does not apply its metric twice. Hard wins on an
-element drained both ways. A node drain always includes its address. You can still drain one sending direction as a
-link target. A node drain cannot remove a node from transit while leaving its address unchanged.
+Each selected element is one task, and a holder or a domain is one task for all that it contains. A task on a physical
+element, such as a cable or a site, drains the nodes and links that would go down with it. A link that would only lose
+some circuits stays in service, and loses them during `effect: down`.
 
-`maintenance: [upgrade]` asks on every allowed state. Several plans in a list may run together, and the limits count
-the tasks of all of them. A name stands for every plan it finds: with `expand` a record becomes a family of plans, such as
-`os[1]` and `os[2]`, and `maintenance: [os]` runs them all. Plans can have `attrs`, and a [rule](#7-rules) such as
-`{maintenance: '*', set: {phases: [{drain: soft}]}}` states once what all plans share. `maintenance: {upgrade: {any: 1}}` asks on each task alone, without the empty state. A state's drains apply
-to the base case and all additional failures. A drawn question draws failures, not states, and reuses the draws
-in every state. Plan states have no chances. A question taking more than one million states is refused. So is a
-question whose states times the cases of an exact study pass one million. Use `{plan: {any: 1}}`, a lower `max_unavailable`,
-or `iterations` and `seed` for the failures. Only a [time question](#19-time-questions) reads duration, order,
-windows and gates.
+Tasks at the same time act together. With work on both cables of a link that has a circuit on each, the link is drained,
+and it goes down when both cables are down. A soft drain of either cable makes the drain of the link soft, unless the
+link would be down or drained hard without that cable. A failure never extends a drain in this way. Draining a node
+always includes its address, so a node cannot be taken out of transit alone. To drain one direction of a link, select it
+with `from`.
 
-With soft drains on A, B and C, the following network raises the A path from metric 20 to 1020 and the B–C
-path from 15 to 2015. The A path then carries all 8. With `soft: last_resort`, both paths are marked, so
-ordinary cost chooses the B–C path and it carries all 8. With `phases: [{drain: hard}]`, neither path is available and
-delivery is 0.
+### Maintenance in static questions
+
+A static question has no clock. It asks about every effect that a task has in some phase, so the upgrade above gives a
+soft drain and a failure. Only a [time question](#19-time-questions) goes through the phases, and only it reads
+durations, order, windows and gates.
+
+`maintenance: [upgrade]` asks about every state that the [limits](#limits-on-unavailable-elements) of the domains allow,
+that is every set of tasks, starting with the empty one, then by size and by address. If tasks have several effects,
+each combination of them is a state. Several plans in the list can overlap, and the limits count all of their tasks.
+`maintenance: {upgrade: {any: 1}}` asks about each task alone and leaves out the empty state.
+
+An address stands for all plans that it finds, so with `expand` a record becomes a family such as `os[1]` and `os[2]`,
+and `maintenance: [os]` includes both. A rule such as `{maintenance: '*', set: {phases: [{drain: soft}]}}` states what
+plans have in common.
+
+The failures of the question come on top of each state, and its case 0 is the state without them. In a state with a task
+that is down, every set of causes keeps a case of its own. Draws of failures are the same in all states, and states have
+no chances. A question with more than one million states is refused, and so is an exact one where states times cases
+exceed that number. Use `{plan: {any: 1}}`, a lower `max_unavailable`, or `iterations` and `seed`.
+
+The identity of a task has the address of the plan, the section and the element, and its effect if the plan has several.
+A direction appears as the link with the node that sends.
+
+In the next network, soft drains on A, B and C raise the metric of the path over A from 20 to 1020 and that over B and C
+from 15 to 2015, so all 8 take the path over A. With `soft: last_resort`, both paths have marks, and the ordinary metric
+chooses B and C. With `drain: hard`, there is no path and nothing is delivered.
 
 ```yaml
 # drain.yaml
@@ -2367,6 +2369,9 @@ prefix A 1000
 prefix B 1000
 prefix C 1000
 ```
+
+In the following model, `west` allows one of its nodes to be out at a time. B and C are therefore never drained
+together, which the plan would otherwise include, along with all three tasks at once.
 
 ```yaml
 # maintenance.yaml
@@ -2419,10 +2424,7 @@ plan-worst [(), ('B',), ('C',), ('E',), ('B', 'E'), ('C', 'E')]
 [('site[east]', 'E'), ('site[west]', 'B'), ('site[west]', 'C')]
 ```
 
-B and C cannot be drained together. Without the limit of `west`, the plan also takes B with C and the set of all
-three tasks.
-
-Work on a cable drains the link that rides it alone, and leaves the link that has another circuit elsewhere:
+Work on a cable drains the link that has only that cable, and leaves alone the one with a second circuit elsewhere:
 
 ```yaml
 # cable-work.yaml
@@ -2467,27 +2469,28 @@ for state, study in zip(request.states, request.studies):
 
 | Field | Counts | Unwritten |
 | --- | --- | --- |
-| `nodes` | leaf nodes the domain contains, at any depth | no limit |
-| `links` | forwarding links it contains: wires and links that hold none | no limit |
-| `domains` | the domains it holds or lists itself | no limit |
-| `counts` | a list of `failures`, `maintenance` and `health`: what uses the limit | all three |
+| `nodes` | the leaf nodes in the domain, at any depth | no limit |
+| `links` | the forwarding links in the domain | no limit |
+| `domains` | the domains that it holds or names itself | no limit |
+| `counts` | which sources use the limit: a list of `failures`, `maintenance` and `health` | all three |
 
-A limit is a whole number or a share of all such elements, for example `10%`. A share rounds down: 10% of 25 is 2. A
-domain that limits a kind it contains none of is refused.
+A limit is a whole number or a share of all such elements, rounded down, so 10% of 25 is 2. A limit on a kind that the
+domain does not contain is refused. If domains overlap, all of their limits hold.
 
-A failed or dropping element is out. A task uses the limit for all that would be down if its element were, from
-its start to its end and in every phase: a node uses it for its links too. So does a health policy that drains a
-group. Tasks, drained groups and failures that take an element down only together use the limit for it too, if
-`counts` names the source of each. An element out for several reasons counts once. A held domain is out when all its leaf nodes are, and
-all its links that end at none of them. Without any node or link, its physical elements decide.
+An element is out while it fails or drops, and during a task from its start to its end, in every phase. The task counts
+for everything that would be down if its element were, so a node counts with its links. The same holds for a health
+policy that drains a group, and for tasks, drained groups and failures that take an element down only together, if
+`counts` names each of their sources. An element that is out for several reasons counts once. A held domain is out when
+all its leaf nodes are, and all its links that end at none of them, or, if it has no nodes or links, all its physical
+elements.
 
-Static questions apply the limits that count `maintenance` to the sets of tasks. Time questions apply all of them to
-each start ([maintenance in time](#maintenance-in-time)). Limits of overlapping domains all hold.
+Static questions apply the limits that count `maintenance` to sets of tasks. Time questions apply all limits to each
+start ([maintenance in time](#maintenance-in-time)).
 
 ### Failure rates and availability
 
-Cable cuts are usually counted per length and time, for example one cut per 1000 km per year. Write that count as
-a `rate` in `time_to_failure` of a physical element, instead of `mean`:
+Cable cuts are usually counted by length and time, for example one cut per 1000 km and year. In the `time_to_failure` of
+a physical element, write such a count as a `rate` in place of `mean`:
 
 | Field of `rate` | Value | Notes |
 | --- | --- | --- |
@@ -2495,23 +2498,21 @@ a `rate` in `time_to_failure` of a physical element, instead of `mean`:
 | `length` | positive number | along this length, in `units.length` |
 | `duration` | positive number | over this time, in `units.time` |
 
-All three are required, and no rate is assumed when none is written. An element of its own `length` L gets the mean
-time to failure `duration × length / (events × L)`. A chain has the summed length of its segments. Failures at a
-rate are independent of the past, so the distribution is `exponential` and no other can be written. An element of
-length zero, or a rate of zero events, never fails. An element without a length is refused, and so are a chain and
-one of its segments selected together, whose shared length would fail twice. Nodes and links have no length of their
-own: put the rate on the physical element they use.
+An element of length L then has the mean time to failure `duration × length / (events × L)`. For a chain, L is the sum
+of its segments. The failures have no memory, so the distribution is `exponential`, and no other is accepted. An element
+of length 0 and one with 0 events never fail. An element without a length is refused, and so are a chain and one of its
+segments selected together, since the segment would fail twice. Nodes and links have no length. Give the rate to the
+physical element that they use.
 
-`probability: steady_state` turns the same two facts into the chance that an element is in repair at a moment chosen
-at random long after the start: `R / (M + R)`, with M the mean time to failure and R the mean time to repair. Only
-the means count, whatever the distributions are. It works on nodes, links and physical elements, and refuses one
-without `time_to_failure` or `time_to_repair`. The sets that one mode of a policy draws together must not count a
-failure twice either: two of them with `steady_state` cannot select the same element, nor a chain and its segment at a
-rate. Elements fail independently of each other, so state a cause shared by
-several, such as a common duct, as a physical element of its own. An exact study of more than 19 elements that can
-fail passes the limit of one million outcomes: write `iterations` and `seed`.
+`probability: steady_state` turns times into a chance. An element with the mean time to failure M and the mean time to
+repair R is in repair at a random moment, long after the start, with the chance `R / (M + R)`. Only the means count, not
+the distributions. It works on nodes, links and physical elements, and needs both `time_to_failure` and `time_to_repair`
+on each. Elements fail independently of each other, so describe a common cause such as a shared duct as an element of
+its own. The sets of one mode must not count a failure twice: two of them with `steady_state` cannot select the same
+element, nor a chain and one of its segments at a rate. More than 19 elements in an exact study pass the limit of one
+million outcomes, which then needs `iterations` and `seed`.
 
-Two routes, 100 km and 250 km, cut once per 1000 km per year and repaired in 9 hours:
+Here are two routes of 100 km and 250 km, cut once per 1000 km and year and repaired in 9 hours:
 
 ```yaml
 # cuts.yaml
@@ -2556,8 +2557,8 @@ for case, chance in enumerate(study.cases.chances):
 ['direct'] 0.0001027
 ```
 
-The short cable fails once in 31536000 × 1000 / 100 = 315360000 s, ten years, and is in repair for
-32400 / (315360000 + 32400) = 0.0001027 of the time.
+The short cable fails once in 31536000 × 1000 / 100 = 315360000 s, or ten years, and is in repair for 32400 / (315360000
++ 32400) = 0.0001027 of the time.
 
 ## 11. Questions
 
