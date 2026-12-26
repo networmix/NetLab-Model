@@ -153,7 +153,9 @@ def test_a_weighted_pick_does_not_depend_on_the_last_digits_of_a_logarithm(
         rule = _DrawRule.from_pick(_pick(300, amount=5, weights=weights))
         return [rule.select(Random(seed)) for seed in range(300)]
 
-    expected, exact, noise = draws(), np.log, np.random.default_rng(1)
+    expected = draws()
+    exact: Any = np.log
+    noise: Any = np.random.default_rng(1)
 
     def rough(values: Any) -> Any:
         found = exact(values)
