@@ -309,13 +309,16 @@ def test_drains_and_tasks_are_written_by_address(model: n.Model, plan: str) -> N
 @pytest.mark.parametrize("count, expected", [(1, (11,)), (2, (5, 11)), (5, (2, 5, 8, 11, 17))])
 def test_weighted_draw_breaks_score_ties_by_candidate_index(count: int, expected: tuple[int, ...]) -> None:
     # Equal nonzero draws tie at indices 5 and 8. Zero draws tie for last at 2 and 14.
-    positive = tuple((index, 0.0) for index in (2, 5, 8, 11, 14, 17))
-    rule = _DrawRule(range(18), count, positive=positive)
+    positive = (2, 5, 8, 11, 14, 17)
+    rule = _DrawRule(range(18), count, positive=positive, log_weights=np.zeros(len(positive)))
+    units = [int(value * 2**53) for value in (0.0, 0.5, 0.5, 0.875, 0.0, 0.25)]
+    # random() takes its upper 27 bits from one 32-bit word and its lower 26 from the next.
+    words = [word for unit in units for word in (unit >> 26 << 5, unit % 2**26 << 6)]
     rng = Mock()
-    rng.random.side_effect = (0.0, 0.5, 0.5, 0.875, 0.0, 0.25)
+    rng.randbytes.return_value = b"".join(word.to_bytes(4, "little") for word in words)
 
     assert rule.select(rng) == expected
-    assert rng.random.call_count == len(positive)
+    rng.randbytes.assert_called_once_with(8 * len(positive))
 
 
 def test_a_drawn_study_states_its_draws(model: n.Model) -> None:
