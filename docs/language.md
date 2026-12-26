@@ -2270,8 +2270,8 @@ The draws can be reproduced outside the package:
 - The sets of the mode follow in written order, with the elements in the order of the pool. `any: all` takes the pool. A
   `probability` uses one number for each element, which fails if the number is below the probability. `any: k` is
   `Random.sample` of k positions, or with weights the k smallest `log(-log(u)) - log(weight)`, with one number `u` for
-  each element of positive weight. The exact values decide: two that are too close for floats are compared with 50
-  digits, so that a draw is the same on every machine.
+  each element of positive weight. Both logarithms and their difference are rounded to 50 digits, so that a draw is the
+  same on every machine, and a tie keeps the order of the pool.
 
 ### Maintenance plans
 

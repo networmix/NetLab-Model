@@ -349,7 +349,9 @@ def _score(uniform: float, weight: Number) -> Decimal:
     context = Context(prec=50, Emin=MIN_EMIN, Emax=MAX_EMAX)
     ratio = Fraction(model_number(weight))
     exact = context.divide(Decimal(ratio.numerator), Decimal(ratio.denominator))
-    return context.subtract(context.ln(context.minus(context.ln(Decimal(uniform)))), context.ln(exact))
+    return context.subtract(
+        context.ln(context.minus(context.ln(Decimal.from_float(uniform)))), context.ln(exact)
+    )
 
 
 @dataclass(frozen=True, slots=True, eq=False)

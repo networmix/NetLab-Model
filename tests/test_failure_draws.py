@@ -1,7 +1,7 @@
 """Drawn failures follow `random.Random` value by value, however many elements a set has."""
 
 from collections import Counter
-from decimal import localcontext
+from decimal import FloatOperation, localcontext
 from fractions import Fraction
 from math import inf, log
 from random import Random
@@ -122,7 +122,7 @@ def test_a_weighted_pick_takes_the_least_scores(amount: int, law: str) -> None:
 
 
 @pytest.mark.parametrize("shift, first", [(Fraction(1, 10**40), 1), (-Fraction(1, 10**40), 0)])
-def test_a_weighted_pick_decides_a_close_pair_exactly(shift: Fraction, first: int) -> None:
+def test_a_weighted_pick_compares_a_close_pair_with_50_digits(shift: Fraction, first: int) -> None:
     # log(1/4) is twice log(1/2), so 1/2 and 1/4 tie at the weights 1 and 2. Floats cannot see the shift.
     rule = _DrawRule.from_pick(_pick(2, weights=(1, 2 + shift)))
     stream = Mock()
@@ -132,6 +132,16 @@ def test_a_weighted_pick_decides_a_close_pair_exactly(shift: Fraction, first: in
     # The precision that the caller has set for decimals plays no part.
     with localcontext(prec=3):
         assert rule.select(stream) == (first,)
+
+
+def test_a_weighted_pick_runs_where_the_caller_forbids_floats_in_decimals() -> None:
+    # Draw 0 of seed 2, after its number for the mode. Its scores are close enough to be compared as decimals.
+    stream = seeded_stream((2, 0))
+    stream.random()
+    rule = _DrawRule.from_pick(_pick(2, weights=(1, 0.9361178025)))
+    with localcontext() as context:
+        context.traps[FloatOperation] = True
+        assert rule.select(stream) == (1,)
 
 
 def test_a_weighted_pick_does_not_depend_on_the_last_digits_of_a_logarithm(
