@@ -1,6 +1,7 @@
 """Drawn failures follow `random.Random` value by value, however many elements a set has."""
 
 from collections import Counter
+from decimal import localcontext
 from fractions import Fraction
 from math import inf, log
 from random import Random
@@ -128,7 +129,9 @@ def test_a_weighted_pick_decides_a_close_pair_exactly(shift: Fraction, first: in
     stream.randbytes.return_value = b"".join(
         word.to_bytes(4, "little") for upper in (1 << 26, 1 << 25) for word in (upper << 5, 0)
     )
-    assert rule.select(stream) == (first,)
+    # The precision that the caller has set for decimals plays no part.
+    with localcontext(prec=3):
+        assert rule.select(stream) == (first,)
 
 
 def test_a_weighted_pick_does_not_depend_on_the_last_digits_of_a_logarithm(
