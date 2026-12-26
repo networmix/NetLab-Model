@@ -65,6 +65,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
 ### Fixed
 
 - **Groups that fail through a member**: with `expand_groups: true`, a failure domain that failed through one of its members left up what lies in the domains and physical objects it contains, so the loss could be too small. It now fails with all it contains. Earlier answers with `expand_groups` can change.
+- **Meshes over BGP in static questions**: **BREAKING** a static question whose demands all belong to meshes was answered in a domain with `routing: bgp`, with LSPs from the source of a demand to its destination across all AS numbers. It could show loss where there is none, or none where there is. It is now refused (`not-implemented`), like other static questions over BGP, also in a gate. Ask a `loss_over_time` question, or `max_flow` for a bound. See [meshes](docs/language.md#meshes).
+- **Many draws over many elements**: `ask` draws a failure set with `probability` or `weight_by` faster. 20,000 draws of 4,811 cable segments with `probability: steady_state` take 2 s, before 69 s. All draws stay the same.
 - **Random failures stated only by a rule** had no effect if no question of the model stated `random_failures` itself, whether the rule set `random_failures` or `random_failures.links`. They now run, so such a question can show losses where it showed none.
 - **Outage events**: `attach` refuses an `outage_start` or `outage_end` that no outage of the question has.
 - **Weight of a replayed table**: a question that replays one recorded table without `failures` has `cause_weights` too, so its answer says that the whole weight has no cause.

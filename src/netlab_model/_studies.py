@@ -6,9 +6,12 @@ from dataclasses import dataclass
 from fractions import Fraction
 from heapq import nsmallest
 from itertools import accumulate, combinations
-from math import comb, inf, log, prod
+from math import ceil, comb, inf, log, prod
 from random import Random
 from typing import cast
+
+import numpy as np
+import numpy.typing as npt
 
 from ._columns import State
 from ._consequences import (
@@ -329,46 +332,68 @@ class _CauseWeights:
         return tuple(causes), tuple(weights)
 
 
-@dataclass(frozen=True, slots=True)
+def _drawn_units(rng: Random, count: int) -> npt.NDArray[np.uint64]:
+    """The next `count` values of `rng.random()`, each times 2**53, which makes them whole."""
+    # random() joins the upper 27 and 26 bits of two 32-bit words, and randbytes() returns the same words.
+    drawn = rng.randbytes(8 * count)
+    words = np.frombuffer(drawn, dtype="<u4").astype(np.uint64)  # pyright: ignore[reportUnknownMemberType]
+    upper, lower = words[::2] >> np.uint64(5), words[1::2] >> np.uint64(6)
+    return (upper << np.uint64(26)) | lower
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class _DrawRule:
     pool: range
     count: int | None = None
-    probability: Fraction | None = None
-    chances: tuple[Fraction, ...] | None = None
-    positive: tuple[tuple[int, float], ...] | None = None
+    bounds: npt.NDArray[np.uint64] | None = None
+    """The least whole number of 2**-53 that is not below the chance of each element."""
+    positive: tuple[int, ...] | None = None
+    """The elements with a positive weight, in ascending order."""
+    log_weights: npt.NDArray[np.float64] | None = None
 
     @classmethod
     def from_pick(cls, pick: FailureSet) -> "_DrawRule":
         pool = range(len(pick.pool))
-        if pick.chances is not None:
-            return cls(pool, chances=tuple(map(Fraction, pick.chances)))
-        if pick.pick == "probability":
-            return cls(pool, probability=Fraction(model_number(cast(Number, pick.amount))))
+        chances = pick.chances
+        if chances is None and pick.pick == "probability":
+            chances = (cast(Number, pick.amount),) * len(pool)
+        if chances is not None:
+            bounds = {chance: ceil(Fraction(model_number(chance)) * 2**53) for chance in set(chances)}
+            return cls(pool, bounds=np.array([bounds[chance] for chance in chances], dtype=np.uint64))
         if not isinstance(pick.amount, int):
             return cls(pool)
         count = pick.amount
         if pick.weights is None:
             return cls(pool, count)
-        positive = tuple((index, log_weight(weight)) for index, weight in enumerate(pick.weights) if weight)
-        return cls(pool, count, positive=positive)
+        positive = tuple(index for index, weight in enumerate(pick.weights) if weight)
+        log_weights = np.array([log_weight(pick.weights[index]) for index in positive], dtype=np.float64)
+        return cls(pool, count, positive=positive, log_weights=log_weights)
 
     def select(self, rng: Random) -> tuple[int, ...]:
-        if self.probability is not None:
-            return tuple(index for index in self.pool if rng.random() < self.probability)
-        if self.chances is not None:
-            return tuple(index for index, chance in enumerate(self.chances) if rng.random() < chance)
+        if self.bounds is not None:
+            return tuple((_drawn_units(rng, len(self.pool)) < self.bounds).nonzero()[0].tolist())
         if self.count is None:
             return tuple(self.pool)
-        if self.positive is None:
+        if self.positive is None or self.log_weights is None:
             return tuple(sorted(rng.sample(self.pool, self.count)))
-        # Store only scores to avoid a tracked tuple for each candidate.
-        scores = [
-            log(-log(uniform)) - log_weight if (uniform := rng.random()) else inf
-            for _, log_weight in self.positive
-        ]
-        # Ties keep input order, which from_pick builds in ascending candidate index.
-        selected = nsmallest(self.count, range(len(scores)), key=scores.__getitem__)
-        return tuple(sorted(self.positive[position][0] for position in selected))
+        uniform = _drawn_units(rng, len(self.positive)) * 2.0**-53
+        if not self.count:
+            return ()
+        # NumPy's logarithm can differ from math.log in the last bits. So it only leaves out elements that are
+        # far from being picked, and the scores of math.log decide among the others.
+        with np.errstate(divide="ignore"):
+            rough = np.log(-np.log(uniform)) - self.log_weights
+        slack = 1e-9 * (1 + float(np.abs(self.log_weights).max()))
+        ordered = rough.copy()
+        ordered.partition(self.count - 1)
+        near: list[int] = (rough <= ordered[self.count - 1] + slack).nonzero()[0].tolist()
+        scores: dict[int, float] = {}
+        for position in near:
+            value = float(uniform[position])
+            scores[position] = log(-log(value)) - float(self.log_weights[position]) if value else inf
+        # Ties keep input order, which is ascending.
+        selected = nsmallest(self.count, scores, key=scores.__getitem__)
+        return tuple(sorted(self.positive[position] for position in selected))
 
 
 def draw_picks(
