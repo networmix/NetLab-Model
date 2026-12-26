@@ -3,10 +3,11 @@
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from decimal import MAX_EMAX, MIN_EMIN, Context, Decimal
 from fractions import Fraction
 from heapq import nsmallest
 from itertools import accumulate, combinations
-from math import ceil, comb, inf, log, prod
+from math import ceil, comb, prod
 from random import Random
 from typing import cast
 
@@ -341,6 +342,16 @@ def _drawn_units(rng: Random, count: int) -> npt.NDArray[np.uint64]:
     return (upper << np.uint64(26)) | lower
 
 
+def _score(uniform: float, weight: Number) -> Decimal:
+    """log(-log(uniform)) - log(weight) to 50 digits. `Decimal.ln` rounds alike on every machine."""
+    if not uniform:
+        return Decimal("Infinity")
+    context = Context(prec=50, Emin=MIN_EMIN, Emax=MAX_EMAX)
+    ratio = Fraction(model_number(weight))
+    exact = context.divide(Decimal(ratio.numerator), Decimal(ratio.denominator))
+    return context.subtract(context.ln(context.minus(context.ln(Decimal(uniform)))), context.ln(exact))
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class _DrawRule:
     pool: range
@@ -350,6 +361,7 @@ class _DrawRule:
     positive: tuple[int, ...] | None = None
     """The elements with a positive weight, in ascending order."""
     log_weights: npt.NDArray[np.float64] | None = None
+    weights: tuple[Number, ...] = ()
 
     @classmethod
     def from_pick(cls, pick: FailureSet) -> "_DrawRule":
@@ -367,7 +379,7 @@ class _DrawRule:
             return cls(pool, count)
         positive = tuple(index for index, weight in enumerate(pick.weights) if weight)
         log_weights = np.array([log_weight(pick.weights[index]) for index in positive], dtype=np.float64)
-        return cls(pool, count, positive=positive, log_weights=log_weights)
+        return cls(pool, count, positive=positive, log_weights=log_weights, weights=pick.weights)
 
     def select(self, rng: Random) -> tuple[int, ...]:
         if self.bounds is not None:
@@ -379,21 +391,21 @@ class _DrawRule:
         uniform = _drawn_units(rng, len(self.positive)) * 2.0**-53
         if not self.count:
             return ()
-        # NumPy's logarithm can differ from math.log in the last bits. So it only leaves out elements that are
-        # far from being picked, and the scores of math.log decide among the others.
         with np.errstate(divide="ignore"):
             rough = np.log(-np.log(uniform)) - self.log_weights
-        slack = 1e-9 * (1 + float(np.abs(self.log_weights).max()))
+        # Let W be the greatest |log weight|. As |log(-log(u))| is below 37, an error of n units in the last
+        # place of each logarithm moves the distance of two scores by about 4.5e-16 * n * (38 + W). The margin
+        # covers this for any n up to 50,000. NumPy tests this logarithm to 1 unit, and C libraries stay near
+        # that.
+        margin = 1e-9 * (1 + float(np.abs(self.log_weights).max()))
         ordered = rough.copy()
         ordered.partition(self.count - 1)
-        near: list[int] = (rough <= ordered[self.count - 1] + slack).nonzero()[0].tolist()
-        scores: dict[int, float] = {}
-        for position in near:
-            value = float(uniform[position])
-            scores[position] = log(-log(value)) - float(self.log_weights[position]) if value else inf
-        # Ties keep input order, which is ascending.
-        selected = nsmallest(self.count, scores, key=scores.__getitem__)
-        return tuple(sorted(self.positive[position] for position in selected))
+        near: list[int] = (rough <= ordered[self.count - 1] + margin).nonzero()[0].tolist()
+        if len(near) > self.count:
+            # Too close for floats, whose last digits depend on the machine. Ties keep input order.
+            scores = {i: _score(float(uniform[i]), self.weights[self.positive[i]]) for i in near}
+            near = nsmallest(self.count, near, key=scores.__getitem__)
+        return tuple(sorted(self.positive[i] for i in near))
 
 
 def draw_picks(

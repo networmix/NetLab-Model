@@ -6,7 +6,9 @@ from math import inf, log
 from random import Random
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import Mock
 
+import numpy as np
 import pytest
 
 import netlab_model as n
@@ -116,3 +118,41 @@ def test_a_weighted_pick_takes_the_least_scores(amount: int, law: str) -> None:
         ]
         assert rule.select(stream) == tuple(sorted(i for _, i in sorted(scores)[:amount]))
         assert stream.random() == reference.random()
+
+
+@pytest.mark.parametrize("shift, first", [(Fraction(1, 10**40), 1), (-Fraction(1, 10**40), 0)])
+def test_a_weighted_pick_decides_a_close_pair_exactly(shift: Fraction, first: int) -> None:
+    # log(1/4) is twice log(1/2), so 1/2 and 1/4 tie at the weights 1 and 2. Floats cannot see the shift.
+    rule = _DrawRule.from_pick(_pick(2, weights=(1, 2 + shift)))
+    stream = Mock()
+    stream.randbytes.return_value = b"".join(
+        word.to_bytes(4, "little") for upper in (1 << 26, 1 << 25) for word in (upper << 5, 0)
+    )
+    assert rule.select(stream) == (first,)
+
+
+def test_a_weighted_pick_does_not_depend_on_the_last_digits_of_a_logarithm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    weights = tuple(Fraction(1 + i % 5, 7) * Fraction(10) ** (i % 3 * 10) for i in range(300))
+
+    def draws() -> list[tuple[int, ...]]:
+        rule = _DrawRule.from_pick(_pick(300, amount=5, weights=weights))
+        return [rule.select(Random(seed)) for seed in range(300)]
+
+    expected, exact, noise = draws(), np.log, np.random.default_rng(1)
+
+    def rough(values: Any) -> Any:
+        found = exact(values)
+        return found * (1 + 1e-12 * noise.uniform(-1, 1, found.shape))
+
+    monkeypatch.setattr(np, "log", rough)
+    assert draws() == expected
+
+
+def test_a_weighted_pick_reads_weights_below_the_normal_floats() -> None:
+    # As floats, both weights are the smallest positive one, and the first would win at equal numbers.
+    rule = _DrawRule.from_pick(_pick(2, weights=(Fraction(3, 10**324), Fraction(6, 10**324))))
+    stream = Mock()
+    stream.randbytes.return_value = (1 << 31).to_bytes(4, "little").join([b"", bytes(4), bytes(4)])
+    assert rule.select(stream) == (1,)

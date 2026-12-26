@@ -310,7 +310,9 @@ def test_drains_and_tasks_are_written_by_address(model: n.Model, plan: str) -> N
 def test_weighted_draw_breaks_score_ties_by_candidate_index(count: int, expected: tuple[int, ...]) -> None:
     # Equal nonzero draws tie at indices 5 and 8. Zero draws tie for last at 2 and 14.
     positive = (2, 5, 8, 11, 14, 17)
-    rule = _DrawRule(range(18), count, positive=positive, log_weights=np.zeros(len(positive)))
+    rule = _DrawRule(
+        range(18), count, positive=positive, log_weights=np.zeros(len(positive)), weights=(1,) * 18
+    )
     units = [int(value * 2**53) for value in (0.0, 0.5, 0.5, 0.875, 0.0, 0.25)]
     # random() takes its upper 27 bits from one 32-bit word and its lower 26 from the next.
     words = [word for unit in units for word in (unit >> 26 << 5, unit % 2**26 << 6)]

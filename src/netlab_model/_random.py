@@ -7,6 +7,7 @@ from fractions import Fraction
 from math import exp, gamma, isfinite, log, log1p
 from random import Random
 from statistics import NormalDist
+from sys import float_info
 from typing import Literal, cast
 
 from ._integer_text import model_number
@@ -80,8 +81,10 @@ def draw_value(law: Law, stream: Random) -> float:
 def log_weight(weight: Number) -> float:
     """The logarithm of a positive weight, also of one outside the range of binary64."""
     try:
-        return log(weight)
-    except (OverflowError, ValueError):
-        # A positive exact fraction may be outside the float range.
-        ratio = Fraction(model_number(weight))
-        return log(ratio.numerator) - log(ratio.denominator)
+        if weight >= float_info.min:
+            return log(weight)
+    except OverflowError:
+        pass
+    # Below its normal range binary64 has few digits left, so the exact fraction is used there too.
+    ratio = Fraction(model_number(weight))
+    return log(ratio.numerator) - log(ratio.denominator)
