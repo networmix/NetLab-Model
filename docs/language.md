@@ -1262,15 +1262,16 @@ sent that way and leaves the routes as they are.
 
 One routing domain has to hold every node. Static questions need no timers. A `loss_over_time` question needs
 `spf_delay` on the domain and a positive `delay` in both directions of every link, and it accepts Open/R alone, without
-AS numbers, or as the `igp` of BGP. A controller of meshes uses the same costs and adjacencies. Ask about the demands of
-a mesh in a static question of their own.
+AS numbers, or as the `igp` of BGP. The LSPs of [meshes](#meshes) are laid over the same adjacencies and by the same
+costs. In a static question, ask about the demands of meshes and about the others separately.
 
 ### BGP
 
 `routing: bgp` is for routing between autonomous systems (RFC 4271). Only a `loss_over_time` question computes it, with
 a solver that supports BGP, such as NetLab-Sim. A static question that would have to compute it is refused
-(`not-implemented`), BGP over Open/R included. A `max_flow` question and a table recorded for the domain need no
-computation and are allowed.
+(`not-implemented`), BGP over Open/R included. This also holds if meshes take all demands of the question, because
+[BGP decides between which routers their LSPs run](#meshes). A `max_flow` question and a table recorded for the domain
+need no computation and are allowed.
 
 The model needs one routing domain that holds every leaf node, an `asn` on every node, `decision_delay` on the domain
 and a `delay` above zero in both directions of every link. The sessions follow from the AS numbers:
@@ -1356,11 +1357,16 @@ it selects and places their traffic on them.
 | `min_unreserved_bandwidth` | quantity in the rate unit | 0 | `distributed_te`: a link with less unreserved bandwidth is not used; rounded up to a whole unit |
 | `tie_break`, `parallel_edges` | as in `forwarding` | `fewer_hops`, `true` | `distributed_te` |
 
-Heads are the source leaves of a flow and tails its destination leaves. Demands with the same head and tail in one mesh
-share its LSPs, while each keeps its own claim when their priority is shared out (part 9). The shared LSPs obey the
-restrictions of all these demands together, so an element that one of them excludes is closed to all. Demands that need
-different paths belong in different meshes. All demands of a mesh must have the same priority. Answers name a mesh
-`<domain>/<mesh>` and give its loads and losses.
+Heads are the source leaves of a flow and tails its destination leaves, unless the domain routes by `bgp`. Then the LSPs
+stay inside each AS. They run between its routers that have an eBGP session or are an end of the mesh's demands, and BGP
+chooses at each AS where the traffic enters and leaves it. If two data centers are joined by three backbones, each with
+an AS number of its own, a demand between them therefore has `count` LSPs in each backbone and none from data center to
+data center. Only a time question can answer this ([tunnels in time](#which-tunnels-a-flow-takes)).
+
+Demands with the same head and tail in one mesh share its LSPs, while each keeps its own claim when their priority is
+shared out (part 9). The shared LSPs obey the restrictions of all these demands together, so an element that one of them
+excludes is closed to all. Demands that need different paths belong in different meshes. All demands of a mesh must have
+the same priority. Answers name a mesh `<domain>/<mesh>` and give its loads and losses.
 
 ### Priorities
 
@@ -2803,7 +2809,8 @@ has a verdict.
 | `delay_percentile` | percentage above 0, up to 100 | 100 if not written; only with `max_delay` |
 
 Traffic whose end is down is neither offered nor lost, so `max_loss: 0` holds even when all servers of a class are down.
-Use `max_excused: 0` to catch this. A value equal to its limit meets it.
+Use `max_excused: 0` to catch this. A value equal to its limit meets it. A reading that compares a case with the healthy
+network, such as the bandwidth availability (BW and BAC) of NetLab, excuses nothing and counts this traffic as missing.
 
 ### Limits by class
 

@@ -56,15 +56,21 @@ class BgpPlan:
     spf_delay: Number | None
 
 
-def refuse_computed(model: Model, policy: ForwardingModel) -> NoReturn:
+def refuse_computed(model: Model, policy: ForwardingModel, mesh: ForwardingModel | None) -> NoReturn:
+    """Refuse a static question over BGP. `mesh` is given if only the LSPs of meshes rely on it."""
     assert policy.domain is not None
     name = model.domains.addresses[policy.domain]
-    raise refuse(
-        "not-implemented",
-        f"{name}: a static question does not compute {policy.routing}. Ask a loss_over_time question",
-        policy.place(("routing",)),
-        elements=(name,),
-    )
+    message = f"{name}: a static question does not compute {policy.routing}"
+    advice = "Ask a loss_over_time question"
+    if mesh is None:
+        places, elements = (policy.place(("routing",)),), (name,)
+    else:
+        assert mesh.mesh is not None
+        message += f", which decides between which routers mesh {mesh.mesh!r} lays its LSPs"
+        if mesh.routing != "centralized_te":
+            advice += " with a centralized_te mesh"
+        places, elements = (policy.place(("routing",)), mesh.place()), (name, mesh.mesh)
+    raise refuse("not-implemented", f"{message}. {advice}", *places, elements=elements)
 
 
 def check_protocol_domain(

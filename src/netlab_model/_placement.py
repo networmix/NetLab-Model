@@ -2453,18 +2453,29 @@ def _question_request(
                         elements=(question, address),
                     )
     controller = None if timing is None else tunnel_controller(model, row, timing, policies)
-    # Tunnels of a time question run over the domain's own routing, even if no demand uses it directly.
-    routed = policies if controller is None else (*policies, controller.forwarding)
-    protocol = next((policy for policy in routed if policy.routing in {"bgp", "open_r"}), None)
+    # LSPs run over the domain's own routing, even if no demand uses it directly.
+    beneath: tuple[ForwardingModel, ...] = ()
+    if controller is not None:
+        beneath = (controller.forwarding,)
+    elif timing is None and scopes is not None:
+        parents = (scopes.defaults[cast(int, p.domain)] for p in policies if p.mesh is not None)
+        beneath = tuple(parent for parent in parents if parent is not None)
+    protocol = next((p for p in (*policies, *beneath) if p.routing in {"bgp", "open_r"}), None)
     bgp = None
     if protocol is not None:
-        timed_protocol = question_type == "loss_over_time"
-        if timed_protocol or protocol.routing == "open_r":
-            check_protocol_domain(model, network, protocol, timed=timed_protocol)
-            if protocol.routing == "bgp":
-                bgp = bgp_plan(model, network, protocol)
-        elif mesh is None:
-            refuse_computed(model, protocol)
+        if timing is None and protocol.routing == "bgp":
+            meshes = (p for p in policies if p.mesh is not None and p.domain == protocol.domain)
+            refuse_computed(model, protocol, None if protocol in policies else next(meshes))
+        check_protocol_domain(model, network, protocol, timed=timing is not None)
+        if timing is None and mesh is not None and protocol in policies:
+            raise refuse(
+                "not-implemented",
+                "Ask for open_r and mesh forwarding in separate questions",
+                protocol.place(("routing",)),
+                mesh.place(),
+            )
+        if protocol.routing == "bgp":
+            bgp = bgp_plan(model, network, protocol)
 
     if timing is not None:
         if iterations is None:
@@ -2514,23 +2525,6 @@ def _question_request(
         for state in bases:
             if state.as_path_prepend or state.link_as_path_prepend:
                 refuse_mesh_prepend(model, mesh, state)
-        if protocol is not None and timing is None:
-            if protocol.routing == "open_r":
-                raise refuse(
-                    "not-implemented",
-                    "Ask for open_r and mesh forwarding in separate questions",
-                    protocol.place(("routing",)),
-                    mesh.place(),
-                )
-            refuse_computed(model, protocol)
-        if timing is None and scopes is not None:
-            # Even a mesh-only question uses its domain's settled adjacency
-            # graph. Keep the mesh policy itself for the placement engine.
-            for parent in scopes.defaults.values():
-                if parent is not None and parent.routing == "open_r":
-                    check_protocol_domain(model, network, parent, timed=False)
-                    protocol = parent
-                    break
     if (
         maintenance is not None
         and iterations is None
