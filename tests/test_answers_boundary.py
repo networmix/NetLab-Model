@@ -28,7 +28,7 @@ def test_evidence_reason_and_location_are_separate():
 
 
 def test_recorded_intervals_and_quanta_can_hold_long_ratios():
-    from netlab_model._answers import _interval
+    from netlab_model._answers import _interval  # pyright: ignore[reportPrivateUsage]
     from netlab_model._answers_schema import amount
     from netlab_model._time_results import capture_quantum
 

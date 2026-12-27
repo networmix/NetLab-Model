@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from decimal import Context, Decimal, Inexact
 from fractions import Fraction
 from re import compile
-from typing import cast
+from typing import NamedTuple, cast
 
 
 def exact_number(value: int | float | Fraction) -> int | Fraction:
@@ -77,12 +77,27 @@ def read_fraction(value: str | int | float | Decimal | Fraction) -> Fraction:
     raise ValueError(f"Invalid literal for Fraction: {value!r}")
 
 
-def display_number(value: int | Fraction) -> str:
-    """Show up to 12 significant digits, prefixed with ``about`` if rounded."""
+class NumberDisplay(NamedTuple):
+    """Decimal text and whether it equals the original number."""
+
+    text: str
+    exact: bool
+
+    def __str__(self) -> str:
+        return self.text if self.exact else f"about {self.text}"
+
+
+def number_display(value: int | Fraction) -> NumberDisplay:
+    """Format up to 12 significant digits and report whether it took rounding."""
     context = Context(prec=12)
     number = context.divide(Decimal(value.numerator), Decimal(value.denominator)).normalize(context)
     form = "f" if -5 < number.adjusted() < 12 else "e"
-    return ("about " if context.flags[Inexact] else "") + f"{number:{form}}"
+    return NumberDisplay(f"{number:{form}}", exact=not context.flags[Inexact])
+
+
+def display_number(value: int | Fraction) -> str:
+    """Show up to 12 significant digits, prefixed with ``about`` if rounded."""
+    return str(number_display(value))
 
 
 def number_repr(value: object) -> str:

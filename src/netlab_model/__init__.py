@@ -107,9 +107,11 @@ from ._grammar import valid_name as valid_name
 from ._health import Breach as Breach
 from ._health import HealthGroup as HealthGroup
 from ._health import HealthPolicy as HealthPolicy
+from ._integer_text import NumberDisplay as NumberDisplay
 from ._integer_text import display_number as display_number
 from ._integer_text import fraction_text as fraction_text
 from ._integer_text import model_number as model_number
+from ._integer_text import number_display as number_display
 from ._integer_text import number_text as number_text
 from ._integer_text import read_fraction as read_fraction
 from ._link_directions import DirectedLink as DirectedLink
@@ -446,7 +448,9 @@ __all__ = [
     "lsp_units",
     "model_cost",
     "model_document",
+    "NumberDisplay",
     "display_number",
+    "number_display",
     "fraction_text",
     "model_number",
     "number_text",
