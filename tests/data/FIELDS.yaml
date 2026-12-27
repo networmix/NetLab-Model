@@ -287,6 +287,8 @@ types:
               element: {con: Opaque, required: true}
               kind: {con: Scalar, type: text, required: true}
               cause: {con: Opaque}
+              work_effect: {con: Scalar, type: enum, allowed: [none, network, carrier]}
+              campaigns: {con: Seq, order: kept, item: {con: Scalar, type: text}}
               change: {con: Opaque}
               batch: {use: TimeIndex}
               reason: {con: Opaque}

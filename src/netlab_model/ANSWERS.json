@@ -2282,6 +2282,7 @@
               "additionalProperties": false
             },
             "kind": {"enum": ["health_phase"]},
+            "work_effect": {"enum": ["none", "network", "carrier"]},
             "cause": {"$ref": "#/$defs/Address"},
             "phase": {"type": "integer", "minimum": 0},
             "change": {"$ref": "#/$defs/TimeChange"},
@@ -2302,6 +2303,7 @@
               "additionalProperties": false
             },
             "kind": {"enum": ["health_end"]},
+            "work_effect": {"enum": ["none", "network", "carrier"]},
             "cause": {"$ref": "#/$defs/Address"},
             "change": {"$ref": "#/$defs/TimeChange"},
             "batch": {"type": "integer", "minimum": 0}
@@ -2321,6 +2323,7 @@
               "additionalProperties": false
             },
             "kind": {"enum": ["task_phase"]},
+            "work_effect": {"enum": ["none", "network", "carrier"]},
             "cause": {"$ref": "#/$defs/Address"},
             "phase": {"type": "integer", "minimum": 1},
             "change": {"$ref": "#/$defs/TimeChange"},
@@ -2341,6 +2344,7 @@
               "additionalProperties": false
             },
             "kind": {"enum": ["task_return"]},
+            "work_effect": {"enum": ["none", "network", "carrier"]},
             "cause": {"$ref": "#/$defs/Address"},
             "reason": {"$ref": "#/$defs/TimeReason"},
             "change": {"$ref": "#/$defs/TimeChange"},
@@ -2361,6 +2365,8 @@
               "additionalProperties": false
             },
             "kind": {"enum": ["task_start", "task_end"]},
+            "campaigns": {"type": "array", "items": {"$ref": "#/$defs/Address"}, "minItems": 1, "uniqueItems": true},
+            "work_effect": {"enum": ["none", "network", "carrier"]},
             "cause": {"$ref": "#/$defs/Address"},
             "set": {"type": "object", "additionalProperties": {"$ref": "#/$defs/FieldValue"}},
             "change": {"$ref": "#/$defs/TimeChange"},
@@ -2382,6 +2388,7 @@
               "additionalProperties": false
             },
             "kind": {"enum": ["task_interrupt"]},
+            "work_effect": {"enum": ["none", "network", "carrier"]},
             "cause": {"$ref": "#/$defs/Address"},
             "change": {"$ref": "#/$defs/TimeChange"},
             "batch": {"type": "integer", "minimum": 0}

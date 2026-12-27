@@ -718,6 +718,14 @@ class _Campaigns:
                 plan, target, kind = task[0], _freeze(task[1:]), event["kind"]
                 if isinstance(event.get("cause"), str) and event["cause"] != plan:
                     raise Invalid((*at, j, "cause"), "the cause of a task's event is its plan")
+                if "campaigns" in event and (
+                    kind != "task_start"
+                    or not event.get("set")
+                    or any(plan not in self.uses.get(name, ()) for name in event["campaigns"])
+                ):
+                    raise Invalid(
+                        (*at, j, "campaigns"), "campaign work starts for campaigns that use its plan"
+                    )
                 if plan in self.plans:
                     if target not in self.targets:
                         raise Invalid((*at, j, "element"), "no campaign of the result has this target")

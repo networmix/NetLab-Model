@@ -26,7 +26,7 @@ from ._records import (
 from ._result_outputs import case_index
 from ._schema import Cells, child_field, expand, mapping, named_type
 from ._tables import Table
-from ._time_recovery import check_recovery
+from ._time_recovery import _OPERATIONS, check_recovery  # pyright: ignore[reportPrivateUsage]
 from ._values import form_key
 
 if TYPE_CHECKING:
@@ -792,6 +792,10 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
             bad("Events must be ordered by instant and position within coverage", "events", Index(i))
         if key[0] == covered[1] and kind not in terminal:
             bad("Only terminal task or stop reports can be at the end of coverage", "events", Index(i))
+        if "work_effect" in event and (
+            kind not in _OPERATIONS or event["work_effect"] == "carrier" and not kind.startswith("task_")
+        ):
+            bad("Only a work transition describes its network effect", "events", Index(i), "work_effect")
         if kind not in observation:
             if ("change" in event) == ("batch" in event):
                 bad("Record an effective case change or refer to its batch, not both", "events", Index(i))

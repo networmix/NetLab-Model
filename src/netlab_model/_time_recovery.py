@@ -60,7 +60,11 @@ def check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: 
             bad("The recovery event must exist and precede its effect", *path, "event")
         named = events[event]
         installed_capacity = named["kind"] == "task_end" and "capacity" in cast(Row, named.get("set", {}))
-        operation = named["kind"] in _OPERATIONS and (effective(named) or installed_capacity)
+        operation = (
+            named["kind"] in _OPERATIONS
+            and named.get("work_effect") != "none"
+            and bool(effective(named) or installed_capacity)
+        )
         if named["kind"] not in _FAULTS and named["kind"] != "tunnels_installed" and not operation:
             bad("The named recovery event must change the network or install tunnels", *path, "event")
         return named
@@ -149,6 +153,7 @@ def check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: 
         if kind == "detection" and event is not None and event["kind"] in _OPERATIONS:
             if (
                 not str(event["kind"]).startswith("task_")
+                or event.get("work_effect", "carrier") != "carrier"
                 or "down" not in effective(event)
                 or start != event["instant"]
             ):
@@ -269,6 +274,8 @@ class RecoveryTopology:
         from ._failure_effects import FailureEffects
 
         effects: FailureEffects | None = None
+        work: dict[str, bool] = {}
+        checked_events: set[int] = set()
 
         def check_router(node: str, path: tuple[Field, ...]) -> None:
             if node not in self.nodes:
@@ -277,8 +284,23 @@ class RecoveryTopology:
         def check_event(row: Row, path: tuple[Field, ...]) -> Row | None:
             if "event" not in row:
                 return None
-            event = events[cast(int, row["event"])]
+            index = cast(int, row["event"])
+            event = events[index]
+            if index in checked_events:
+                return event
+            checked_events.add(index)
             element = cast(Row, event["element"])
+            if event["kind"] in _OPERATIONS and "task" in element:
+                plan = _address(cast(Sequence[RecordValue], element["task"])[0])
+                maintenance = self.model.maintenance
+                if plan not in work:
+                    work[plan] = plan in maintenance.addresses and bool(
+                        maintenance.value("phases", maintenance.row(plan))
+                    )
+                capacity = event["kind"] == "task_end" and "capacity" in cast(Row, event.get("set", {}))
+                if not (work[plan] or capacity):
+                    bad("The named recovery work needs a phase or an installed capacity", *path, "event")
+
             if any(
                 _address(value) not in self.elements[key]
                 for key, value in element.items()

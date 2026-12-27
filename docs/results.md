@@ -969,6 +969,13 @@ Each event has a `kind`, an `element`, and in most cases a `cause`. An event tha
 the difference in `change`, or in `batch` the position of the event at the same instant whose `change`
 includes it.
 
+A work or health transition can include its own `work_effect` inside the batch.
+`none` means the transition changed no effective network input. `network` means
+it changed an effective input such as a drain or capacity. `carrier` also
+identifies work that changed a carrier input. A recovery step may name the
+work that changed the carrier at the start of detection. When two events
+contribute to the same route calculation, its cause can be `unknown`.
+
 | Event | When | Fields |
 | --- | --- | --- |
 | `failed`, `repaired` | a failure of the case, of a random process or of a value begins or ends | the change |
@@ -1023,7 +1030,9 @@ element `{campaign: sw}`:
 | `campaign_finished` | its last stage is done, and again after a `campaign_restored` | `stage` |
 
 The `task_start` and `task_end` of a job carry in `set` the values that it installs, for example
-`{"attrs.version": {"value": 41}}`. Two more events belong to jobs only. `task_interrupt` says that a failure
+`{"attrs.version": {"value": 41}}`. A job's `task_start` can also give the
+`campaigns` that requested this work, including a campaign whose rollback needs the job.
+Two more events belong to jobs only. `task_interrupt` says that a failure
 of the target ended the job before it installed them; the target can start another job later. `task_withdrawn`
 ends a wait because the target no longer needs the job, since its campaign was closed or displaced or it
 already has the value. It comes after the event that made the job unnecessary, at the same instant: a change
