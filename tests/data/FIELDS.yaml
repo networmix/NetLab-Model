@@ -87,22 +87,22 @@ types:
           duration: {use: PositiveTime, required: true, unwritten: refused}
       distribution: {con: Scalar, type: enum, allowed: [exponential, constant, lognormal, weibull], default: exponential}
       sigma: {use: PositiveTime, absent: required only for lognormal}
-      shape: {use: PositiveTime, absent: required only for weibull}
+      shape: {use: PositiveTime, absent: required only for weibull, measurement: ratio}
   ScaleSeries:
     con: Record
     override: whole
     fields:
-      values: {con: Seq, order: kept, required: true, item: {use: Timer}}
+      values: {con: Seq, order: kept, required: true, item: {use: Timer, measurement: ratio}}
       every: {use: PositiveTime, required: true}
       period: {use: PositiveTime}
-      start: {use: Number}
+      start: {use: Number, measurement: time}
   SigmaSeries:
     use: ScaleSeries
     fields:
-      values: {con: Seq, order: kept, required: true, item: {use: PositiveTime}}
+      values: {con: Seq, order: kept, required: true, item: {use: PositiveTime, measurement: ratio}}
       every: {use: PositiveTime, required: true}
       period: {use: PositiveTime}
-      start: {use: Number}
+      start: {use: Number, measurement: time}
   DrawnScale:
     con: Record
     override: whole
@@ -110,7 +110,7 @@ types:
       mean:
         con: OneOf
         alternatives:
-        - {shape: number, type: {use: Timer}}
+        - {shape: number, type: {use: Timer, measurement: ratio}}
         - {shape: map, type: {use: ScaleSeries}}
         required: true
         unwritten: refused
@@ -118,7 +118,7 @@ types:
       sigma:
         con: OneOf
         alternatives:
-        - {shape: number, type: {use: PositiveTime}}
+        - {shape: number, type: {use: PositiveTime, measurement: ratio}}
         - {shape: map, type: {use: SigmaSeries}}
         required: true
         unwritten: refused
@@ -126,14 +126,14 @@ types:
         con: Record
         fields:
           every: {use: PositiveTime, required: true}
-          correlation: {use: Number, range: {min: -1, max: 1}, required: true}
+          correlation: {use: Number, range: {min: -1, max: 1}, required: true, measurement: ratio}
   TimeToRepair:
     use: TimeToFailure
     fields:
       mean: {use: Timer, required: true, unwritten: refused}
       distribution: {con: Scalar, type: enum, allowed: [exponential, constant, lognormal, weibull], default: exponential}
       sigma: {use: PositiveTime, absent: required only for lognormal}
-      shape: {use: PositiveTime, absent: required only for weibull}
+      shape: {use: PositiveTime, absent: required only for weibull, measurement: ratio}
   Share: {con: Scalar, type: share}
   Rollback:
     con: Record
@@ -706,6 +706,7 @@ types:
           min: 1
       min_unreserved_bandwidth:
         use: Quantity
+        measurement: rate
       tie_break:
         con: Scalar
         type: enum
@@ -872,7 +873,7 @@ kinds:
         item: {use: Reference, target: physical, population: with_ends, takes: one, scope: holder, effect: itself, empty: refused, unit: member, read_as: resolved, selector: {read_as: refused, refusal: missing-rule}}
         column: {form: ordered_relation, name: segments}
       delay: {use: Quantity, unwritten: {derived: "over measured pieces and the remaining length", else: absent}, standing: draft, column: {form: column, name: delay}, measurement: "time"}
-      delay_per_length: {use: Quantity, held: true, unwritten: {derived: "its holder's", else: absent}, standing: draft, column: {form: column, name: delay_per_length}}
+      delay_per_length: {use: Quantity, held: true, unwritten: {derived: "its holder's", else: absent}, standing: draft, column: {form: column, name: delay_per_length}, measurement: time/length}
       length: {use: Quantity, held: true, unwritten: {derived: "the sum of its segments, or its holder's length if it has no segments", else: absent}, standing: draft, column: {form: effective, name: length}, measurement: "length"}
       hardware: {con: Record, fields: {component: {use: Reference, target: components, population: component, price_bases: [capex, capex_per_length], takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: resolved, absent: "no component"}}, absent: "no equipment"}
   domain:
@@ -1618,12 +1619,14 @@ kinds:
           min_exclusive: true
           max: 100
         absent: 100 when max_delay is stated
+        measurement: percent
       resolution:
         use: Number
         range:
           min: 0
           min_exclusive: true
         absent: refused when a max_scale question is asked
+        measurement: ratio
       up_to:
         use: Number
         range:
@@ -1634,8 +1637,8 @@ kinds:
     section: components
     holds: {components: component}
     fields:
-      capex: {use: Quantity, excludes: [capex_per_length], absent: "no fact stated; required when priced", standing: delegated}
-      capex_per_length: {use: Quantity, excludes: [capex], absent: "no fact stated; required when priced", standing: delegated}
+      capex: {use: Quantity, excludes: [capex_per_length], absent: "no fact stated; required when priced", standing: delegated, measurement: price}
+      capex_per_length: {use: Quantity, excludes: [capex], absent: "no fact stated; required when priced", standing: delegated, measurement: price/length}
       power: {use: Quantity, standing: delegated, absent: "no fact stated; required when priced", measurement: "W"}
       power_max: {use: Quantity, standing: delegated, absent: "no fact stated; required when priced", measurement: "W"}
   result:
@@ -1928,8 +1931,8 @@ kinds:
     section: units
     fields:
       rate: {con: Scalar, type: enum, allowed: [kb/s, Mb/s, Gb/s, Tb/s], default: Gb/s}
-      resolution: {con: Scalar, type: any, default: auto, standing: delegated}
-      precision: {con: Scalar, type: any, standing: delegated, default: 0.001}
+      resolution: {con: Scalar, type: any, default: auto, standing: delegated, measurement: rate}
+      precision: {con: Scalar, type: any, standing: delegated, default: 0.001, measurement: ratio}
       length: {con: Scalar, type: enum, allowed: [m, km], default: km}
       time: {con: Scalar, type: enum, allowed: [s, ms], default: s}
 

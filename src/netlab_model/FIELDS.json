@@ -1867,7 +1867,8 @@
           }
         },
         "min_unreserved_bandwidth": {
-          "use": "Quantity"
+          "use": "Quantity",
+          "measurement": "rate"
         },
         "tie_break": {
           "con": "Scalar",
@@ -2055,7 +2056,8 @@
         },
         "shape": {
           "use": "PositiveTime",
-          "absent": "required only for weibull"
+          "absent": "required only for weibull",
+          "measurement": "ratio"
         }
       },
       "override": "whole"
@@ -2069,7 +2071,8 @@
           "order": "kept",
           "required": true,
           "item": {
-            "use": "Timer"
+            "use": "Timer",
+            "measurement": "ratio"
           }
         },
         "every": {
@@ -2080,7 +2083,8 @@
           "use": "PositiveTime"
         },
         "start": {
-          "use": "Number"
+          "use": "Number",
+          "measurement": "time"
         }
       }
     },
@@ -2092,7 +2096,8 @@
           "order": "kept",
           "required": true,
           "item": {
-            "use": "PositiveTime"
+            "use": "PositiveTime",
+            "measurement": "ratio"
           }
         },
         "every": {
@@ -2103,7 +2108,8 @@
           "use": "PositiveTime"
         },
         "start": {
-          "use": "Number"
+          "use": "Number",
+          "measurement": "time"
         }
       }
     },
@@ -2117,7 +2123,8 @@
             {
               "shape": "number",
               "type": {
-                "use": "Timer"
+                "use": "Timer",
+                "measurement": "ratio"
               }
             },
             {
@@ -2145,7 +2152,8 @@
             {
               "shape": "number",
               "type": {
-                "use": "PositiveTime"
+                "use": "PositiveTime",
+                "measurement": "ratio"
               }
             },
             {
@@ -2171,7 +2179,8 @@
                 "min": -1,
                 "max": 1
               },
-              "required": true
+              "required": true,
+              "measurement": "ratio"
             }
           }
         }
@@ -2202,7 +2211,8 @@
         },
         "shape": {
           "use": "PositiveTime",
-          "absent": "required only for weibull"
+          "absent": "required only for weibull",
+          "measurement": "ratio"
         }
       }
     },
@@ -3664,7 +3674,8 @@
           "column": {
             "form": "column",
             "name": "delay_per_length"
-          }
+          },
+          "measurement": "time/length"
         },
         "length": {
           "use": "Quantity",
@@ -5227,7 +5238,8 @@
             "min_exclusive": true,
             "max": 100
           },
-          "absent": "100 when max_delay is stated"
+          "absent": "100 when max_delay is stated",
+          "measurement": "percent"
         },
         "resolution": {
           "use": "Number",
@@ -5235,7 +5247,8 @@
             "min": 0,
             "min_exclusive": true
           },
-          "absent": "refused when a max_scale question is asked"
+          "absent": "refused when a max_scale question is asked",
+          "measurement": "ratio"
         },
         "up_to": {
           "use": "Number",
@@ -5384,7 +5397,8 @@
             "capex_per_length"
           ],
           "absent": "no fact stated; required when priced",
-          "standing": "delegated"
+          "standing": "delegated",
+          "measurement": "price"
         },
         "capex_per_length": {
           "use": "Quantity",
@@ -5392,7 +5406,8 @@
             "capex"
           ],
           "absent": "no fact stated; required when priced",
-          "standing": "delegated"
+          "standing": "delegated",
+          "measurement": "price/length"
         },
         "power": {
           "use": "Quantity",
@@ -5851,13 +5866,15 @@
           "con": "Scalar",
           "type": "any",
           "default": "auto",
-          "standing": "delegated"
+          "standing": "delegated",
+          "measurement": "rate"
         },
         "precision": {
           "con": "Scalar",
           "type": "any",
           "standing": "delegated",
-          "default": 0.001
+          "default": 0.001,
+          "measurement": "ratio"
         },
         "length": {
           "con": "Scalar",

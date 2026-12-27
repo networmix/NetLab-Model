@@ -465,5 +465,15 @@ def test_public_fields_report_written_rules_by_path() -> None:
     assert catalog["question.horizon"].unit == "time"
     assert catalog["question.horizon"].question_types == ("loss_over_time",)
     assert catalog["question.type"].allowed == ("placement", "max_flow", "max_scale", "loss_over_time")
+    assert {"node.forwards", "link.forwards", "rule.selector", "rule.count"}.isdisjoint(catalog)
+    assert catalog["rule.nodes"].types == ("selection",)
+    assert catalog["link.links"].types == ("map",)
+    assert catalog["link.capacity.*"].unit == "rate"
+    assert catalog["link.delay.*"].unit == "time"
+    assert catalog["question.max_delay.[].limit"].unit == "time"
+    assert catalog["question.max_delay.[].demands"].unit is None
+    assert catalog["physical.delay_per_length"].unit == "time/length"
+    assert catalog["demand.scale.values.[]"].unit == "ratio"
+    assert catalog["demand.scale.start"].unit == "time"
     assert fields("question.max_loss_ratio.[].limit") == (catalog["question.max_loss_ratio.[].limit"],)
     assert fields("unknown") == ()

@@ -10,6 +10,7 @@ from typing import cast
 from ._schema import (  # pyright: ignore[reportPrivateUsage]
     _KINDS,  # pyright: ignore[reportPrivateUsage]
     ASK,
+    HOLDS,
     Cells,
     expand,
     generic_fields,
@@ -38,10 +39,16 @@ class Field:
 
 
 def _positions(
-    path: tuple[str, ...], raw: Cells, seen: frozenset[str] = frozenset()
+    path: tuple[str, ...], raw: Cells, seen: frozenset[str] = frozenset(), measurement: object = None
 ) -> Iterator[tuple[tuple[str, ...], Cells]]:
     spec = expand(raw)
-    yield path, spec
+    if spec.get("read_as") == "refused":
+        return
+    measurement = spec.get("measurement", measurement)
+    visible = spec
+    if measurement is not None and spec.get("type") in ("number", "integer"):
+        visible = {**spec, "measurement": measurement}
+    yield path, visible
     use = cast(str | None, raw.get("use"))
     if use in seen:
         return
@@ -56,12 +63,12 @@ def _positions(
         children = {"[]": spec["item"]}
     elif con == "OneOf":
         for variant in cast(list[Cells], spec["alternatives"]):
-            yield from _positions(path, mapping(variant["type"]), seen)
+            yield from _positions(path, mapping(variant["type"]), seen, measurement)
         return
     else:
         return
     for name, child in children.items():
-        yield from _positions((*path, name), mapping(child), seen)
+        yield from _positions((*path, name), mapping(child), seen, measurement)
 
 
 def _first(positions: list[Cells], name: str) -> object:
@@ -85,10 +92,21 @@ def _catalog() -> Iterator[Field]:
             **mapping(spec.get("fields", {})),
             **mapping(spec.get("refers", {})),
         }
+    rule = dict(sources["rule"])
+    selector = mapping(rule.pop("selector"))
+    for kind in names(selector["keys"]):
+        rule[kind] = {**selector, "target": kind}
+    sources["rule"] = rule
     catalog: dict[tuple[str, ...], list[Cells]] = defaultdict(list)
     for kind, declared in sources.items():
         for name, raw in declared.items():
             for path, spec in _positions((kind, name), mapping(raw)):
+                catalog[path].append(spec)
+    holding: Cells = {"con": "Map", "value": {"con": "Record"}}
+    for kind, raw in _KINDS.items():
+        section = str(mapping(raw)["section"]).split(".")[-1]
+        for held in sorted(HOLDS.get(section, ())):
+            for path, spec in _positions((kind, held), holding):
                 catalog[path].append(spec)
     for path, specs in catalog.items():
         section, name, *_ = path
