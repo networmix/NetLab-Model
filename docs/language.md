@@ -1606,8 +1606,18 @@ both could have been served.
 With `admission: none`, all requests are sent at once. A link that cannot carry everything passes its units one at a
 time to the demand with the largest ratio of arrivals to units already passed plus 1, and ties go to the first address.
 Requests of 8 and 4 on a link of 9 keep 6 and 3, and the rest is dropped there. Within a demand, the units are shared
-the same way between its sources. If losses depend on each other in a cycle that does not settle, the case has a
-forwarding failure and no loss.
+the same way between its sources.
+
+Links can lose traffic for each other in a ring: one demand crosses X and then Y, another Y and then X. What X loses
+then depends on Y, and the other way round. Such links are settled together, in rounds. The first round starts from
+nothing carried, and each one sends all that arrives at the ring again and shares every link of it by what the round
+before carried. A result inside a ring is the state that this procedure reaches, and another one may exist. Let links X,
+Y and Z of 3, 2 and 1 units carry 3 units over Y, Z, X, 1 over Z, Y, X and 3 over X, Z, Y, with ties decided in this
+order. The rounds end where nothing is delivered. If the first demand delivers 1 unit, that state keeps itself as well.
+
+The rounds of some rings alternate between states or do not end in time, 64 rounds for each link of the ring. Then the
+case has a forwarding failure and no loss, and a time question is refused. The message names the priority and the links,
+and in a time question the moment. Another `resolution` can settle it.
 
 Where routing chooses the paths, what one priority leaves for the next depends on that choice, which the language does
 not fix.
