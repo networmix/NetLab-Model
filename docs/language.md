@@ -1390,6 +1390,12 @@ are at their limits, the ones that use the links in their way get one more inste
 takes the one that plans the most bandwidth in total, and of these the one with the fewest LSPs. The last layout is thus
 not always the one in use, and a pair can have more LSPs than its own demand needs because a neighbour needed room.
 
+While directions are drained with [`last_resort`](#drains), an LSP takes the path with the fewest of them, before
+the metric decides. With `up_to`, a pair whose LSPs are planned on drained directions also gets one more LSP. Of the
+layouts that plan the most, the controller then takes the one that plans the least on drained directions, and only of
+these the one with the fewest LSPs. If some share still does not fit, everything is also laid as if nothing were
+drained, and that result is used if it plans more in total.
+
 What the LSPs are planned with decides their paths, and not how much each carries. The head divides its traffic equally
 over the LSPs that are up, also over one that was planned smaller, and a link loses what exceeds its capacity. The plan
 of a mesh in the answer ([`PairPlan`](results.md#optional-outputs-of-a-result)) says for each pair how much it asked for,
