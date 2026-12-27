@@ -95,6 +95,7 @@ from ._records import (
 )
 from ._resolution import held
 from ._routing import mesh_selection_refusals, publish_routing
+from ._row_reader import is_plain
 from ._schema import LIBRARY, LIBRARY_SECTIONS, READING, mapping, record_role, relation_fields
 from ._schema import field as field_spec
 from ._schema import names as schema_names
@@ -103,7 +104,14 @@ from ._selection import select_typed
 from ._session import checked_build, checking, compact_document
 from ._size import DEFAULT_MAX_ROWS, TooLarge, checked_max_rows, row_limit
 from ._tables import LinkTable, Rows, Table
-from ._time_results import TimeRunResult, TimeStudy, capture_records, read_time_rows, time_studies
+from ._time_results import (
+    TimeRunResult,
+    TimeStudy,
+    capture_records,
+    diagnostic_null,
+    read_time_rows,
+    time_studies,
+)
 from ._traffic import DemandLabels, demand_labels, followed_demands
 from ._warnings import QuantityWarning, UnpairedLinkEnds, quantity_warnings
 
@@ -1188,7 +1196,7 @@ class Results:
         return self._model.sources
 
 
-def _load_results(entry: Entry, source: _Source, issues: list[Refusal], max_rows: int) -> Results:
+def _results_sections(entry: Entry, source: str, issues: list[Refusal]) -> dict[str, Entry]:
     position = mapping(READING["results"])
     allowed = schema_names(position["holds"])
     for key, value in fields(entry, "results document").items():
@@ -1201,35 +1209,50 @@ def _load_results(entry: Entry, source: _Source, issues: list[Refusal], max_rows
                 )
             )
     if issues:
-        raise Refused(ordered_refusals(issues, (source.name,)))
-    body = fields(entry, "results document")
+        raise Refused(ordered_refusals(issues, (source,)))
+    return fields(entry, "results document")
+
+
+def _load_results_entry(entry: Entry, source: _Source, issues: list[Refusal], max_rows: int) -> Results:
+    body = _results_sections(entry, source.name, issues)
     forwarding = replace(entry, value={key: item for key, item in body.items() if key != "time_runs"})
-    model = _load([forwarding], (source,), issues, checked_max_rows(max_rows))
-    timed = read_time_rows(body["time_runs"], model.results) if "time_runs" in body else ()
+    return _load_results(forwarding, body, source, max_rows)
+
+
+def _load_results(entry: Entry, written: Mapping[str, object], source: _Source, max_rows: int) -> Results:
+    """Read a results document: `entry` has its forwarding records, and `written` its `time_runs`."""
+    model = _load([entry], (source,), [], checked_max_rows(max_rows))
+    timed = ()
+    if "time_runs" in written:
+        timed = read_time_rows(written["time_runs"], model.results, source.name)
     return Results(model, timed, capture_records(model.results, timed))
-
-
-def _diagnostic_null(place: Place) -> bool:
-    path = place.key_path
-    if len(path) < 5 or path[0] != "time_runs" or not isinstance(path[1], Index):
-        return False
-    return (
-        path[2] in {"run", "convergence"}
-        and path[3] == "reason"
-        or len(path) >= 6
-        and path[2] in {"events", "tables_at"}
-        and isinstance(path[3], Index)
-        and path[4] == "reason"
-    )
 
 
 def build_results(document: Mapping[T, object], *, max_rows: int = DEFAULT_MAX_ROWS) -> Results:
     """Read recorded results from a mapping."""
-    source = "<results#1>"
+    source = _Source("<results#1>", b"", producer=True)
     issues: list[Refusal] = []
 
-    entry = producer_entry(document, Place(source), issues, nullable=_diagnostic_null)
-    return _load_results(entry, _Source(source, b"", producer=True), issues, max_rows)
+    def normalized(part: object) -> Entry:
+        return producer_entry(part, Place(source.name), issues, nullable=diagnostic_null)
+
+    body = cast(object, document)
+    if (
+        type(body) is not dict
+        or not all(type(key) is str for key in cast(dict[object, object], body))
+        or not is_plain(cast(dict[str, object], body).get("time_runs"))
+    ):
+        return _load_results_entry(normalized(document), source, issues, max_rows)
+    written = cast(dict[str, object], body)
+    try:
+        rest = normalized({key: value for key, value in written.items() if key != "time_runs"})
+        _results_sections(rest, source.name, issues)
+        return _load_results(rest, written, source, max_rows)
+    except Refused:
+        # Values that no document can hold are told first and together, wherever they stand.
+        issues.clear()
+        _results_sections(normalized(written), source.name, issues)
+        raise
 
 
 def read_results(path: str | PathLike[str], *, max_rows: int = DEFAULT_MAX_ROWS) -> Results:
@@ -1237,8 +1260,8 @@ def read_results(path: str | PathLike[str], *, max_rows: int = DEFAULT_MAX_ROWS)
     filename = Path(path)
     require_document_reader(str(filename))
     issues: list[Refusal] = []
-    entry, raw = read_entry(filename, issues, nullable=_diagnostic_null)
-    return _load_results(entry, _Source(str(filename), raw), issues, max_rows)
+    entry, raw = read_entry(filename, issues, nullable=diagnostic_null)
+    return _load_results_entry(entry, _Source(str(filename), raw), issues, max_rows)
 
 
 def _build(
