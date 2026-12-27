@@ -1,6 +1,66 @@
 """A model editor uses checked references and compares effective facts."""
 
+import pytest
+
 import netlab_model as n
+
+_REFERENCE_MODEL = """physical: {west: {}, east: {}}
+network:
+  nodes: {A: {location: west}, B: {location: east}, C: {}}
+  links:
+    L: {ends: [A, C], capacity: 15}
+    ab: {ends: [A, B], capacity: 10}
+    bc: {ends: [B, C], capacity: 10}
+domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
+demands: {d: {source: A, destination: C, rate: 3}}
+questions: {q: {type: placement, demands: d}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("clause", "path"),
+    [
+        ("{location: west}", ("location",)),
+        ("{location: {not: east}}", ("location", "not")),
+        ("[{location: [west, east]}]", (n.Index(0), "location", n.Index(1))),
+    ],
+)
+@pytest.mark.parametrize("in_rule", [False, True])
+def test_match_names_use_the_selected_sections_field(clause, path, in_rule):
+    source = (
+        _REFERENCE_MODEL + f"rules: [{{nodes: '**', match: {clause}, set: {{attrs.marker: hit}}}}]\n"
+        if in_rule
+        else _REFERENCE_MODEL.replace("source: A", f"source: {{nodes: A, match: {clause}}}")
+    )
+    expected = (*(("rules", n.Index(0)) if in_rule else ("demands", "d", "source")), "match", *path)
+    target = "east" if "east" in clause else "west"
+    model = n.build_model(n.read_document(source, name="m"))
+    assert n.ask(model, "q")
+    assert expected in {ref.place.key_path for ref in n.references(model, "physical", target)}
+    draft = n.references(source, "physical", target)
+    assert not draft.unread
+    assert expected in {ref.place.key_path for ref in draft.uses}
+
+
+@pytest.mark.parametrize(
+    ("written", "kind", "address", "path"),
+    [
+        ("L", "links", "L", ()),
+        ("{links: L}", "links", "L", ("links",)),
+        ("{links: L, from: A}", "nodes", "A", ("from",)),
+        ("[{links: L, from: A, to: C}]", "nodes", "C", (n.Index(0), "to")),
+        ("[{links: L, ends: [A, C]}]", "nodes", "A", (n.Index(0), "ends", n.Index(0))),
+    ],
+)
+def test_exclusion_uses_every_written_form(written, kind, address, path):
+    source = _REFERENCE_MODEL.replace("rate: 3", f"rate: 3, exclude: {written}")
+    expected = ("demands", "d", "exclude", *path)
+    model = n.build_model(n.read_document(source, name="m"))
+    assert n.ask(model, "q")
+    assert expected in {ref.place.key_path for ref in n.references(model, kind, address)}
+    draft = n.references(source, kind, address)
+    assert not draft.unread
+    assert expected in {ref.place.key_path for ref in draft.uses}
 
 
 def test_node_name_occurrences_have_different_meanings() -> None:

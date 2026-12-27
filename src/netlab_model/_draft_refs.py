@@ -10,7 +10,7 @@ from typing import cast
 from ._edits import Reference, ReferenceReport
 from ._field_rules import condition_path
 from ._grammar import address_parts, full_link_reference, selection_members
-from ._name_operands import name_operands, name_targets
+from ._name_operands import NameOperand, name_operands, name_targets, selection_name_operands
 from ._records import (
     Document,
     Entry,
@@ -276,8 +276,8 @@ class _Draft:
         )
         return address_start(scope, target, parents) or ()
 
-    def value(self, entry: Entry, position: Cells, record: _Record, name: str) -> None:
-        for use in name_operands(entry, position):
+    def values(self, operands: Iterator[NameOperand], record: _Record, name: str) -> None:
+        for use in operands:
             targets = name_targets(use.position)
             if use.position.get("population") == "question_group_or_health":
                 targets = self._gate_targets(use.entry)
@@ -297,6 +297,12 @@ class _Draft:
                     key=use.key,
                     certain=len(targets) == 1,
                 )
+
+    def value(self, entry: Entry, position: Cells, record: _Record, name: str) -> None:
+        try:
+            self.values(name_operands(entry, position), record, name)
+        except Refused as error:
+            self.unread.extend(error.refusals)
 
     def _gate_targets(self, entry: Entry) -> tuple[str, ...]:
         if not isinstance(entry.value, str) or entry.value.startswith("$"):
@@ -359,6 +365,10 @@ class _Draft:
                 record = _Record("rules", "", (), "", rule)
                 for target, entry in selection_members(rule):
                     self.operand(entry, target, (), "rules", "", target)
+                    try:
+                        self.values(selection_name_operands(rule, (target,)), record, target)
+                    except Refused as error:
+                        self.unread.extend(error.refusals)
                     for name, value in _items(body.get("set")).items():
                         self.value(value, field(target, name), record, name)
                     for name, value in body.items():

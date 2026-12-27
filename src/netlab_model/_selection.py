@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import operator
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from fractions import Fraction
 from typing import cast
@@ -47,6 +47,7 @@ from ._grammar import (
 )
 from ._integer_text import model_number, number_repr
 from ._layout import union_blocks
+from ._name_operands import condition_name_operands, name_targets
 from ._records import (
     AddressParts,
     Entry,
@@ -364,28 +365,14 @@ def _operand_holder(kind: str, target: str, position: Cells, holder: str) -> str
 def check_condition_references(
     tables: Mapping[str, Table], kind: str, condition: Entry, holders: Sequence[tuple[str, str]] = ()
 ) -> None:
-    def references(operand: Entry) -> Iterator[Entry]:
-        raw = operand.value
-        if isinstance(raw, str):
-            yield operand
-        elif isinstance(raw, tuple):
-            for item in raw:
-                yield from references(item)
-        elif isinstance(raw, dict) and raw.keys() == {"not"}:
-            yield from references(raw["not"])
-
-    for path, rule in match_leaves(condition, kind=kind):
-        field = condition_path(kind, path)
-        if field.position.get("distinct") and not end_position(field.position):
+    for use in condition_name_operands(condition, kind):
+        targets = name_targets(use.position)
+        if len(targets) != 1 or (table := tables.get(targets[0])) is None:
             continue
-        position = address_position(field.position)
-        target = position.get("target")
-        if not isinstance(target, str) or (table := tables.get(target.split(".")[-1])) is None:
-            continue
-        holder = address_start(position.get("scope"), table.kind, () if field.relations else holders) or ""
-        for operand in references(rule):
-            if not referenced_variables(operand):
-                _lookup(table, cast(str, operand.value), operand.place, holder, parsed=operand)
+        operand = use.entry
+        if not referenced_variables(operand):
+            holder = address_start(use.position.get("scope"), table.kind, holders) or ""
+            _lookup(table, cast(str, operand.value), operand.place, holder, parsed=operand)
 
 
 def end_targets(table: Table) -> tuple[str, Ints, Ints]:

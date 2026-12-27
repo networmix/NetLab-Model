@@ -9,7 +9,7 @@ from typing import Literal, cast, overload
 from ._columns import ReferenceColumn, State
 from ._grammar import bare_selection, full_link_reference
 from ._model import Model, Stated, _source_entry  # pyright: ignore[reportPrivateUsage]
-from ._name_operands import field_names, name_operands, name_targets
+from ._name_operands import field_names, name_operands, name_targets, selection_name_operands
 from ._question_reading import question_group, resolve_question, written_entry
 from ._records import (
     Document,
@@ -246,6 +246,23 @@ def references(
         except Refused:
             return False
 
+    def selection_names(
+        entry: Entry,
+        targets: tuple[str, ...],
+        owner: str,
+        owner_address: str,
+        name: str,
+        holders: tuple[tuple[str, str], ...] = (),
+        scope: object = None,
+    ) -> None:
+        for use in selection_name_operands(entry, targets, scope):
+            if kind not in name_targets(use.position):
+                continue
+            parent = address_start(use.position.get("scope"), kind, holders) or ""
+            if selected(use.entry, parent):
+                place = use.entry.place
+                found[Reference(owner, owner_address, name, place, form(place, selection=True))] = None
+
     for owner, table in tables.items():
         for name, column in table._columns.items():  # pyright: ignore[reportPrivateUsage]
             if isinstance(column, ReferenceColumn) and column.target_kind == kind:
@@ -256,8 +273,7 @@ def references(
                         place = model.place(code)
                         found[Reference(owner, _address(table, index), name, place, form(place))] = None
                 continue
-            targets = field_names(owner, name)
-            if kind not in targets and "any" not in targets:
+            if not field_names(owner, name):
                 continue
             spec = field(owner, name)
             for index in map(int, (column.state == State.STATED).nonzero()[0]):
@@ -320,14 +336,28 @@ def references(
                             Reference(owner, _address(table, index), name, place, mode, certain=certain)
                         ] = None
         for name, relation in table._relations.items():  # pyright: ignore[reportPrivateUsage]
-            if relation.target_kind != kind:
+            targets = tuple(field_names(owner, name))
+            if relation.target_kind != kind and not targets:
                 continue
             for index, code in enumerate(map(int, relation.places)):
-                if code < 0 or row not in relation.targets_at(index):
+                if code < 0:
                     continue
+                hit = relation.target_kind == kind and row in relation.targets_at(index)
                 for mark in relation.pool[code]:
                     place = model.place(mark)
                     operand = original(place)
+                    if operand is not None and isinstance(operand.value, tuple | dict):
+                        selection_names(
+                            operand,
+                            targets,
+                            owner,
+                            _address(table, index),
+                            name,
+                            tuple(_holders(tables, table, index)),
+                            field(owner, name).get("scope"),
+                        )
+                    if not hit:
+                        continue
                     if operand is not None and isinstance(operand.value, tuple | dict):
                         located = False
                         parent = (
@@ -346,4 +376,12 @@ def references(
                     found[
                         Reference(owner, _address(table, index), name, place, form(place, selection=True))
                     ] = None
+    for source in sources.values():
+        if (
+            isinstance(source.value, dict)
+            and (rules := source.value.get("rules")) is not None
+            and isinstance(rules.value, tuple)
+        ):
+            for rule in rules.value:
+                selection_names(rule, ("any",), "rules", "", "match")
     return tuple(found)

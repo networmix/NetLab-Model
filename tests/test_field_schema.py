@@ -116,6 +116,116 @@ def test_reference_reader_visits_every_name_position():
             assert actual == Counter(declared(raw)), (kind, name)
 
 
+def test_reference_reader_visits_authored_forms_at_their_full_path():
+    from netlab_model import Index, Place
+    from netlab_model._name_operands import name_operands, name_targets
+    from netlab_model._records import producer_entry
+    from netlab_model._schema import field
+
+    def forms(raw: Cells, seen=frozenset()):
+        spec = _expand(raw)
+        constructor = spec.get("con")
+        if target := spec.get("target"):
+            targets = (target,) if isinstance(target, str) else tuple(target)
+            targets = tuple(name.rsplit(".", 1)[-1] for name in targets)
+            yield "witness", (), targets, False
+            if constructor in {"Ref", "Sel"}:
+                yield ["witness"], (), targets, False
+                for kind in targets:
+                    section = "nodes" if kind == "any" else kind
+                    yield {section: "witness"}, (), targets, False
+                if targets == ("links",):
+                    direction = {"link": "witness", "from": "a", "to": "b"}
+                    yield direction, ("from",), ("nodes",), False
+                    yield direction, ("to",), ("nodes",), False
+            return
+        signature = (spec.get("use"), spec.get("kind"))
+        if signature != (None, None):
+            if signature in seen:
+                return
+            seen = seen | {signature}
+        if constructor == "Seq":
+            for value, path, targets, key in forms(spec["item"], seen):
+                yield [value], (Index(0), *path), targets, key
+                if spec.get("singleton") and not isinstance(value, list):
+                    yield value, path, targets, key
+        elif constructor == "Map":
+            item_key = _expand(spec["key"])
+            if target := item_key.get("target"):
+                assert isinstance(target, str)
+                yield {"witness": {}}, ("witness",), (target.rsplit(".", 1)[-1],), True
+            for value, path, targets, key in forms(spec["value"], seen):
+                yield {"witness": value}, ("witness", *path), targets, key
+        elif constructor == "Record":
+            record = _SCHEMA["kinds"].get(spec.get("kind"), spec)
+            for name, child in record.get("fields", {}).items():
+                for value, path, targets, key in forms(child, seen):
+                    yield {name: value}, (name, *path), targets, key
+        elif constructor == "OneOf":
+            for option in spec["alternatives"]:
+                for value, path, targets, key in forms(option["type"], seen):
+                    shape = option["shape"]
+                    if shape == "string" and not isinstance(value, str):
+                        continue
+                    if shape == "map_selector":
+                        if not isinstance(value, dict):
+                            continue
+                        value = {**value, "match": {"attrs.mark": {"exists": True}}}
+                    if shape == "map_table":
+                        value = {"table": "witness", **value}
+                    yield value, path, targets, key
+
+    for row in _SCHEMA["kinds"].values():
+        kind = row["section"].rsplit(".", 1)[-1]
+        for name, raw in (row.get("fields", {}) | row.get("refers", {})).items():
+            spec = field(kind, name)
+            for value, path, targets, key in forms(raw):
+                entry = producer_entry(value, Place("witness"), [])
+                actual = {
+                    (use.entry.place.key_path, name_targets(use.position), use.key)
+                    for use in name_operands(entry, spec)
+                }
+                assert (path, targets, key) in actual, (kind, name, value, path, targets, key, actual)
+
+
+def test_reference_reader_uses_the_selected_section_for_written_match_forms():
+    from netlab_model import Index, Place
+    from netlab_model._grammar import KINDS
+    from netlab_model._name_operands import name_operands, name_targets, selection_name_operands
+    from netlab_model._records import producer_entry
+
+    for row in _SCHEMA["kinds"].values():
+        kind = row["section"].rsplit(".", 1)[-1]
+        if kind not in KINDS:
+            continue
+        fields = row.get("fields", {}) | row.get("refers", {}) | row.get("derived", {})
+        for field_name, raw in fields.items():
+            spec = _expand(raw)
+            if (
+                spec.get("con") not in {"Ref", "Sel"}
+                or not isinstance(target := spec.get("target"), str)
+                or spec.get("distinct")
+                or field_name in {"address", "holder"}
+            ):
+                continue
+            expected_kind = target.rsplit(".", 1)[-1]
+            conditions = (
+                ({field_name: "a"}, (field_name,)),
+                ({field_name: {"not": "a"}}, (field_name, "not")),
+                ([{field_name: ["a", "b"]}], (Index(0), field_name, Index(1))),
+            )
+            for match, path in conditions:
+                body = {kind: "**", "match": match}
+                selector = producer_entry(body, Place("witness"), [])
+                rule = producer_entry({**body, "set": {"attrs.mark": True}}, Place("witness"), [])
+                for operands in (
+                    name_operands(selector, {"con": "Sel", "target": kind}),
+                    selection_name_operands(rule, ("any",)),
+                ):
+                    actual = {(use.entry.place.key_path, name_targets(use.position)) for use in operands}
+                    assert (("match", *path), (expected_kind,)) in actual, (kind, field_name, match, actual)
+
+
 def _insert(record: dict[str, Any], path: Address, value: object) -> None:
     for step in reversed(path[1:]):
         value = {step: value} if isinstance(step, str) else [value]
