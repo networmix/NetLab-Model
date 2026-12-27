@@ -87,7 +87,7 @@ def test_time_rows_require_covered_totals_and_nonconflicting_bounds() -> None:
             n.build_results(doc)
 
 
-def test_recovery_checks_the_event_link_and_the_installing_router() -> None:
+def test_recovery_checks_event_link_and_installation_time() -> None:
     doc = answer_document("ms")
     (run,) = doc["time_runs"]
     run["events"][0]["element"] = {"link": "B-D"}
@@ -111,10 +111,10 @@ def test_recovery_checks_the_event_link_and_the_installing_router() -> None:
         n.build_results(doc)
     for row in (detection, install, change):
         row["event"] = 0
-    install["node"] = "B"
-    with pytest.raises(n.Refused, match="another router"):
+    change["instant"] = 51
+    with pytest.raises(n.Refused, match="ending at its instant"):
         n.build_results(doc)
-    install["node"] = "A"
+    change["instant"] = 50
     for row in (detection, install, change):
         del row["event"]
         row["cause"] = "unknown"

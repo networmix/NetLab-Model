@@ -3162,8 +3162,12 @@
             "allowed": [
               "igp",
               "open_r",
-              "bgp"
+              "bgp",
+              "local"
             ]
+          },
+          "decapsulates": {
+            "use": "Flag"
           },
           "tunnels": {
             "con": "Seq",

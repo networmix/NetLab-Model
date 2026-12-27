@@ -2489,7 +2489,8 @@
       "properties": {
         "destination": {"$ref": "#/$defs/Address"},
         "mesh": {"$ref": "#/$defs/Address"},
-        "protocol": {"enum": ["igp", "open_r", "bgp"]},
+        "protocol": {"enum": ["igp", "open_r", "bgp", "local"]},
+        "decapsulates": {"const": true},
         "tunnels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/TimeTunnel"}},
         "next_hops": {
           "type": "array",
