@@ -518,6 +518,7 @@ def test_variant_arguments_are_not_errors_in_the_source_file(tmp_path: Path, bad
             model.with_vars({"cap": bad})
         (issue,) = caught.value.refusals
         assert issue.message.startswith("with_vars value for $cap:")
+        assert issue.with_vars == ("cap",)
         assert issue.places == ()
     assert variant.with_vars({"cap": 24}).links.column("capacity").decode([0]) == [24]
     assert (tmp_path / "model.yaml").read_text() == text

@@ -271,6 +271,7 @@ class Refusal:
     owner: RefusalOwner | None = field(default=None, kw_only=True, compare=False, repr=False)
     args: Mapping[str, str] = field(default_factory=dict[str, str], kw_only=True, hash=False)
     """Named details of a refusal, such as a field name and its suggested spelling."""
+    with_vars: tuple[str, ...] = field(default=(), kw_only=True, compare=False, repr=False)
 
     def __str__(self) -> str:
         suffix = ", ".join(map(str, self.places))

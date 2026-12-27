@@ -11,9 +11,20 @@ import pytest
 from test_timed_capture import diamond, healthy_result
 
 import netlab_model as n
+from netlab_model._answers_schema import AnswerError, Invalid, answer_field
 
 VERSIONS = {"netlab-sim": "test-sim"}
 RUN = "/answers/0/result/studies/0/runs/0"
+
+
+def test_evidence_reason_and_location_are_separate():
+    path = ("answers", 0, "a/b")
+    for reason in (AnswerError("answers: verbatim"), ValueError("answers: verbatim")):
+        with pytest.raises(Invalid) as caught, answer_field(path):
+            raise reason
+        assert caught.value.path == path
+        assert caught.value.message == "answers: verbatim"
+        assert str(caught.value) == "answers /answers/0/a~1b: answers: verbatim"
 
 
 def _attach(request: n.Request, row: dict[str, Any]) -> n.Answer[n.TimeStudy]:

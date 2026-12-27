@@ -25,6 +25,7 @@ from ._answer_evidence import (
     SplitBound,
 )
 from ._answers_schema import (
+    AnswerError,
     Object,
     PathKey,
     answer_field,
@@ -142,7 +143,7 @@ GateResult: TypeAlias = tuple[GateViolations | GateRefusal, ...]
 
 def _need(value: _T | None, what: str) -> _T:
     if value is None:
-        raise ValueError(f"answers: missing {what}")
+        raise AnswerError(f"missing {what}")
     return value
 
 
@@ -158,13 +159,13 @@ def _rational(value: int | Fraction) -> int | str:
 
 def _object(value: object) -> Object:
     if not isinstance(value, Mapping):
-        raise ValueError("answers: expected an evidence record")
+        raise AnswerError("expected an evidence record")
     return dict(cast(Mapping[str, object], value))
 
 
 def _sequence(value: object) -> Sequence[Any]:
     if not isinstance(value, (tuple, list)):
-        raise ValueError("answers: expected a sequence of evidence records")
+        raise AnswerError("expected a sequence of evidence records")
     return cast(Sequence[Any], value)
 
 
@@ -192,7 +193,7 @@ class _Projector:
     def index(row: object, size: int, label: str) -> int:
         index = whole_count(row, label)
         if index >= size:
-            raise ValueError(f"answers: {label} {index} is out of range")
+            raise AnswerError(f"{label} {index} is out of range")
         return index
 
     def node(self, row: int) -> str:
@@ -202,13 +203,13 @@ class _Projector:
         table = self.model.tables()[section]
         indices = tuple(self.index(row, len(table), f"{section} model row") for row in rows)
         if len(set(indices)) != len(indices):
-            raise ValueError(f"answers: {section} model rows must be distinct")
+            raise AnswerError(f"{section} model rows must be distinct")
         return [table.addresses[row] for row in indices]
 
     def address(self, section: str, value: object) -> str:
         table = self.model.tables()[section]
         if not isinstance(value, str) or value.removeprefix("/") not in table.addresses:
-            raise ValueError(f"answers: unknown {section} address {value!r}")
+            raise AnswerError(f"unknown {section} address {value!r}")
         return value.removeprefix("/")
 
     def link(self, row: int) -> Object:
@@ -255,7 +256,7 @@ class _Projector:
         seen: set[tuple[int, int]] = set()
         for link, sender, value in readings:
             if (link, sender) in seen:
-                raise ValueError("answers: wire directions must be distinct")
+                raise AnswerError("wire directions must be distinct")
             seen.add((link, sender))
             if amount_key == "units":
                 value = whole_count(value, "direction units")
@@ -278,7 +279,7 @@ class _Projector:
         )
         if physical:
             if value.ingress:
-                raise ValueError("answers: a physical reading must not contain pool ingress")
+                raise AnswerError("a physical reading must not contain pool ingress")
             return links
         reading: Object = {"links": links}
         if value.ingress:
@@ -307,7 +308,7 @@ class _Projector:
         if isinstance(value, TunnelHead):
             if value.node is not None:
                 if value.sources:
-                    raise ValueError("answers: a tunnel head cannot be a node and a pool")
+                    raise AnswerError("a tunnel head cannot be a node and a pool")
                 return {"node": self.node(value.node)}
             return {"sources": self.names("nodes", value.sources)}
         if isinstance(value, TunnelSource):
@@ -351,7 +352,7 @@ class _Projector:
         if isinstance(value, tuple):
             return [self.evidence(item) for item in cast(tuple[object, ...], value)]
         if isinstance(value, Mapping):
-            raise ValueError("answers: static solver evidence must use typed records")
+            raise AnswerError("static solver evidence must use typed records")
         if is_dataclass(value) and not isinstance(value, type):
             optional = (
                 ("link", "demand", "question")
@@ -376,7 +377,7 @@ class _Projector:
             if isinstance(value, ProgrammedRouter) and any(
                 self.node(member.edge.from_) != value.router for member in value.members
             ):
-                raise ValueError("answers: a programmed member must send from its router")
+                raise AnswerError("a programmed member must send from its router")
             if isinstance(value, (InputBound, RangeConstraint, QuestionReference)):
                 references = {
                     key: self.address(section, name)
@@ -410,7 +411,7 @@ class _Projector:
             for position, item in entries:
                 target = by_row.setdefault(position, {})
                 if field in target:
-                    raise ValueError(f"answers: duplicate {field} at row {position}")
+                    raise AnswerError(f"duplicate {field} at row {position}")
                 if isinstance(item, DenseReading):
                     target[field] = self.dense(item, physical=(position is None or field == "residual"))
                 elif field == "drops_by_edge" and isinstance(item, tuple):
@@ -494,7 +495,7 @@ class _Projector:
             if field in outputs:
                 key = "edge_drops" if field == "drops_by_edge" else field
                 if key in result and result[key] != outputs[field]:
-                    raise ValueError(f"answers: conflicting {key} readings")
+                    raise AnswerError(f"conflicting {key} readings")
                 result[key] = outputs[field]
         return doc
 
@@ -548,9 +549,9 @@ class _Projector:
         leaves = request.leaves if request.type == "placement" else demand_leaves(request.demand_trees)
         demands = self.model.demands.address(request.demands.rows)
         if len(leaves) != len(rows):
-            raise ValueError("answers: solver row evidence does not match the delivery leaves")
+            raise AnswerError("solver row evidence does not match the delivery leaves")
         if outputs.keys() - {None, *((leaf.demand, leaf.expansion) for leaf in leaves)}:
-            raise ValueError("answers: optional output names no delivery leaf")
+            raise AnswerError("optional output names no delivery leaf")
         down = frozenset(map(int, study.cases.nodes.targets_at(case)))
         return [
             self.row(
@@ -606,7 +607,7 @@ class _Projector:
             if raw is not None:
                 reading = self.dense(raw, physical=True)
                 if field in state and reading != state[field]:
-                    raise ValueError(f"answers: conflicting case {field} readings")
+                    raise AnswerError(f"conflicting case {field} readings")
                 doc[field] = reading
             elif field in state:
                 doc[field] = state[field]
@@ -649,7 +650,7 @@ class _Projector:
             "history": self.evidence(search.history),
         }
         if search.best_probe is None and (evidence.rows is not None or evidence.totals is not None):
-            raise ValueError("answers: a search without a best probe cannot carry a best placement")
+            raise AnswerError("a search without a best probe cannot carry a best placement")
         if search.best_probe is not None:
             doc["rows"] = self.leaf_rows(
                 study, request, case, _need(evidence.rows, "best placement rows"), outputs
@@ -761,7 +762,7 @@ class _Projector:
                 if evidence is not None and any(
                     getattr(evidence, field.name) is not None for field in fields(evidence)
                 ):
-                    raise ValueError("answers: failed case cannot carry measurement or search evidence")
+                    raise AnswerError("failed case cannot carry measurement or search evidence")
                 info["failed"] = self.evidence(diagnostic)
             elif kind == "replay":
                 info.update(self.replay(study, request, case, answer))
@@ -779,7 +780,7 @@ class _Projector:
                 elif kind == "max_flow":
                     rows = _need(evidence.rows, "capacity pairs")
                     if outputs.keys() - {(i, 0) for i in range(len(rows))}:
-                        raise ValueError("answers: optional output names no capacity pair")
+                        raise AnswerError("optional output names no capacity pair")
                     pairs: list[Object] = []
                     for i, ((sources, targets), entry) in enumerate(zip(study.pairs, rows, strict=True)):
                         row = self.row(entry, outputs.get((i, 0), {}), sources, targets, (i, 0), demand=None)
@@ -961,7 +962,7 @@ class _Projector:
                 )
             accounting = accounts[0] if accounts else []
             if any(other != accounting for other in accounts[1:]):
-                raise ValueError("answers: inconsistent accounting across studies")
+                raise AnswerError("inconsistent accounting across studies")
             if evidence is not None and evidence.discards is not None:
                 for entry, discards in zip(accounting, evidence.discards, strict=True):
                     entry["discards"] = self.evidence(discards)
@@ -994,7 +995,7 @@ class _Projector:
 
 def _members(record: Object, allowed: set[str], what: str) -> None:
     if extra := record.keys() - allowed:
-        raise ValueError(f"answers: unknown {what} member {min(extra)!r}")
+        raise AnswerError(f"unknown {what} member {min(extra)!r}")
 
 
 def _wire(
@@ -1007,24 +1008,24 @@ def _wire(
     forwarding_only: bool = False,
 ) -> Object:
     if not isinstance(name, str):
-        raise ValueError("answers: a wire needs a link address")
+        raise AnswerError("a wire needs a link address")
     name = name.removeprefix("/")
     links = projector.model.links
     if name not in projector.multiple:
-        raise ValueError(f"answers: unknown wire {name!r}")
+        raise AnswerError(f"unknown wire {name!r}")
     names: tuple[str, ...] | None = None
     if ends is not None:
         endpoints = _sequence(ends)
         if len(endpoints) != 2 or any(not isinstance(end, str) for end in endpoints):
-            raise ValueError("answers: wire ends must be two node addresses")
+            raise AnswerError("wire ends must be two node addresses")
         names = tuple(end.removeprefix("/") for end in endpoints)
     if sender is None and ends is None and receiver is None:
         return {"link": name}
     if sender is None and receiver is not None or sender is not None and not isinstance(sender, str):
-        raise ValueError("answers: a direction needs a sending end")
+        raise AnswerError("a direction needs a sending end")
     start = sender.removeprefix("/") if isinstance(sender, str) else None
     if receiver is not None and not isinstance(receiver, str):
-        raise ValueError("answers: a direction needs a receiving node address")
+        raise AnswerError("a direction needs a receiving node address")
     end = receiver.removeprefix("/") if isinstance(receiver, str) else None
     candidates: list[int] = []
     for row in map(int, links.rows((name,))):
@@ -1036,7 +1037,7 @@ def _wire(
         if start is None or start == a and end in (None, b) or start == b and end in (None, a):
             candidates.append(row)
     if len(candidates) != 1:
-        raise ValueError(f"answers: {name!r} does not name one wire with those ends and sender")
+        raise AnswerError(f"{name!r} does not name one wire with those ends and sender")
     if start is None:
         # A wire has one form in the document, whatever the solver wrote, so that its records compare.
         return projector.link(candidates[0])
@@ -1047,7 +1048,7 @@ def _wire(
 def _nested_wire(wire: Object) -> tuple[object, object, object]:
     _members(wire, {"link", "from", "to"}, "wire")
     if any(not isinstance(wire.get(key), str) for key in ("link", "from", "to")):
-        raise ValueError("answers: an expanded wire needs link, from and to addresses")
+        raise AnswerError("an expanded wire needs link, from and to addresses")
     return wire["link"], wire["from"], wire["to"]
 
 
@@ -1058,15 +1059,15 @@ def _task(
     plan, kind, item, *effect = value
     address: object = item
     if not isinstance(plan, str) or plan not in projector.model.tables()[owner].addresses:
-        raise ValueError(f"answers: unknown {owner} {'policy' if owner == 'health' else 'plan'} {plan!r}")
+        raise AnswerError(f"unknown {owner} {'policy' if owner == 'health' else 'plan'} {plan!r}")
     if isinstance(address, str) and kind in ("links", "nodes", "physical", "domains"):
         if address not in projector.model.tables()[kind].addresses:
-            raise ValueError(f"answers: unknown {kind} task target {address!r}")
+            raise AnswerError(f"unknown {kind} task target {address!r}")
     if isinstance(address, Mapping) and kind == "links":
         record = _object(cast(object, address))
         _members(record, {"link", "from", "to", "ends"}, "task wire")
         if "ends" in record and ("from" in record or "to" in record):
-            raise ValueError("answers: a task target names either whole-wire ends or a direction")
+            raise AnswerError("a task target names either whole-wire ends or a direction")
         address = _wire(
             projector, record["link"], record.get("from"), record.get("to"), ends=record.get("ends")
         )
@@ -1083,7 +1084,7 @@ def _element(projector: _Projector, raw: object) -> Object:
     for plural, name in (("nodes", "node"), ("domains", "domain"), ("links", "link")):
         if plural in record:
             if name in record:
-                raise ValueError(f"answers: duplicated {name} element")
+                raise AnswerError(f"duplicated {name} element")
             record[name] = record.pop(plural)
     if "link" in record:
         _members(record, {"link", "from", "to", "ends"}, "element")
@@ -1092,7 +1093,7 @@ def _element(projector: _Projector, raw: object) -> Object:
             name, a, b = _nested_wire(_object(cast(object, record["link"])))
             return _wire(projector, name, record.get("from"), ends=(a, b))
         if "ends" in record and ("from" in record or "to" in record):
-            raise ValueError("answers: an element uses either whole-wire ends or a direction")
+            raise AnswerError("an element uses either whole-wire ends or a direction")
         return _wire(projector, record["link"], record.get("from"), record.get("to"), ends=record.get("ends"))
     for name, section in (
         ("node", "nodes"),
@@ -1107,7 +1108,7 @@ def _element(projector: _Projector, raw: object) -> Object:
                 not isinstance(address, str)
                 or address.removeprefix("/") not in projector.model.tables()[section].addresses
             ):
-                raise ValueError(f"answers: unknown {name} {address!r}")
+                raise AnswerError(f"unknown {name} {address!r}")
             return {name: address.removeprefix("/")}
     return record
 
@@ -1118,7 +1119,7 @@ def _cause(projector: _Projector, raw: object) -> Object:
     if isinstance(record.get("element"), Mapping):
         element = _object(record["element"])
         if "task" in element:
-            raise ValueError("answers: a cause names a network element, not a task")
+            raise AnswerError("a cause names a network element, not a task")
         record["element"] = _element(projector, element)
     return record
 
@@ -1143,8 +1144,8 @@ def _whole_change_rows(projector: _Projector, item: object) -> tuple[int, ...]:
         row for row in map(int, candidates) if links.addresses[row] == name and forward.value_at(row) is True
     )
     if len(rows) != 1:
-        raise ValueError(
-            f"answers: {name!r} does not name one concrete wire; give its ends or select the whole record"
+        raise AnswerError(
+            f"{name!r} does not name one concrete wire; give its ends or select the whole record"
         )
     return rows
 
@@ -1193,7 +1194,7 @@ def _time_circuits(projector: _Projector, raw: object) -> list[Object]:
             and (ends is None or tuple(ends) == projector.topology.names(int(row)))
         ]
         if len(rows) != 1:
-            raise ValueError("answers: a circuit change needs one concrete wire")
+            raise AnswerError("a circuit change needs one concrete wire")
         wire = rows[0]
         carrier = projector.address("physical", record.get("carrier"))
         installed = {
@@ -1202,11 +1203,9 @@ def _time_circuits(projector: _Projector, raw: object) -> list[Object]:
         }
         count = whole_count(record.get("down"), "circuits down")
         if carrier not in installed or count > installed[carrier]:
-            raise ValueError(
-                "answers: circuit loss must name a carrier on the wire and fit its installed count"
-            )
+            raise AnswerError("circuit loss must name a carrier on the wire and fit its installed count")
         if (wire, carrier) in seen:
-            raise ValueError("answers: circuit wire and carrier must be distinct")
+            raise AnswerError("circuit wire and carrier must be distinct")
         seen.add((wire, carrier))
         entries.append({"link": link, "carrier": carrier, "down": count})
     return entries
@@ -1252,10 +1251,10 @@ def _reasons(record: Object, here: PathKey) -> Object:
 def _interval(raw: object) -> tuple[Fraction, Fraction]:
     a, b = _sequence(raw)
     if any(type(value) not in (int, float, str, Fraction) for value in (a, b)):
-        raise ValueError("answers: an authored interval needs exact amounts")
+        raise AnswerError("an authored interval needs exact amounts")
     start, end = Fraction(a), Fraction(b)
     if not 0 <= start <= end:
-        raise ValueError("answers: invalid authored interval")
+        raise AnswerError("invalid authored interval")
     return start, end
 
 

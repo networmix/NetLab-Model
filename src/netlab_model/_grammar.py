@@ -181,8 +181,11 @@ def _record_path(path: KeyPath) -> KeyPath:
 
 
 def replacement_refusal(issue: Refusal, names: Iterable[str]) -> Refusal:
-    prefix = ", ".join(f"${name}" for name in sorted(set(names)))
-    return replace(issue, message=f"with_vars value for {prefix}: {issue.message}", places=())
+    variables = tuple(sorted(set(names)))
+    prefix = ", ".join(f"${name}" for name in variables)
+    return replace(
+        issue, message=f"with_vars value for {prefix}: {issue.message}", places=(), with_vars=variables
+    )
 
 
 def unreplaced_file_places(places: FilePlaces, reads: Iterable[NamedRead]) -> FilePlaces:
@@ -200,7 +203,7 @@ def unreplaced_file_places(places: FilePlaces, reads: Iterable[NamedRead]) -> Fi
 def report_named_read(issue: Refusal, reads: Iterable[NamedRead], *, record: Place | None = None) -> Refusal:
     if isinstance(issue.places, FilePlaces):
         return replace(issue, places=unreplaced_file_places(issue.places, reads))
-    if issue.message.startswith("with_vars value for "):
+    if issue.with_vars:
         return issue
     places = [
         (place.source, _read_path(place.key_path))

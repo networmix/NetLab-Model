@@ -45,9 +45,22 @@ PathKey: TypeAlias = tuple[str | int, ...]
 
 class Invalid(ValueError):
     def __init__(self, path: PathKey, message: str, *, matched: bool = True) -> None:
+        self.path = path
+        self.message = message
         self.rank = len(path), matched
         location = "/".join(str(key).replace("~", "~0").replace("/", "~1") for key in path)
         super().__init__(f"answers /{location}: {message}")
+
+
+class AnswerError(ValueError):
+    """A reason for refusing evidence before a document location is known."""
+
+    def __init__(self, message: str) -> None:
+        self.message = message
+        super().__init__(f"answers: {message}")
+
+    def __reduce__(self) -> tuple[type[AnswerError], tuple[str]]:
+        return type(self), (self.message,)
 
 
 def _answer_place(path: PathKey) -> Place:
@@ -77,8 +90,10 @@ class answer_field:
             ) from error
         if isinstance(error, KeyError):
             raise Invalid((*self.path, str(error.args[0])), "required field is missing") from error
+        if isinstance(error, AnswerError):
+            raise Invalid(self.path, error.message) from error
         if isinstance(error, (ValueError, TypeError)):
-            raise Invalid(self.path, str(error).removeprefix("answers: ")) from error
+            raise Invalid(self.path, str(error)) from error
 
 
 @cache

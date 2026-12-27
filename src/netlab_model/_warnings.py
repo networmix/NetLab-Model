@@ -186,7 +186,8 @@ class UnpairedLinkEnds:
     ends: tuple[UnpairedEnd, ...]
     code: str = field(default="unpaired-link-ends", init=False)
 
-    def __str__(self) -> str:
+    @property
+    def message(self) -> str:
         variables = ", ".join(f"${name}" for name in self.variables)
         ends: list[str] = []
         for end in self.ends:
@@ -200,4 +201,7 @@ class UnpairedLinkEnds:
                 f"{verb} no match for {variables}: {examples}"
             )
         instances = f" ({self.instances} affected instances)" if self.instances > 1 else ""
-        return f"{self.place}: " + "; ".join(ends) + instances
+        return "; ".join(ends) + instances
+
+    def __str__(self) -> str:
+        return f"{self.place}: {self.message}"
