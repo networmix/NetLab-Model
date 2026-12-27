@@ -1631,7 +1631,7 @@ def _typed_value(
         if kind in view_sections():
             text_tree(value)
         return value
-    if kind == "questions" and key in {"scale", "forwarding.from"} and spec.get("type") == "text":
+    if spec.get("type") == "text" and spec.get("target") == "questions":
         if not isinstance(value.value, str):
             raise refuse(
                 "invalid-question", "Write one producing placement address in forwarding.from", value.place

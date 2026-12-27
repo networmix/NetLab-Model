@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -65,6 +66,54 @@ def _fields() -> Iterator[Position]:
         fields = cast(dict[str, Cells], {**row.get("fields", {}), **row.get("refers", {})})
         for key, raw in fields.items():
             yield from visit(row["section"], (key,), raw)
+
+
+def test_reference_reader_visits_every_name_position():
+    from netlab_model._name_operands import name_operands, name_positions, name_targets
+    from netlab_model._records import Entry, Place
+    from netlab_model._schema import field
+
+    def declared(raw: Cells, key=False, seen=frozenset()):
+        spec = _expand(raw)
+        if target := spec.get("target"):
+            names = (target,) if isinstance(target, str) else tuple(target)
+            yield tuple(name.split(".")[-1] for name in names), spec.get("scope"), key
+            return
+        signature = (spec.get("use"), spec.get("kind"))
+        if signature != (None, None):
+            if signature in seen:
+                return
+            seen = seen | {signature}
+        match spec.get("con"):
+            case "Seq":
+                yield from declared(spec["item"], seen=seen)
+            case "Map":
+                yield from declared(spec["key"], key=True, seen=seen)
+                yield from declared(spec["value"], seen=seen)
+            case "Record":
+                record = _SCHEMA["kinds"].get(spec["kind"], spec) if "kind" in spec else spec
+                for child in record.get("fields", {}).values():
+                    yield from declared(child, seen=seen)
+            case "OneOf":
+                for choice in spec["alternatives"]:
+                    yield from declared(choice["type"], key=key, seen=seen)
+
+    place = Place("witness.yaml", 1, 1)
+    for row in _SCHEMA["kinds"].values():
+        kind = row["section"].rsplit(".", 1)[-1]
+        for name, raw in (row.get("fields", {}) | row.get("refers", {})).items():
+            actual = Counter()
+            for position, key in name_positions(field(kind, name)):
+                entry = Entry("witness", place)
+                if key:
+                    entry = Entry({"witness": Entry(1, place)}, place)
+                    enclosing = {"con": "Map", "key": position, "value": {}}
+                else:
+                    enclosing = position
+                (use,) = name_operands(entry, enclosing)
+                assert use.entry.value == "witness" and use.entry.place == place
+                actual[name_targets(use.position), use.position.get("scope"), use.key] += 1
+            assert actual == Counter(declared(raw)), (kind, name)
 
 
 def _insert(record: dict[str, Any], path: Address, value: object) -> None:

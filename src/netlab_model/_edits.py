@@ -7,13 +7,13 @@ from dataclasses import dataclass
 from typing import Literal, cast, overload
 
 from ._columns import ReferenceColumn, State
-from ._grammar import bare_selection, value_position
+from ._grammar import bare_selection, full_link_reference
 from ._model import Model, Stated, _source_entry  # pyright: ignore[reportPrivateUsage]
-from ._question_reading import question_group, written_entry
+from ._name_operands import field_names, name_operands, name_targets
+from ._question_reading import question_group, resolve_question, written_entry
 from ._records import (
     Document,
     Entry,
-    Index,
     Place,
     RecordValue,
     Refusal,
@@ -22,7 +22,7 @@ from ._records import (
     model_value_key,
     producer_entry,
 )
-from ._schema import Cells, child_field, derived, expand, field, mapping
+from ._schema import CONTAINERS, address_start, derived, field
 from ._selection import select_entry
 from ._tables import LinkTable, Table
 from ._time_facts import fact_place
@@ -132,20 +132,36 @@ def changes(before: Model, after: Model) -> tuple[Change, ...]:
     return tuple(result)
 
 
-def _operands(entry: Entry, spec: Cells) -> Iterator[tuple[str, Entry, bool, bool]]:
-    spec = value_position(spec, entry)
-    constructor = spec.get("con")
-    if constructor in {"Ref", "Sel"} and isinstance(target := spec.get("target"), str):
-        yield target.split(".")[-1], entry, False, constructor == "Sel"
-    elif constructor == "Seq" and isinstance(entry.value, tuple):
-        for item in entry.value:
-            yield from _operands(item, expand(mapping(spec["item"])))
-    elif constructor in {"Map", "Record"} and isinstance(entry.value, dict):
-        key_spec: Cells = expand(mapping(spec["key"])) if constructor == "Map" else {}
-        for key, child in entry.value.items():
-            if key_spec.get("con") == "Ref":
-                yield str(key_spec["target"]).split(".")[-1], Entry(key, child.place), True, False
-            yield from _operands(child, child_field(spec, key))
+def _holders(tables: Mapping[str, Table], table: Table, row: int) -> Iterator[tuple[str, str]]:
+    if isinstance(table, LinkTable):
+        member = cast(ReferenceColumn, table.column("member"))
+        row = int(member.targets[row])
+        table = tables[member.target_kind]
+    while True:
+        names = ("link_holder", "node_holder") if table.kind == "link_members" else ("holder",)
+        for name in names:
+            holder = table.get_column(name)
+            if isinstance(holder, ReferenceColumn) and holder.state[row] == State.STATED:
+                row = int(holder.targets[row])
+                table = tables[holder.target_kind]
+                yield ("links" if table.kind == "link_members" else table.kind, table.addresses[row])
+                break
+        else:
+            return
+
+
+def _selection_places(entry: Entry, kind: str) -> Iterator[Entry]:
+    if isinstance(entry.value, tuple):
+        for child in entry.value:
+            yield from _selection_places(child, kind)
+    elif (
+        isinstance(entry.value, dict)
+        and kind in entry.value
+        and (bare := bare_selection(entry, (kind,))) is not None
+    ):
+        yield from _selection_places(bare, kind)
+    else:
+        yield entry
 
 
 @overload
@@ -214,14 +230,21 @@ def references(
         return "selector" if selection else "generated"
 
     site = fact_place(model, target, row)
-    declared = original(site)
-    token = site.key_path[-1] if site.key_path else None
+    path = site.key_path
+    if path and path[0] in CONTAINERS:
+        path = path[1:]
     definition = (
         "key"
-        if declared is not None and isinstance(token, str) and address.split("/")[-1] == token
+        if original(site) is not None and len(path) % 2 == 0 and tuple(address.split("/")) == path[1::2]
         else "generated"
     )
     found[Reference(kind, address, "address", site, definition)] = None
+
+    def selected(operand: Entry, parent: str) -> bool:
+        try:
+            return row in select_entry(tables, kind, operand, parent)
+        except Refused:
+            return False
 
     for owner, table in tables.items():
         for name, column in table._columns.items():  # pyright: ignore[reportPrivateUsage]
@@ -233,46 +256,69 @@ def references(
                         place = model.place(code)
                         found[Reference(owner, _address(table, index), name, place, form(place))] = None
                 continue
-            spec = field(owner, name)
-            gate = (owner, name) == ("maintenance", "gate") and kind in {"questions", "health"}
-            if not gate and not _targets(spec, kind):
+            targets = field_names(owner, name)
+            if kind not in targets and "any" not in targets:
                 continue
+            spec = field(owner, name)
             for index in map(int, (column.state == State.STATED).nonzero()[0]):
                 site = fact_place(model, table, index, name)
-                entry = written_entry(table, index, name)
+                entry = written_entry(table, index, name) or original(site)
+                if entry is not None and isinstance(entry.value, str) and entry.value.startswith("$"):
+                    entry = None
                 if entry is None:
                     entry = producer_entry(column.value_at(index), site, [])
-                if gate:
-                    for i, value in enumerate(cast(tuple[str, ...], column.value_at(index))):
-                        matches = (
-                            question_group(target, value) == row
-                            if kind == "questions"
-                            else value.removeprefix("/") == address
-                        )
+                for use in name_operands(entry, spec):
+                    destinations = name_targets(use.position)
+                    if kind not in destinations and "any" not in destinations:
+                        continue
+                    operand = use.entry
+                    certain = len(destinations) == 1
+                    if use.position.get("population") == "question_group_or_health":
+                        value = operand.value
+                        if not isinstance(value, str):
+                            continue
+                        group = question_group(tables["questions"], value)
+                        health = value.removeprefix("/") in tables["health"].addresses
+                        matches = group == row if kind == "questions" else value.removeprefix("/") == address
                         if matches:
-                            place = fact_place(model, table, index, name, (Index(i),))
-                            found[Reference(owner, _address(table, index), name, place, form(place))] = None
-                    continue
-                holder = table.get_column("holder")
-                parent = (
-                    holder.value_at(index)
-                    if isinstance(holder, ReferenceColumn) and holder.state[index] == State.STATED
-                    else ""
-                )
-                for destination, operand, key, selection in _operands(entry, spec):
-                    if destination != kind:
+                            ref = Reference(
+                                owner,
+                                _address(table, index),
+                                name,
+                                operand.place,
+                                form(operand.place),
+                                certain=group is None or not health,
+                            )
+                            found[ref] = None
                         continue
-                    try:
-                        bare = bare_selection(operand, (kind,)) if isinstance(operand.value, dict) else None
-                        rows = select_entry(tables, kind, operand, parent)
-                    except Refused:
+                    if owner == kind == "questions" and use.position.get("con") == "Scalar":
+                        if (
+                            not isinstance(operand.value, str)
+                            or resolve_question(target, index, operand.value) != row
+                        ):
+                            continue
+                        place = operand.place
+                        found[Reference(owner, _address(table, index), name, place, form(place))] = None
                         continue
-                    if row in rows:
-                        place = (bare or operand).place
+                    parent = (
+                        address_start(use.position.get("scope"), kind, _holders(tables, table, index)) or ""
+                    )
+                    if not selected(operand, parent):
+                        continue
+                    for part in _selection_places(operand, kind):
+                        if part is not operand and not selected(part, parent):
+                            continue
+                        place = part.place
+                        if kind == "links" and full_link_reference(part) and isinstance(part.value, dict):
+                            place = part.value["link"].place
                         mode = (
-                            "key" if key and original(place) is not None else form(place, selection=selection)
+                            "key"
+                            if use.key and original(place) is not None
+                            else form(place, selection=use.position.get("con") == "Sel")
                         )
-                        found[Reference(owner, _address(table, index), name, place, mode)] = None
+                        found[
+                            Reference(owner, _address(table, index), name, place, mode, certain=certain)
+                        ] = None
         for name, relation in table._relations.items():  # pyright: ignore[reportPrivateUsage]
             if relation.target_kind != kind:
                 continue
@@ -282,40 +328,22 @@ def references(
                 for mark in relation.pool[code]:
                     place = model.place(mark)
                     operand = original(place)
-                    if operand is not None and isinstance(operand.value, tuple):
-                        for item in operand.value:
-                            try:
-                                literal = literal_address(item)
-                            except Refused:
-                                continue
-                            if literal == address:
-                                found[
-                                    Reference(owner, _address(table, index), name, item.place, "literal")
-                                ] = None
+                    if operand is not None and isinstance(operand.value, tuple | dict):
+                        located = False
+                        parent = (
+                            address_start(
+                                field(owner, name).get("scope"), kind, _holders(tables, table, index)
+                            )
+                            or ""
+                        )
+                        for item in _selection_places(operand, kind):
+                            if item is not operand and selected(item, parent):
+                                mode = form(item.place, selection=True)
+                                found[Reference(owner, _address(table, index), name, item.place, mode)] = None
+                                located = True
+                        if located:
+                            continue
                     found[
                         Reference(owner, _address(table, index), name, place, form(place, selection=True))
                     ] = None
     return tuple(found)
-
-
-def _targets(spec: Cells, kind: str, seen: frozenset[str] = frozenset()) -> bool:
-    target = spec.get("target")
-    if isinstance(target, str) and target.split(".")[-1] == kind:
-        return True
-    constructor = spec.get("con")
-    if constructor == "Record":
-        children = mapping(spec.get("fields", {})).values()
-    elif constructor == "OneOf":
-        children = (part["type"] for part in cast(list[Cells], spec["alternatives"]))
-    elif constructor == "Map":
-        children = (spec["key"], spec["value"])
-    elif constructor == "Seq":
-        children = (spec["item"],)
-    else:
-        return False
-    for item in children:
-        child = mapping(item)
-        use = str(child.get("use", ""))
-        if use not in seen and _targets(expand(child), kind, seen | {use} if use else seen):
-            return True
-    return False

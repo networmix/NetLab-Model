@@ -4398,6 +4398,8 @@ behavior.
 
 `references(model, kind, address)` gives the declaration and the uses known to
 the model, each with a source place and the kind, address and field of its owner.
+The language schema identifies names inside lists, records and map keys.
+Relative names read from their holder according to the receiving field.
 A `literal` identifies an address written as a value and a `key` identifies a
 map key. A `selector` identifies a selection that includes the row. A
 `generated` place identifies a contributing statement. An editor can use the

@@ -9,7 +9,8 @@ from typing import cast
 
 from ._edits import Reference, ReferenceReport
 from ._field_rules import condition_path
-from ._grammar import address_parts, selection_members, value_position
+from ._grammar import address_parts, full_link_reference, selection_members
+from ._name_operands import name_operands, name_targets
 from ._records import (
     Document,
     Entry,
@@ -25,10 +26,7 @@ from ._schema import (
     SECTION_PATHS,
     Cells,
     address_start,
-    child_field,
-    expand,
     field,
-    mapping,
 )
 
 
@@ -191,6 +189,19 @@ class _Draft:
                 self.operand(child, target, holder, owner, name, field_name, certain=certain, active=active)
             return
         if isinstance(entry.value, dict):
+            if target == "links" and full_link_reference(entry):
+                for part, child in entry.value.items():
+                    self.operand(
+                        child,
+                        "links" if part == "link" else "nodes",
+                        holder,
+                        owner,
+                        name,
+                        field_name,
+                        certain=certain,
+                        active=active,
+                    )
+                return
             for child_target, child in selection_members(entry):
                 if target == "any" or child_target == target:
                     self.operand(
@@ -213,12 +224,6 @@ class _Draft:
                     child, target, holder, owner, name, field_name, certain=False, active=active | {variable}
                 )
             return
-        if target == "gate":
-            target = (
-                "questions"
-                if any(record.address == text.removeprefix("/") for record in self._inner((), "questions"))
-                else "health"
-            )
         if target not in {self.kind, "links"}:
             return
         if target == "links" and self.kind not in {"links", "nodes"}:
@@ -272,36 +277,40 @@ class _Draft:
         return address_start(scope, target, parents) or ()
 
     def value(self, entry: Entry, position: Cells, record: _Record, name: str) -> None:
-        position = value_position(position, entry)
-        constructor = position.get("con")
-        if constructor in {"Ref", "Sel"} and isinstance(target := position.get("target"), str):
-            target = target.split(".")[-1]
-            self.operand(
-                entry,
-                target,
-                self._holder(record, target, position.get("scope")),
-                record.kind,
-                record.address,
-                name,
+        for use in name_operands(entry, position):
+            targets = name_targets(use.position)
+            if use.position.get("population") == "question_group_or_health":
+                targets = self._gate_targets(use.entry)
+            pairs = (
+                selection_members(use.entry)
+                if targets == ("any",)
+                else tuple((target, use.entry) for target in targets)
             )
-        elif constructor == "Seq":
-            for item in _sequence(entry):
-                self.value(item, expand(mapping(position["item"])), record, name)
-        elif constructor in {"Map", "Record"}:
-            key_spec: Cells = expand(mapping(position["key"])) if constructor == "Map" else {}
-            for key, child in _items(entry).items():
-                if key_spec.get("con") == "Ref" and isinstance(target := key_spec.get("target"), str):
-                    target = target.split(".")[-1]
-                    self.operand(
-                        Entry(key, child.place),
-                        target,
-                        self._holder(record, target, key_spec.get("scope")),
-                        record.kind,
-                        record.address,
-                        name,
-                        key=True,
-                    )
-                self.value(child, child_field(position, key), record, name)
+            for target, operand in pairs:
+                self.operand(
+                    operand,
+                    target,
+                    self._holder(record, target, use.position.get("scope")),
+                    record.kind,
+                    record.address,
+                    name,
+                    key=use.key,
+                    certain=len(targets) == 1,
+                )
+
+    def _gate_targets(self, entry: Entry) -> tuple[str, ...]:
+        if not isinstance(entry.value, str) or entry.value.startswith("$"):
+            return ("questions", "health")
+        address = entry.value.removeprefix("/")
+        return tuple(
+            kind
+            for kind in ("questions", "health")
+            if any(
+                candidate.address == address and (kind == "health" or "questions" in _items(candidate.entry))
+                for candidate in self.records
+                if candidate.kind == kind
+            )
+        )
 
     def read(self) -> None:
         for record in self.records:
@@ -318,9 +327,7 @@ class _Draft:
             for name, entry in body.items():
                 if _is_holding(record.kind, name, entry):
                     continue
-                if (record.kind, name) == ("maintenance", "gate"):
-                    self.operand(entry, "gate", (), record.kind, record.address, name)
-                elif name == "params" and self.kind in {"nodes", "links", "physical"}:
+                if name == "params" and self.kind in {"nodes", "links", "physical"}:
                     blueprint = (
                         record.key if record.kind == "blueprints" else self.blueprints.get(self._key(record))
                     )

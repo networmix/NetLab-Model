@@ -68,6 +68,23 @@ def test_a_selector_can_reach_generated_members():
     assert any(ref.form == "generated" and ref.field == "address" for ref in result)
 
 
+def test_a_blueprint_child_has_a_generated_address_in_its_instance():
+    model = n.build_model(
+        n.read_document(
+            """blueprints:
+  Cell:
+    nodes: {leaf: {}}
+network:
+  nodes: {box: {blueprint: Cell}}
+""",
+            name="instance.yml",
+        )
+    )
+    (definition,) = [ref for ref in n.references(model, "nodes", "box/leaf") if ref.field == "address"]
+    assert definition.form == "generated"
+    assert definition.place.key_path == ("blueprints", "Cell", "nodes", "leaf")
+
+
 def test_draft_finds_lists_map_keys_and_family_addresses_without_a_valid_model():
     report = n.references(
         """network:
@@ -171,3 +188,65 @@ def test_link_family_has_one_written_address_even_with_many_wires():
     refs = n.references(model, "links", "fabric")
     assert any(ref.form == "key" and ref.field == "address" for ref in refs)
     assert any(ref.place.key_path == ("failures", "cut", "links", n.Index(0)) for ref in refs)
+
+
+def test_reference_uses_the_link_holders_scope_for_direction_keys():
+    text = """network:
+  nodes:
+    A: {}
+    H:
+      nodes: {A: {}, B: {}}
+      links: {w: {ends: [A, B], capacity: {A: 7, B: 11}}}
+"""
+    for source in (text, n.build_model(n.read_document(text, name="scoped.yml"))):
+        root = n.references(source, "nodes", "A")
+        nested = n.references(source, "nodes", "H/A")
+        root_uses = root.uses if isinstance(root, n.ReferenceReport) else root
+        nested_uses = nested.uses if isinstance(nested, n.ReferenceReport) else nested
+        assert not any(ref.field == "capacity" for ref in root_uses)
+        path = ("network", "nodes", "H", "links", "w", "capacity", "A")
+        assert [(ref.form, ref.place.key_path) for ref in nested_uses if ref.field == "capacity"] == [
+            ("key", path),
+        ]
+
+
+def test_question_names_and_nested_list_items_have_their_own_places():
+    text = """units: {time: s, resolution: 1}
+network:
+  nodes: {A: {}, B: {}}
+  links: {wire: {ends: [A, B], capacity: 10}}
+domains:
+  net: {nodes: '**', forwarding: {routing: shortest_paths}}
+demands:
+  gold: {source: A, destination: B, rate: 2}
+failures:
+  cut: {links: wire}
+questions:
+  scale: {type: max_scale, resolution: 0.1, demands: gold}
+  plant:
+    questions:
+      placed:
+        type: placement
+        demands: gold
+        scale: /scale
+        failures: [cut]
+        max_loss: [{demands: gold, limit: 0}]
+  timed:
+    type: loss_over_time
+    demands: gold
+    horizon: 4
+    outages: [{failures: cut, start: 1, end: 3}]
+"""
+    prefix = ("questions", "plant", "questions", "placed")
+    for source in (text, n.build_model(n.read_document(text, name="questions.yml"))):
+        for kind, address, field, paths in (
+            ("questions", "scale", "scale", {(*prefix, "scale")}),
+            ("failures", "cut", "failures", {(*prefix, "failures", n.Index(0))}),
+            ("failures", "cut", "outages", {("questions", "timed", "outages", n.Index(0), "failures")}),
+            ("demands", "gold", "max_loss", {(*prefix, "max_loss", n.Index(0), "demands")}),
+        ):
+            result = n.references(source, kind, address)
+            uses = result.uses if isinstance(result, n.ReferenceReport) else result
+            actual = {ref.place.key_path for ref in uses if ref.field == field and ref.form == "literal"}
+            assert actual == paths
+            assert all(ref.place.line > 0 and ref.place.column > 0 for ref in uses if ref.field == field)

@@ -1126,7 +1126,7 @@ kinds:
             start: {use: Timer, required: true}
             end: {use: PositiveTime, required: true}
             period: {use: PositiveTime, absent: the window opens once}
-      gate: {con: Seq, order: kept, item: {con: Scalar, type: text}, absent: no gate}
+      gate: {con: Seq, order: kept, item: {con: Scalar, type: text, target: [questions, health], scope: root, population: question_group_or_health}, absent: no gate}
       require:
         con: Record
         absent: work starts on any element
@@ -1358,7 +1358,7 @@ kinds:
         item:
           con: Record
           fields:
-            failures: {con: Scalar, type: text, required: true, unwritten: refused}
+            failures: {con: Scalar, type: text, target: failures, scope: root, required: true, unwritten: refused}
             start: {use: Timer, absent: refused without while or after}
             end: {use: PositiveTime, absent: ends at the horizon}
             notice: {use: Timer, absent: 'the outage is seen only when it starts, and its end never in advance'}
@@ -1448,6 +1448,8 @@ kinds:
               from:
                 con: Scalar
                 type: text
+                target: questions
+                scope: holder
                 required: true
       scale:
         absent: no scaling
@@ -1463,6 +1465,8 @@ kinds:
           type:
             con: Scalar
             type: text
+            target: questions
+            scope: holder
       campaigns:
         con: Seq
         order: ignored

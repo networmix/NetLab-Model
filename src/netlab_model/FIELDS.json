@@ -4904,6 +4904,8 @@
                   "from": {
                     "con": "Scalar",
                     "type": "text",
+                    "target": "questions",
+                    "scope": "holder",
                     "required": true
                   }
                 }
@@ -4929,7 +4931,9 @@
               "shape": "string",
               "type": {
                 "con": "Scalar",
-                "type": "text"
+                "type": "text",
+                "target": "questions",
+                "scope": "holder"
               }
             }
           ]
@@ -5303,6 +5307,8 @@
               "failures": {
                 "con": "Scalar",
                 "type": "text",
+                "target": "failures",
+                "scope": "root",
                 "required": true,
                 "unwritten": "refused"
               },
@@ -6061,7 +6067,13 @@
           "order": "kept",
           "item": {
             "con": "Scalar",
-            "type": "text"
+            "type": "text",
+            "target": [
+              "questions",
+              "health"
+            ],
+            "scope": "root",
+            "population": "question_group_or_health"
           },
           "absent": "no gate"
         },
