@@ -104,10 +104,7 @@ def _schema() -> Object:
 
 
 def amount(value: int | str) -> Fraction:
-    if isinstance(value, int):
-        return read_fraction(value)
-    n, d = map(decimal_integer, value.split("/"))
-    return Fraction(n, d)
+    return read_fraction(value)
 
 
 def _same(value: object, expected: object) -> bool:

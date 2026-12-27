@@ -148,7 +148,7 @@ def _need(value: _T | None, what: str) -> _T:
 
 
 def _in_units(value: int | Fraction, q: Fraction) -> int:
-    units = read_fraction(value) / q
+    units = Fraction(value) / q
     return whole_count(units.numerator if units.denominator == 1 else None, "traffic units")
 
 

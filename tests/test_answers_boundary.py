@@ -27,6 +27,19 @@ def test_evidence_reason_and_location_are_separate():
         assert str(caught.value) == "answers /answers/0/a~1b: answers: verbatim"
 
 
+def test_recorded_intervals_and_quanta_can_hold_long_ratios():
+    from netlab_model._answers import _interval
+    from netlab_model._answers_schema import amount
+    from netlab_model._time_results import capture_quantum
+
+    denominator = 10**6000 + 1
+    value = Fraction(denominator - 1, denominator)
+    written = n.fraction_text(value)
+    assert _interval((0, written)) == (0, value)
+    assert amount(written) == value
+    assert capture_quantum({"q": written}) == value
+
+
 def _attach(request: n.Request, row: dict[str, Any]) -> n.Answer[n.TimeStudy]:
     return n.attach(
         request.model,
