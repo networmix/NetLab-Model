@@ -1559,8 +1559,8 @@ These rules apply to the rows:
   endpoints. This is the demand's offer rounded up once to a whole number of `q`. A constant offer is
   in `request.run_amounts`. For a changing offer use `amounts(at)` of the run's
   [`DemandTimeline`](#demand-timelines). A demand without leaves, such as one from a node to itself, has no
-  rows here, although `run_amounts` and the timeline still give its rate. `attach` checks the sum for demand
-  that is drawn or changes with time.
+  rows here, although `run_amounts` and the timeline still give its rate. `attach` checks the sum against the
+  planned offers.
 - A direction in `peak` names exactly one wire and its sending end, once. A run with empty coverage has no
   peak.
 - `health` and `tasks` must agree with the events before the end of the coverage. All runs of a study have the

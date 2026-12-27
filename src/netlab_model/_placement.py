@@ -3795,9 +3795,10 @@ def check_time_input(
                 _check_demand_events(timeline, run)
     else:
         for i, run in enumerate(runs):
-            if planned.demand_factors:
+            if run.delivery:
+                factors = planned.demand_factors[i] if planned.demand_factors else ()
                 with answer_field((*here, "runs", i, "delivery")):
-                    _check_run_offers(request, planned.demand_factors[i], run, q)
+                    _check_run_offers(request, factors, run, q)
             with answer_field((*here, "runs", i, "events")):
                 _check_demand_events(None, run)
     return checked, runs
@@ -3891,8 +3892,8 @@ def _check_profile_offers(
 
 
 def _check_run_offers(request: Request, factors: tuple[Exact, ...], run: TimeRunResult, q: Fraction) -> None:
-    """Refuse a run that did not offer the demand drawn for it."""
-    drawn = {
+    """Check constant and drawn offers against the request."""
+    expected = {
         # A demand with no flow offers nothing.
         name: Fraction(0)
         if isinstance(request.demand_trees[i], DemandUnplaced)
@@ -3900,9 +3901,10 @@ def _check_run_offers(request: Request, factors: tuple[Exact, ...], run: TimeRun
         for i, name in enumerate(request.model.demands.address(request.demands.rows))
     }
     for name, _, _, offered in _run_offers(run):
-        if offered != drawn[name]:
+        if offered != expected[name]:
+            source = "its draw" if factors else "the request"
             raise ValueError(
-                f"the run offers and excuses {offered} of demand {name!r}; its draw has {drawn[name]}. "
+                f"the run offers and excuses {offered} of demand {name!r}; {source} has {expected[name]}. "
                 "The solver must read the demand of each run from the request"
             )
 
