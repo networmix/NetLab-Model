@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from inspect import currentframe
 from itertools import product
 from statistics import median
-from time import perf_counter
+from time import process_time
 from typing import cast
 
 import numpy as np
@@ -51,9 +51,9 @@ def test_one_binding_for_a_course_at_every_size(monkeypatch: pytest.MonkeyPatch)
         elapsed: list[float] = []
         for _ in range(1 if size == 8 else 3):
             emitted = 0
-            start = perf_counter()
+            start = process_time()
             model = build_model(data)
-            elapsed.append(perf_counter() - start)
+            elapsed.append(process_time() - start)
             assert emitted == 1
             assert model.physical.column("attrs.hit").decode(model.physical.rows(["route"])) == [True]
         if size != 8:
