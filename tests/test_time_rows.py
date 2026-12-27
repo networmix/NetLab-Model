@@ -96,7 +96,7 @@ def test_recovery_checks_event_link_and_installation_time() -> None:
     )
     detection = {"kind": "detection", "node": "B", "link": "B-D", "start": 0, "end": 10, "event": 0}
     install = {"kind": "fib_update", "node": "A", "start": 10, "end": 50, "event": 0, "after": 0}
-    change = {
+    change: dict[str, Any] = {
         "instant": 50,
         "node": "A",
         "event": 0,

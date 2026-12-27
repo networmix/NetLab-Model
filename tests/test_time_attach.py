@@ -207,7 +207,11 @@ def test_attach_refuses_delivery_with_a_different_constant_offer() -> None:
     *other_runs, run = e1_rows(request)
     assert run.delivery is not None
     changed = tuple(
-        {**row, "offered": int(row["offered"]) + 1, "delivered": int(row["delivered"]) + 1}
+        {
+            **row,
+            "offered": int(cast(str | int, row["offered"])) + 1,
+            "delivered": int(cast(str | int, row["delivered"])) + 1,
+        }
         for row in run.delivery
     )
     supplied = n.Result(
@@ -215,7 +219,6 @@ def test_attach_refuses_delivery_with_a_different_constant_offer() -> None:
     )
     with pytest.raises(ValueError, match="the run offers and excuses 11 of demand 'd'"):
         n.attach(model, request, supplied)
-
 
 
 def test_recovery_refuses_two_routes_to_one_destination() -> None:
