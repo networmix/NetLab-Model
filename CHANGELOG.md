@@ -49,6 +49,9 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Added
 
+- `Model.places_at` reads several source places together. `Model.named_value_places`
+  gives the written uses and declarations of named values.
+
 - **Plan of each pair**: `PairPlan` says how much the LSPs from a head to a tail were laid for, how much they are planned with, and how many are up.
 - **Units on an LSP**: `lsp_units` gives the units that each LSP takes.
 - **Uncertain demand**: `scale: {mean: 1, distribution: lognormal, sigma: 0.3}` draws the demand together with the failures, once for each draw of a placement or run of a time question. See [uncertain demand](docs/language.md#uncertain-demand).

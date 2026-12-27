@@ -203,6 +203,20 @@ class PlaceTable:
             self.sources[int(self.source[index])], int(self.line[index]), int(self.column[index]), path
         )
 
+    def select(self, ids: RowsLike) -> tuple[Place, ...]:
+        rows = take_positions(ids, len(self.source))
+        sources = self.source[rows].tolist()
+        lines, columns = self.line[rows].tolist(), self.column[rows].tolist()
+        return tuple(
+            Place(
+                self.sources[source],
+                line,
+                column,
+                tuple(Index(step[0]) if isinstance(step, tuple) else step for step in self.paths[int(row)]),
+            )
+            for row, source, line, column in zip(rows, sources, lines, columns, strict=True)
+        )
+
 
 class PlaceIndex:
     def __init__(self, sources: Sequence[str]) -> None:
