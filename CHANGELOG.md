@@ -4,7 +4,7 @@ This project follows Keep a Changelog and Semantic Versioning.
 
 ## [0.5.0] - YYYY-MM-DD
 
-A model can now say how demand is uncertain or changes through the day, what automation drains, how a new version or capacity is rolled out in stages, and what maintenance may take down at once. Maintenance plans and limits by class have a new form, so some models written for 0.4.1 need the edits below. Saved models and answers files of 0.4.1 do not open, and in time questions the same `seed` can draw other random failures.
+A model can now say how demand is uncertain or changes through the day, what automation drains, how a new version or capacity is rolled out in stages, and what maintenance may take down at once. Maintenance plans and limits by class have a new form, so some models written for 0.4.1 need the edits below. Saved models and answers files of 0.4.1 do not open, and in time questions the same `seed` can draw other random failures. A controller now lays the LSPs of all its meshes of one priority one at a time, so questions with `centralized_te` meshes give other answers. Ask them again.
 
 ### Changed
 
@@ -19,12 +19,16 @@ A model can now say how demand is uncertain or changes through the day, what aut
   | `max_loss: {gold: 0}`, and the same for `max_delay` | `max_loss: [{demands: gold, limit: 0}]`, where `demands` is any selection |
 
 - **Saved models**: as after every new version, `load_model` opens no file that an earlier one saved. Build the model from its source and save it again.
-- **Answers files**: **BREAKING** every file is `netlab-answers/8`, and files of earlier versions, `netlab-answers/2` to `7`, do not open, so run the questions again. A program that reads the file must follow these changes:
+- **Answers files**: **BREAKING** every file is `netlab-answers/8`, and files of earlier releases, `netlab-answers/2` to `6`, do not open, so run the questions again. A program that reads the file must follow these changes:
   - A violation of a limit from a list has `key`, the place of the limit in the list from 0, in place of `demands`. For `max_delay`, the entry of `delay_bounds` with that `key` gives the demands. For the limits on loss and excused traffic, match both `bound` and `key` in `loss_bounds`. A single limit has no `key` in its violations and `null` in the bounds.
-  - A tunnel in the events of a time run has `lsps`, the numbers of the LSPs that take its path, in place of `weight`.
   - Each row of a placement has `offered_units`, what the case still offers of its request.
   - A pair of a replayed table names its `destinations`, before `targets`, and `most_loaded_wires` gives the capacity before failures as `configured`, before `capacity`.
   - `cause_weights` of a static case and `loss` of a load series are always there. `"loss": null` says that the loss was not recorded.
+  - A tunnel in the events of a time run has `lsps`, the numbers of the LSPs that take its path, in place of `weight`.
+  - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel.
+- **`centralized_te` meshes**: **BREAKING** the controller lays the LSPs of all pairs of a head and a tail in one priority in rounds, on one common remainder of the links. An LSP whose share fits on no path is laid with less. Before, the LSPs of all heads of a demand had one common size, and pairs and meshes did not see each other. With `count: {up_to: N}`, each pair gets its own count. See [how a controller lays LSPs](docs/language.md#how-a-controller-lays-lsps).
+- **Capacity between priorities**: **BREAKING** a `centralized_te` mesh is laid on what the plans of older meshes leave, and no longer on what their traffic leaves.
+- **Python, for controllers of tunnels**: **BREAKING** `Tunnel` has `lsps` in place of `weight`, and `TopologyEdge` requires `loads`, the traffic beside the meshes that the link carries by priority.
 - **Random failures in time**: **BREAKING** `random_failures` can draw other failures for the same `seed`, because how long an element works before each failure no longer depends on its repair times. Run both sides of a comparison again. Cases drawn from `failures` do not change outside gates.
 - **Gates with random draws**: **BREAKING** a gate question with `iterations` can draw other failures for the same `seed`, and so admit other work. Before, a gate with the `seed` of the time question knew the failures of the run in advance.
 - **Limits in Python**: **BREAKING** `Request.max_loss` and `Request.delay_bounds` hold `DemandBound` records, which replace `DelayBound`. Each has its `limit`, the `positions` of its demands in the request, and `key`, its place in the list from 0, or `None` for a single number. `Violation.key` replaces `Violation.demands`, and `DelayWithin.key` is such a place too.
@@ -45,7 +49,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Added
 
-- **What a controller plans with**: `TopologyEdge.loads` says what older traffic a link carries, by priority and mesh. `expected_loads` gives the load that these meshes will put on links once new tunnels are in place, and `lsp_units` the units on each LSP. See [when tunnels change](docs/language.md#when-tunnels-change).
+- **Plan of each pair**: `PairPlan` says how much the LSPs from a head to a tail were laid for, how much they are planned with, and how many are up.
+- **Units on an LSP**: `lsp_units` gives the units that each LSP takes.
 - **Uncertain demand**: `scale: {mean: 1, distribution: lognormal, sigma: 0.3}` draws the demand together with the failures, once for each draw of a placement or run of a time question. See [uncertain demand](docs/language.md#uncertain-demand).
 - **Demand that changes with time**: the scale, mean or spread of a demand can be a series of values, such as day and night. `redraw` draws again within a run, and `at` asks a static question about one moment. See [demand profiles](docs/language.md#demand-profiles).
 - **Paths laid for a forecast**: `traffic_matrix: forecast` or `measured` on `centralized_te` says which demand the paths are computed for, and `headroom` widens the forecast. A placement needs one of the two if uncertain demand uses that `centralized_te` or can take its capacity. Meshes in `loss_over_time` need `measured` if demand is uncertain or changes with time.

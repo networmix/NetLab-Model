@@ -1347,11 +1347,11 @@ it selects and places their traffic on them.
 | Field | Value | Unwritten | Notes |
 | --- | --- | --- | --- |
 | `demands` | selection of demands | refused | those of the domain's demands that the mesh carries; `match` sees the leaves of demand sets with the values they inherit |
-| `count` | whole number from 1 to 10000, or `{up_to: <whole number from 1 to 10000>}` | refused | the LSPs between each head and tail: exactly or at most so many |
+| `count` | whole number from 1 to 10000, or `{up_to: <whole number from 1 to 10000>}` | refused | the LSPs between each head and tail: exactly so many, or [as many as they need](#how-a-controller-lays-lsps) up to the limit |
 | `routing` | `centralized_te` or `distributed_te` | refused | a controller places the LSPs, or each head computes its own (constrained shortest paths) |
 | `admission` | `controlled` or `none` | `controlled` | as in `forwarding` |
 | `source_allocation` | `equal` or `optimized` | `optimized` | `centralized_te`: one head for all sources of a flow, or with `equal` one for each source |
-| `prefer_headroom` | flag | `false` | `centralized_te`: among equal placements, take the one that leaves more capacity free |
+| `prefer_headroom` | flag | `false` | `centralized_te`: among paths of equal metric, an LSP takes the one whose links are less used |
 | `traffic_matrix`, `headroom` | as in `forwarding` | as in `forwarding` | `centralized_te` |
 | `max_metric`, `max_stretch` | number | none | `distributed_te`, one of the two: the largest metric of an LSP, or its largest ratio to the shortest |
 | `min_unreserved_bandwidth` | quantity in the rate unit | 0 | `distributed_te`: a link with less unreserved bandwidth is not used; rounded up to a whole unit |
@@ -1367,6 +1367,79 @@ Demands with the same head and tail in one mesh share its LSPs, while each keeps
 shared out (part 9). The shared LSPs obey the restrictions of all these demands together, so an element that one of them
 excludes is closed to all. Demands that need different paths belong in different meshes. All demands of a mesh must have
 the same priority. Answers name a mesh `<domain>/<mesh>` and give its loads and losses.
+
+#### How a controller lays LSPs
+
+A controller lays the LSPs of all `centralized_te` meshes of one priority together, one LSP at a time. It goes in
+rounds: in each round, every pair of a head and a tail lays its next LSP, in the order of the mesh addresses, then the
+heads, then the tails. Each LSP is laid for an equal share of what the pair offers, in whole units of `resolution`:
+
+1. It takes the path with the least metric on which every link still has this share free.
+2. If no path has it, the LSP is laid with the largest bandwidth that one path still has. If nothing is free on any path,
+   the LSP is down.
+3. What the LSP is planned with is subtracted from each link of its path before the next LSP is laid.
+
+An LSP is not moved later in the same placement. If several paths have the least metric, the one with fewer links is
+taken, then the first in address order; with `prefer_headroom`, first the one whose links are less used with this LSP,
+as the sum of their used shares. A pair that offers nothing has its LSPs on the paths of least metric, and they take
+nothing.
+
+With `count: {up_to: N}`, the controller chooses the count for each pair. All pairs start with one LSP. As long as some
+share does not fit, the pairs that miss bandwidth get one more LSP each and everything is laid again. When these pairs
+are at their limits, the ones that use the links in their way get one more instead. Of all layouts tried, the controller
+takes the one that plans the most bandwidth in total, and of these the one with the fewest LSPs. The last layout is thus
+not always the one in use, and a pair can have more LSPs than its own demand needs because a neighbour needed room.
+
+What the LSPs are planned with decides their paths, and not how much each carries. The head divides its traffic equally
+over the LSPs that are up, also over one that was planned smaller, and a link loses what exceeds its capacity. The plan
+of a mesh in the answer ([`PairPlan`](results.md#optional-outputs-of-a-result)) says for each pair how much it asked for,
+how much its LSPs are planned with and how many of them are up. A plan below the demand is not itself a loss.
+If no LSP of a pair is up, all its traffic is lost.
+
+In the next model, two sources of 8 share a short path of 10, and a longer path has room for another 10:
+
+```yaml
+# two-heads.yaml
+network:
+  nodes: {S1: {}, S2: {}, A: {}, M: {}, T: {}}
+  links:
+    s1: {ends: [S1, A], capacity: 100, metric: 1}
+    s2: {ends: [S2, A], capacity: 100, metric: 1}
+    short: {ends: [A, T], capacity: 10, metric: 1}
+    long1: {ends: [A, M], capacity: 10, metric: 5}
+    long2: {ends: [M, T], capacity: 10, metric: 5}
+demands:
+  one: {source: S1, destination: T, rate: 8, priority: 0}
+  two: {source: S2, destination: T, rate: 8, priority: 0}
+domains:
+  backbone:
+    nodes: '**'
+    forwarding: {routing: shortest_paths}
+    meshes:
+      gold: {demands: [one, two], routing: centralized_te, count: 8}
+questions:
+  fit: {type: placement, demands: [one, two]}
+```
+
+```python
+from netlab_model import ask, attach, read_model
+from ngraph import Outputs
+from ngraph.frontend import run
+
+model = read_model("two-heads.yaml")
+request = ask(model, "fit")
+study = attach(model, request, run(request, outputs=Outputs(loads=True))).studies[0]
+print(dict(zip(model.demands.address(request.demands.rows), study.value("delivered", 0), strict=True)))
+print({row.link: row.value for row in study.load_rows(0, request.network.link_rows) if row.value})
+```
+
+```text
+{'one': 8, 'two': 8}
+{'long1': 6, 'long2': 6, 's1': 8, 's2': 8, 'short': 10}
+```
+
+Each LSP is laid for 1. The two heads take turns, so five LSPs of each fill the short path, and the other three of each
+take the longer one.
 
 #### How demands share the LSPs
 
@@ -1384,11 +1457,15 @@ using LSP 0, both take LSP 1.
 Demands are placed in the order of their priority, lower numbers first, each priority on what the earlier ones have
 left. Meshes and forwarding take part in the same order. Bandwidth pools per class (DS-TE, RFC 4124) are not modelled.
 
-LSPs of `centralized_te` reserve nothing, and each mesh chooses their paths from the capacity that is free when its
-priority begins. LSPs of `distributed_te` reserve bandwidth. The meshes are planned in the order of their addresses, and
-each LSP first asks for its equal share of the demand. If that does not fit, it is planned with a smaller one. The LSPs
-that are up then share the actual traffic equally, and each reserves what it carries. With `admission: none`, an LSP
-always asks for its full share. One that gets no path carries nothing.
+LSPs of `centralized_te` reserve nothing. A controller [lays them](#how-a-controller-lays-lsps) on the capacity that the
+plans of earlier meshes and the traffic beside the meshes leave. What an earlier mesh was planned with thus stays taken
+even if it does not carry it, for example because admission refused a part. Meshes of one priority with
+`traffic_matrix: forecast` are laid before the others, which get what is left.
+
+LSPs of `distributed_te` reserve bandwidth. The meshes are planned in the order of their addresses, and each LSP first
+asks for its equal share of the demand. If that does not fit, it is planned with a smaller one. The LSPs that are up then
+share the actual traffic equally, and each reserves what it carries. With `admission: none`, an LSP always asks for its
+full share. One that gets no path carries nothing.
 
 Published algorithms differ in what they do with a share that fits on no path. That of EBB, a backbone with a central
 controller (SIGCOMM 2023), leaves the path of such an LSP empty, so a small shortage can cost the whole share. Here the
@@ -1995,11 +2072,12 @@ units the results are:
 | --- | --- | --- | --- |
 | One mesh, no exclusion | 4 | 6 | L 10 |
 | One mesh, bulk excludes L | 4 | 6 | ab 10, bc 10, L 0 |
-| Two meshes, no exclusion | 4 | 6 | L 10 |
+| Two meshes, no exclusion | 6 | 8 | L 8, ab 6, bc 6 |
 | Two meshes, bulk excludes L | 6 | 8 | L 6, ab 8, bc 8 |
 
 The LSPs of the common mesh may use only what every member may use, so users leave L as well. The total stays the same,
-and only the loads show the detour.
+and only the loads show the detour. Two meshes have an LSP each. The one of the first mesh takes L, and the one of the
+other then finds less than its share there and takes the longer way.
 
 ```python
 from pathlib import Path
@@ -2041,7 +2119,7 @@ for selectors in ({"te": "**"}, {"te-user": "user", "te-bulk": "bulk"}):
 1 mesh set(s), replication excludes ['L']
 unrestricted 4 6 {'L': 10}
 2 mesh set(s), replication excludes ['L']
-unrestricted 4 6 {'L': 10}
+unrestricted 6 8 {'L': 8, 'ab': 6, 'bc': 6}
 ```
 
 The last example compares computed paths with a recorded table. Only L exists, and replication excludes it:
@@ -3611,10 +3689,9 @@ change to another mesh or to the domain's forwarding.
 #### When tunnels change
 
 The controller reads the links and metrics that the IGP knows, the traffic that each head sends into each mesh to each
-tail, and the traffic that each link carries, by priority. As in a placement, a mesh gets the capacity that traffic of
-an older priority leaves. Of an older mesh it reads how much its LSPs together carry on each link. For the LSPs that
-stay, that load counts. An LSP that moves in the same cycle counts with all its traffic along its new path, and the next
-read corrects this if a part is lost on the way.
+tail, and the traffic beside the meshes that each link carries, by priority. It then lays all LSPs anew, as in a
+placement: a mesh gets the capacity that older traffic beside the meshes and the plans of older meshes leave. An LSP
+whose path comes out as before stays in place.
 
 With Open/R it uses the newest publication of each router, also across a partition, and the higher cost of the two
 directions of a link, with soft drains. A change that has not been published yet is missed. After `controller_delay` the
@@ -3695,7 +3772,7 @@ from ngraph.frontend import place_tunnels
 model = read_model("drain-tunnels.yaml")
 for wait, phase in ((10, "worst"), (10, 0.9), (32.05, 0.9)):
     request = ask(model.with_vars({"wait": wait, "phase": phase}), "loss")
-    result = run(request, controller=lambda read: place_tunnels(request, read.topology, read.offers, read.tunnels))
+    result = run(request, controller=lambda read: place_tunnels(request, read.topology, read.offers))
     (study,) = attach(request.model, request, result).studies
     print(wait, phase, study.value("lost", 0))
 ```

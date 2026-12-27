@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from fractions import Fraction
 from operator import index
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Generic, Literal, SupportsIndex, TypeVar, overload
@@ -176,18 +175,31 @@ class TunnelHead:
 
 
 @dataclass(frozen=True, slots=True)
-class TunnelPlan:
-    """The mesh's design and planned bandwidth in units of q."""
+class PairPlan:
+    """The LSPs of a mesh from one head to one tail, for all the demands on them.
 
-    tunnels_per_head: int
-    design_demand: int | float
-    design_by_head: tuple[tuple[TunnelHead, int], ...]
+    `bandwidth` is what they are planned with together, or reserve in a `distributed_te` mesh.
+    It is less than `design_demand` if some share fits on no path. Units of q.
+    """
+
+    head: TunnelHead
+    tail: int
+    design_demand: int
+    tunnel_count: int
+    tunnels_up: int
+    bandwidth: int
+
+
+@dataclass(frozen=True, slots=True)
+class TunnelPlan:
+    """The plan of the LSPs that one demand uses, for all the demands on them, in units of q.
+
+    `total_reserved_bandwidth` alone is the part of this demand.
+    """
+
+    design_demand: int
+    pairs: tuple[PairPlan, ...]
     total_reserved_bandwidth: int
-    heads_with_capacity: tuple[TunnelHead, ...] | None
-    insufficient_resolution: bool | None
-    max_fractional_bandwidth_per_tunnel: Fraction | None
-    max_bandwidth_per_tunnel: int | None
-    planned_bandwidth_per_tunnel: int | None
     total_planned_bandwidth: int | None
     total_tunnel_cost: int | None
     headroom_penalty: int | None

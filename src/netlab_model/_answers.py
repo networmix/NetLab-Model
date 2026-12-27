@@ -7,7 +7,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import fields, is_dataclass
 from fractions import Fraction
 from functools import cached_property
-from math import inf
 from typing import Any, Literal, NotRequired, TypeAlias, TypedDict, TypeVar, cast
 
 from ._answer_evidence import (
@@ -76,6 +75,7 @@ from ._result_outputs import (
     MinCut,
     OutputPosition,
     OutputUnavailable,
+    PairPlan,
     PoolIngress,
     TunnelFlow,
     TunnelHead,
@@ -328,22 +328,20 @@ class _Projector:
                 "delivered_units": value.delivered,
                 "total_edge_drop_units": value.total_edge_drops,
             }
-        if isinstance(value, TunnelPlan):
-            design = value.design_demand
-            if type(design) is not int and design != inf:
-                raise ValueError("answers: a tunnel plan's design must use whole units or be unlimited")
+        if isinstance(value, PairPlan):
             return {
-                "tunnels_per_head": value.tunnels_per_head,
-                "design_demand_units": None if design == inf else design,
-                "design_by_head": [
-                    {"head": self.evidence(head), "units": units} for head, units in value.design_by_head
-                ],
+                "head": self.evidence(value.head),
+                "tail": self.node(value.tail),
+                "design_demand_units": value.design_demand,
+                "tunnel_count": value.tunnel_count,
+                "tunnels_up": value.tunnels_up,
+                "bandwidth_units": value.bandwidth,
+            }
+        if isinstance(value, TunnelPlan):
+            return {
+                "design_demand_units": value.design_demand,
+                "pairs": self.evidence(value.pairs),
                 "total_reserved_bandwidth_units": value.total_reserved_bandwidth,
-                "heads_with_capacity": self.evidence(value.heads_with_capacity),
-                "insufficient_resolution": value.insufficient_resolution,
-                "max_fractional_bandwidth_per_tunnel": value.max_fractional_bandwidth_per_tunnel,
-                "max_bandwidth_per_tunnel_units": value.max_bandwidth_per_tunnel,
-                "planned_bandwidth_per_tunnel_units": value.planned_bandwidth_per_tunnel,
                 "total_planned_bandwidth_units": value.total_planned_bandwidth,
                 "max_lossless_offer_units": value.max_lossless_offer,
                 "headroom_penalty": value.headroom_penalty,

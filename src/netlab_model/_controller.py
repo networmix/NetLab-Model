@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from math import ceil
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -22,7 +20,6 @@ if TYPE_CHECKING:
 
     from ._forwarding import ForwardingModel
     from ._model import Model
-    from ._placement import Request
     from ._time import TimeRequest
 
 Exact = int | Fraction
@@ -60,8 +57,8 @@ class TopologyEdge:
     from_: int
     metric: int
     capacity: Exact
-    loads: tuple[tuple[int, str | None, Exact], ...]
-    """What it carries: a priority, the mesh whose tunnels carry it or None, and its rate."""
+    loads: tuple[tuple[int, Exact], ...]
+    """The traffic beside the meshes that it carries, as priorities and rates."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,69 +96,6 @@ def lsp_units(first: int, units: int, lsps: int) -> tuple[int, ...]:
     """
     end = first + units
     return tuple((end - j + lsps - 1) // lsps - (first - j + lsps - 1) // lsps for j in range(lsps))
-
-
-def expected_loads(
-    request: Request,
-    topology: Iterable[TopologyEdge],
-    offers: Iterable[TunnelOffer],
-    installed: Iterable[Tunnel],
-    placed: Iterable[Tunnel],
-) -> dict[tuple[str, int, int], Exact]:
-    """What the meshes of `offers` will put on links, by mesh, link and sending node.
-
-    An LSP stays if `placed` has it on the path it takes in `installed`, with as many
-    units. What such LSPs carry is measured in the `topology`, together for a mesh. An
-    LSP that moves will carry its units along its whole path, as far as one can know.
-    On a link that it leaves, the measured load counts up to the units of those that stay.
-    """
-    network = request.network
-    resolution = network.units.resolution
-    assert not isinstance(resolution, str), "a simulator needs an explicit resolution"
-    unit = Fraction(resolution)
-    ends = dict(
-        zip(
-            network.link_rows.tolist(),
-            zip(network.a.tolist(), network.b.tolist(), strict=True),
-            strict=True,
-        )
-    )
-    sent = {(offer.mesh, offer.head, offer.tail): ceil(Fraction(offer.rate) / unit) for offer in offers}
-
-    def units(
-        tunnels: Iterable[Tunnel],
-    ) -> dict[tuple[tuple[str, int, int], int], tuple[tuple[int, ...], int]]:
-        """The path and the units of every LSP."""
-        groups: dict[tuple[str, int, int], dict[int, tuple[int, ...]]] = defaultdict(dict)
-        for t in tunnels:
-            groups[t.mesh, t.head, t.tail].update(dict.fromkeys(t.lsps, t.links))
-        return {
-            (group, number): (paths[number], share)
-            for group, paths in groups.items()
-            for number, share in zip(sorted(paths), lsp_units(0, sent.get(group, 0), len(paths)), strict=True)
-        }
-
-    before, after = units(installed), units(placed)
-    stay: dict[tuple[str, int, int], int] = defaultdict(int)
-    move: dict[tuple[str, int, int], int] = defaultdict(int)
-    for lsp, (path, share) in after.items():
-        loads = stay if before.get(lsp) == (path, share) else move
-        (mesh, node, _), _ = lsp
-        for link in path:
-            loads[mesh, link, node] += share
-            a, b = ends[link]
-            node = b if node == a else a
-    measured = {
-        (mesh, edge.link, edge.from_): ceil(Fraction(rate) / unit)
-        for edge in topology
-        for _, mesh, rate in edge.loads
-        if mesh is not None
-    }
-    total = {
-        key: min(measured.get(key, 0), stay.get(key, 0)) + move.get(key, 0)
-        for key in stay.keys() | move.keys()
-    }
-    return {key: model_number(count * unit) for key, count in total.items() if count}
 
 
 def tunnel_controller(

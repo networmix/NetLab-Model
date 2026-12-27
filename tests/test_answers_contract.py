@@ -650,15 +650,24 @@ def test_distributed_tunnel_plan_keeps_undefined_and_measured_zero_distinct() ->
     )
     result = n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
     head = n.TunnelHead(node=0)
-    plan = n.TunnelPlan(1, 5, ((head, 5),), 5, None, None, None, None, None, None, None, None, None)
+    plan = n.TunnelPlan(5, (n.PairPlan(head, 1, 5, 2, 1, 3),), 3, None, None, None, None)
     for penalty in (None, 0):
         scoped = replace(plan, headroom_penalty=penalty)
         options = n.CaseOutputs(1, plan={0: (n.OutputRow(0, 0, scoped),)})
         document = project(request, replace(result, studies=(replace(study, case_outputs=options),)))
         record = case(document)["rows"][0]["result"]["plan"]
         assert record["headroom_penalty"] is penalty
-        assert record["insufficient_resolution"] is None
-        assert record["heads_with_capacity"] is None
+        assert record["pairs"] == [
+            {
+                "head": {"node": "A"},
+                "tail": "B",
+                "design_demand_units": 5,
+                "tunnel_count": 2,
+                "tunnels_up": 1,
+                "bandwidth_units": 3,
+            }
+        ]
+        assert record["total_planned_bandwidth_units"] is None
         assert record["max_lossless_offer_units"] is None
         record["headroom_penalty"] = -1
         with pytest.raises(ValueError, match=r"/plan/headroom_penalty"):

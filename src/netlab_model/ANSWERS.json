@@ -200,49 +200,33 @@
       "required": ["kind", "cost_domain", "bins"],
       "additionalProperties": false
     },
-    "TunnelHeadUnits": {
+    "PairPlan": {
       "type": "object",
       "properties": {
         "head": {"anyOf": [{"$ref": "#/$defs/NodeHead"}, {"$ref": "#/$defs/PoolHead"}]},
-        "units": {"type": "integer", "minimum": 0}
+        "tail": {"$ref": "#/$defs/Address"},
+        "design_demand_units": {"type": "integer", "minimum": 0},
+        "tunnel_count": {"type": "integer", "minimum": 0},
+        "tunnels_up": {"type": "integer", "minimum": 0},
+        "bandwidth_units": {"type": "integer", "minimum": 0}
       },
-      "required": ["head", "units"],
+      "required": ["head", "tail", "design_demand_units", "tunnel_count", "tunnels_up", "bandwidth_units"],
       "additionalProperties": false
     },
     "TunnelPlan": {
       "type": "object",
       "properties": {
-        "tunnels_per_head": {"type": "integer", "minimum": 0},
-        "design_demand_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
-        "design_by_head": {"type": "array", "items": {"$ref": "#/$defs/TunnelHeadUnits"}},
+        "design_demand_units": {"type": "integer", "minimum": 0},
+        "pairs": {"type": "array", "items": {"$ref": "#/$defs/PairPlan"}},
         "total_reserved_bandwidth_units": {"type": "integer", "minimum": 0},
-        "heads_with_capacity": {
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {"anyOf": [{"$ref": "#/$defs/NodeHead"}, {"$ref": "#/$defs/PoolHead"}]}
-            },
-            {"type": "null"}
-          ]
-        },
-        "insufficient_resolution": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
-        "max_fractional_bandwidth_per_tunnel": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
-        "max_bandwidth_per_tunnel_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
-        "planned_bandwidth_per_tunnel_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
         "total_planned_bandwidth_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
         "max_lossless_offer_units": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
         "headroom_penalty": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]}
       },
       "required": [
-        "tunnels_per_head",
         "design_demand_units",
-        "design_by_head",
+        "pairs",
         "total_reserved_bandwidth_units",
-        "heads_with_capacity",
-        "insufficient_resolution",
-        "max_fractional_bandwidth_per_tunnel",
-        "max_bandwidth_per_tunnel_units",
-        "planned_bandwidth_per_tunnel_units",
         "total_planned_bandwidth_units",
         "max_lossless_offer_units",
         "headroom_penalty"

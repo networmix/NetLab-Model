@@ -70,7 +70,6 @@ from ._controller import TopologyEdge as TopologyEdge
 from ._controller import Tunnel as Tunnel
 from ._controller import TunnelController as TunnelController
 from ._controller import TunnelOffer as TunnelOffer
-from ._controller import expected_loads as expected_loads
 from ._controller import lsp_units as lsp_units
 from ._cost import Apart as Apart
 from ._cost import Cost as Cost
@@ -194,6 +193,7 @@ from ._result_outputs import MinCut as MinCut
 from ._result_outputs import OutputPosition as OutputPosition
 from ._result_outputs import OutputRow as OutputRow
 from ._result_outputs import OutputUnavailable as OutputUnavailable
+from ._result_outputs import PairPlan as PairPlan
 from ._result_outputs import PoolIngress as PoolIngress
 from ._result_outputs import ResultEdge as ResultEdge
 from ._result_outputs import TunnelFlow as TunnelFlow
@@ -394,6 +394,7 @@ __all__ = [
     "TunnelFlow",
     "TunnelHead",
     "TunnelOffer",
+    "PairPlan",
     "TunnelPlan",
     "TunnelSource",
     "UnpairedEnd",
@@ -415,7 +416,6 @@ __all__ = [
     "build_results",
     "case_capacities",
     "cause_labels",
-    "expected_loads",
     "failure_policy",
     "failure_pool",
     "flow_excused",

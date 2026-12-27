@@ -32,8 +32,6 @@ from netlab_model._columns import immutable
 
 @pytest.mark.parametrize("resolution", [0.125, 1])
 def test_six_units_and_sixteen_lsp_are_handed_to_engine(tmp_path: Path, resolution: float) -> None:
-    # At q=1/8, the split gives 16 tunnels of 3 quanta each and
-    # delivers 6; q=1 yields insufficient_resolution and delivers zero.
     document: dict[str, Any] = {
         "units": {"resolution": resolution},
         "network": {
@@ -75,15 +73,9 @@ def test_six_units_and_sixteen_lsp_are_handed_to_engine(tmp_path: Path, resoluti
 def test_typed_outputs_keep_their_coordinates_and_availability() -> None:
     head = n.TunnelHead(node=2)
     plan = n.TunnelPlan(
-        tunnels_per_head=16,
         design_demand=48,
-        design_by_head=((head, 48),),
-        total_reserved_bandwidth=48,
-        heads_with_capacity=(head,),
-        insufficient_resolution=False,
-        max_fractional_bandwidth_per_tunnel=Fraction(3),
-        max_bandwidth_per_tunnel=3,
-        planned_bandwidth_per_tunnel=3,
+        pairs=(n.PairPlan(head, 5, 48, 16, 16, 48),),
+        total_reserved_bandwidth=0,
         total_planned_bandwidth=48,
         total_tunnel_cost=16,
         headroom_penalty=0,
