@@ -881,13 +881,15 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
 
 
 def _check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: Callable[..., None]) -> None:
-    def cause(row: Row, instant: Exact, path: tuple[str | Index, ...]) -> None:
+    def cause(row: Row, instant: Exact, path: tuple[str | Index, ...]) -> Row | None:
         event = cast(int | None, row.get("event"))
         if event is None:
             if row.get("cause") != "unknown":
                 bad("Write the recovery event or mark its cause unknown", *path)
-        elif "cause" in row or event >= len(events) or cast(Exact, events[event]["instant"]) > instant:
+            return None
+        if "cause" in row or event >= len(events) or cast(Exact, events[event]["instant"]) > instant:
             bad("The recovery event must exist and precede its effect", *path, "event")
+        return events[event]
 
     def routes(row: Row, seen: set[tuple[RecordValue, ...]], path: tuple[str | Index, ...]) -> None:
         for i, route in enumerate(cast(tuple[Row, ...], row["routes"])):
@@ -937,7 +939,15 @@ def _check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad:
             bad("A recovery step must lie within coverage", *path)
         if step["kind"] == "detection" and not {"node", "link"} <= step.keys():
             bad("Detection must name its node and link", *path)
-        cause(step, start, path)
+        event = cause(step, start, path)
+        if step["kind"] == "detection" and event is not None:
+            element = cast(Row, event["element"])
+            link = element.get("link")
+            if link is not None and link != step["link"]:
+                bad("Detection names a different link than its event", *path, "event")
+            endpoints = cast(tuple[str, ...], element.get("ends", ()))
+            if link is not None and endpoints and step["node"] not in endpoints:
+                bad("Detection is at a router outside its event's link", *path, "node")
         if after is not None and (
             after >= i or ends[after] != start or steps[after].get("event") != step.get("event")
         ):
@@ -960,10 +970,12 @@ def _check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad:
             changed.clear()
         routes(change, changed, path)
         cause(change, instant, path)
-        if at is not None and (
-            at >= len(steps) or ends[at] != instant or steps[at].get("event") != change.get("event")
-        ):
-            bad("A routing change follows a step of the same cause ending at its instant", *path, "step")
+        if at is not None:
+            if at >= len(steps) or ends[at] != instant or steps[at].get("event") != change.get("event"):
+                bad("A routing change follows a step of the same cause ending at its instant", *path, "step")
+            install = steps[at]
+            if install["kind"] == "fib_update" and install.get("node") != change["node"]:
+                bad("A routing change cannot follow an installation by another router", *path, "step")
         before = instant
 
 
