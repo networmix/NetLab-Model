@@ -577,3 +577,22 @@ questions:
     with pytest.raises(Refused) as override:
         ask(model.with_vars({"job": "missing"}), "q")
     assert override.value.refusals == (expected,)
+
+
+def test_suggestions_use_only_fields_writable_in_that_position() -> None:
+    link = {"ends": ["a", "b"], "forward": True}
+    document = {"network": {"nodes": {"a": {}, "b": {}}, "links": {"ab": link}}}
+    with pytest.raises(Refused) as error:
+        build_model(document)
+    assert error.value.refusals[0].args == {"name": "forward"}
+
+    del link["forward"]
+    document["rules"] = [{"links": "**", "set": {"capacity": 10}, "counnt": 1}]
+    with pytest.raises(Refused) as error:
+        build_model(document)
+    assert error.value.refusals[0].args == {"name": "counnt"}
+
+    document["rules"] = [{"links": "**", "set": {"capcity": 10}}]
+    with pytest.raises(Refused) as error:
+        build_model(document)
+    assert error.value.refusals[0].args == {"name": "capcity", "suggestion": "capacity"}

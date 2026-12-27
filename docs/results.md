@@ -1554,11 +1554,11 @@ These rules apply to the rows:
 
 - `loss` has a row for each leaf and `downtime` one for each demand in request order, both for the covered
   period. A demand with downtime has lost traffic.
-- `delivery`, if kept, has constant rates in each interval. For each demand, `offered + excused`, summed over
-  the rows of its leaves with the same interval, is the demand's offer rounded up once to a whole number of
-  `q`. If demand does not change during the run, that offer is the one in `request.run_amounts`. Otherwise it
-  is `amounts(at)` of the run's [`DemandTimeline`](#demand-timelines) at every moment of the interval, so a
-  row ends where the rounded offer changes. A demand without leaves, such as one from a node to itself, has no
+- `delivery`, if kept, has constant rates in each leaf's interval. At any covered instant, sum the
+  `offered + excused` of the rows of a demand's leaves that cover that instant, even if they have different
+  endpoints. This is the demand's offer rounded up once to a whole number of `q`. A constant offer is
+  in `request.run_amounts`. For a changing offer use `amounts(at)` of the run's
+  [`DemandTimeline`](#demand-timelines). A demand without leaves, such as one from a node to itself, has no
   rows here, although `run_amounts` and the timeline still give its rate. `attach` checks the sum for demand
   that is drawn or changes with time.
 - A direction in `peak` names exactly one wire and its sending end, once. A run with empty coverage has no
