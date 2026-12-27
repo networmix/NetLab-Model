@@ -112,7 +112,7 @@ def test_reference_reader_visits_every_name_position():
             actual: Counter[tuple[tuple[str, ...], str | None, bool]] = Counter()
             for position, key in name_positions(field(kind, name)):
                 entry = Entry("witness", place)
-                enclosing: Mapping[str, object]
+                enclosing: Mapping[str, object] = position
                 if key:
                     entry = Entry({"witness": Entry(1, place)}, place)
                     enclosing = {"con": "Map", "key": position, "value": {}}
