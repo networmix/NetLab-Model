@@ -4393,3 +4393,17 @@ The descriptions give the allowed types and enumeration values, the unit where
 specified, and the kinds of questions that accept the field. A constant
 `default` is separate from the `derived` rule and the remaining `unwritten`
 behavior.
+
+### Inspecting model edits
+
+`references(model, kind, address)` gives the declaration and the uses known to
+the model, each with a source place and the kind, address and field of its owner.
+A `literal` identifies an address written as a value and a `key` identifies a
+map key. A `selector` identifies a selection that includes the row. A
+`generated` place identifies a contributing statement. An editor can use the
+source path to change literal values and keys while preserving surrounding YAML.
+
+`changes(before, after)` aligns rows by kind and address and reports additions,
+removals and changed field values. It includes a row for changed unit
+declarations. Source locations are excluded. Compare again after an edit and
+check the additions, removals and changed references expected from the edit.

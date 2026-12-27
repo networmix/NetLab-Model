@@ -83,6 +83,10 @@ from ._delay_bounds import DelayRefusal as DelayRefusal
 from ._delay_bounds import DelayWithin as DelayWithin
 from ._delay_bounds import DemandBound as DemandBound
 from ._demand_timeline import DemandTimeline as DemandTimeline
+from ._edits import Change as Change
+from ._edits import Reference as Reference
+from ._edits import changes as changes
+from ._edits import references as references
 from ._failure_effects import FailureAction as FailureAction
 from ._failure_effects import FailureChoice as FailureChoice
 from ._failure_effects import FailureEffects as FailureEffects
@@ -250,6 +254,7 @@ __all__ = [
     "CaseOutputs",
     "CaseRows",
     "Cases",
+    "Change",
     "Column",
     "ControllerTable",
     "CoordinateKind",
@@ -344,6 +349,7 @@ __all__ = [
     "RangeRefusal",
     "RecordValue",
     "RecordedOffers",
+    "Reference",
     "ReferenceColumn",
     "Refusal",
     "Refused",
@@ -419,6 +425,7 @@ __all__ = [
     "build_results",
     "case_capacities",
     "cause_labels",
+    "changes",
     "failure_policy",
     "failure_pool",
     "fields",
@@ -444,6 +451,7 @@ __all__ = [
     "read_document",
     "read_model",
     "read_results",
+    "references",
     "resolved_network",
     "routing_mask",
     "save_model",
