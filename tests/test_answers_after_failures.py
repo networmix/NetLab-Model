@@ -133,3 +133,16 @@ def test_a_case_that_carries_traffic_has_a_loaded_fullest_direction(
     answer.update(verdict="held", violations=[])
     with pytest.raises(ValueError, match="fullest"):
         n.build_answers(document)
+
+
+@pytest.mark.parametrize("effect", ["down", "drop"])
+def test_a_load_on_a_direction_without_capacity_is_refused(effect: str) -> None:
+    model = _model({"a": 3}, {"links": "cb", "effect": effect}, PLACED)
+    document = netgraph_document(model, "q", loads=True)
+    healthy, cut = document["answers"][0]["result"]["studies"][0]["cases"]
+    healthy["scopes"][0]["loads"]["cb"]["c"] = 1
+    n.build_answers(document, model=model)
+    healthy["scopes"][0]["loads"]["cb"]["c"] = 0
+    cut["scopes"][0]["loads"]["cb"]["c"] = 1
+    with pytest.raises(ValueError, match="cases/1/fullest.* a load on a direction without capacity"):
+        n.build_answers(document, model=model)

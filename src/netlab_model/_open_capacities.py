@@ -208,6 +208,8 @@ class FullestReader:
         `loads` has the units on each direction, in the order of `places`.
         """
         units = self.capacities.left(case, drained)
+        if loads is not None and loads[units == 0].any():
+            raise ValueError(f"{at} has a load on a direction without capacity")
         if stated is None:
             if units.any():
                 raise ValueError(f"{at} has capacity but no fullest direction")
