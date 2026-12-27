@@ -11,6 +11,7 @@ from _composition_inputs import compose_records
 from netlab_model import (
     Index,
     Place,
+    RecordValue,
     Refusal,
     Refused,
     ask,
@@ -581,7 +582,7 @@ questions:
 
 def test_suggestions_use_only_fields_writable_in_that_position() -> None:
     link = {"ends": ["a", "b"], "forward": True}
-    document = {"network": {"nodes": {"a": {}, "b": {}}, "links": {"ab": link}}}
+    document: dict[str, RecordValue] = {"network": {"nodes": {"a": {}, "b": {}}, "links": {"ab": link}}}
     with pytest.raises(Refused) as error:
         build_model(document)
     assert error.value.refusals[0].args == {"name": "forward"}

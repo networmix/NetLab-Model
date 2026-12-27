@@ -206,12 +206,13 @@ def test_attach_refuses_delivery_with_a_different_constant_offer() -> None:
     request = n.ask(model, "loss")
     *other_runs, run = e1_rows(request)
     assert run.delivery is not None
-    changed = tuple(
-        {**row, "offered": int(row["offered"]) + 1, "delivered": int(row["delivered"]) + 1}
-        for row in run.delivery
-    )
+    changed: list[dict[str, n.RecordValue]] = []
+    for row in run.delivery:
+        offered, delivered = row["offered"], row["delivered"]
+        assert isinstance(offered, int) and isinstance(delivered, int)
+        changed.append({**row, "offered": offered + 1, "delivered": delivered + 1})
     supplied = n.Result(
-        request.token, Fraction(1), (n.TimeStudy((*other_runs, replace(run, delivery=changed))),)
+        request.token, Fraction(1), (n.TimeStudy((*other_runs, replace(run, delivery=tuple(changed)))),)
     )
     with pytest.raises(ValueError, match="the run offers and excuses 11 of demand 'd'"):
         n.attach(model, request, supplied)

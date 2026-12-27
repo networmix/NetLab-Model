@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
@@ -73,10 +73,12 @@ def test_reference_reader_visits_every_name_position():
     from netlab_model._records import Entry, Place
     from netlab_model._schema import field
 
-    def declared(raw: Cells, key=False, seen=frozenset()):
+    def declared(
+        raw: Cells, key: bool = False, seen: frozenset[tuple[str | None, str | None]] = frozenset()
+    ) -> Iterator[tuple[tuple[str, ...], str | None, bool]]:
         spec = _expand(raw)
         if target := spec.get("target"):
-            names = (target,) if isinstance(target, str) else tuple(target)
+            names = (target,) if isinstance(target, str) else cast(Sequence[str], target)
             yield tuple(name.split(".")[-1] for name in names), spec.get("scope"), key
             return
         signature = (spec.get("use"), spec.get("kind"))
@@ -97,14 +99,17 @@ def test_reference_reader_visits_every_name_position():
             case "OneOf":
                 for choice in spec["alternatives"]:
                     yield from declared(choice["type"], key=key, seen=seen)
+            case _:
+                return
 
     place = Place("witness.yaml", 1, 1)
     for row in _SCHEMA["kinds"].values():
         kind = row["section"].rsplit(".", 1)[-1]
         for name, raw in (row.get("fields", {}) | row.get("refers", {})).items():
-            actual = Counter()
+            actual: Counter[tuple[tuple[str, ...], str | None, bool]] = Counter()
             for position, key in name_positions(field(kind, name)):
                 entry = Entry("witness", place)
+                enclosing: Mapping[str, object]
                 if key:
                     entry = Entry({"witness": Entry(1, place)}, place)
                     enclosing = {"con": "Map", "key": position, "value": {}}
@@ -112,21 +117,25 @@ def test_reference_reader_visits_every_name_position():
                     enclosing = position
                 (use,) = name_operands(entry, enclosing)
                 assert use.entry.value == "witness" and use.entry.place == place
-                actual[name_targets(use.position), use.position.get("scope"), use.key] += 1
+                scope = use.position.get("scope")
+                assert scope is None or isinstance(scope, str)
+                actual[name_targets(use.position), scope, use.key] += 1
             assert actual == Counter(declared(raw)), (kind, name)
 
 
 def test_reference_reader_visits_authored_forms_at_their_full_path():
     from netlab_model import Index, Place
     from netlab_model._name_operands import name_operands, name_targets
-    from netlab_model._records import producer_entry
+    from netlab_model._records import KeyPath, producer_entry
     from netlab_model._schema import field
 
-    def forms(raw: Cells, seen=frozenset()):
+    def forms(
+        raw: Cells, seen: frozenset[tuple[str | None, str | None]] = frozenset()
+    ) -> Iterator[tuple[object, KeyPath, tuple[str, ...], bool]]:
         spec = _expand(raw)
         constructor = spec.get("con")
         if target := spec.get("target"):
-            targets = (target,) if isinstance(target, str) else tuple(target)
+            targets = (target,) if isinstance(target, str) else cast(Sequence[str], target)
             targets = tuple(name.rsplit(".", 1)[-1] for name in targets)
             yield "witness", (), targets, False
             if constructor in {"Ref", "Sel"}:
@@ -170,9 +179,10 @@ def test_reference_reader_visits_authored_forms_at_their_full_path():
                     if shape == "map_selector":
                         if not isinstance(value, dict):
                             continue
-                        value = {**value, "match": {"attrs.mark": {"exists": True}}}
+                        value = {**cast(dict[str, object], value), "match": {"attrs.mark": {"exists": True}}}
                     if shape == "map_table":
-                        value = {"table": "witness", **value}
+                        assert isinstance(value, dict)
+                        value = {"table": "witness", **cast(dict[str, object], value)}
                     yield value, path, targets, key
 
     for row in _SCHEMA["kinds"].values():

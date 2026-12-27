@@ -8,6 +8,7 @@ from netlab_model import (
     Index,
     Refused,
     UnpairedEnd,
+    UnpairedLinkEnds,
     build_model,
     load_model,
     read_document,
@@ -32,6 +33,7 @@ def test_partial_number_match_reports_the_written_end(tmp_path: Path) -> None:
     )
     model = read_model(source)
     (warning,) = model.warnings
+    assert isinstance(warning, UnpairedLinkEnds)
     assert (warning.code, warning.record, warning.variables, warning.instances) == (
         "unpaired-link-ends",
         "trunk",
@@ -86,6 +88,7 @@ def test_multiple_shared_variables_are_joined_as_a_tuple() -> None:
         }
     )
     (warning,) = model.warnings
+    assert isinstance(warning, UnpairedLinkEnds)
     assert warning.variables == ("i", "j")
     assert tuple((end.end, end.unmatched, end.total) for end in warning.ends) == ((1, 10, 30), (2, 4, 24))
 
@@ -105,6 +108,7 @@ def test_position_joins_compare_the_captured_value() -> None:
         }
     )
     (warning,) = model.warnings
+    assert isinstance(warning, UnpairedLinkEnds)
     assert warning.ends == (UnpairedEnd(2, 1, 3, ("b[3]",)),)
 
 
@@ -134,11 +138,13 @@ network:
     warnings = {warning.record: warning for warning in model.warnings}
     assert set(warnings) == {"uplink", "within"}
     uplink = warnings["uplink"]
+    assert isinstance(uplink, UnpairedLinkEnds)
     assert uplink.place.key_path == ("blueprints", "Site", "links", "uplink", "ends", Index(0))
     assert uplink.instances == 30
     assert str(uplink).endswith(" (30 affected instances)")
     assert uplink.ends == (UnpairedEnd(1, 30, 90, tuple(f"site[{i}]/a[3]" for i in range(1, 5))),)
     within = warnings["within"]
+    assert isinstance(within, UnpairedLinkEnds)
     assert within.variables == ("i",)
     assert within.instances == 2
     assert within.ends == (UnpairedEnd(1, 2, 6, ("site[1]/a[3]", "site[2]/a[3]")),)
@@ -174,6 +180,7 @@ network:
         )
     )
     (warning,) = model.warnings
+    assert isinstance(warning, UnpairedLinkEnds)
     assert warning.ends == (UnpairedEnd(1, 1, 3, ("a[3]",)),)
 
 
@@ -187,6 +194,7 @@ def test_overlapping_ends_need_a_different_node_as_a_partner() -> None:
         }
     )
     (warning,) = model.warnings
+    assert isinstance(warning, UnpairedLinkEnds)
     assert warning.ends == (UnpairedEnd(1, 1, 2, ("a[2]",)), UnpairedEnd(2, 2, 3, ("a[1]", "a[2]")))
     assert str(warning) == (
         f"{warning.place}: 1 of 2 nodes at end 1 of link 'w' has no match for $i: a[2]; "
@@ -206,5 +214,6 @@ def test_warning_place_does_not_depend_on_how_places_are_read(tmp_path: Path) ->
     text = source.read_text()
     assert len(text) > 65536
     (warning,) = read_model(source).warnings
+    assert isinstance(warning, UnpairedLinkEnds)
     assert warning.ends == (UnpairedEnd(1, 1, 3, ("a[3]",)),)
     assert (warning.place.line, warning.place.column) == (1, text.index('"a[$i]"') + 1)

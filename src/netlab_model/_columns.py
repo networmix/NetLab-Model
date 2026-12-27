@@ -205,7 +205,7 @@ class PlaceTable:
 
     def select(self, ids: RowsLike) -> tuple[Place, ...]:
         rows = take_positions(ids, len(self.source))
-        sources = self.source[rows].tolist()
+        sources: list[int] = self.source[rows].tolist()
         lines, columns = self.line[rows].tolist(), self.column[rows].tolist()
         return tuple(
             Place(
