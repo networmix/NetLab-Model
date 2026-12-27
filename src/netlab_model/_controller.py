@@ -12,7 +12,6 @@ from ._forwarding import ForwardingReader
 from ._integer_text import model_number
 from ._question_reading import written_field
 from ._records import Number, RecordValue, refuse
-from ._time import check_time_routing
 from ._time_facts import fact_place, required_fact
 
 if TYPE_CHECKING:
@@ -98,6 +97,20 @@ def lsp_units(first: int, units: int, lsps: int) -> tuple[int, ...]:
     return tuple((end - j + lsps - 1) // lsps - (first - j + lsps - 1) // lsps for j in range(lsps))
 
 
+def check_mesh_domain(model: Model, meshes: Sequence[ForwardingModel]) -> tuple[int, ...]:
+    """The row of the domain that holds the meshes of a time question, if it uses any."""
+    rows = tuple(sorted({cast(int, policy.domain) for policy in meshes}))
+    if len(rows) > 1:
+        names = tuple(model.domains.address(rows))
+        raise refuse(
+            "not-implemented",
+            f"Time questions use the meshes of one domain. Found {', '.join(names)}",
+            *(policy.place() for policy in meshes),
+            elements=names,
+        )
+    return rows
+
+
 def tunnel_controller(
     model: Model, question: int, time: TimeRequest, policies: Sequence[ForwardingModel]
 ) -> TunnelController | None:
@@ -115,16 +128,8 @@ def tunnel_controller(
             )
         return None
     domains = model.domains
-    rows = sorted({cast(int, policy.domain) for policy in meshes})
-    names = tuple(domains.address(rows))
-    if len(rows) > 1:
-        raise refuse(
-            "not-implemented",
-            f"Time questions use the meshes of one domain. Found {', '.join(names)}",
-            *(policy.place() for policy in meshes),
-            elements=names,
-        )
-    (domain,), (name,) = rows, names
+    (domain,) = check_mesh_domain(model, meshes)
+    name = domains.addresses[domain]
     forwarding = ForwardingReader(model).read(domain).forwarding
     if forwarding is None:
         raise refuse(
@@ -133,7 +138,6 @@ def tunnel_controller(
             meshes[0].place(),
             elements=(name,),
         )
-    check_time_routing(model, forwarding)
     delay = model_number(cast(Number, required_fact(model, domains, domain, "controller_delay")))
     written = written_field(domains, domain, "controller_period")
     second = 1000 if time.unit == "ms" else 1

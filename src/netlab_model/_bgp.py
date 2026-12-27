@@ -73,11 +73,9 @@ def refuse_computed(model: Model, policy: ForwardingModel, mesh: ForwardingModel
     raise refuse("not-implemented", f"{message}. {advice}", *places, elements=elements)
 
 
-def check_protocol_domain(
-    model: Model, network: RequestNetwork, policy: ForwardingModel, *, timed: bool
-) -> None:
+def check_protocol_domain(model: Model, network: RequestNetwork, policy: ForwardingModel) -> None:
     assert policy.domain is not None
-    nodes, links, domain = model.nodes, model.links, policy.domain
+    nodes, domain = model.nodes, policy.domain
     name = model.domains.addresses[domain]
     routing = policy.place(("routing",))
     if len(network.routing_domains) != 1:
@@ -98,8 +96,12 @@ def check_protocol_domain(
             routing,
             elements=(name, *names),
         )
-    if not timed:
-        return
+
+
+def check_protocol_messages(model: Model, network: RequestNetwork, policy: ForwardingModel) -> None:
+    """Check the facts of a time question about when messages of the protocol arrive and are acted on."""
+    assert policy.domain is not None
+    links = model.links
     message = "a BGP" if policy.routing == "bgp" else "an Open/R"
     delays = network.require_delay()
     for i, link in enumerate(network.link_rows.tolist()):
@@ -113,7 +115,7 @@ def check_protocol_domain(
             )
 
     if policy.routing == "open_r":
-        required_fact(model, model.domains, domain, "spf_delay")
+        required_fact(model, model.domains, policy.domain, "spf_delay")
 
 
 def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel) -> BgpPlan:

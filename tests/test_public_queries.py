@@ -204,6 +204,170 @@ def test_planned_demand_has_the_mean_of_its_time() -> None:
     assert _refusal(lambda: n.planned_demands(model, "flow")).rule == "wrong-kind"
 
 
+# Whether a time question can follow a placement
+
+
+_IGP = {"routing": "shortest_paths", "admission": "none"}
+_OPEN_R = {"routing": "open_r", "admission": "none"}
+
+
+def _mesh(demands: str = "**", **fields: Any) -> dict[str, Any]:
+    return {
+        "gold": {
+            "demands": demands,
+            "count": 2,
+            "routing": "centralized_te",
+            "admission": "none",
+            **fields,
+        }
+    }
+
+
+def _placed(
+    forwarding: dict[str, Any], meshes: dict[str, Any] | None = None, **demand: Any
+) -> dict[str, Any]:
+    """A placement, and the time question with the same demands."""
+    document = _document()
+    document["domains"]["net"] |= {"forwarding": forwarding} | ({"meshes": meshes} if meshes else {})
+    document["demands"]["d"] |= demand
+    document["demands"]["gold"] = {"source": "b", "destination": "a", "rate": 1}
+    document["questions"]["run"] = {"type": "loss_over_time", "demands": "**", "horizon": 15}
+    return document
+
+
+def _two_domains(forwarding: dict[str, Any], *meshes: dict[str, Any]) -> dict[str, Any]:
+    document = _placed(forwarding)
+    document["network"]["nodes"] |= {"c": {}, "e": {}}
+    document["network"]["links"]["ce"] = {"ends": ["c", "e"], "capacity": 10}
+    document["demands"]["f"] = {"source": "c", "destination": "e", "rate": 1}
+    names = [{"meshes": one} for one in meshes] or [{}, {}]
+    document["domains"] = {
+        "net": {"nodes": ["a", "b"], "forwarding": forwarding} | names[0],
+        "far": {"nodes": ["c", "e"], "forwarding": _IGP} | names[1],
+    }
+    return document
+
+
+@pytest.mark.parametrize(
+    ("document", "message", "place"),
+    [
+        (_placed(_IGP, exclude={"links": "ab"}), "Time questions cannot use exclude", ("demands", "d")),
+        (
+            _placed({"routing": "centralized_te"}),
+            "does not implement centralized_te for this scope",
+            ("domains", "net", "forwarding", "routing"),
+        ),
+        (
+            _placed(_IGP, _mesh(routing="distributed_te")),
+            "does not implement distributed_te for a mesh",
+            ("domains", "net", "meshes", "gold", "routing"),
+        ),
+        (
+            _placed({"routing": "centralized_te"}, _mesh()),
+            "does not implement centralized_te for this scope",
+            ("domains", "net", "forwarding", "routing"),
+        ),
+        (
+            _placed(_IGP, _mesh(traffic_matrix="forecast", headroom=2)),
+            "Time questions cannot read headroom of 'net'",
+            ("domains", "net", "meshes", "gold", "headroom"),
+        ),
+        (
+            _two_domains(_IGP, _mesh("d"), _mesh("f")),
+            "Time questions use the meshes of one domain. Found far, net",
+            ("domains", "far", "meshes", "gold"),
+        ),
+        (
+            _two_domains(_OPEN_R),
+            "open_r needs one routing domain. Found far, net",
+            ("domains", "net", "forwarding", "routing"),
+        ),
+    ],
+)
+def test_what_no_time_question_can_have_is_known_before_it_is_written(
+    document: dict[str, Any], message: str, place: tuple[str, ...]
+) -> None:
+    model = n.build_model(document)
+    refused = n.time_question_refusal(model, "q")
+    assert refused is not None and message in refused.message
+    assert place in [one.key_path for one in refused.places]
+    # The question itself is refused with the same words, places and elements.
+    assert _refusal(lambda: n.ask(model, "run")) == refused
+
+
+@pytest.mark.parametrize(
+    ("document", "lacks"),
+    [
+        (_placed(_OPEN_R), "delay"),
+        # A placement cannot combine these two, and a time question can.
+        (_placed(_OPEN_R, _mesh("gold")), "controller_delay"),
+        (_placed(_OPEN_R, _mesh()), "controller_delay"),
+        (_placed(_IGP, _mesh()), "controller_delay"),
+        # No domain carries the demand of `b`.
+        (_placed(_IGP) | {"domains": {"net": {"nodes": ["a"], "forwarding": _IGP}}}, "no routing domain"),
+        # Only a time question computes BGP.
+        (_placed({"routing": "bgp"}), "delay"),
+    ],
+)
+def test_a_fact_that_the_model_lacks_does_not_rule_out_a_time_question(
+    document: dict[str, Any], lacks: str
+) -> None:
+    model = n.build_model(document)
+    assert n.time_question_refusal(model, "q") is None
+    with pytest.raises(n.Refused, match=lacks) as error:
+        n.ask(model, "run")
+    assert "not-implemented" not in [issue.rule for issue in error.value.refusals]
+
+
+_DRAWN = {"distribution": "lognormal", "mean": 1, "sigma": 0.4}
+
+
+@pytest.mark.parametrize(
+    ("question", "scale", "message", "place"),
+    [
+        ({"scale": 2}, None, "has no scale", ("questions", "q", "scale")),
+        ({"scale": "most"}, None, "has no scale", ("questions", "q", "scale")),
+        ({"maintenance": ["work"]}, None, "with maintenance", ("questions", "q", "maintenance")),
+        ({"forwarding": {"from": "other"}}, None, "with forwarding", ("questions", "q", "forwarding")),
+        ({"at": 6}, None, "with at", ("questions", "q", "at")),
+        ({}, STEPS, "scale of 'd'", ("demands", "d", "scale")),
+        ({"iterations": 2, "seed": 1}, _DRAWN, "scale of 'd'", ("demands", "d", "scale")),
+        ({"scale": 1, "failures": "cut", "iterations": 2, "seed": 1}, None, None, ()),
+        ({"max_loss": 0}, 2, None, ()),
+    ],
+)
+def test_a_time_question_offers_what_the_placement_offers(
+    question: dict[str, Any], scale: Any, message: str | None, place: tuple[str, ...]
+) -> None:
+    document = _document(
+        failures={"cut": {"links": "ab", "effect": "down"}},
+        maintenance={"work": {"select": {"links": "ab"}, "duration": 1, "phases": [{"effect": "down"}]}},
+    )
+    if scale is not None:
+        document["demands"]["d"]["scale"] = scale
+    document["questions"] = {
+        "q": {"type": "placement", "demands": "**"} | question,
+        "other": {"type": "placement", "demands": "**"},
+        "most": {"type": "max_scale", "demands": "**", "resolution": 0.1},
+    }
+    refused = n.time_question_refusal(n.build_model(document), "q")
+    if message is None:
+        assert refused is None
+    else:
+        assert refused is not None and message in refused.message
+        assert [one.key_path[:3] for one in refused.places] == [place]
+
+
+def test_a_time_question_follows_only_a_placement() -> None:
+    document = _placed(_IGP)
+    document["questions"]["most"] = {"type": "max_scale", "demands": "**", "resolution": 0.1}
+    model = n.build_model(document)
+    for name in ("most", "run"):
+        refused = n.time_question_refusal(model, name)
+        assert refused is not None and (refused.rule, refused.elements) == ("wrong-kind", (name,))
+    assert _refusal(lambda: n.time_question_refusal(model, "none")).rule == "name-does-not-resolve"
+
+
 # Failures that follow values
 
 

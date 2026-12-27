@@ -30,7 +30,14 @@ from ._answer_evidence import (
     UnitsReport,
 )
 from ._answers_schema import PathKey, answer_field, read_time_study
-from ._bgp import BgpPlan, bgp_plan, check_protocol_domain, refuse_computed, refuse_mesh_prepend
+from ._bgp import (
+    BgpPlan,
+    bgp_plan,
+    check_protocol_domain,
+    check_protocol_messages,
+    refuse_computed,
+    refuse_mesh_prepend,
+)
 from ._campaigns import campaign_outcomes, run_stages
 from ._carriers import link_delays
 from ._columns import (
@@ -50,7 +57,7 @@ from ._columns import (
     row_positions,
 )
 from ._consequences import HEALTHY, CaseRows, Cases, Consequences, Picked, certain_case, pack_cases
-from ._controller import TunnelController, tunnel_controller
+from ._controller import TunnelController, check_mesh_domain, tunnel_controller
 from ._delay_bounds import DelayRefusal, DelayWithin, DemandBound, delay_counts, late_share
 from ._demand_draws import (
     DemandScales,
@@ -170,7 +177,7 @@ from ._time import (
     time_request,
 )
 from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
-from ._time_facts import required_fact
+from ._time_facts import fact_place, required_fact
 from ._time_recovery import RecoveryTopology
 from ._time_results import MaintenanceFinish, TimeRunResult, TimeStudy, leaf_key, maintenance_finish
 from ._traffic import EndLabels, group_label_reader
@@ -1591,30 +1598,63 @@ def _demands(model: Model, rows: _Units) -> tuple[RequestDemands, bool]:
 
 
 def _check_exclusion_forwarding(
-    model: Model,
-    demands: RequestDemands,
-    models: tuple[ForwardingModel, ...],
-    question_type: str,
-    computes: bool,
+    model: Model, demands: RequestDemands, models: tuple[ForwardingModel, ...]
 ) -> None:
     for demand, index, excluded in zip(demands.rows, demands.forwarding, demands.exclude, strict=True):
-        if excluded == _NO_EXCLUSION:
-            continue
-        name = model.demands.addresses[int(demand)]
-        if question_type == "loss_over_time":
-            raise refuse(
-                "not-implemented",
-                f"Time questions cannot use exclude on demand {name!r}",
-                _record_place(model, model.demands, int(demand)),
-                elements=(name,),
-            )
-        if computes and models[index].wcmp_controller is not None:
+        if excluded != _NO_EXCLUSION and models[index].wcmp_controller is not None:
+            name = model.demands.addresses[int(demand)]
             raise refuse(
                 "not-implemented",
                 f"Computed wcmp_controller cannot use exclude on demand {name!r}",
                 models[index].place(("routing",)),
                 elements=(name,),
             )
+
+
+def _routing_protocol(policies: Iterable[ForwardingModel]) -> ForwardingModel | None:
+    return next((policy for policy in policies if policy.routing in {"bgp", "open_r"}), None)
+
+
+def _check_over_time(
+    model: Model,
+    network: RequestNetwork,
+    demands: RequestDemands,
+    policies: tuple[ForwardingModel, ...],
+    scopes: DemandForwardings,
+) -> None:
+    """Refuse demand and forwarding that no time question can have.
+
+    A fact that the model could still state, such as a timer, is checked where it is read.
+    """
+    for demand, excluded in zip(demands.rows, demands.exclude, strict=True):
+        if excluded != _NO_EXCLUSION:
+            name = model.demands.addresses[int(demand)]
+            raise refuse(
+                "not-implemented",
+                f"Time questions cannot use exclude on demand {name!r}",
+                _record_place(model, model.demands, int(demand)),
+                elements=(name,),
+            )
+    for policy in policies:
+        if policy.headroom != 1:
+            domain = model.domains.addresses[cast(int, policy.domain)]
+            raise refuse(
+                "not-implemented",
+                f"Time questions cannot read headroom of {domain!r}: only a placement that computes its "
+                "paths in each failure state does",
+                policy.place(("headroom",)),
+                elements=(domain,),
+            )
+        check_time_routing(model, policy)
+    meshes = tuple(policy for policy in policies if policy.mesh is not None)
+    # LSPs run over the domain's own routing. The controller asks for it if the domain writes none.
+    beneath = tuple(
+        parent for row in check_mesh_domain(model, meshes) if (parent := scopes.defaults[row]) is not None
+    )
+    for policy in beneath:
+        check_time_routing(model, policy)
+    if (protocol := _routing_protocol((*policies, *beneath))) is not None:
+        check_protocol_domain(model, network, protocol)
 
 
 def _varying_forwarding(
@@ -1721,7 +1761,7 @@ def _check_headroom(
         assert policy.domain is not None
         domain = model.domains.addresses[policy.domain]
         place = policy.place(("headroom",))
-        if questions.column("type").value_at(row) == "loss_over_time" or installed_before:
+        if installed_before:
             raise refuse(
                 "not-implemented",
                 f"Question {questions.addresses[row]!r} cannot read headroom of {domain!r}: only a placement "
@@ -2180,6 +2220,60 @@ def planned_demands(model: Model, question: str) -> PlannedDemands:
     return PlannedDemands(demands, timeline.amounts(0), timeline)
 
 
+def time_question_refusal(model: Model, question: str) -> Refusal | None:
+    """Why no `loss_over_time` question can follow a case of this placement, or None if one can.
+
+    Such a question offers the same traffic, unchanged for the whole run, and starts from the forwarding that
+    the placement computes. `ask` refuses the same demand and forwarding. A fact that the model lacks, such as
+    `detection_time`, is no reason here: `ask` names it when the time question is asked.
+    """
+    row = _question_row(model, question)
+    table = model.questions
+
+    def because(rule: str, message: str, place: Place, *elements: str) -> Refusal:
+        return Refusal(rule, message, (place,), (table.addresses[row], *elements))
+
+    if (kind := table.column("type").decode((row,))[0]) != "placement":
+        place = _record_place(model, table, row)
+        return because("wrong-kind", f"A time question can follow a placement, not {kind}", place)
+    for field in ("forwarding", "maintenance", "at"):
+        if written_field(table, row, field) is not None:
+            return because(
+                "invalid-question",
+                f"A time question cannot follow a placement with {field}",
+                fact_place(model, table, row, field),
+            )
+    if written_field(table, row, "scale") not in (None, 1):
+        return because(
+            "invalid-question", "A time question has no scale", fact_place(model, table, row, "scale")
+        )
+    demands, _ = _demands(model, table.relation("demands").targets_at(row))
+    varying = [scale.address for scale in demands.drawn_scales]
+    if demands.profiles is not None:
+        varying += [address for address, _ in demands.profiles.means]
+    if varying:
+        return because(
+            "invalid-question",
+            f"A time question follows constant demand, and the scale of {varying[0]!r} is drawn or changes "
+            "with time",
+            fact_place(model, model.demands, int(model.demands.rows((varying[0],))[0]), "scale"),
+            varying[0],
+        )
+    if not len(demands.rows):
+        return None
+    scopes = DemandForwardings(model)
+    try:
+        policies, _ = scopes.resolve(demands.rows, demands.source)
+    except Refused:
+        # The model must first say what carries the demand. `ask` tells the placement so too.
+        policies = ()
+    try:
+        _check_over_time(model, resolved_network(model), demands, policies, scopes)
+    except Refused as error:
+        return error.refusals[0]
+    return None
+
+
 def value_sources(
     model: Model,
     question: str,
@@ -2426,10 +2520,13 @@ def _question_request(
         forwarding = InstalledBefore(producer_name, models, captured, ingress_domain)
 
     computes = forwarding is None or isinstance(forwarding, InstalledBefore) and forwarding.table is None
-    if has_exclusions:
-        _check_exclusion_forwarding(model, demands, models, question_type, computes)
     policies = models if computes else ()
-    if question_type != "max_scale":
+    if question_type == "loss_over_time":
+        if scopes is not None:
+            _check_over_time(model, network, demands, policies, scopes)
+    elif has_exclusions and computes:
+        _check_exclusion_forwarding(model, demands, models)
+    if question_type not in {"max_scale", "loss_over_time"}:
         _check_headroom(model, row, policies, installed_before=isinstance(forwarding, InstalledBefore))
     mesh = next((policy for policy in policies if policy.mesh is not None), None)
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
@@ -2438,9 +2535,6 @@ def _question_request(
         place = _record_place(model, table, row)
         planned = installed_plans(model, model.tables(), planned, base.capacities, place)
     check_pools(planned)
-    if question_type == "loss_over_time":
-        for policy in policies:
-            check_time_routing(model, policy)
     timing = time_request(model, row, planned) if question_type == "loss_over_time" else None
     if timing is not None and profiles is not None:
         profiles.check_coverage(model, 0, model_number(timing.horizon))
@@ -2462,13 +2556,16 @@ def _question_request(
     elif timing is None and scopes is not None:
         parents = (scopes.defaults[cast(int, p.domain)] for p in policies if p.mesh is not None)
         beneath = tuple(parent for parent in parents if parent is not None)
-    protocol = next((p for p in (*policies, *beneath) if p.routing in {"bgp", "open_r"}), None)
+    protocol = _routing_protocol((*policies, *beneath))
     bgp = None
     if protocol is not None:
         if timing is None and protocol.routing == "bgp":
             meshes = (p for p in policies if p.mesh is not None and p.domain == protocol.domain)
             refuse_computed(model, protocol, None if protocol in policies else next(meshes))
-        check_protocol_domain(model, network, protocol, timed=timing is not None)
+        if timing is None:
+            check_protocol_domain(model, network, protocol)
+        else:
+            check_protocol_messages(model, network, protocol)
         if timing is None and mesh is not None and protocol in policies:
             raise refuse(
                 "not-implemented",

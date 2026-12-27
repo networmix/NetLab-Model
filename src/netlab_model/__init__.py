@@ -176,6 +176,7 @@ from ._placement import question_dependencies as question_dependencies
 from ._placement import question_limits as question_limits
 from ._placement import question_order as question_order
 from ._placement import resolved_network as resolved_network
+from ._placement import time_question_refusal as time_question_refusal
 from ._placement import value_sources as value_sources
 from ._question_reading import QUESTION_LIMITS as QUESTION_LIMITS
 from ._question_reading import QuestionLimit as QuestionLimit
@@ -480,6 +481,7 @@ __all__ = [
     "PlannedDemands",
     "planned_demands",
     "question_limits",
+    "time_question_refusal",
     "value_sources",
     "QUESTION_LIMITS",
     "QuestionLimit",
