@@ -70,6 +70,8 @@ from ._controller import TopologyEdge as TopologyEdge
 from ._controller import Tunnel as Tunnel
 from ._controller import TunnelController as TunnelController
 from ._controller import TunnelOffer as TunnelOffer
+from ._controller import lsp_units as lsp_units
+from ._controller import tunnel_loads as tunnel_loads
 from ._cost import Apart as Apart
 from ._cost import Cost as Cost
 from ._cost import CostPart as CostPart
@@ -422,6 +424,7 @@ __all__ = [
     "gate_violations",
     "installed_equipment",
     "load_model",
+    "lsp_units",
     "model_cost",
     "model_document",
     "model_number",
@@ -441,6 +444,7 @@ __all__ = [
     "save_model",
     "select",
     "task_order",
+    "tunnel_loads",
     "valid_name",
     "view_digest",
     "write_model",

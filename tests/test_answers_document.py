@@ -412,16 +412,16 @@ def test_bad_public_fields_are_refused(field: str, value: Any) -> None:
         n.build_answers(broken)
 
 
-@pytest.mark.parametrize("version", [None, 7, "netlab-answers/6", "netlab-answers/8"])
+@pytest.mark.parametrize("version", [None, 7, "netlab-answers/7", "netlab-answers/9"])
 def test_another_version_of_the_document_is_named_and_refused(version: object) -> None:
     model, request, result = static()
     document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
-    assert document["schema"] == "netlab-answers/7"
+    assert document["schema"] == "netlab-answers/8"
     document["schema"] = version
     with pytest.raises(ValueError) as error:
         n.build_answers(document)
     assert str(error.value) == (
-        f"answers /schema: the document is {version!r}, and this NetLab-Model reads 'netlab-answers/7' only. "
+        f"answers /schema: the document is {version!r}, and this NetLab-Model reads 'netlab-answers/8' only. "
         "Compute the answers again"
     )
 
@@ -446,7 +446,7 @@ def test_same_schema_checks_projector_and_reader(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"/down/links/0/alias"):
         n.build_answers(document)
     path = tmp_path / "duplicate.json"
-    path.write_text('{"schema":"netlab-answers/7","schema":"netlab-answers/7"}', encoding="utf-8")
+    path.write_text('{"schema":"netlab-answers/8","schema":"netlab-answers/8"}', encoding="utf-8")
     with pytest.raises(ValueError, match=r"duplicate JSON member 'schema'"):
         n.read_answers(path)
     evidence = units(result.q)

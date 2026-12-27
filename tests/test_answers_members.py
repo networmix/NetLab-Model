@@ -28,7 +28,7 @@ def test_a_repeated_member_is_refused_at_its_path(tmp_path: Path) -> None:
     first = text.index('"q": "1/3"')
     second = text.index('"q": "1/3"', first + 1)
     cases = [
-        (text.replace('"schema": ', '"schema": "netlab-answers/7", "schema": ', 1), "/schema", "schema"),
+        (text.replace('"schema": ', '"schema": "netlab-answers/8", "schema": ', 1), "/schema", "schema"),
         (text[:first] + '"q": "1/3", ' + text[first:], "/answers/0/q", "q"),
         (text[:second] + '"q": "1/3", ' + text[second:], "/answers/0/units_report/q", "q"),
     ]

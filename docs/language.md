@@ -1368,6 +1368,17 @@ shared out (part 9). The shared LSPs obey the restrictions of all these demands 
 excludes is closed to all. Demands that need different paths belong in different meshes. All demands of a mesh must have
 the same priority. Answers name a mesh `<domain>/<mesh>` and give its loads and losses.
 
+#### How demands share the LSPs
+
+The LSPs of a mesh from a head to a tail are numbered from 0, and they share the traffic equally, whatever paths they
+take. Traffic is counted in whole units of `resolution`. All units that enter these LSPs form one sequence, demand after
+demand in the order of their addresses and leaves, and unit `x` takes the LSP at position `x mod n` of the `n` that the
+head uses. The loads of two LSPs thus differ by at most one unit, however many demands share them. When the head stops
+using an LSP, the others close up in the order of their numbers and the units are shared again.
+
+For example, two demands of one unit each share two LSPs. The first takes LSP 0 and the second LSP 1. If the head stops
+using LSP 0, both take LSP 1.
+
 ### Priorities
 
 Demands are placed in the order of their priority, lower numbers first, each priority on what the earlier ones have
@@ -1378,6 +1389,10 @@ priority begins. LSPs of `distributed_te` reserve bandwidth. The meshes are plan
 each LSP first asks for its equal share of the demand. If that does not fit, it is planned with a smaller one. The LSPs
 that are up then share the actual traffic equally, and each reserves what it carries. With `admission: none`, an LSP
 always asks for its full share. One that gets no path carries nothing.
+
+Published algorithms differ in what they do with a share that fits on no path. That of EBB, a backbone with a central
+controller (SIGCOMM 2023), leaves the path of such an LSP empty, so a small shortage can cost the whole share. Here the
+LSP is planned smaller and carries traffic.
 
 The next model has three meshes, forwarding for the rest, and two paths:
 
@@ -3585,13 +3600,17 @@ change to another mesh or to the domain's forwarding.
 
 #### When tunnels change
 
-The controller reads the links and metrics that the IGP knows, and the traffic that each head sends into each mesh to
-each tail. With Open/R it uses the newest publication of each router, also across a partition, and the higher cost of
-the two directions of a link, with soft drains. A change that has not been published yet is missed. After
-`controller_delay` the routers have the new LSPs, and each replaces its groups when its `fib_update_time` ends. The next
-read is one period after the last. In between, an LSP that fails further along its path loses its share, while a head
-repairs a failed link of its own by `local_repair`. A router that has stopped can leave its last publication with the
-others, because Open/R publications do not expire in NetLab-Sim.
+The controller reads the links and metrics that the IGP knows, the traffic that each head sends into each mesh to each
+tail, and the traffic that each link carries, by priority. As in a placement, a mesh gets the capacity that traffic of
+an older priority leaves. For an older mesh whose LSPs stay, that traffic is the one measured. For one whose LSPs move
+in the same cycle it is what the controller plans, and the next read corrects it.
+
+With Open/R it uses the newest publication of each router, also across a partition, and the higher cost of the two
+directions of a link, with soft drains. A change that has not been published yet is missed. After `controller_delay` the
+routers have the new LSPs, and each replaces its groups when its `fib_update_time` ends. The next read is one period
+after the last. In between, an LSP that fails further along its path loses its share, while a head repairs a failed link
+of its own by `local_repair`. A router that has stopped can leave its last publication with the others, because Open/R
+publications do not expire in NetLab-Sim.
 
 #### Where the failure falls in the cycle
 
@@ -3665,7 +3684,7 @@ from ngraph.frontend import place_tunnels
 model = read_model("drain-tunnels.yaml")
 for wait, phase in ((10, "worst"), (10, 0.9), (32.05, 0.9)):
     request = ask(model.with_vars({"wait": wait, "phase": phase}), "loss")
-    result = run(request, controller=lambda read: place_tunnels(request, read.topology, read.offers))
+    result = run(request, controller=lambda read: place_tunnels(request, read.topology, read.offers, read.tunnels))
     (study,) = attach(request.model, request, result).studies
     print(wait, phase, study.value("lost", 0))
 ```

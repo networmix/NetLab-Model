@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from math import ceil
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -20,6 +22,7 @@ if TYPE_CHECKING:
 
     from ._forwarding import ForwardingModel
     from ._model import Model
+    from ._placement import Request
     from ._time import TimeRequest
 
 Exact = int | Fraction
@@ -57,6 +60,8 @@ class TopologyEdge:
     from_: int
     metric: int
     capacity: Exact
+    loads: tuple[tuple[int, Exact, Exact], ...]
+    """What it carries: a priority, its rate outside the tunnels and its rate inside."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,13 +76,66 @@ class TunnelOffer:
 
 @dataclass(frozen=True, slots=True)
 class Tunnel:
-    """A strict path. Its links are model rows in order from the head."""
+    """The LSPs of one head and tail in a mesh that take the same strict path.
+
+    The links are model rows in order from the head. The LSPs of a mesh from a
+    head to a tail are numbered from 0, and `lsps` holds the numbers on this path.
+    """
 
     mesh: str
     head: int
     tail: int
     links: tuple[int, ...]
-    weight: int
+    lsps: tuple[int, ...]
+
+
+def lsp_units(first: int, units: int, lsps: int) -> tuple[int, ...]:
+    """Share whole units among the LSPs that a head has in a mesh toward a tail.
+
+    All traffic that enters these LSPs is numbered in one sequence, demand after
+    demand in the order of their addresses and leaves. Unit `x` takes the LSP at
+    position `x % lsps` of those in use, in the order of their numbers. Return how
+    many of the `units` that start at number `first` each LSP takes.
+    """
+    end = first + units
+    return tuple((end - j + lsps - 1) // lsps - (first - j + lsps - 1) // lsps for j in range(lsps))
+
+
+def tunnel_loads(
+    request: Request, offers: Iterable[TunnelOffer], tunnels: Iterable[Tunnel]
+) -> dict[tuple[int, int], Exact]:
+    """What offers put on links over their tunnels, by link and sending node.
+
+    Each tunnel carries the share of its LSPs along its whole path, also over a
+    full link. The rates are whole units of the question's resolution.
+    """
+    network = request.network
+    resolution = network.units.resolution
+    assert not isinstance(resolution, str), "a simulator needs an explicit resolution"
+    unit = Fraction(resolution)
+    ends = dict(
+        zip(
+            network.link_rows.tolist(),
+            zip(network.a.tolist(), network.b.tolist(), strict=True),
+            strict=True,
+        )
+    )
+    groups: dict[tuple[str, int, int], list[Tunnel]] = defaultdict(list)
+    for tunnel in tunnels:
+        groups[tunnel.mesh, tunnel.head, tunnel.tail].append(tunnel)
+    loads: dict[tuple[int, int], int] = defaultdict(int)
+    for offer in offers:
+        group = groups.get((offer.mesh, offer.head, offer.tail), [])
+        numbers = sorted(number for tunnel in group for number in tunnel.lsps)
+        shares = lsp_units(0, ceil(Fraction(offer.rate) / unit), len(numbers))
+        units = dict(zip(numbers, shares, strict=True))
+        for tunnel in group:
+            node, share = tunnel.head, sum(units[number] for number in tunnel.lsps)
+            for link in tunnel.links:
+                loads[link, node] += share
+                a, b = ends[link]
+                node = b if node == a else a
+    return {edge: model_number(units * unit) for edge, units in loads.items() if units}
 
 
 def tunnel_controller(

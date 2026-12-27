@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://netgraph.dev/schemas/netlab-answers/7",
+  "$id": "https://netgraph.dev/schemas/netlab-answers/8",
   "title": "NetLab answers",
   "description": "Every document has the version in `schema`, whatever readings it holds. build_answers and read_answers also check what the schema cannot say: that totals, weights, limits and references agree.",
   "type": "object",
   "properties": {
-    "schema": {"const": "netlab-answers/7"},
+    "schema": {"const": "netlab-answers/8"},
     "provenance": {"$ref": "#/$defs/Provenance"},
     "answers": {"type": "array", "items": {"$ref": "#/$defs/Answer"}}
   },
@@ -2065,9 +2065,9 @@
         "head": {"$ref": "#/$defs/Address"},
         "tail": {"$ref": "#/$defs/Address"},
         "links": {"type": "array", "items": {"$ref": "#/$defs/Link"}, "minItems": 1},
-        "weight": {"type": "integer", "minimum": 1}
+        "lsps": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1}
       },
-      "required": ["mesh", "head", "tail", "links", "weight"],
+      "required": ["mesh", "head", "tail", "links", "lsps"],
       "additionalProperties": false
     },
     "TimeLoss": {

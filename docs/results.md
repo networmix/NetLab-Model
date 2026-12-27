@@ -909,7 +909,7 @@ includes it.
 | `outage_start`, `outage_end` | an outage of the question begins or ends | the change. The `cause` holds the `interval` of the outage too |
 | `outage_notice` | an [announced outage](language.md#announced-outages) becomes known | its `start`, and its `end` if that is before the horizon |
 | `demand_change` | the scale of a demand or a demand set can step | |
-| `tunnel_down` | a link that a tunnel uses goes down | the tunnel is the element, `{mesh, head, tail, links, weight}`, and the first such link from its head the cause |
+| `tunnel_down` | a link that a tunnel uses goes down | the tunnel is the element, `{mesh, head, tail, links, lsps}`, and the first such link from its head the cause. `lsps` holds the numbers of the LSPs on that path. The LSPs of a mesh from a head to a tail are numbered from 0 |
 | `tunnels_installed` | all routers that a cycle of the tunnel controller changes have its groups, or those of a later cycle | `cycle`, counted from 1, the time `read`, and the tunnels `removed` and `added`. A cycle that changes nothing has no event |
 | `health_broken` | a group stops meeting its policy | `breaches`, each `{bound, index, value, limit}` |
 | `health_restored` | the group meets it again | |
@@ -1033,7 +1033,7 @@ other readings of the answer stay complete.
 ## Answers documents
 
 `project_answers(model, answers, versions=...)` writes attached answers as one JSON document,
-`netlab-answers/7`, in the order in which you pass them. The answers must have been asked on the same `model`
+`netlab-answers/8`, in the order in which you pass them. The answers must have been asked on the same `model`
 object, and not on a base, as those of a gate are. Computed static answers also need the evidence that `run`
 keeps with `evidence=True`; a replay does not. `versions` names the versions of exactly the engines that
 answered: `ngraph` and `netgraph-core` for static answers, including replays, and `netlab-sim` for time
@@ -1350,7 +1350,7 @@ direction, and `request.time.open_r_timers(model, domain)` gives the written tim
 | `BgpPlan` | what runs under `bgp` with nothing failed: the `domain`, the `asn` of each node row, the `sessions`, the `igp_links` inside an AS, the `drain_asn`, a private AS number that no node has, for the paths that a drained router sends inside its AS, and `decision_delay` and `spf_delay`, the latter `None` without an IGP |
 | `BgpSessions` | arrays with a position for each session, eBGP first: the `link` row, and the node rows `a` and `b`. An iBGP session runs between two loopbacks and has the link -1, with `a` < `b` |
 | `TunnelController` | the `domain`, its own `forwarding`, which `bgp` also uses, and the times `period` between two reads, `delay` from a read to the new tunnels, and `phase` from zero to the first read. `mode` says how the question chose the phase: `worst`, a whole period and the default, `mean`, half a period, or `given`, a number. A run writes `record()` as `run.controller` |
-| `TopologyEdge`, `TunnelOffer`, `Tunnel` | what a simulator and a placer of tunnels exchange at each read: a direction that the controller knows, with `link`, `from_`, `metric` and `capacity`; the `rate` that a `head` sends into a `mesh` toward a `tail`, where zero still asks for tunnels; and a path for these three, with its `links` in order from the head and an integer `weight` |
+| `TopologyEdge`, `TunnelOffer`, `Tunnel` | what a simulator and a placer of tunnels exchange at each read: a direction that the controller knows, with `link`, `from_`, `metric` and `capacity`, and in `loads` what it carries, as a priority with its rate outside the tunnels and its rate inside them; the `rate` that a `head` sends into a `mesh` toward a `tail`, where zero still asks for tunnels; and a path for these three, with its `links` in order from the head and in `lsps` the numbers of the LSPs that take it. `lsp_units(first, units, lsps)` says how many units each LSP takes ([sharing](language.md#how-demands-share-the-lsps)), and `tunnel_loads(request, offers, tunnels)` what offers put on each `(link, from_)` over their tunnels |
 
 #### Recorded tables
 

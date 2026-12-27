@@ -159,7 +159,7 @@ GOLD: dict[str, Any] = {
     "head": "R",
     "tail": "E1",
     "links": ({"link": "R-E1"},),
-    "weight": 2,
+    "lsps": (0, 1),
 }
 AROUND = {**GOLD, "links": ({"link": "R-E2"}, {"link": "E1-E2"})}
 EVENTS: tuple[dict[str, Any], ...] = (
@@ -285,8 +285,8 @@ def test_an_event_names_a_tunnel_over_links_of_the_model() -> None:
 
 
 def test_the_records_compare_by_value() -> None:
-    tunnel = n.Tunnel("gold", 0, 1, (0,), 1)
-    assert tunnel == replace(tunnel) and tunnel != replace(tunnel, weight=2)
+    tunnel = n.Tunnel("gold", 0, 1, (0,), (0, 1))
+    assert tunnel == replace(tunnel) and tunnel != replace(tunnel, lsps=(1, 2))
     assert n.TunnelOffer("gold", 0, 1, 0) == n.TunnelOffer("gold", 0, 1, Fraction(0))
 
 
@@ -303,3 +303,53 @@ def test_check_selected_routing_before_requesting_timers(question: str) -> None:
     (reason,) = error.value.refusals
     assert reason.elements == ("wan",)
     assert reason.places[0].key_path == ("domains", "wan", "forwarding", "routing")
+
+
+@pytest.mark.parametrize(
+    ("demands", "lsps", "shares"),
+    [
+        # Each demand continues where the one before it stopped.
+        ((1, 1), 2, ((1, 0), (0, 1))),
+        ((2, 2), 3, ((1, 1, 0), (1, 0, 1))),
+        ((3, 1, 2), 4, ((1, 1, 1, 0), (0, 0, 0, 1), (1, 1, 0, 0))),
+        ((0, 5), 3, ((0, 0, 0), (2, 2, 1))),
+        ((1, 1), 1, ((1,), (1,))),
+    ],
+)
+def test_demands_share_the_lsps_in_one_sequence(
+    demands: tuple[int, ...], lsps: int, shares: tuple[tuple[int, ...], ...]
+) -> None:
+    first = 0
+    for units, share in zip(demands, shares, strict=True):
+        assert n.lsp_units(first, units, lsps) == share
+        first += units
+
+
+def test_a_share_counts_the_units_whose_numbers_fall_on_the_lsp() -> None:
+    for lsps in range(1, 6):
+        for first in range(12):
+            for units in range(12):
+                numbers = [x % lsps for x in range(first, first + units)]
+                assert n.lsp_units(first, units, lsps) == tuple(map(numbers.count, range(lsps)))
+
+
+def test_tunnels_carry_the_shares_of_their_lsps_in_both_directions_of_a_link() -> None:
+    bound = model()
+    request = n.ask(bound, "loss")
+    network = request.network
+    link, a, b = (int(column[0]) for column in (network.link_rows, network.a, network.b))
+    tunnels = [
+        n.Tunnel("gold", a, b, (link,), (0, 2)),
+        n.Tunnel("gold", b, a, (link,), (0,)),
+        n.Tunnel("bulk", a, b, (link,), (1,)),
+    ]
+    offers = [
+        n.TunnelOffer("gold", a, b, 5),
+        n.TunnelOffer("gold", b, a, 3),
+        n.TunnelOffer("bulk", b, a, 7),
+    ]
+    assert n.tunnel_loads(request, offers, tunnels) == {(link, a): 5, (link, b): 3}
+    # LSP 1 of gold goes elsewhere and takes the second unit of the three.
+    tunnels[0] = n.Tunnel("gold", a, b, (link,), (0,))
+    tunnels.append(n.Tunnel("gold", a, b, (link,), (1,)))
+    assert n.tunnel_loads(request, offers, tunnels[1:]) == {(link, a): 5, (link, b): 3}
