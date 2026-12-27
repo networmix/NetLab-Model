@@ -8,11 +8,11 @@ from dataclasses import field as dataclass_field
 from typing import TYPE_CHECKING, Literal, cast
 
 from ._availability import (
+    AvailabilityLimit,
     Census,
     Elements,
     Leaf,
     Leaves,
-    AvailabilityLimit,
     Source,
     at_least,
     out_of_service,
@@ -210,7 +210,9 @@ class BoundReader:
 
 
 class _PolicyReader:
-    def __init__(self, elements: Elements, limits: tuple[AvailabilityLimit, ...], identity: str | None) -> None:
+    def __init__(
+        self, elements: Elements, limits: tuple[AvailabilityLimit, ...], identity: str | None
+    ) -> None:
         self.model = elements.model
         self.elements = elements
         self.limits = limits

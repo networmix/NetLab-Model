@@ -210,6 +210,8 @@ def test_attach_refuses_delivery_with_a_different_constant_offer() -> None:
         {**row, "offered": int(row["offered"]) + 1, "delivered": int(row["delivered"]) + 1}
         for row in run.delivery
     )
-    supplied = n.Result(request.token, Fraction(1), (n.TimeStudy((*other_runs, replace(run, delivery=changed))),))
+    supplied = n.Result(
+        request.token, Fraction(1), (n.TimeStudy((*other_runs, replace(run, delivery=changed))),)
+    )
     with pytest.raises(ValueError, match="the run offers and excuses 11 of demand 'd'"):
         n.attach(model, request, supplied)
