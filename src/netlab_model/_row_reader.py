@@ -42,9 +42,10 @@ _FOLLOWED = {
 }
 
 
-_LEAVES = frozenset((str, int, float, bool, type(None)))
-_PLAIN = _LEAVES | {dict, list, tuple}
-_TEXT = frozenset((str,))
+# The types by their identity, since a class can claim to equal another, or have no hash.
+_TEXT = frozenset((id(str),))
+_LEAVES = frozenset(map(id, (str, int, float, bool, type(None))))
+_PLAIN = _LEAVES | frozenset(map(id, (dict, list, tuple)))
 
 
 def is_plain(value: object, depth: int = cast(int, NESTING["limit"])) -> bool:
@@ -55,20 +56,20 @@ def is_plain(value: object, depth: int = cast(int, NESTING["limit"])) -> bool:
     kind = type(value)
     if kind is dict:
         record = cast(dict[object, object], value)
-        if not _TEXT.issuperset(map(type, record)):
+        if not _TEXT.issuperset(map(id, map(type, record))):
             return False
         inside = record.values()
     elif kind is list or kind is tuple:
         inside = cast(Sequence[object], value)
     else:
-        return kind in _LEAVES
-    kinds = set(map(type, inside))
+        return id(kind) in _LEAVES
+    kinds = set(map(id, map(type, inside)))
     if kinds <= _LEAVES:
         return True
     return (
         depth > 0
         and kinds <= _PLAIN
-        and all(type(item) in _LEAVES or is_plain(item, depth - 1) for item in inside)
+        and all(id(type(item)) in _LEAVES or is_plain(item, depth - 1) for item in inside)
     )
 
 

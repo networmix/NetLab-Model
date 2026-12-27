@@ -7,7 +7,7 @@ from enum import Enum
 from fractions import Fraction
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -351,6 +351,38 @@ def test_only_exact_text_is_a_key_and_an_enum_becomes_its_text() -> None:
     run["run"] = renamed(record, Key.STATUS)
     read = n.build_results(doc).time_runs[0].run
     assert read == right and {type(key) for key in read} == {str}
+
+
+class Alike(type):
+    """The type of a class that claims to equal `str`."""
+
+    def __eq__(cls, other: object) -> bool:
+        return other is cls or other is str
+
+    def __hash__(cls) -> int:
+        return hash(str)
+
+
+class Unhashable(type):
+    __hash__ = None  # type: ignore[assignment]
+
+
+@pytest.mark.parametrize("kind", [Alike, Unhashable])
+@pytest.mark.parametrize("where", ["key", "value"])
+def test_a_class_is_text_only_if_it_is_str(kind: type, where: str) -> None:
+    label = cast(Any, kind)("Label", (str,), {})
+    doc = answer_document("ms")
+    run = doc["time_runs"][0]
+    path: tuple[object, ...] = ("time_runs", n.Index(0), "run")
+    if where == "key":
+        run["run"] = renamed(run["run"], label("status"))
+    else:
+        run["run"]["status"] = label("converged")
+        path = (*path, "status")
+    with pytest.raises(n.Refused) as refused:
+        n.build_results(doc)
+    (one,) = refused.value.refusals
+    assert (one.rule, one.places[0].key_path) == ("missing-rule", path)
 
 
 def test_a_number_is_no_name_of_a_loss(tmp_path: Path) -> None:

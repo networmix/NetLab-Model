@@ -46,7 +46,7 @@ Members: TypeAlias = AbstractSet[str]
 Check: TypeAlias = Callable[[object], Members]
 _Checked = TypeVar("_Checked")
 _NO_MEMBERS: Members = frozenset()
-_SCALARS = frozenset((str, int, bool))
+_SCALARS = (str, int, bool)
 
 
 class Invalid(ValueError):
