@@ -71,8 +71,8 @@ defaults:
   standing: sentence
 
 types:
-  Timer: {con: Scalar, type: number, range: {min: 0}}
-  PositiveTime: {con: Scalar, type: number, range: {min: 0, min_exclusive: true}}
+  Timer: {con: Scalar, type: number, range: {min: 0}, measurement: time}
+  PositiveTime: {con: Scalar, type: number, range: {min: 0, min_exclusive: true}, measurement: time}
   TimeToFailure:
     con: Record
     override: whole
@@ -799,6 +799,8 @@ kinds:
         item: {use: Selection, target: network.nodes, population: leaves_if_forwarding, draws: leaves, takes: many, scope: holder, effect: names_leaves, empty: refused, unit: member, read_as: resolved, reads_field: {reads: [match], depth: any}}
         column: {form: column, name: [end_a, end_b]}
       capacity:
+        measurement: "rate"
+        description: "Capacity available for traffic in each direction."
         con: OneOf
         otherwise: number
         standing: draft
@@ -818,6 +820,8 @@ kinds:
           - {shape: number, type: {use: Count}}
           - {shape: map, type: {con: Map, override: whole, key: {use: Reference, target: network.nodes, scope: holder}, value: {use: Count}}}
       delay:
+        measurement: "time"
+        description: "Propagation delay in each direction."
         con: OneOf
         otherwise: number
         standing: draft
@@ -867,9 +871,9 @@ kinds:
         order: kept
         item: {use: Reference, target: physical, population: with_ends, takes: one, scope: holder, effect: itself, empty: refused, unit: member, read_as: resolved, selector: {read_as: refused, refusal: missing-rule}}
         column: {form: ordered_relation, name: segments}
-      delay: {use: Quantity, unwritten: {derived: "over measured pieces and the remaining length", else: absent}, standing: draft, column: {form: column, name: delay}}
+      delay: {use: Quantity, unwritten: {derived: "over measured pieces and the remaining length", else: absent}, standing: draft, column: {form: column, name: delay}, measurement: "time"}
       delay_per_length: {use: Quantity, held: true, unwritten: {derived: "its holder's", else: absent}, standing: draft, column: {form: column, name: delay_per_length}}
-      length: {use: Quantity, held: true, unwritten: {derived: "the sum of its segments, or its holder's length if it has no segments", else: absent}, standing: draft, column: {form: effective, name: length}}
+      length: {use: Quantity, held: true, unwritten: {derived: "the sum of its segments, or its holder's length if it has no segments", else: absent}, standing: draft, column: {form: effective, name: length}, measurement: "length"}
       hardware: {con: Record, fields: {component: {use: Reference, target: components, population: component, price_bases: [capex, capex_per_length], takes: one, scope: root, effect: itself, empty: refused, unit: member, read_as: resolved, absent: "no component"}}, absent: "no equipment"}
   domain:
     section: domains
@@ -966,7 +970,7 @@ kinds:
       [{role: set, when: holds_records, requires: [], states: [demands, priority, scale, exclude]}, {role: leaf, when: otherwise, requires: [source, destination, rate]}]
     fields:
       source: {use: Selection, target: network.nodes, population: leaves, draws: leaves, takes: many, scope: root, effect: names_leaves, empty: demand_end, unit: member, defining: true, options: {match: {use: Condition}, group_by: {use: Path}}, column: {form: relation, name: source}, read_as: resolved, unwritten: refused}
-      rate: {use: Quantity, defining: true, standing: draft, column: {form: column, name: rate}, unwritten: refused}
+      rate: {use: Quantity, defining: true, standing: draft, column: {form: column, name: rate}, unwritten: refused, measurement: "rate", description: "Offered rate before applying the demand scale."}
       mode: {con: Scalar, type: enum, allowed: [pairwise, combine], defining: true, absent: "ends of one leaf each; with several leaves at an end, refused at read"}
       group_mode: {con: Scalar, type: enum, allowed: [per_group, group_pairwise], defining: true, absent: refused if both ends are grouped; otherwise no group_mode}
       priority: {con: Scalar, type: integer, out_of_range: missing-rule, held: true, absent: "no order where none of a question's demands states one", column: {form: effective, name: priority}}
@@ -1526,6 +1530,7 @@ kinds:
         read_as: resolved
         absent: none; a max_flow's is refused at read
       max_loss:
+        measurement: "rate"
         con: OneOf
         absent: no bound
         alternatives:
@@ -1544,6 +1549,8 @@ kinds:
                 demands: {use: Selection, target: demands, population: demands, draws: every_demand, takes: many, scope: root, effect: set_expands, empty: refused, unit: member, read_as: resolved, required: true}
                 limit: {use: Number, range: {min: 0}, required: true}
       max_loss_ratio:
+        measurement: "ratio"
+        description: "Largest permitted lost share of offered traffic."
         con: OneOf
         absent: no bound
         alternatives:
@@ -1562,6 +1569,7 @@ kinds:
                 demands: {use: Selection, target: demands, population: demands, draws: every_demand, takes: many, scope: root, effect: set_expands, empty: refused, unit: member, read_as: resolved, required: true}
                 limit: {use: Number, range: {min: 0}, required: true}
       max_excused:
+        measurement: "rate"
         con: OneOf
         absent: no bound
         alternatives:
@@ -1585,6 +1593,7 @@ kinds:
           min: 0
         absent: no bound
       max_delay:
+        measurement: "time"
         con: OneOf
         absent: no bound
         alternatives:
@@ -1627,8 +1636,8 @@ kinds:
     fields:
       capex: {use: Quantity, excludes: [capex_per_length], absent: "no fact stated; required when priced", standing: delegated}
       capex_per_length: {use: Quantity, excludes: [capex], absent: "no fact stated; required when priced", standing: delegated}
-      power: {use: Quantity, standing: delegated, absent: "no fact stated; required when priced"}
-      power_max: {use: Quantity, standing: delegated, absent: "no fact stated; required when priced"}
+      power: {use: Quantity, standing: delegated, absent: "no fact stated; required when priced", measurement: "W"}
+      power_max: {use: Quantity, standing: delegated, absent: "no fact stated; required when priced", measurement: "W"}
   result:
     section: results
     authority: producer

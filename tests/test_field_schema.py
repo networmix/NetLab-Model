@@ -450,3 +450,20 @@ def test_shared_free_link_index_relates_the_ends(form: str) -> None:
     assert [model.links.identity(row) for row in range(len(model.links))] == [
         f"l[{member}] (a[{node}], b[{node}])" for member in (1, 2) for node in (1, 2)
     ]
+
+
+def test_public_fields_report_written_rules_by_path() -> None:
+    from netlab_model import fields
+
+    catalog = {field.path: field for field in fields()}
+    assert len(catalog) == len(fields())
+    assert catalog["link.capacity"].unit == "rate"
+    assert catalog["link.capacity"].default is None
+    assert catalog["link.capacity"].derived == "a holder's: the sum of what it holds"
+    assert catalog["link.metric"].default == 1
+    assert catalog["link.metric"].derived is None
+    assert catalog["question.horizon"].unit == "time"
+    assert catalog["question.horizon"].question_types == ("loss_over_time",)
+    assert catalog["question.type"].allowed == ("placement", "max_flow", "max_scale", "loss_over_time")
+    assert fields("question.max_loss_ratio.[].limit") == (catalog["question.max_loss_ratio.[].limit"],)
+    assert fields("unknown") == ()
