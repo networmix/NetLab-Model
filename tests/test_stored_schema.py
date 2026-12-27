@@ -31,7 +31,7 @@ _SCHEMA = cast(dict[str, Any], json.loads(Path(netlab_model.__file__).with_name(
 _CLASSES = cast(dict[str, dict[str, Any]], _SCHEMA["classes"])
 _HOMES = {"value", "cache", "snapshot"}
 # Restored to defaults by the Model loader, outside the stored format.
-_TRANSIENT = {"Model": {"_max_rows", "warnings"}}
+_TRANSIENT = {"Model": {"_max_rows", "_unpaired_warnings"}}
 _SCALARS = frozenset((type(None), bool, int, float, Fraction, str, bytes, range))
 _SOURCES = [
     pytest.param("statement", "files", id="statement"),

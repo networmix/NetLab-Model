@@ -105,7 +105,7 @@ from ._size import DEFAULT_MAX_ROWS, TooLarge, checked_max_rows, row_limit
 from ._tables import LinkTable, Rows, Table
 from ._time_results import TimeRunResult, TimeStudy, capture_records, read_time_rows, time_studies
 from ._traffic import DemandLabels, demand_labels, followed_demands
-from ._warnings import UnpairedLinkEnds
+from ._warnings import QuantityWarning, UnpairedLinkEnds, quantity_warnings
 
 T = TypeVar("T")
 
@@ -306,7 +306,9 @@ class Model:
         repr=False
     )
     _named_reads: tuple[NamedRead, ...] = field(repr=False)
-    warnings: tuple[UnpairedLinkEnds, ...] = field(default=(), compare=False, repr=False, kw_only=True)
+    _unpaired_warnings: tuple[UnpairedLinkEnds, ...] = field(
+        default=(), compare=False, repr=False, kw_only=True
+    )
     _max_rows: int = field(default=DEFAULT_MAX_ROWS, repr=False)
     _document_digest: str | tuple[Refusal, ...] | None = field(init=False, default=None, repr=False)
     _digest_lock: RLock = field(init=False, default_factory=RLock, repr=False)
@@ -334,11 +336,16 @@ class Model:
 
     def _init_digest_cache(self) -> None:
         """Initialize derived fields on a model restored without the constructor."""
-        object.__setattr__(self, "warnings", ())
+        object.__setattr__(self, "_unpaired_warnings", ())
         object.__setattr__(self, "_max_rows", DEFAULT_MAX_ROWS)
         object.__setattr__(self, "_document_digest", None)
         object.__setattr__(self, "_digest_lock", RLock())
         object.__setattr__(self, "_view_digest", None)
+
+    @property
+    def warnings(self) -> tuple[UnpairedLinkEnds | QuantityWarning, ...]:
+        """Return diagnostics from the build and quantities of the effective model."""
+        return (*self._unpaired_warnings, *quantity_warnings(self))
 
     def _answer_document_digest(self) -> str:
         cached = self._document_digest
@@ -911,7 +918,7 @@ def _assemble(
         _table_ingress=MappingProxyType(ingress),
         _statements=statements,
         _named_reads=named.diagnostics(),
-        warnings=state.network.warnings(),
+        _unpaired_warnings=state.network.warnings(),
         _max_rows=int(row_limit.get()),
     )
     if issues := mesh_selection_refusals(model):

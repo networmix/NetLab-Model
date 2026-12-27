@@ -77,12 +77,19 @@ results of the run should not be used. `BuildMismatch` derives from `BaseExcepti
 | `cause_labels(model, causes)` | a pair of failure address and element name for each cause of a case or of a trace, in the order given |
 | `installed_equipment(model)` | the platforms and the optics at the ends of wires, default optics included. It needs no prices or power |
 | `model_cost(model)` | the [exact cost and power](#quantities-by-question-type) of the model, in total and by hierarchy level |
+| `model.warnings` | structured warnings from the model, including unpaired link ends and quantity warnings |
 | `model.vars` | the top-level named values in force, read-only, with those of the libraries |
 | `model.sources`, `results.sources` | a `Source(name, data, library, part, overrides)` for each input, the model document first |
 | `model.places` | every `Place` that a declaration was read from. `model.place(id)` gives one of them |
 | `model.link_capacity_place(link, sender)` | the `Place` where the capacity of a link is written for the direction from `sender`. Both arguments are rows |
 | `view_digest(model)` | the digest of the network and its domains, `sha256:` and 64 hexadecimal digits |
 | `routing_mask(model.domains)` | a boolean for each domain row, true if the domain states forwarding, meshes, drain or transit and so is a routing domain |
+
+A `QuantityWarning` gives the code, source place, record address, amount,
+limit and unit. `traffic-exceeds-links` compares the constant offered rate of
+demands with single source and destination nodes to the sum of rated sending
+capacities at each source. `power-max-below-power` compares typical and
+maximum component power in watts.
 
 In a policy, each item of a mode's `failures` is a `PolicySet(members, pick, amount, effect, chances, name)`.
 Its `members` are the `Rows` it draws from. `pick` is `"any"` or `"probability"`, with an exact number or a

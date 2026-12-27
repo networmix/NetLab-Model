@@ -235,6 +235,7 @@ from ._value_faults import ValueFault as ValueFault
 from ._value_faults import ValuePick as ValuePick
 from ._value_faults import ValueSource as ValueSource
 from ._view import view_digest as view_digest
+from ._warnings import QuantityWarning as QuantityWarning
 from ._warnings import UnpairedEnd as UnpairedEnd
 from ._warnings import UnpairedLinkEnds as UnpairedLinkEnds
 
@@ -345,6 +346,7 @@ __all__ = [
     "PoolIngress",
     "ProbeRows",
     "ProgrammedRouter",
+    "QuantityWarning",
     "QuestionReference",
     "RangeConstraint",
     "RangeRefusal",
