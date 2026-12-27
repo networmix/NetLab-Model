@@ -226,6 +226,7 @@ def test_domain_drop_remedy_covers_expanded_links_and_ignores_unreachable_drops(
 
 def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> None:
     doc, _, _ = diamond()
+    doc["demands"]["d"]["rate"] = 13
     doc["questions"]["q"]["horizon"] = 1
     doc["questions"]["q"]["outages"][0]["end"] = 0.1234567890123456
     # The written decimal 0.8765432109876544 is exactly 1 - 0.1234567890123456.

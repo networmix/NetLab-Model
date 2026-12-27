@@ -705,6 +705,11 @@ def test_recorded_quanta_keep_their_own_identity_through_attachment(
 
     integer, floating = 1_000_000_000_000_000_100, 1.0000000000000001e18
     first, second = (integer, floating) if reverse else (floating, integer)
+    # The time run itself offers one whole unit at the selected quantum.
+    lost, delivered = row["delivery"]
+    lost.update(offered=int(second), delivered=0, loss={"down": int(second)})
+    delivered.update(offered=int(second), delivered=int(second))
+    row["loss"][0]["volume"] = str(Fraction(second) * Fraction(lost["interval"][1]))
     data = {"results": {"a": record(first), "b": record(second)}, "time_runs": [row]}
     path = tmp_path / "raw.json"
     if from_file:
