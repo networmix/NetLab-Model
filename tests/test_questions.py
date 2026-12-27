@@ -411,7 +411,7 @@ def test_interaction_is_no_question_field(tmp_path: Path, interaction: str) -> N
         doc,
         tmp_path / "interaction.yaml",
         "unknown-key",
-        "question 'fit': undeclared field 'interaction'",
+        "question 'fit': undeclared field 'interaction'. Did you mean 'iterations'?",
         ("questions", "fit", "interaction"),
         exact=True,
     )
@@ -1052,6 +1052,9 @@ def test_an_unknown_question_input_is_an_ordinary_refusal(tmp_path: Path, field:
         )
     else:
         rule, message = "unknown-key", f"question 'fit': undeclared field {field!r}"
+        suggestion = {"interaction": "iterations", "question": "questions", "counts": "count"}.get(field)
+        if suggestion:
+            message += f". Did you mean {suggestion!r}?"
     _refused(doc, tmp_path / "old.yaml", rule, message, ("questions", "fit", field), exact=True)
 
 
