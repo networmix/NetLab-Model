@@ -4386,7 +4386,7 @@ that takes down a whole domain, write a failure set for that domain.
 
 ### Reading field rules from Python
 
-`netlab_model.fields()` describes the written field paths of the model language.
+`netlab_model.fields()` describes the written field paths of the model language, one `Field` for each path.
 Use a path such as `question.max_loss_ratio` to get that description and the
 paths within it. List items use `[]` and map values use `*` in a path.
 The descriptions give the allowed types and enumeration values, the unit where
