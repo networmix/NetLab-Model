@@ -521,6 +521,7 @@ Case numbers can be Python or NumPy integers, but not booleans.
 | `discard_reasons` | why all or part of a demand was discarded: `self_pair`, `filtered`, or `None` if there is no such reason |
 | `leaves`, `leaf_value(name, case)` | the leaves of a placement, one for each pair of end groups that a demand is split into, and a quantity for each of them. Leaves that offer nothing are included, discarded shares are not |
 | `delivery(case)` | the same quantities as `Delivery` rows with their context, in whole units of `q` |
+| `fullest(case)` | for a placement, the direction with the greatest share of its capacity in use, as a `Fullest(edge, load, capacity, ties)`, or `None` if no direction has capacity. `edge` has the link row and the sending node row, and `load` and `capacity` are in units of `q`. Among equal shares the first in address order stands for the case, and `ties` counts the others |
 | `delay_within(case)` | the counts that a [delay limit](#limits-and-verdicts) is judged by |
 | `pairs` | the (sources, destinations) address pairs of a `max_flow`, or those of a replay in leaf order |
 | `scopes`, `scope_of` | the forwarding scopes, `("domain", name)` or `("mesh", "domain/mesh")` in address order, and the position in `scopes` of each demand's forwarding |
@@ -673,8 +674,7 @@ A count of 840 at `q = 1/4` is 210 in the rate unit. Loads have the same basis a
 them with `basis="wire"`, as bytes on the line, is refused with `missing-fact`, because the model does not
 state packet sizes and overhead. Utilization is the load of a direction over its capacity, both on this basis.
 
-NetGraph always keeps the delivery of each leaf and, for a limit on utilization, the fullest direction of each
-case. Loads by scope need `Outputs(loads=True)`, and the flow of each leaf on each link needs
+NetGraph always keeps the delivery of each leaf and, for a placement, the fullest direction of each case. Loads by scope need `Outputs(loads=True)`, and the flow of each leaf on each link needs
 `edge_flows=True`. Keeping more does not change the delivery or the verdict. A load of 0 is a measured zero;
 readings that were not kept are refused.
 
@@ -1203,9 +1203,10 @@ Limits are written with the answer, so its verdict can be checked without the mo
 
 - `loss_bounds` has an entry for each limit on loss or excused traffic, with the `bound`, its `key`, the
   `limit` and the `demands` that it covers. A violation repeats the `key`.
-- With `max_utilization`, each measured case has the `fullest` direction with its `load_units` and the
-  `capacity_units` in force in the case, or `null` if no direction has capacity. For a recorded table there
-  are also the `most_loaded_wires`, whose `configured` is the capacity before the failures of the case.
+- Each measured case of a placement has the `fullest` direction with its `load_units` and the
+  `capacity_units` in force in the case, or `null` if no direction has capacity. Among equal shares it is the
+  first in address order, and `ties` counts the other directions with the same share. Only an answer of another
+  engine without `max_utilization` may leave it out. For a recorded table and `max_utilization` there are also the `most_loaded_wires`, whose `configured` is the capacity before the failures of the case.
 - `delay_bounds` and `delay_percentile` state the limits on delay in the document's `time_unit`, and
   `delay_within` in each measured case the counts for each of them.
 
@@ -1283,8 +1284,9 @@ can write rounded numbers.
 A document alone cannot show that its limits and capacities are those of the model. Pass `model=` to compare
 these too. The network must have the document's `view_digest`, and each answer the limits of its question,
 with the same demands and percentile and with none missing. The same holds for limits that a gate found
-broken. With `max_utilization`, `fullest` must be a direction that is open in the case, with its true
-capacity, and the fullest one if the document has the loads. Whether the engine placed the traffic correctly
+broken. A stated `fullest` must be a direction that is open in the case, with its true
+capacity and no greater load. If the document has the loads, it must be the fullest one, with the number of
+its ties. Whether the engine placed the traffic correctly
 is not checked in either case, and neither are the counts of a delay limit.
 
 ## Other exported types
@@ -1459,7 +1461,7 @@ has a `UnitsReport`, that states the same `q`. A time solver returns
 | `leaves`, `leaf_amounts` | for a placement, `request.leaves` and the same five quantities by case and leaf, also if there are no leaves. Both are empty for a capacity or scale search |
 | `declared`, `resolved`, `discarded`, `discard_reason` | rates before rounding, and the reason, by demand |
 | `scale` | for `max_scale`, a factor or `None` for each case, as a list or tuple |
-| `fullest` | with `max_utilization`, a `Fullest(edge, load, capacity)` in units of `q` for each case, or `None` if no direction has capacity. It is needed even if loads are not kept |
+| `fullest` | for a placement, a `Fullest(edge, load, capacity, ties)` in units of `q` for each case, or `None` if no direction has capacity. `max_utilization` needs it even if loads are not kept |
 | `delay_within` | with a delay limit, a row for each case with an entry for each limit: the count of units in time, or a `DelayRefusal(kind, demand, message)`. Its kind is `ambiguous` if the data fit several counts and `not-covered` if the method cannot decide. A case that failed or is not judged can have `None` |
 | `pairs`, `flow` | the pairs of ends by address, and the flow by case and pair |
 | `from_a`, `from_b` | the loads by case and link; for capacity by case, pair and link |
@@ -1473,7 +1475,7 @@ its counts, and `delivered + lost_capacity + lost_path` is what was `offered`, o
 `admitted`.
 
 `attach` works out the capacities of each case again. It refuses a `fullest` that names another direction,
-load or capacity than it finds; the shares of all directions can be compared only if the study keeps its
+load, capacity or number of ties than it finds, and a load above the capacity; the shares of all directions can be compared only if the study keeps its
 loads. A count for a delay limit lies between zero and the delivered units of the demands, and these do not
 exceed the offered ones. If the case also has a delay distribution, the count must equal the sum of its bins
 up to the limit.

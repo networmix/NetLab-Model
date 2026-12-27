@@ -220,15 +220,24 @@ class FullestReader:
                 f"{at} gives {stated.capacity} units of capacity to its fullest direction, "
                 f"which has {units[place]}"
             )
-        if stated.load < 0 or loads is not None and not self._is_fullest(place, stated.load, loads, units):
+        if not 0 <= stated.load <= stated.capacity:
+            raise ValueError(
+                f"{at} gives its fullest direction a load of {stated.load} units, "
+                f"which has {stated.capacity} units of capacity"
+            )
+        if not 0 <= stated.ties < len(units.nonzero()[0]):
+            raise ValueError(f"{at} has fewer other directions than share its fullest direction's share")
+        if loads is not None and not self._is_fullest(place, stated, loads, units):
             raise ValueError(f"{at} has another load or another fullest direction than it states")
 
-    def _is_fullest(self, place: int, load: int, loads: UnitCounts, units: UnitCounts) -> bool:
-        if loads[place] != load:
+    def _is_fullest(self, place: int, stated: Fullest, loads: UnitCounts, units: UnitCounts) -> bool:
+        if loads[place] != stated.load:
             return False
         able = units.nonzero()[0]
         shares = loads[able].astype(np.float64) / units[able]
         near = able[shares >= shares.max() * (1 - 1e-9)].tolist()
         keys = {i: (Fraction(int(loads[i]), int(units[i])), -int(self.rank[i])) for i in near}
+        first = max(keys.values())
+        ties = sum(share == first[0] for share, _ in keys.values()) - 1
         # Wires that one link makes from a node to several others share an address and a sender.
-        return keys.get(place) == max(keys.values())
+        return keys.get(place) == first and stated.ties == ties

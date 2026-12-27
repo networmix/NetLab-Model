@@ -56,7 +56,7 @@ def check_model(model: Model, document: Object) -> None:
                 limits.check_gate(check, at)
         else:
             limits.check(answer, here)
-            if "max_utilization" in answer["result"]:
+            if answer["result"]["kind"] == "placement":
                 _Capacities(model, amount(answer["q"])).check(answer["result"], (*here, "result"))
 
 
@@ -199,14 +199,14 @@ class _Capacities:
         for i, study in enumerate(result["studies"]):
             drained = self.targets(study["drained"]["hard"])
             for j, case in enumerate(study["cases"]):
-                if "failed" in case:
+                if "fullest" not in case:
                     continue
                 at = (*path, "studies", i, "cases", j)
                 fullest: Object | None = case["fullest"]
                 stated = None
                 if fullest is not None:
                     edge = self.edge(direction_key(fullest), (*at, "fullest"))
-                    stated = Fullest(edge, fullest["load_units"], fullest["capacity_units"])
+                    stated = Fullest(edge, fullest["load_units"], fullest["capacity_units"], fullest["ties"])
                 traffic = case_traffic(case, self.q, at)
                 loads = None
                 if traffic is not None:

@@ -792,12 +792,13 @@ class _Projector:
                             )
                         pairs.append(row)
                     info["pairs"] = pairs
-            if request.max_utilization is not None and diagnostic is None:
-                fullest = _need(raw.fullest, "fullest directions")[case]
+            if raw.fullest is not None and diagnostic is None:
+                fullest = raw.fullest[case]
                 info["fullest"] = fullest and {
                     **self.direction(*fullest.edge),
                     "load_units": whole_count(fullest.load, "fullest load"),
                     "capacity_units": whole_count(fullest.capacity, "fullest capacity"),
+                    "ties": fullest.ties,
                 }
             if (groups := study.delay_within(case)) is not None:
                 info["delay_within"] = [

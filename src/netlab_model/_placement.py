@@ -826,6 +826,13 @@ class Study:
             for bound, entry in zip(self._request.delay_bounds, entries, strict=True)
         )
 
+    def fullest(self, case: SupportsIndex) -> Fullest | None:
+        """Return the direction with the greatest share of its capacity in use, or None if none has any."""
+        case = self._position(case)
+        if self._result.fullest is None:
+            raise ValueError("the study has no fullest directions")
+        return self._result.fullest[case]
+
     def _index(self, case: SupportsIndex) -> int:
         index = case_index(case)
         if not 0 <= index < len(self._result.status):
@@ -1190,11 +1197,15 @@ class Study:
 
 @dataclass(frozen=True, slots=True)
 class Fullest:
-    """The fullest direction in a case, with load and capacity in units of q."""
+    """The fullest direction in a case, with load and capacity in units of q.
+
+    `ties` counts the other directions with the same share.
+    """
 
     edge: tuple[int, int]
     load: int
     capacity: int
+    ties: int
 
 
 @dataclass(frozen=True, slots=True)

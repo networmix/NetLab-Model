@@ -1763,12 +1763,16 @@ def _utilization_break(
     The capacities of a replay are those before the failures of the case, so they only bound the ones in
     force: no loaded direction can be less full than it would be with all of its capacity.
     """
-    if ("fullest" in case) != (limit is not None and "failed" not in case):
+    if "failed" in case:
+        if "fullest" in case:
+            raise Invalid((*path, "fullest"), "a case without a placement has no fullest direction")
+        return None
+    if "fullest" not in case:
+        if limit is None:
+            return None
         raise Invalid(
             (*path, "fullest"), "each measured case needs its fullest direction for a utilization limit"
         )
-    if limit is None or "failed" in case:
-        return None
     fullest: Object | None = case["fullest"]
     share = Fraction(fullest["load_units"], fullest["capacity_units"]) if fullest else Fraction(0)
     load = fullest["load_units"] if fullest else 0
@@ -1785,7 +1789,7 @@ def _utilization_break(
                 raise Invalid((*path, "fullest", "capacity_units"), "the fullest direction has less capacity")
             if wire["load_units"] > share * capacity:
                 raise Invalid((*path, "fullest"), f"{direction[0]!r} from {direction[1]!r} is fuller")
-    if share > limit:
+    if limit is not None and share > limit:
         assert fullest is not None
         return direction_key(fullest), share
     return None

@@ -117,7 +117,9 @@ def test_a_search_cannot_count_a_row_that_fell_short_as_delivered(probes: bool) 
 @pytest.mark.parametrize(
     "outputs", [{}, {"edge_flows": True}, {"loads": True}, {"edge_flows": True, "loads": True}]
 )
-@pytest.mark.parametrize("fullest", [None, {"link": "ab", "from": "b", "load_units": 0, "capacity_units": 4}])
+@pytest.mark.parametrize(
+    "fullest", [None, {"link": "ab", "from": "b", "load_units": 0, "capacity_units": 4, "ties": 0}]
+)
 def test_a_case_that_carries_traffic_has_a_loaded_fullest_direction(
     outputs: dict[str, bool], fullest: dict[str, Any] | None
 ) -> None:
@@ -126,7 +128,7 @@ def test_a_case_that_carries_traffic_has_a_loaded_fullest_direction(
     (answer,) = document["answers"]
     assert answer["verdict"] == "violated"
     for case in answer["result"]["studies"][0]["cases"]:
-        assert case["fullest"] == {"link": "ab", "from": "a", "load_units": 3, "capacity_units": 4}
+        assert case["fullest"] == {"link": "ab", "from": "a", "load_units": 3, "capacity_units": 4, "ties": 0}
         case["fullest"] = fullest
     answer.update(verdict="held", violations=[])
     with pytest.raises(ValueError, match="fullest"):

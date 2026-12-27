@@ -615,7 +615,7 @@ def test_delay_violation_after_loss_and_utilization_in_same_case() -> None:
     supplied = snapshot(request, [(100,)], [(85,)], ((75,),))
     (base,) = supplied.studies
     edge = (int(request.network.link_rows[0]), int(request.network.a[0]))
-    study = replace(base, fullest=(n.Fullest(edge, 85, 100),))
+    study = replace(base, fullest=(n.Fullest(edge, 85, 100, 0),))
     measured = n.attach(model, request, replace(supplied, studies=(study,)))
     assert verdict(measured) == [
         (0, "max_loss", None, 15, 0),

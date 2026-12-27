@@ -922,7 +922,7 @@ def test_loss_map_and_utilization_keep_all_rows(tmp_path: Path) -> None:
             n.Violation((), None, 0, "max_loss", 1, None, 4, 3, context=answer.studies[0].context(0)),
         )
         r = n.ask(model, "both")
-        fullest = n.Fullest((0, 0), 5, 6)
+        fullest = n.Fullest((0, 0), 5, 6, 0)
         both = replace(rs, fullest=(fullest,))
         full = n.attach(model, r, n.Result(r.token, Fraction(1), (both,)))
         context = full.studies[0].context(0)
@@ -1196,7 +1196,7 @@ questions:
     ):
         request = n.ask(model, "fit")
         (spec,) = request.studies
-        ok = _solution(request, spec, [[3, 3]], [[3, 3]], fullest=(n.Fullest((0, 0), 6, 10),))
+        ok = _solution(request, spec, [[3, 3]], [[3, 3]], fullest=(n.Fullest((0, 0), 6, 10, 0),))
 
         def attach(study: n.ResultStudy) -> n.Answer[n.Study]:
             return n.attach(model, request, n.Result(request.token, Fraction(1), (study,)))
@@ -1232,7 +1232,7 @@ def test_violations_and_delivery_rows_carry_their_own_case_context() -> None:
                 [[9]] * len(row),
                 [[9 - loss] for loss in row],
                 # The swap leaves the link from B to C in service in every state.
-                fullest=(n.Fullest((2, 1), 8, 8),) * len(row) if bounded else None,
+                fullest=(n.Fullest((2, 1), 8, 8, 0),) * len(row) if bounded else None,
             )
             for spec, row in zip(request.studies, losses, strict=True)
         )
@@ -1308,10 +1308,10 @@ def test_attach_refuses_zero_capacity_in_a_fullest_direction() -> None:
     doc["questions"] = {"fit": {"type": "placement", "demands": "ac", "max_utilization": 0.9}}
     model = n.build_model(doc)
     request = n.ask(model, "fit")
-    study = _solution(request, request.studies[0], [[3]], [[3]], fullest=(n.Fullest((0, 0), 3, 6),))
+    study = _solution(request, request.studies[0], [[3]], [[3]], fullest=(n.Fullest((0, 0), 3, 6, 0),))
     assert n.attach(model, request, n.Result(request.token, Fraction(1), (study,))).verdict == "held"
     for load in (0, 3):
-        invalid = replace(study, fullest=(n.Fullest((0, 0), load, 0),))
+        invalid = replace(study, fullest=(n.Fullest((0, 0), load, 0, 0),))
         with pytest.raises(
             ValueError, match="gives 0 units of capacity to its fullest direction, which has 6"
         ):
