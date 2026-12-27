@@ -415,13 +415,43 @@ question that supplies the scale of `healthy` has to be answered first.
 `time_question_refusal(model, question, causes=())` tells whether a `loss_over_time` question can follow a case
 of the placement `question`. The `causes` are one simultaneous combination, not all of `Cases.causes`: a case
 holds every combination that leaves the same network, and an entry of `Cases.cause_weights` names the members
-of one. This finds the combinations of case `at` that a time question can follow:
+of one. Here node `B` drops its traffic, or the domain `site` that has only `B` does, and both make one case:
+
+```yaml
+# either.yaml
+network:
+  nodes: {A: {}, B: {}, C: {}}
+  links: {ab: {ends: [A, B], capacity: 10}, bc: {ends: [B, C], capacity: 10}}
+domains:
+  net: {nodes: "**", forwarding: {routing: shortest_paths}}
+  site: {nodes: B, failure: {}}
+demands: {d: {source: A, destination: C, rate: 1}}
+failures:
+  site: {domains: site, effect: drop}
+  node: {nodes: B, effect: drop}
+  either: {modes: [{weight: 3, failures: [site]}, {weight: 1, failures: [node]}]}
+questions: {fit: {type: placement, demands: "**", failures: either}}
+```
 
 ```python
-cases = answer.studies[0].cases
-combinations = [[cases.causes[at][i] for i in members] for members, _ in cases.cause_weights[at]]
-possible = [one for one in combinations if one and time_question_refusal(model, "fit", one) is None]
+from netlab_model import ask, cause_labels, read_model, time_question_refusal
+
+model = read_model("either.yaml")
+cases = ask(model, "fit").studies[0].cases
+for causes, weights in zip(cases.causes, cases.cause_weights, strict=True):
+    for members, _ in weights:
+        if members:
+            together = [causes[i] for i in members]
+            refusal = time_question_refusal(model, "fit", together)
+            print(cause_labels(model, together), "no time question" if refusal else "can be asked")
 ```
+
+```text
+(('node', 'B'),) can be asked
+(('site', 'site'),) no time question
+```
+
+`refusal.message` gives the reason, here that a time failure cannot drop a whole domain.
 
 The refusal names the placement first in its `elements`. `None` means that nothing in the placement and the
 causes rules the question out. It does not promise that `ask` answers: `ask` also refuses a model that lacks a
