@@ -213,3 +213,15 @@ def test_attach_refuses_delivery_with_a_different_constant_offer() -> None:
     supplied = n.Result(request.token, Fraction(1), (n.TimeStudy((*other_runs, replace(run, delivery=changed))),))
     with pytest.raises(ValueError, match="the run offers and excuses 11 of demand 'd'"):
         n.attach(model, request, supplied)
+
+
+
+def test_recovery_refuses_two_routes_to_one_destination() -> None:
+    document = answer_document("s", written_horizon="1/10", written_precision="1/1000")
+    route = {"destination": "D", "next_hops": [{"link": "A-B", "weight": 1}]}
+    row = document["time_runs"][0]
+    row["recovery"] = {"initial": [{"node": "A", "routes": [route]}], "steps": [], "changes": []}
+    n.build_results(document)
+    row["recovery"]["initial"][0]["routes"].append({"destination": "D", "next_hops": []})
+    with pytest.raises(n.Refused, match="Duplicate recovery route"):
+        n.build_results(document)

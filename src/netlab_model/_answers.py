@@ -1715,6 +1715,8 @@ def _time_run(
                     )
             captures.append(capture)
         projected["tables_at"] = captures
+    if run.recovery is not None:
+        projected["recovery"] = run.recovery
     if run.loads is not None:
         projected["loads"] = [
             {
