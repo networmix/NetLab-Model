@@ -26,6 +26,7 @@ from ._columns import (
     PlaceIndex,
     PlaceTable,
     Relation,
+    RowsLike,
     State,
     ValueColumn,
     immutable,
@@ -686,6 +687,29 @@ class Model:
     def place(self, id: int) -> Place:
         """Return the source place for a place ID."""
         return self._places[id]
+
+    def places_at(self, ids: RowsLike) -> tuple[Place, ...]:
+        """Return the source places of the given IDs in the requested order."""
+        return self._places.select(ids)
+
+    def named_value_places(self) -> tuple[tuple[Place, Place], ...]:
+        """Return pairs of written variable uses and their variable declarations.
+
+        Values supplied through ``with_vars`` have no written declaration for
+        this reading. Only the captured model inputs are consulted.
+        """
+        reads = tuple((use, name) for use, name, _, replaced in self._named_reads if not replaced)
+        if not reads:
+            return ()
+        names = {name for _, name in reads}
+        definitions: dict[str, Place] = {}
+        for source in self._sources:
+            written = fields(_source_entry(source, []), "document")
+            if variables := written.get("vars"):
+                for name, value in fields(variables, "vars").items():
+                    if name in names:
+                        definitions[name] = value.place
+        return tuple((use, definitions[name]) for use, name in reads if name in definitions)
 
     def link_capacity_place(self, link: int, sender: int) -> Place:
         """Return where the capacity of row `link` is written for the direction from node row `sender`."""
