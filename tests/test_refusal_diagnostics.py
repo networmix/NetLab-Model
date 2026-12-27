@@ -243,6 +243,8 @@ def test_unknown_link_and_demand_fields_are_ordinary_refusals(field: str) -> Non
         }
         expected = ("demands", "d", field)
         message = f"demand 'd': undeclared field {field!r}"
+        if field == "model":
+            message += ". Did you mean 'mode'?"
     with pytest.raises(Refused) as error:
         build_model(document)
     (issue,) = error.value.refusals

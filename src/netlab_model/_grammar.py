@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import replace
+from difflib import get_close_matches
 from fractions import Fraction
 from typing import cast
 
@@ -1283,6 +1284,15 @@ def substituted_field(
         _WRITING_HOLDERS.reset(token)
 
 
+def _unknown_word(rule: str, message: str, word: str, known: Iterable[str], place: Place) -> Refused:
+    closest = get_close_matches(word, sorted(known), n=1, cutoff=0.85)
+    args = {"name": word}
+    if closest:
+        args["suggestion"] = closest[0]
+        message += f". Did you mean {closest[0]!r}?"
+    return Refused((Refusal(rule, message, (place,), args=args),))
+
+
 def _record(
     entry: Entry,
     kind: str,
@@ -1301,7 +1311,16 @@ def _record(
         try:
             spec = field_spec(kind, key)
             if not spec and key not in HOLDS.get(kind, ()) and kind_cells(kind):
-                raise refuse(UNDECLARED_KEY_REFUSAL, f"{label}: undeclared field {key!r}", value.place)
+                schema = kind_cells("links" if kind == "link_members" else kind)
+                known = {
+                    *mapping(schema.get("fields", {})),
+                    *mapping(schema.get("refers", {})),
+                    *HOLDS.get(kind, ()),
+                    *(field for field in generic_fields() if field_spec(kind, field)),
+                }
+                raise _unknown_word(
+                    UNDECLARED_KEY_REFUSAL, f"{label}: undeclared field {key!r}", key, known, value.place
+                )
             if kind in CONTAINERS and key not in HOLDS[kind]:
                 raise refuse("invalid-holder", f"{label} cannot hold {key}", value.place)
             if (
@@ -2062,7 +2081,13 @@ def _rule(entry: Entry) -> Entry:
             missing = f"selecting {key} in a rule"
             raise refuse(cast(str, not_said["refusal"]), missing, value.place, missing_rule=missing)
         if key not in RULE_KINDS and key not in _RULE_FIELDS.keys() - {"selector"}:
-            raise refuse("unknown-key", f"undeclared rule key {key!r}", value.place)
+            raise _unknown_word(
+                "unknown-key",
+                f"undeclared rule key {key!r}",
+                key,
+                {*RULE_KINDS, *_RULE_FIELDS} - {"selector"},
+                value.place,
+            )
     kinds = body.keys() & RULE_KINDS
     if len(kinds) != 1:
         raise refuse("selection-kind", "a rule must write one selection kind", entry.place)
@@ -2143,9 +2168,15 @@ def normalize_document(entry: Entry, refusals: list[Refusal], *, library: bool =
         try:
             key = text_key(key, value.place)
             if library and key not in LIBRARY_SECTIONS:
-                raise refuse(str(LIBRARY["refusal"]), f"undeclared library section {key!r}", value.place)
+                raise _unknown_word(
+                    str(LIBRARY["refusal"]),
+                    f"undeclared library section {key!r}",
+                    key,
+                    LIBRARY_SECTIONS,
+                    value.place,
+                )
             if key not in TOP_LEVEL:
-                raise refuse("unknown-key", f"undeclared section {key!r}", value.place)
+                raise _unknown_word("unknown-key", f"undeclared section {key!r}", key, TOP_LEVEL, value.place)
             if key == "rules":
                 if not isinstance(value.value, tuple):
                     raise refuse("type", "rules must be a list", value.place)

@@ -804,6 +804,8 @@ def _time(
     here: PathKey,
     metadata: dict[str, object],
     campaigns: _Campaigns,
+    *,
+    attached: bool,
 ) -> tuple[str, object, object]:
     drawn_scales = {scale["address"] for scale in answer["result"].get("drawn_scales", ())}
     records: Object = study["records"]
@@ -899,6 +901,10 @@ def _time(
                     raise Invalid(point, "capture status disagrees with coverage")
                 captures.append(body)
             row["tables_at"] = captures
+        # Attachment already checked these same delivery, loss and downtime
+        # tables together. Keep the delivery rows in the projected document.
+        if attached:
+            row.pop("delivery", None)
         runs.append(row)
     if len(context_keys) != 1:
         raise Invalid((*here, "runs"), "a time study needs runs of one model, study and task")
@@ -1106,14 +1112,16 @@ def _run_factors(factors: Object, addresses: set[str], context: Object, at: Path
         raise Invalid((*at, "context", "occurrence"), "each draw of the demand is a run of its own")
 
 
-def _time_answer(answer: Object, digest: str, here: PathKey, document_digest: str | None) -> str | None:
+def _time_answer(
+    answer: Object, digest: str, here: PathKey, document_digest: str | None, *, attached: bool = False
+) -> str | None:
     studies: set[tuple[object, object]] = set()
     metadata: dict[str, object] = {}
     _distinct_scales(answer["result"].get("drawn_scales", []), (*here, "result"))
     campaigns = _Campaigns(answer["result"], (*here, "result"))
     for j, study in enumerate(answer["result"]["studies"]):
         path = (*here, "result", "studies", j)
-        doc, name, task = _time(study, answer, digest, path, metadata, campaigns)
+        doc, name, task = _time(study, answer, digest, path, metadata, campaigns, attached=attached)
         if (name, task) in studies:
             raise Invalid(path, "duplicate time study and task")
         studies.add((name, task))
@@ -1127,7 +1135,7 @@ def check_time_answer(projected: object, digest: str, here: PathKey) -> None:
     """Apply the document rules to one time answer before handing it back to its producer."""
     data = cast(Object, _plain(projected, here))
     _validate(data, _schema()["$defs"]["TimeAnswer"], here)
-    _time_answer(data, digest, here, None)
+    _time_answer(data, digest, here, None, attached=True)
 
 
 def _sum(row: Object, path: PathKey, whole: str, *parts: str) -> None:

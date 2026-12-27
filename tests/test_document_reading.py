@@ -436,3 +436,18 @@ def test_a_captured_error_is_located_in_its_name() -> None:
         read_document(b'a: "\xff"\n', name="stdin")
     (issue,) = error.value.refusals
     assert (issue.rule, _at(issue)) == ("invalid-utf8", [("stdin", 1, 5)])
+
+
+def test_unknown_link_field_names_the_closest_field_and_place() -> None:
+    document = read_document(
+        "network:\n  nodes: {a: {}, b: {}}\n  links:\n    wire: {ends: [a, b], capcity: 10}\n",
+        name="model.yaml",
+    )
+    with pytest.raises(Refused) as exc:
+        build_model(document)
+    (issue,) = exc.value.refusals
+    assert "undeclared field 'capcity'" in issue.message
+    assert "Did you mean 'capacity'?" in issue.message
+    assert issue.args == {"name": "capcity", "suggestion": "capacity"}
+    assert issue.places[0].source == "model.yaml"
+    assert issue.places[0].key_path == ("network", "links", "wire", "capcity")

@@ -12,7 +12,7 @@ from dataclasses import field as dataclass_field
 from fractions import Fraction
 from functools import cache, cached_property
 from heapq import heapify, heappop, heappush
-from itertools import chain, product
+from itertools import chain, pairwise, product
 from math import isfinite, prod
 from types import MappingProxyType
 from typing import Generic, Literal, Self, SupportsIndex, TypeVar, cast, overload
@@ -3846,44 +3846,52 @@ def _check_demand_events(timeline: DemandTimeline | None, run: TimeRunResult) ->
         raise ValueError(f"unexpected demand_change at {min(events)}")
 
 
+def _run_offers(run: TimeRunResult) -> Iterator[tuple[str, Exact, Exact, Exact]]:
+    """What the leaves of each demand offer and excuse together: the demand, a start, an end and the rate.
+
+    Leaves of one demand can have rows over different intervals.
+    """
+    changes: dict[str, dict[Exact, tuple[Exact, int]]] = {}
+    for row in run.delivery or ():
+        offered = cast(Exact, row["offered"]) + cast(Exact, row["excused"])
+        steps = changes.setdefault(leaf_key(row)[0], {})
+        for at, sign in zip(cast(tuple[Exact, Exact], row["interval"]), (1, -1), strict=True):
+            rate, rows = steps.get(at, (0, 0))
+            steps[at] = rate + sign * offered, rows + sign
+    for name, steps in changes.items():
+        rate, rows = 0, 0
+        for start, end in pairwise(sorted(steps)):
+            rate, rows = rate + steps[start][0], rows + steps[start][1]
+            if rows:
+                yield name, start, end, rate
+
+
 def _check_profile_offers(
     request: Request, timeline: DemandTimeline, run: TimeRunResult, q: Fraction
 ) -> None:
-    """Check that a delivery row's constant rates match the offers throughout its interval."""
+    """Check the recorded offers against every offer of the trajectory within their interval."""
     positions = {address: i for i, address in enumerate(request.model.demands.address(request.demands.rows))}
-    by_interval: dict[tuple[Exact, Exact], dict[str, Exact]] = {}
-    for row in run.delivery or ():
-        name = leaf_key(row)[0]
-        interval = cast(tuple[Exact, Exact], row["interval"])
-        offered = cast(Exact, row["offered"]) + cast(Exact, row["excused"])
-        totals = by_interval.setdefault(interval, {})
-        totals[name] = totals.get(name, 0) + offered
-    for (start, end), given in sorted(by_interval.items()):
-        at = start
+    amounts: dict[Exact, tuple[Exact, ...]] = {}
+    for name, start, end, offered in _run_offers(run):
+        i, at = positions[name], start
         while at < end:
-            amounts = timeline.amounts(at)
-            for name, offered in given.items():
-                i = positions[name]
-                expected = (
-                    0
-                    if isinstance(request.demand_trees[i], DemandUnplaced)
-                    else q * offer_units(amounts[i], q)
+            if at not in amounts:
+                amounts[at] = tuple(timeline.amounts(at))
+            expected = (
+                0
+                if isinstance(request.demand_trees[i], DemandUnplaced)
+                else q * offer_units(amounts[at][i], q)
+            )
+            if offered != expected:
+                raise ValueError(
+                    f"the run offers and excuses {offered} of demand {name!r} at {at}; "
+                    f"its trajectory has {expected}"
                 )
-                if offered != expected:
-                    raise ValueError(
-                        f"the run offers and excuses {offered} of demand {name!r} at {at}; "
-                        f"its trajectory has {expected}"
-                    )
             at = timeline.next_change(at) or end
 
 
 def _check_run_offers(request: Request, factors: tuple[Exact, ...], run: TimeRunResult, q: Fraction) -> None:
     """Refuse a run that did not offer the demand drawn for it."""
-    given: dict[tuple[str, object], Fraction] = {}
-    for row in run.delivery or ():
-        key = leaf_key(row)[0], row["interval"]
-        offered = Fraction(cast(Exact, row["offered"])) + cast(Exact, row["excused"])
-        given[key] = given.get(key, Fraction(0)) + offered
     drawn = {
         # A demand with no flow offers nothing.
         name: Fraction(0)
@@ -3891,7 +3899,7 @@ def _check_run_offers(request: Request, factors: tuple[Exact, ...], run: TimeRun
         else q * offer_units(demand_amount(request, i, factors), q)
         for i, name in enumerate(request.model.demands.address(request.demands.rows))
     }
-    for (name, _), offered in given.items():
+    for name, _, _, offered in _run_offers(run):
         if offered != drawn[name]:
             raise ValueError(
                 f"the run offers and excuses {offered} of demand {name!r}; its draw has {drawn[name]}. "

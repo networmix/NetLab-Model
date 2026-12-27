@@ -8,6 +8,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Changed
 
+- Unknown fields and sections suggest the closest declared name and point to the source location.
+
 - **Model files**: **BREAKING** the forms on the left are refused. Write the new ones:
 
   | 0.4.1 | 0.5.0 |

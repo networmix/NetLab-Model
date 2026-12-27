@@ -269,6 +269,8 @@ class Refusal:
     elements: tuple[str, ...] = ()
     missing_rule: str | None = None
     owner: RefusalOwner | None = field(default=None, kw_only=True, compare=False, repr=False)
+    args: Mapping[str, str] = field(default_factory=dict, kw_only=True, hash=False)
+    """Named details of a refusal, such as a field name and its suggested spelling."""
 
     def __str__(self) -> str:
         suffix = ", ".join(map(str, self.places))
