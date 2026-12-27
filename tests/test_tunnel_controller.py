@@ -333,23 +333,57 @@ def test_a_share_counts_the_units_whose_numbers_fall_on_the_lsp() -> None:
                 assert n.lsp_units(first, units, lsps) == tuple(map(numbers.count, range(lsps)))
 
 
-def test_tunnels_carry_the_shares_of_their_lsps_in_both_directions_of_a_link() -> None:
-    bound = model()
-    request = n.ask(bound, "loss")
-    network = request.network
-    link, a, b = (int(column[0]) for column in (network.link_rows, network.a, network.b))
-    tunnels = [
-        n.Tunnel("gold", a, b, (link,), (0, 2)),
-        n.Tunnel("gold", b, a, (link,), (0,)),
-        n.Tunnel("bulk", a, b, (link,), (1,)),
+def expected(
+    placed: list[n.Tunnel], measured: dict[tuple[str, str, int], int]
+) -> dict[tuple[str, str, int], n.Number]:
+    """`expected_loads` by mesh, link and sending node, with `IN_USE` installed.
+
+    `RATES` enter the mesh. The numbers are the rows of `NODES` and `LINKS`.
+    """
+    request = n.ask(model(), "loss")
+    names = dict(enumerate(LINKS))
+    assert request.model.links.address(list(names)) == LINKS
+    assert request.model.nodes.address([0, 1, 2]) == NODES
+    topology = [
+        n.TopologyEdge(
+            row,
+            node,
+            1,
+            200,
+            tuple((0, m, rate) for (m, *at), rate in measured.items() if at == [name, node]),
+        )
+        for row, name in names.items()
+        for node in range(3)
     ]
-    offers = [
-        n.TunnelOffer("gold", a, b, 5),
-        n.TunnelOffer("gold", b, a, 3),
-        n.TunnelOffer("bulk", b, a, 7),
-    ]
-    assert n.tunnel_loads(request, offers, tunnels) == {(link, a): 5, (link, b): 3}
-    # LSP 1 of gold goes elsewhere and takes the second unit of the three.
-    tunnels[0] = n.Tunnel("gold", a, b, (link,), (0,))
-    tunnels.append(n.Tunnel("gold", a, b, (link,), (1,)))
-    assert n.tunnel_loads(request, offers, tunnels[1:]) == {(link, a): 5, (link, b): 3}
+    offers = [n.TunnelOffer("gold", *ends, rate) for ends, rate in RATES.items()]
+    loads = n.expected_loads(request, topology, offers, IN_USE, placed)
+    return {(mesh, names[row], node): rate for (mesh, row, node), rate in loads.items()}
+
+
+NODES = ["E1", "E2", "R"]
+LINKS = ["E1-E2", "E1-X", "E2-X", "R-E1", "R-E2"]
+RATES = {(2, 0): 6, (2, 1): 3}
+DIRECT, VIA_E2 = (3,), (4, 0)
+"""The ways from R to E1. The second one passes R-E2 as LSPs to E2 do."""
+IN_USE = [n.Tunnel("gold", 2, 0, DIRECT, (0, 1)), n.Tunnel("gold", 2, 1, (4,), (0,))]
+MEASURED = {("gold", "R-E1", 2): 4, ("gold", "R-E2", 2): 2, ("bulk", "R-E1", 2): 9}
+
+
+def test_lsps_that_stay_count_with_their_measured_load() -> None:
+    assert expected(IN_USE, MEASURED) == {("gold", "R-E1", 2): 4, ("gold", "R-E2", 2): 2}
+
+
+def test_only_the_lsps_that_move_are_planned() -> None:
+    # LSP 1 to E1 moves with its 3 units. The 3 of LSP 0 can all be among the 4 measured.
+    split = [n.Tunnel("gold", 2, 0, DIRECT, (0,)), n.Tunnel("gold", 2, 0, VIA_E2, (1,))]
+    assert expected([*split, IN_USE[1]], MEASURED) == {
+        ("gold", "R-E1", 2): 3,
+        ("gold", "R-E2", 2): 2 + 3,
+        ("gold", "E1-E2", 1): 3,
+    }
+
+
+def test_an_lsp_with_other_units_is_planned() -> None:
+    # Without LSP 1, LSP 0 carries all 6 units on the path it had.
+    alone = [n.Tunnel("gold", 2, 0, DIRECT, (0,)), IN_USE[1]]
+    assert expected(alone, MEASURED) == {("gold", "R-E1", 2): 6, ("gold", "R-E2", 2): 2}

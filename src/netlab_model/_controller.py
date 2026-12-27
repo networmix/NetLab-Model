@@ -60,8 +60,8 @@ class TopologyEdge:
     from_: int
     metric: int
     capacity: Exact
-    loads: tuple[tuple[int, Exact, Exact], ...]
-    """What it carries: a priority, its rate outside the tunnels and its rate inside."""
+    loads: tuple[tuple[int, str | None, Exact], ...]
+    """What it carries: a priority, the mesh whose tunnels carry it or None, and its rate."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,13 +101,19 @@ def lsp_units(first: int, units: int, lsps: int) -> tuple[int, ...]:
     return tuple((end - j + lsps - 1) // lsps - (first - j + lsps - 1) // lsps for j in range(lsps))
 
 
-def tunnel_loads(
-    request: Request, offers: Iterable[TunnelOffer], tunnels: Iterable[Tunnel]
-) -> dict[tuple[int, int], Exact]:
-    """What offers put on links over their tunnels, by link and sending node.
+def expected_loads(
+    request: Request,
+    topology: Iterable[TopologyEdge],
+    offers: Iterable[TunnelOffer],
+    installed: Iterable[Tunnel],
+    placed: Iterable[Tunnel],
+) -> dict[tuple[str, int, int], Exact]:
+    """What the meshes of `offers` will put on links, by mesh, link and sending node.
 
-    Each tunnel carries the share of its LSPs along its whole path, also over a
-    full link. The rates are whole units of the question's resolution.
+    An LSP stays if `placed` has it on the path it takes in `installed`, with as many
+    units. What such LSPs carry is measured in the `topology`, together for a mesh. An
+    LSP that moves will carry its units along its whole path, as far as one can know.
+    On a link that it leaves, the measured load counts up to the units of those that stay.
     """
     network = request.network
     resolution = network.units.resolution
@@ -120,22 +126,42 @@ def tunnel_loads(
             strict=True,
         )
     )
-    groups: dict[tuple[str, int, int], list[Tunnel]] = defaultdict(list)
-    for tunnel in tunnels:
-        groups[tunnel.mesh, tunnel.head, tunnel.tail].append(tunnel)
-    loads: dict[tuple[int, int], int] = defaultdict(int)
-    for offer in offers:
-        group = groups.get((offer.mesh, offer.head, offer.tail), [])
-        numbers = sorted(number for tunnel in group for number in tunnel.lsps)
-        shares = lsp_units(0, ceil(Fraction(offer.rate) / unit), len(numbers))
-        units = dict(zip(numbers, shares, strict=True))
-        for tunnel in group:
-            node, share = tunnel.head, sum(units[number] for number in tunnel.lsps)
-            for link in tunnel.links:
-                loads[link, node] += share
-                a, b = ends[link]
-                node = b if node == a else a
-    return {edge: model_number(units * unit) for edge, units in loads.items() if units}
+    sent = {(offer.mesh, offer.head, offer.tail): ceil(Fraction(offer.rate) / unit) for offer in offers}
+
+    def units(
+        tunnels: Iterable[Tunnel],
+    ) -> dict[tuple[tuple[str, int, int], int], tuple[tuple[int, ...], int]]:
+        """The path and the units of every LSP."""
+        groups: dict[tuple[str, int, int], dict[int, tuple[int, ...]]] = defaultdict(dict)
+        for t in tunnels:
+            groups[t.mesh, t.head, t.tail].update(dict.fromkeys(t.lsps, t.links))
+        return {
+            (group, number): (paths[number], share)
+            for group, paths in groups.items()
+            for number, share in zip(sorted(paths), lsp_units(0, sent.get(group, 0), len(paths)), strict=True)
+        }
+
+    before, after = units(installed), units(placed)
+    stay: dict[tuple[str, int, int], int] = defaultdict(int)
+    move: dict[tuple[str, int, int], int] = defaultdict(int)
+    for lsp, (path, share) in after.items():
+        loads = stay if before.get(lsp) == (path, share) else move
+        (mesh, node, _), _ = lsp
+        for link in path:
+            loads[mesh, link, node] += share
+            a, b = ends[link]
+            node = b if node == a else a
+    measured = {
+        (mesh, edge.link, edge.from_): ceil(Fraction(rate) / unit)
+        for edge in topology
+        for _, mesh, rate in edge.loads
+        if mesh is not None
+    }
+    total = {
+        key: min(measured.get(key, 0), stay.get(key, 0)) + move.get(key, 0)
+        for key in stay.keys() | move.keys()
+    }
+    return {key: model_number(count * unit) for key, count in total.items() if count}
 
 
 def tunnel_controller(

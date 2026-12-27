@@ -45,6 +45,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Added
 
+- **What a controller plans with**: `TopologyEdge.loads` says what older traffic a link carries, by priority and mesh. `expected_loads` gives the load that these meshes will put on links once new tunnels are in place, and `lsp_units` the units on each LSP. See [when tunnels change](docs/language.md#when-tunnels-change).
 - **Uncertain demand**: `scale: {mean: 1, distribution: lognormal, sigma: 0.3}` draws the demand together with the failures, once for each draw of a placement or run of a time question. See [uncertain demand](docs/language.md#uncertain-demand).
 - **Demand that changes with time**: the scale, mean or spread of a demand can be a series of values, such as day and night. `redraw` draws again within a run, and `at` asks a static question about one moment. See [demand profiles](docs/language.md#demand-profiles).
 - **Paths laid for a forecast**: `traffic_matrix: forecast` or `measured` on `centralized_te` says which demand the paths are computed for, and `headroom` widens the forecast. A placement needs one of the two if uncertain demand uses that `centralized_te` or can take its capacity. Meshes in `loss_over_time` need `measured` if demand is uncertain or changes with time.

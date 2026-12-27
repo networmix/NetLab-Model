@@ -3602,8 +3602,9 @@ change to another mesh or to the domain's forwarding.
 
 The controller reads the links and metrics that the IGP knows, the traffic that each head sends into each mesh to each
 tail, and the traffic that each link carries, by priority. As in a placement, a mesh gets the capacity that traffic of
-an older priority leaves. For an older mesh whose LSPs stay, that traffic is the one measured. For one whose LSPs move
-in the same cycle it is what the controller plans, and the next read corrects it.
+an older priority leaves. Of an older mesh it reads how much its LSPs together carry on each link. For the LSPs that
+stay, that load counts. An LSP that moves in the same cycle counts with all its traffic along its new path, and the next
+read corrects this if a part is lost on the way.
 
 With Open/R it uses the newest publication of each router, also across a partition, and the higher cost of the two
 directions of a link, with soft drains. A change that has not been published yet is missed. After `controller_delay` the

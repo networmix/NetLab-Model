@@ -70,8 +70,8 @@ from ._controller import TopologyEdge as TopologyEdge
 from ._controller import Tunnel as Tunnel
 from ._controller import TunnelController as TunnelController
 from ._controller import TunnelOffer as TunnelOffer
+from ._controller import expected_loads as expected_loads
 from ._controller import lsp_units as lsp_units
-from ._controller import tunnel_loads as tunnel_loads
 from ._cost import Apart as Apart
 from ._cost import Cost as Cost
 from ._cost import CostPart as CostPart
@@ -415,6 +415,7 @@ __all__ = [
     "build_results",
     "case_capacities",
     "cause_labels",
+    "expected_loads",
     "failure_policy",
     "failure_pool",
     "flow_excused",
@@ -444,7 +445,6 @@ __all__ = [
     "save_model",
     "select",
     "task_order",
-    "tunnel_loads",
     "valid_name",
     "view_digest",
     "write_model",
