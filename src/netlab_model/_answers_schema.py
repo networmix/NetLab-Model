@@ -1455,25 +1455,60 @@ def _placed_case(case: Object, resolved: Mapping[str, Fraction] | None, q: Fract
 def case_traffic(case: Object, q: Fraction, path: PathKey) -> dict[Direction, int | Fraction] | None:
     """The units on each direction that carries traffic, or None if the case does not say.
 
-    Rows, scopes, the whole case and a replay can each give them, and must agree.
+    Rows, scopes, selected loads, the whole case and a replay can each give them, and must agree.
+    Without `edge_flows`, a replay can leave out directions that carry less than those it names.
     """
     traffic: dict[Direction, int | Fraction] | None = None
     if "most_loaded_wires" in case:
         traffic = {direction_key(wire): wire["load_units"] for wire in case["most_loaded_wires"]}
     if "edge_flows" in case:
         traffic = _loaded(case["edge_flows"])
-    flows = [row.get("edge_flows", {"unavailable": ""}) for row in case.get("rows", ({},))]
-    if not any(isinstance(flow.get("unavailable"), str) for flow in flows):
-        rows = _add_loads(_loaded(flow["links"]) for flow in flows)
+    rows = _row_flows(case["rows"]) if "rows" in case else None
+    if rows is not None:
         if traffic is not None and traffic != rows:
             raise Invalid((*path, "edge_flows"), "the flows of the rows must add up to those of the case")
         traffic = rows
-    if "scopes" in case and all("loads" in scope for scope in case["scopes"]):
-        loads = _add_loads(_loaded(scope["loads"], q) for scope in case["scopes"])
+    for field in ("scopes", "selected_loads"):
+        scopes = case.get(field)
+        if not isinstance(scopes, list) or not any("loads" in scope for scope in cast(list[Object], scopes)):
+            continue
+        scopes = cast(list[Object], scopes)
+        if not all("loads" in scope for scope in scopes):
+            raise Invalid((*path, field), "either every scope has loads or none")
+        loads = _add_loads(_loaded(scope["loads"], q) for scope in scopes)
         if traffic is not None and traffic != loads:
-            raise Invalid((*path, "scopes"), "the loads of the scopes must add up to the flows of the rows")
+            raise Invalid((*path, field), "the loads of the scopes must add up to the flows of the rows")
         traffic = loads
     return traffic
+
+
+def _row_flows(rows: Iterable[Object]) -> dict[Direction, int | Fraction] | None:
+    """The units that the rows of one placement send over each direction, or None if a row does not say."""
+    parts: list[Object] = []
+    for row in rows:
+        flow: Object | None = row.get("edge_flows")
+        if flow is None or isinstance(flow.get("unavailable"), str):
+            return None
+        parts.append(flow["links"])
+    return _add_loads(map(_loaded, parts))
+
+
+def separate_traffic(
+    case: Object, kind: str, q: Fraction, path: PathKey
+) -> Iterator[tuple[PathKey, dict[Direction, int | Fraction]]]:
+    """The units on each direction in the other placements of a case: each probe of a scale and each pair of
+    a maximum flow has the network for itself."""
+    for i, probe in enumerate(case.get("probe_rows", ())):
+        if (traffic := _row_flows(probe["rows"])) is not None:
+            yield (*path, "probe_rows", i), traffic
+    if kind != "max_flow":
+        return
+    for i, pair in enumerate(cast(list[Object], case.get("pairs", []))):
+        if (traffic := _row_flows([pair])) is not None:
+            yield (*path, "pairs", i, "edge_flows"), traffic
+        loads: Object | None = pair.get("loads")
+        if loads is not None and not isinstance(loads.get("unavailable"), str):
+            yield (*path, "pairs", i, "loads"), _loaded(loads, q)
 
 
 def _placed_loads(case: Object, q: Fraction, path: PathKey) -> None:
@@ -1763,12 +1798,16 @@ def _utilization_break(
     The capacities of a replay are those before the failures of the case, so they only bound the ones in
     force: no loaded direction can be less full than it would be with all of its capacity.
     """
-    if ("fullest" in case) != (limit is not None and "failed" not in case):
+    if "failed" in case:
+        if "fullest" in case:
+            raise Invalid((*path, "fullest"), "a case without a placement has no fullest direction")
+        return None
+    if "fullest" not in case:
+        if limit is None:
+            return None
         raise Invalid(
             (*path, "fullest"), "each measured case needs its fullest direction for a utilization limit"
         )
-    if limit is None or "failed" in case:
-        return None
     fullest: Object | None = case["fullest"]
     share = Fraction(fullest["load_units"], fullest["capacity_units"]) if fullest else Fraction(0)
     load = fullest["load_units"] if fullest else 0
@@ -1785,7 +1824,7 @@ def _utilization_break(
                 raise Invalid((*path, "fullest", "capacity_units"), "the fullest direction has less capacity")
             if wire["load_units"] > share * capacity:
                 raise Invalid((*path, "fullest"), f"{direction[0]!r} from {direction[1]!r} is fuller")
-    if share > limit:
+    if limit is not None and share > limit:
         assert fullest is not None
         return direction_key(fullest), share
     return None

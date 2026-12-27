@@ -361,9 +361,10 @@
             "from": {"$ref": "#/$defs/Address"},
             "to": {"$ref": "#/$defs/Address"},
             "load_units": {"type": "integer", "minimum": 0},
-            "capacity_units": {"type": "integer", "minimum": 1}
+            "capacity_units": {"type": "integer", "minimum": 1},
+            "ties": {"type": "integer", "minimum": 0}
           },
-          "required": ["link", "from", "load_units", "capacity_units"],
+          "required": ["link", "from", "load_units", "capacity_units", "ties"],
           "additionalProperties": false
         },
         {"type": "null"}
