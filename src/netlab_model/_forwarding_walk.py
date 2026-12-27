@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from ._consequences import CaseRows
 from ._given_table import BoundTable, TableKey
+from ._integer_text import read_fraction
 from ._maintenance import ActionTargets
 from ._records import Entry, Number, Place, Refusal, Refused, ordered_refusals, refuse
 from ._replay import ReplayPairs
@@ -479,14 +480,14 @@ def verify_offers(request: Request, entry: Entry) -> tuple[Fraction, Place, _Off
     q = body["q"]
     try:
         raw = cast(str | Number, q.value)
-        quantum = Fraction(raw)
+        quantum = read_fraction(raw)
     except (ValueError, ZeroDivisionError):
         quantum = Fraction(0)
     if quantum <= 0:
         raise refuse("range", "Write a positive capture quantum, for example 1 or '1/2'", q.place)
     units = request.network.units
     resolution = units.resolution
-    if resolution != "auto" and Fraction(resolution) != quantum:
+    if resolution != "auto" and read_fraction(resolution) != quantum:
         origin = units.inherited_quantum_description or f"units.resolution {resolution}"
         raise refuse("range", f"Capture quantum {quantum} differs from {origin}", q.place)
     keys = {

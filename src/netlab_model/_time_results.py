@@ -8,7 +8,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Literal, Never, SupportsIndex, cast
 
 from ._grammar import address_order, supplied_value
-from ._integer_text import decimal_text, exact_number
+from ._integer_text import decimal_text, exact_number, read_fraction
 from ._loads import LoadRoster, LoadSeries
 from ._question_reading import written_field
 from ._records import (
@@ -56,7 +56,7 @@ def _read_exact(entry: Entry, spec: Cells) -> RecordValue:
         if not isinstance(written, (int, float, str)) or isinstance(written, bool):
             raise refuse("type", "Write an exact amount as a number or fraction text", entry.place)
         try:
-            ratio = Fraction(written)
+            ratio = read_fraction(written)
         except (ValueError, ZeroDivisionError, OverflowError) as error:
             raise refuse("type", "Write an exact amount as a number or fraction text", entry.place) from error
         if ratio < 0 or spec.get("positive") and ratio == 0:
@@ -640,7 +640,7 @@ def capture_records(snapshots: Table, runs: tuple[TimeRunResult, ...]) -> Row:
 def capture_quantum(offers: Row) -> Fraction:
     try:
         raw = cast(str | Number, offers["q"])
-        return Fraction(raw)
+        return read_fraction(raw)
     except (KeyError, ValueError, ZeroDivisionError, TypeError):
         return Fraction(0)
 

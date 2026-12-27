@@ -20,7 +20,7 @@ from typing import Any, TypeAlias, cast
 from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSearch
 from ._delay_bounds import delay_counts, late_share
 from ._grammar import AddressOrder, address_order
-from ._integer_text import decimal_integer
+from ._integer_text import decimal_integer, read_fraction
 from ._model import Model, Results, build_results
 from ._question_reading import LOSS_BOUNDS, QUESTION_LIMITS
 from ._records import Index, Place, Refused
@@ -105,7 +105,7 @@ def _schema() -> Object:
 
 def amount(value: int | str) -> Fraction:
     if isinstance(value, int):
-        return Fraction(value)
+        return read_fraction(value)
     n, d = map(decimal_integer, value.split("/"))
     return Fraction(n, d)
 

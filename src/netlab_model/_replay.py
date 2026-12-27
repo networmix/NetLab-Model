@@ -12,7 +12,7 @@ import numpy as np
 
 from ._arrays import array_views
 from ._columns import Ints, NumericColumn, immutable
-from ._integer_text import model_number
+from ._integer_text import model_number, read_fraction
 from ._records import MissingInput, Number, RecordValue, Refused, model_value_key, refuse
 from ._traffic import EndLabels, label_spelling
 
@@ -117,7 +117,7 @@ class ReplayPairs:
             raise MissingInput(("q",))
         if value <= 0:
             raise ValueError("supply a positive q or write a positive units.resolution")
-        quantum = Fraction(value)
+        quantum = read_fraction(value)
         return tuple(offer_units(amount, quantum) for amount in self._amounts)
 
     def discarded(self, q: Number | None = None) -> tuple[int, ...]:

@@ -42,7 +42,7 @@ from ._consequences import CaseRows, Consequences, Picked
 from ._delay_bounds import DelayWithin
 from ._given_table import BoundTable
 from ._grammar import address_order
-from ._integer_text import decimal_text, exact_number
+from ._integer_text import decimal_text, exact_number, read_fraction
 from ._link_directions import DirectedFailure, LinkDirections
 from ._loads import LoadLoss
 from ._maintenance import ActionTargets, StateTask
@@ -148,7 +148,7 @@ def _need(value: _T | None, what: str) -> _T:
 
 
 def _in_units(value: int | Fraction, q: Fraction) -> int:
-    units = Fraction(value) / q
+    units = read_fraction(value) / q
     return whole_count(units.numerator if units.denominator == 1 else None, "traffic units")
 
 
@@ -1252,7 +1252,7 @@ def _interval(raw: object) -> tuple[Fraction, Fraction]:
     a, b = _sequence(raw)
     if any(type(value) not in (int, float, str, Fraction) for value in (a, b)):
         raise AnswerError("an authored interval needs exact amounts")
-    start, end = Fraction(a), Fraction(b)
+    start, end = read_fraction(a), read_fraction(b)
     if not 0 <= start <= end:
         raise AnswerError("invalid authored interval")
     return start, end
@@ -1330,7 +1330,7 @@ def _gate_evidence(
     if limit is None:
         with answer_field((*point, "bound")):
             raise ValueError("the gate question does not have this bound")
-    if Fraction(evidence["limit"]) != limit:
+    if read_fraction(evidence["limit"]) != limit:
         with answer_field((*point, "limit")):
             raise ValueError("the limit differs from the gate question's bound")
     if evidence["bound"] == "max_utilization":
@@ -1882,7 +1882,7 @@ def _time_study(
                 row["action"] = key.action
             rows.append(row)
         offers = _object(snapshot.offers)
-        offers["q"] = Fraction(offers["q"])
+        offers["q"] = read_fraction(offers["q"])
         model = {"digest": snapshot.digest}
         if snapshot.producer is not None:
             model["producer"] = snapshot.producer
