@@ -8,7 +8,7 @@ from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache
 from importlib.resources import files
@@ -1452,22 +1452,72 @@ def _placed_case(case: Object, resolved: Mapping[str, Fraction] | None, q: Fract
     _placed_loads(case, q, path)
 
 
-def case_traffic(case: Object, q: Fraction, path: PathKey) -> dict[Direction, int | Fraction] | None:
-    """The units on each direction that carries traffic, or None if the case does not say.
+@dataclass(frozen=True, slots=True)
+class KeptLoads:
+    """The units that a document gives for each direction in one placement.
+
+    No flow is negative. If the document leaves some of them out, `whole` is false and what it gives for a
+    direction is a lower bound of the load there.
+    """
+
+    units: dict[Direction, int | Fraction]
+    whole: bool
+
+    def contradicts(self, other: KeptLoads) -> bool:
+        """Whether two readings of one placement cannot both be true."""
+        if self.whole and other.whole:
+            return self.units != other.units
+        if not self.whole and not other.whole:
+            return False
+        known, all_of_it = (other, self) if self.whole else (self, other)
+        return any(units > all_of_it.units.get(direction, 0) for direction, units in known.units.items())
+
+    def joined(self, other: KeptLoads) -> KeptLoads:
+        """What two readings of one placement say together."""
+        if self.whole or other.whole:
+            return self if self.whole else other
+        units = dict(self.units)
+        for direction, known in other.units.items():
+            units[direction] = max(known, units.get(direction, 0))
+        return KeptLoads(units, False)
+
+
+def _kept_flows(rows: list[Object]) -> KeptLoads | None:
+    """The flows that the rows of one placement keep, or None if no row keeps any."""
+    parts: list[Object] = []
+    for row in rows:
+        flow: Object | None = row.get("edge_flows")
+        if flow is not None and not isinstance(flow.get("unavailable"), str):
+            parts.append(flow["links"])
+    if rows and not parts:
+        return None
+    return KeptLoads(_add_loads(map(_loaded, parts)), len(parts) == len(rows))
+
+
+def _case_loads(case: Object, q: Fraction, path: PathKey) -> KeptLoads | None:
+    """The loads of the placement of a case, or None if it does not say any.
 
     Rows, scopes, selected loads, the whole case and a replay can each give them, and must agree.
-    Without `edge_flows`, a replay can leave out directions that carry less than those it names.
     """
-    traffic: dict[Direction, int | Fraction] | None = None
-    if "most_loaded_wires" in case:
-        traffic = {direction_key(wire): wire["load_units"] for wire in case["most_loaded_wires"]}
+    kept: KeptLoads | None = None
+
+    def add(found: KeptLoads | None, field: str, message: str) -> None:
+        nonlocal kept
+        if found is None:
+            return
+        if kept is not None and kept.contradicts(found):
+            raise Invalid((*path, field), message)
+        kept = found if kept is None else kept.joined(found)
+
     if "edge_flows" in case:
-        traffic = _loaded(case["edge_flows"])
-    rows = _row_flows(case["rows"]) if "rows" in case else None
-    if rows is not None:
-        if traffic is not None and traffic != rows:
-            raise Invalid((*path, "edge_flows"), "the flows of the rows must add up to those of the case")
-        traffic = rows
+        kept = KeptLoads(_loaded(case["edge_flows"]), True)
+    elif "most_loaded_wires" in case:
+        # Without all of its flows, a replay names only the directions with the greatest loads.
+        wires = case["most_loaded_wires"]
+        kept = KeptLoads({direction_key(wire): wire["load_units"] for wire in wires}, False)
+    if "rows" in case:
+        message = "the flows of the rows must add up to those of the case"
+        add(_kept_flows(case["rows"]), "edge_flows", message)
     for field in ("scopes", "selected_loads"):
         scopes = case.get(field)
         if not isinstance(scopes, list) or not any("loads" in scope for scope in cast(list[Object], scopes)):
@@ -1475,53 +1525,43 @@ def case_traffic(case: Object, q: Fraction, path: PathKey) -> dict[Direction, in
         scopes = cast(list[Object], scopes)
         if not all("loads" in scope for scope in scopes):
             raise Invalid((*path, field), "either every scope has loads or none")
-        loads = _add_loads(_loaded(scope["loads"], q) for scope in scopes)
-        if traffic is not None and traffic != loads:
-            raise Invalid((*path, field), "the loads of the scopes must add up to the flows of the rows")
-        traffic = loads
-    return traffic
+        loads = KeptLoads(_add_loads(_loaded(scope["loads"], q) for scope in scopes), True)
+        add(loads, field, "the loads of the scopes must add up to the flows of the rows")
+    return kept
 
 
-def _row_flows(rows: Iterable[Object]) -> dict[Direction, int | Fraction] | None:
-    """The units that the rows of one placement send over each direction, or None if a row does not say."""
-    parts: list[Object] = []
-    for row in rows:
-        flow: Object | None = row.get("edge_flows")
-        if flow is None or isinstance(flow.get("unavailable"), str):
-            return None
-        parts.append(flow["links"])
-    return _add_loads(map(_loaded, parts))
+def kept_loads(case: Object, kind: str, q: Fraction, path: PathKey) -> Iterator[tuple[PathKey, KeptLoads]]:
+    """Every reading of loads in a case, that of its own placement first and at `path`.
 
-
-def separate_traffic(
-    case: Object, kind: str, q: Fraction, path: PathKey
-) -> Iterator[tuple[PathKey, dict[Direction, int | Fraction]]]:
-    """The units on each direction in the other placements of a case: each probe of a scale and each pair of
-    a maximum flow has the network for itself."""
-    for i, probe in enumerate(case.get("probe_rows", ())):
-        if (traffic := _row_flows(probe["rows"])) is not None:
-            yield (*path, "probe_rows", i), traffic
+    Each probe of a scale and each pair of a maximum flow has the network for itself.
+    """
+    if (own := _case_loads(case, q, path)) is not None:
+        yield path, own
+    for i, probe in enumerate(cast(list[Object], case.get("probe_rows", []))):
+        if (flows := _kept_flows(probe["rows"])) is not None:
+            yield (*path, "probe_rows", i), flows
     if kind != "max_flow":
         return
     for i, pair in enumerate(cast(list[Object], case.get("pairs", []))):
-        if (traffic := _row_flows([pair])) is not None:
-            yield (*path, "pairs", i, "edge_flows"), traffic
+        if (flows := _kept_flows([pair])) is not None:
+            yield (*path, "pairs", i, "edge_flows"), flows
         loads: Object | None = pair.get("loads")
         if loads is not None and not isinstance(loads.get("unavailable"), str):
-            yield (*path, "pairs", i, "loads"), _loaded(loads, q)
+            yield (*path, "pairs", i, "loads"), KeptLoads(_loaded(loads, q), True)
 
 
 def _placed_loads(case: Object, q: Fraction, path: PathKey) -> None:
     """Compare the traffic on each direction, as rows, scopes and the whole case give it."""
-    traffic = case_traffic(case, q, path)
+    kept = _case_loads(case, q, path)
     # Without a reading of the loads nothing here can contradict the fullest direction.
-    if traffic is None or "fullest" not in case:
+    if kept is None or "fullest" not in case:
         return
     fullest: Object | None = case["fullest"]
     load = fullest["load_units"] if fullest else 0
-    if load != (traffic.get(direction_key(fullest), 0) if fullest else 0):
+    known = kept.units.get(direction_key(fullest), 0) if fullest else 0
+    if load != known if kept.whole else load < known:
         raise Invalid((*path, "fullest", "load_units"), "the fullest direction carries another load")
-    if traffic and not load:
+    if kept.units and not load:
         raise Invalid((*path, "fullest"), "a case that carries traffic has a fullest direction with a load")
 
 

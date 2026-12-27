@@ -61,7 +61,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 ### Added
 
 - **Fullest direction of every case**: an answers file states for each case of a placement the direction with the greatest share of its capacity in use, also without `max_utilization`, and how many others have the same share (`ties`). `study.fullest(case)` reads it, and `Fullest` requires `ties`. It tells how near a design without loss is to its limit, without the loads of all links. With `model=`, `read_answers` checks it against the capacities of the case, and against the loads if the file has them.
-- **Loads above the capacity**: with `model=`, `read_answers` and `build_answers` refuse an answer with a load above the capacity that its case leaves the direction. They compare every load of a placement, a scale with its probes, a replay and a maximum flow, wherever the file keeps it. The loads of a `loss_over_time` answer are not compared.
+- **Loads above the capacity**: with `model=`, `read_answers` and `build_answers` refuse an answer with a load above the capacity that its case leaves the direction. They compare every load of a placement, a scale with its probes, a replay and a maximum flow, wherever the file keeps it, also if it keeps the flows of only some rows. The loads of a `loss_over_time` answer are not compared.
 - `read_fraction` and `fraction_text` read and write exact fractions of any
   digit count. `display_number` shows up to 12 significant digits and marks
   rounding with `about`.

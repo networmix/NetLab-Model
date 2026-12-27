@@ -234,3 +234,50 @@ def test_the_loads_of_each_maximum_flow_are_compared_with_the_capacity(field: st
     flow["ab"]["a"] = 5
     with pytest.raises(ValueError, match=rf"pairs/0/{field}: .* load of 5 .* above its capacity of 4"):
         n.build_answers(document, model=model)
+
+
+@pytest.mark.parametrize("question", [PLACED, SCALED])
+@pytest.mark.parametrize("fullest", [True, False])
+def test_the_flows_of_some_rows_are_a_lower_bound_of_the_loads(
+    question: dict[str, Any], fullest: bool
+) -> None:
+    model = _model({"a": 3, "c": 5}, {"links": "cb"}, question)
+    document = netgraph_document(model, "q", edge_flows=True)
+    case = document["answers"][0]["result"]["studies"][0]["cases"][0]
+    placed = question is PLACED
+    first, second = case["rows"]
+    del second["edge_flows"]
+    case.pop("edge_flows", None)
+    case.pop("scopes", None) if not placed else [scope.pop("loads", None) for scope in case["scopes"]]
+    if not fullest:
+        case.pop("fullest", None)
+    if not placed:
+        # The same rule holds for each probe.
+        case["probe_rows"] = [{"index": case["best_probe"], "rows": deepcopy(case["rows"])}]
+        del first["edge_flows"]
+        ((first, _),) = [probe["rows"] for probe in case["probe_rows"]]
+    n.build_answers(document, model=model)
+    loads = first["edge_flows"]["links"]
+    # Less than the whole load is no contradiction, and a direction can be missing.
+    loads["ab"]["a"] = 2
+    n.build_answers(document, model=model)
+    loads["ab"]["b"] = 4
+    if placed and fullest:
+        with pytest.raises(ValueError, match="cases/0/fullest: .* fuller direction"):
+            n.build_answers(document, model=model)
+    else:
+        n.build_answers(document, model=model)
+    loads["ab"]["b"] = 5
+    with pytest.raises(ValueError, match=r"cases/0.* load of 5 .* above its capacity of 4"):
+        n.build_answers(document, model=model)
+
+
+def test_known_flows_above_the_loads_of_the_scopes_are_refused() -> None:
+    model = _model({"a": 3, "c": 5}, {"links": "cb"}, PLACED)
+    document = netgraph_document(model, "q", edge_flows=True, loads=True)
+    case = document["answers"][0]["result"]["studies"][0]["cases"][0]
+    del case["edge_flows"], case["rows"][1]["edge_flows"]
+    n.build_answers(document)
+    case["rows"][0]["edge_flows"]["links"]["ab"]["a"] = 4
+    with pytest.raises(ValueError, match="cases/0/scopes: the loads of the scopes must add up"):
+        n.build_answers(document)

@@ -13,9 +13,8 @@ from ._answers_schema import (
     Object,
     PathKey,
     amount,
-    case_traffic,
     direction_key,
-    separate_traffic,
+    kept_loads,
 )
 from ._consequences import CaseRows
 from ._integer_text import model_number
@@ -215,18 +214,14 @@ class _Capacities:
             drained = self.targets(study["drained"]["hard"])
             for j, case in enumerate(study["cases"]):
                 at = (*path, "studies", i, "cases", j)
-                traffic = case_traffic(case, self.q, at)
-                kept = [
-                    (place, self.loads(units, place))
-                    for place, units in separate_traffic(case, result["kind"], self.q, at)
-                ]
-                loads = None if traffic is None else self.loads(traffic, at)
-                if loads is not None:
-                    kept.append((at, loads))
+                kept = {
+                    place: (self.loads(loads.units, place), loads.whole)
+                    for place, loads in kept_loads(case, result["kind"], self.q, at)
+                }
                 if not kept and "fullest" not in case:
                     continue
                 units = self.reader.left(self.case(case), drained)
-                for place, load in kept:
+                for place, (load, _) in kept.items():
                     self.reader.check_loads(load, units, str(Invalid(place, "the case")))
                 if "fullest" not in case:
                     continue
@@ -235,7 +230,6 @@ class _Capacities:
                 if fullest is not None:
                     edge = self.edge(direction_key(fullest), (*at, "fullest"))
                     stated = Fullest(edge, fullest["load_units"], fullest["capacity_units"], fullest["ties"])
-                # A replay without all of its flows names only the directions with the greatest loads.
-                whole = "most_loaded_wires" not in case or "edge_flows" in case
+                loads, whole = kept.get(at, (None, True))
                 label = str(Invalid((*at, "fullest"), "the case"))
                 self.reader.check(stated, loads, units, label, whole=whole)

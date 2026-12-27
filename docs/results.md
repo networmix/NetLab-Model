@@ -1290,9 +1290,10 @@ with the same demands and percentile and with none missing. The same holds for l
 broken. A stated `fullest` must be a direction that is open in the case, with its true
 capacity and no greater load. If the document has the loads, it must be the fullest one, with the number of
 its ties. In every answer but a `loss_over_time` one, no load that the document has, also
-without `fullest`, can be above the capacity that the case leaves its direction. Whether the
-engine placed the traffic correctly is not checked in either case, and neither are the counts
-of a delay limit.
+without `fullest`, can be above the capacity that the case leaves its direction. If it has the
+flows of only some rows, their sum is the least that the direction carries: it cannot be above
+the capacity either, nor fill a direction more than `fullest`. Whether the engine placed the
+traffic correctly is not checked in either case, and neither are the counts of a delay limit.
 
 ## Other exported types
 
