@@ -348,11 +348,17 @@ class _Draft:
                         self.operand(child, "components", (), "recipe", "equipment", name)
         for home in self.homes:
             for rule in _sequence(_items(home).get("rules")):
+                body = _items(rule)
+                record = _Record("rules", "", (), "", rule)
                 for target, entry in selection_members(rule):
                     self.operand(entry, target, (), "rules", "", target)
-                    for name, value in _items(rule).items():
-                        if name != target and (position := condition_path(target, name).position):
-                            self.value(value, position, _Record(target, "", (), "", rule), name)
+                    for name, value in _items(body.get("set")).items():
+                        self.value(value, field(target, name), record, name)
+                    for name, value in body.items():
+                        if name not in {target, "set"} and (
+                            position := condition_path(target, name).position
+                        ):
+                            self.value(value, position, record, name)
 
 
 def draft_references(

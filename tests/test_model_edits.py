@@ -141,6 +141,23 @@ def test_draft_reports_unreadable_yaml():
     assert result.unread[0].rule == "invalid-yaml"
 
 
+def test_draft_reads_only_typed_rule_assignments():
+    report = n.references(
+        """physical: {nyc: {}}
+network: {nodes: {nyc: {}}}
+rules:
+  - nodes: nyc
+    set: {location: nyc, attrs: {role: nyc}}
+""",
+        "physical",
+        "nyc",
+    )
+    assert [(ref.form, ref.place.key_path, ref.span) for ref in report.uses] == [
+        ("key", ("physical", "nyc"), (0, 3)),
+        ("literal", ("rules", n.Index(0), "set", "location"), (0, 3)),
+    ]
+
+
 def test_link_family_has_one_written_address_even_with_many_wires():
     model = n.build_model(
         {
