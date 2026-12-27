@@ -8,6 +8,10 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Changed
 
+- **Python availability limits**: `TimeRequest.limits` contains
+  `AvailabilityLimit` records. Read `max_unavailable` for the allowed number
+  and `counts` for the sources included in that limit.
+
 - Unknown fields and sections suggest the closest declared name and point to the source location.
 
 - **Model files**: **BREAKING** the forms on the left are refused. Write the new ones:

@@ -10,7 +10,7 @@ from functools import cache, partial
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal, TypeVar, cast
 
-from ._availability import Limit
+from ._availability import AvailabilityLimit
 from ._campaigns import (
     BoundCampaigns,
     TimedCampaign,
@@ -146,7 +146,7 @@ class TimeRequest:
     health: tuple[HealthPolicy, ...]
     # The groups of all policies, and the limits of all domains. Tasks and policies name them by position.
     groups: tuple[HealthGroup, ...]
-    limits: tuple[Limit, ...]
+    limits: tuple[AvailabilityLimit, ...]
     maintenance: tuple[TimedPlan, ...]
     task_alone: bool
     # How long a run must stay without events, within its coverage, before it counts as settled.

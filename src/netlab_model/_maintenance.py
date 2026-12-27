@@ -330,7 +330,7 @@ def plan_states(
     taken = Taken(consequences, causes)
     census = Census(limit.members for limit in limits)
     everything = census.out(taken.everything())
-    binding = {i for i, limit in enumerate(limits) if everything[i] > limit.count}
+    binding = {i for i, limit in enumerate(limits) if everything[i] > limit.max_unavailable}
     if taken.free(census, binding, _LIMIT.bit_length()) == _LIMIT.bit_length():
         raise _ceiling(question, place)
     allowed: list[tuple[int, ...]] = []

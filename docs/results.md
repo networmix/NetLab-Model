@@ -1226,7 +1226,7 @@ types below are taken or returned by the calls above, or by those
 | `MaintenanceFinish` | the share of runs whose maintenance met its deadline, and the runs left unfinished |
 | `TimedCampaign`, `CampaignStage`, `Rollback`, `TimedTarget`, `TimedField`, `ValueFault`, `ValueSource`, `ValueCase`, `ValuePick`, `OutageForm` | the [campaigns of a time request](#campaigns-of-a-time-request): their stages and way back, the elements and fields they change, the failures that follow a value and what these are drawn from |
 | `Phase`, `Window` | what a task or a policy does from `after` on: `drain` or `down`; when tasks may run |
-| `HealthPolicy`, `HealthGroup`, `Breach`, `Limit` | a health policy; one element that it selects; one broken bound of a group; one limit of a domain, as a whole number |
+| `HealthPolicy`, `HealthGroup`, `Breach`, `AvailabilityLimit` | a health policy; one element that it selects; one broken bound of a group; one domain limit with an integer `max_unavailable` and the sources it `counts` |
 | `StaticEvidence`, `UnitsReport`, `InputBound`, `SplitBound`, `RangeConstraint`, `RangeRefusal`, `WeightApproximation`, `QuestionReference`, `RosterReference` | what a static solver reports for a whole question: how it chose `q` and what limited the choice |
 | `CaseEvidence`, `RowEvidence`, `RowDelivery`, `PlacementTotals`, `DeadCap`, `LinkEvidence`, `DiscardedShare` | what a static solver reports for one case: rows in the order of leaves or pairs, their delivery and totals, capped forwarding groups, a link by model row, discarded shares of demands |
 | `ScaleSearch`, `ScaleProbe`, `ProbeRows` | the search for the scale of a case: its stop reason, bound and probes, and the rows that a probe kept |

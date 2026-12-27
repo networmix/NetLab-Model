@@ -1367,7 +1367,7 @@ def _bound_reason(projector: _Projector, request: Request, body: Object, path: P
     kind = body.get("kind")
     if kind == "limits":
         limit = body.get("domain"), body.get("of"), body.get("limit")
-        if all(limit != (row.domain, row.kind, row.count) for row in request.time.limits):
+        if all(limit != (row.domain, row.kind, row.max_unavailable) for row in request.time.limits):
             with answer_field(path):
                 raise ValueError("no domain of this request states this max_unavailable")
     elif kind == "campaign":

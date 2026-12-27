@@ -12,7 +12,7 @@ from ._availability import (
     Elements,
     Leaf,
     Leaves,
-    Limit,
+    AvailabilityLimit,
     Source,
     at_least,
     out_of_service,
@@ -210,7 +210,7 @@ class BoundReader:
 
 
 class _PolicyReader:
-    def __init__(self, elements: Elements, limits: tuple[Limit, ...], identity: str | None) -> None:
+    def __init__(self, elements: Elements, limits: tuple[AvailabilityLimit, ...], identity: str | None) -> None:
         self.model = elements.model
         self.elements = elements
         self.limits = limits
@@ -300,7 +300,7 @@ def written_statement(table: Table, row: int, field: str) -> Entry:
 
 
 def read_policies(
-    elements: Elements, limits: tuple[Limit, ...], identity: str | None = None
+    elements: Elements, limits: tuple[AvailabilityLimit, ...], identity: str | None = None
 ) -> tuple[tuple[HealthPolicy, ...], tuple[HealthGroup, ...]]:
     """Every policy of the model, in address order, with its groups. Every time question reads them all."""
     table = elements.model.health

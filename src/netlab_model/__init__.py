@@ -40,7 +40,7 @@ from ._answers import project_placement_case as project_placement_case
 from ._answers import project_study as project_study
 from ._answers_schema import build_answers as build_answers
 from ._answers_schema import read_answers as read_answers
-from ._availability import Limit as Limit
+from ._availability import AvailabilityLimit as AvailabilityLimit
 from ._bgp import BgpPlan as BgpPlan
 from ._bgp import BgpSessions as BgpSessions
 from ._campaigns import CampaignStage as CampaignStage
@@ -243,6 +243,7 @@ __all__ = [
     "ActionTargets",
     "Answer",
     "Apart",
+    "AvailabilityLimit",
     "BgpPlan",
     "BgpSessions",
     "BoundRefused",
@@ -307,7 +308,6 @@ __all__ = [
     "Installed",
     "InstalledBefore",
     "Leaf",
-    "Limit",
     "LinkEvidence",
     "LinkTable",
     "Load",

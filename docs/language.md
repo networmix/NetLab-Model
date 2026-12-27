@@ -3910,7 +3910,7 @@ print("static:", [task[2:] for state in ask(model, "each-state").states for task
 ```
 
 ```text
-(Limit(domain='pair', kind='nodes', count=1),) (Window(start=0, end=3600, period=86400),) (0,)
+(AvailabilityLimit(domain='pair', kind='nodes', max_unavailable=1),) (Window(start=0, end=3600, period=86400),) (0,)
 0 [] ['R1']
 600 ['R1'] []
 1800 [] ['R1']

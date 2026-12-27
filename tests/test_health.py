@@ -99,7 +99,7 @@ def test_a_maximum_share_rounds_down(limit: int | str, allowed: int) -> None:
     doc = network()
     doc["domains"]["all"] = {"nodes": ["p", "q"], "max_unavailable": {"nodes": limit}}
     time, _, _ = ready(doc)
-    assert time.limits == (n.Limit("all", "nodes", allowed),)
+    assert time.limits == (n.AvailabilityLimit("all", "nodes", allowed),)
 
 
 def test_drop_breaks_passing_and_not_up_and_a_drain_breaks_neither() -> None:
@@ -343,7 +343,7 @@ def test_respected_limits_are_positions_among_all_limits() -> None:
         "none": policy({"nodes": "p/router"}, {"min_up": "100%"}, respect_limits=[]),
     }
     time, _, _ = ready(doc)
-    assert [(limit.domain, limit.kind, limit.count) for limit in time.limits] == [
+    assert [(limit.domain, limit.kind, limit.max_unavailable) for limit in time.limits] == [
         ("all", "nodes", 1),
         ("pods", "nodes", 2),
         ("pods", "domains", 1),

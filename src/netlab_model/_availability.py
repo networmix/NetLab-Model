@@ -30,12 +30,12 @@ _LIMIT_KINDS: tuple[LimitKind, ...] = ("nodes", "links", "domains")
 
 
 @dataclass(frozen=True, slots=True)
-class Limit:
+class AvailabilityLimit:
     """How many `kind` elements of a domain may be out of service together."""
 
     domain: str
     kind: LimitKind
-    count: int
+    max_unavailable: int
     counts: frozenset[Source] = dataclass_field(default=frozenset(SOURCES), compare=False, repr=False)
     members: tuple[Leaves, ...] = dataclass_field(default=(), compare=False, repr=False)
 
@@ -186,8 +186,8 @@ class Census:
 class Occupancy:
     """The same count, changed by one task at a time. Each task brings and takes away its leaves."""
 
-    def __init__(self, limits: Sequence[Limit]) -> None:
-        self._caps = [limit.count for limit in limits]
+    def __init__(self, limits: Sequence[AvailabilityLimit]) -> None:
+        self._caps = [limit.max_unavailable for limit in limits]
         self._census = Census(limit.members for limit in limits)
         self._held: Counter[Leaf] = Counter()
         self._hits: Counter[int] = Counter()
@@ -285,14 +285,14 @@ def allowed_sets(taken: Taken, occupancy: Occupancy) -> Iterator[tuple[int, ...]
         i += 1
 
 
-def read_limits(elements: Elements) -> tuple[Limit, ...]:
+def read_limits(elements: Elements) -> tuple[AvailabilityLimit, ...]:
     """The limits of every domain, in domain order and then nodes, links, domains."""
     model = elements.model
     domains = model.domains
     column = domains.get_column("max_unavailable")
     if column is None:
         return ()
-    limits: list[Limit] = []
+    limits: list[AvailabilityLimit] = []
     issues: list[Refusal] = []
     for row in map(int, (column.state == State.STATED).nonzero()[0]):
         value = cast(Mapping[str, RecordValue], written_field(domains, row, "max_unavailable"))
@@ -316,7 +316,7 @@ def read_limits(elements: Elements) -> tuple[Limit, ...]:
                         elements=(name,),
                     )
                 count = at_most(cast(int | str, value[kind]), len(members))
-                limits.append(Limit(name, kind, count, counts, members))
+                limits.append(AvailabilityLimit(name, kind, count, counts, members))
         except Refused as error:
             issues.extend(error.refusals)
     if issues:

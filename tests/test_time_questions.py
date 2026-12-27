@@ -41,7 +41,7 @@ def test_time_maintenance_programme(from_yaml: bool, tmp_path: Path) -> None:
     )
     (plan,) = time.maintenance
     assert plan.name == "upgrade"
-    assert time.limits == (n.Limit("west", "nodes", 1),)
+    assert time.limits == (n.AvailabilityLimit("west", "nodes", 1),)
     assert plan.windows == (n.Window(0, 28800), n.Window(86400, 115200))
     assert plan.gate == ("operating/one-more-cut",)
     assert [(task.identity, task.duration, task.rank) for task in plan.tasks] == [
