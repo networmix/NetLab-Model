@@ -26,7 +26,9 @@ questions: {q: {type: placement, demands: d}}
     ],
 )
 @pytest.mark.parametrize("in_rule", [False, True])
-def test_match_names_use_the_selected_sections_field(clause, path, in_rule):
+def test_match_names_use_the_selected_sections_field(
+    clause: str, path: tuple[str | n.Index, ...], in_rule: bool
+):
     source = (
         _REFERENCE_MODEL + f"rules: [{{nodes: '**', match: {clause}, set: {{attrs.marker: hit}}}}]\n"
         if in_rule
@@ -52,7 +54,9 @@ def test_match_names_use_the_selected_sections_field(clause, path, in_rule):
         ("[{links: L, ends: [A, C]}]", "nodes", "A", (n.Index(0), "ends", n.Index(0))),
     ],
 )
-def test_exclusion_uses_every_written_form(written, kind, address, path):
+def test_exclusion_uses_every_written_form(
+    written: str, kind: str, address: str, path: tuple[str | n.Index, ...]
+):
     source = _REFERENCE_MODEL.replace("rate: 3", f"rate: 3, exclude: {written}")
     expected = ("demands", "d", "exclude", *path)
     model = n.build_model(n.read_document(source, name="m"))
