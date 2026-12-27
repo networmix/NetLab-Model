@@ -15,7 +15,7 @@ from heapq import heapify, heappop, heappush
 from itertools import chain, pairwise, product
 from math import isfinite, prod
 from types import MappingProxyType
-from typing import Generic, Literal, Self, SupportsIndex, TypeVar, cast, overload
+from typing import Generic, Literal, Never, Self, SupportsIndex, TypeVar, cast, overload
 
 import numpy as np
 from numpy.typing import NDArray
@@ -101,6 +101,7 @@ from ._question_reading import (
 from ._random import gate_seed
 from ._records import (
     Entry,
+    Index,
     MissingInput,
     Number,
     Place,
@@ -170,6 +171,7 @@ from ._time import (
 )
 from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
 from ._time_facts import required_fact
+from ._time_recovery import RecoveryTopology
 from ._time_results import MaintenanceFinish, TimeRunResult, TimeStudy, leaf_key, maintenance_finish
 from ._traffic import EndLabels, group_label_reader
 from ._value_faults import ValueFault, ValueSource, run_value_faults
@@ -1625,7 +1627,7 @@ def _varying_forwarding(
 
     Drawn demand takes capacity from demand of its own priority and later ones, on links that both can reach.
     """
-    parts = _connected_parts(network)
+    parts = connected_parts(network)
     rows = range(len(demands.rows))
     priority = tuple(cast(int, demands.priority.value_at(i)) for i in rows)
     reach = tuple({parts[node] for node in map(int, demands.source.targets_at(i))} for i in rows)
@@ -1642,7 +1644,7 @@ def _varying_forwarding(
             yield policy, changed_by[source][0]
 
 
-def _connected_parts(network: RequestNetwork) -> dict[int, int]:
+def connected_parts(network: RequestNetwork) -> dict[int, int]:
     """Name for each node one node of the part of the network that its links connect it to."""
     parent = {node: node for node in map(int, network.leaves)}
 
@@ -3707,6 +3709,11 @@ def bind_time_runs(
     }
     demand_names = tuple(request.model.demands.address(request.demands.rows))
     leaves = {(demand_names[leaf.demand], leaf.expansion) for leaf in request.leaves}
+    recovery_topology = (
+        RecoveryTopology(request.model, connected_parts(request.network))
+        if any(run.recovery is not None for run in runs)
+        else None
+    )
     for i, run in enumerate(runs):
         point = (*here, "runs", i)
         context = run.context
@@ -3747,6 +3754,17 @@ def bind_time_runs(
             if any(leaf_key(row) not in leaves for row in run.delivery or ()):
                 with answer_field((*point, "delivery")):
                     raise ValueError("Time run leaf rows do not match the request")
+        if run.recovery is not None:
+            assert recovery_topology is not None
+
+            def bad_recovery(message: str, *path: str | Index) -> Never:
+                place = Place(
+                    "answers",
+                    key_path=tuple(Index(key) if isinstance(key, int) else key for key in (*point, *path)),
+                )
+                raise refuse("invalid-result", message, place)
+
+            recovery_topology.check(run.recovery, run.events, bad_recovery)
         by_run[at] = run
     if by_run.keys() != coordinates.keys():
         with answer_field((*here, "runs")):

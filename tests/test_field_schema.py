@@ -16,6 +16,7 @@ from _composition_inputs import compose_records
 from netlab_model import (
     Answer,
     Cases,
+    Index,
     Refused,
     Stated,
     Table,
@@ -31,6 +32,8 @@ _SCHEMA = cast(dict[str, Any], yaml.safe_load((_DATA / "FIELDS.yaml").read_text(
 _RUNTIME = Path(__file__).parents[1] / "src" / "netlab_model" / "FIELDS.json"
 Cells = dict[str, Any]
 Address = tuple[str | int, ...]
+SchemaSignatures = frozenset[tuple[str | None, str | None]]
+NamePosition = tuple[tuple[str, ...], object, bool]
 
 
 def _expand(p: Cells) -> Cells:
@@ -113,8 +116,6 @@ def test_reference_reader_visits_every_name_position():
                 if key:
                     entry = Entry({"witness": Entry(1, place)}, place)
                     enclosing = {"con": "Map", "key": position, "value": {}}
-                else:
-                    enclosing = position
                 (use,) = name_operands(entry, enclosing)
                 assert use.entry.value == "witness" and use.entry.place == place
                 scope = use.position.get("scope")
@@ -124,7 +125,7 @@ def test_reference_reader_visits_every_name_position():
 
 
 def test_reference_reader_visits_authored_forms_at_their_full_path():
-    from netlab_model import Index, Place
+    from netlab_model import Place
     from netlab_model._name_operands import name_operands, name_targets
     from netlab_model._records import KeyPath, producer_entry
     from netlab_model._schema import field
