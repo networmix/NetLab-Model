@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Literal, SupportsIndex, cast
+from typing import TYPE_CHECKING, Any, Literal, Never, SupportsIndex, cast
 
 from ._grammar import address_order, supplied_value
 from ._integer_text import decimal_text, exact_number
@@ -26,6 +26,7 @@ from ._records import (
 from ._result_outputs import case_index
 from ._schema import Cells, child_field, expand, mapping, named_type
 from ._tables import Table
+from ._time_recovery import check_recovery
 from ._values import form_key
 
 if TYPE_CHECKING:
@@ -645,7 +646,7 @@ def capture_quantum(offers: Row) -> Fraction:
 
 
 def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRunResult:
-    def bad(message: str, *path: str | Index) -> None:
+    def bad(message: str, *path: str | Index) -> Never:
         raise refuse("invalid-result", message, _site(entry, path))
 
     covered = result.covered
@@ -817,7 +818,7 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
             )
 
     if result.recovery is not None:
-        _check_recovery(result.recovery, covered[1], result.events, bad)
+        check_recovery(result.recovery, covered[1], result.events, bad)
     offsets = cast(tuple[Exact, ...], result.run.get("requested_tables", ()))
     if len(set(offsets)) != len(offsets) or any(t >= horizon for t in offsets):
         bad("Request each distinct tables_at offset in [0, horizon)", "run", "requested_tables")
@@ -878,105 +879,6 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
                     "table",
                 )
     return result
-
-
-def _check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: Callable[..., None]) -> None:
-    def cause(row: Row, instant: Exact, path: tuple[str | Index, ...]) -> Row | None:
-        event = cast(int | None, row.get("event"))
-        if event is None:
-            if row.get("cause") != "unknown":
-                bad("Write the recovery event or mark its cause unknown", *path)
-            return None
-        if "cause" in row or event >= len(events) or cast(Exact, events[event]["instant"]) > instant:
-            bad("The recovery event must exist and precede its effect", *path, "event")
-        return events[event]
-
-    def routes(row: Row, seen: set[tuple[RecordValue, ...]], path: tuple[str | Index, ...]) -> None:
-        for i, route in enumerate(cast(tuple[Row, ...], row["routes"])):
-            at = (*path, "routes", Index(i))
-            key = row["node"], route.get("mesh"), route["destination"]
-            if key in seen:
-                bad("Duplicate recovery route for this node, mesh and destination", *at)
-            seen.add(key)
-            hops = cast(tuple[Row, ...], route["next_hops"])
-            tunnels = cast(tuple[Row, ...], route.get("tunnels", ()))
-            if hops and tunnels or tunnels and "mesh" not in route:
-                bad("A recovery route uses next hops or tunnels of its own mesh", *at)
-            for j, hop in enumerate(hops):
-                if (
-                    cast(Exact, hop.get("weight", 0)) <= 0
-                    or ("from" in hop) != ("to" in hop)
-                    or "from" in hop
-                    and (hop["from"] != row["node"] or hop["to"] == row["node"])
-                ):
-                    bad("Invalid recovery next hop from this node", *at, "next_hops", Index(j))
-            lsps: set[tuple[RecordValue, int]] = set()
-            for j, tunnel in enumerate(tunnels):
-                numbers = cast(tuple[int, ...], tunnel["lsps"])
-                keyed = {(tunnel["tail"], number) for number in numbers}
-                if (
-                    tunnel["head"] != row["node"]
-                    or tunnel["mesh"] != route["mesh"]
-                    or not tunnel["links"]
-                    or not numbers
-                    or tuple(sorted(set(numbers))) != numbers
-                    or not lsps.isdisjoint(keyed)
-                ):
-                    bad("Invalid recovery tunnel or repeated LSP", *at, "tunnels", Index(j))
-                lsps.update(keyed)
-
-    initial: set[tuple[RecordValue, ...]] = set()
-    for i, row in enumerate(cast(tuple[Row, ...], recovery["initial"])):
-        routes(row, initial, ("recovery", "initial", Index(i)))
-
-    steps = cast(tuple[Row, ...], recovery["steps"])
-    ends = tuple(cast(Exact, step["end"]) for step in steps)
-    for i, step in enumerate(steps):
-        path = ("recovery", "steps", Index(i))
-        start = cast(Exact, step["start"])
-        after, joined = cast(int | None, step.get("after")), cast(tuple[int, ...], step.get("joined", ()))
-        if not 0 <= start <= ends[i] < covered:
-            bad("A recovery step must lie within coverage", *path)
-        if step["kind"] == "detection" and not {"node", "link"} <= step.keys():
-            bad("Detection must name its node and link", *path)
-        event = cause(step, start, path)
-        if step["kind"] == "detection" and event is not None:
-            element = cast(Row, event["element"])
-            link = element.get("link")
-            if link is not None and link != step["link"]:
-                bad("Detection names a different link than its event", *path, "event")
-            endpoints = cast(tuple[str, ...], element.get("ends", ()))
-            if link is not None and endpoints and step["node"] not in endpoints:
-                bad("Detection is at a router outside its event's link", *path, "node")
-        if after is not None and (
-            after >= i or ends[after] != start or steps[after].get("event") != step.get("event")
-        ):
-            bad("A recovery step follows a step of the same cause that ends at its start", *path, "after")
-        if (
-            len(set(joined)) != len(joined)
-            or after in joined
-            or any(j >= i or not start <= ends[j] <= ends[i] for j in joined)
-        ):
-            bad("A step that joins a recovery step ends while it lasts", *path, "joined")
-
-    before: Exact = 0
-    changed: set[tuple[RecordValue, ...]] = set()
-    for i, change in enumerate(cast(tuple[Row, ...], recovery["changes"])):
-        path = ("recovery", "changes", Index(i))
-        instant, at = cast(Exact, change["instant"]), cast(int | None, change.get("step"))
-        if not before <= instant < covered:
-            bad("Routing changes are in order of time within coverage", *path)
-        if instant != before:
-            changed.clear()
-        routes(change, changed, path)
-        cause(change, instant, path)
-        if at is not None:
-            if at >= len(steps) or ends[at] != instant or steps[at].get("event") != change.get("event"):
-                bad("A routing change follows a step of the same cause ending at its instant", *path, "step")
-            install = steps[at]
-            if install["kind"] == "fib_update" and install.get("node") != change["node"]:
-                bad("A routing change cannot follow an installation by another router", *path, "step")
-        before = instant
 
 
 def read_time_rows(entry: Entry, snapshots: Table) -> tuple[TimeRunResult, ...]:
