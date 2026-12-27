@@ -2884,6 +2884,14 @@
                         "ready": {
                           "use": "TimeAmount",
                           "required": true
+                        },
+                        "events": {
+                          "con": "Record",
+                          "required": true,
+                          "fields": {
+                            "first": {"use": "TimeAmount"},
+                            "last": {"use": "TimeAmount"}
+                          }
                         }
                       }
                     },

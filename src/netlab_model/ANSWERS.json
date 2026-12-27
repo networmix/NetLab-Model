@@ -2589,9 +2589,17 @@
                 "properties": {
                   "cycle": {"type": "integer", "minimum": 1},
                   "read": {"$ref": "#/$defs/Rational"},
-                  "ready": {"$ref": "#/$defs/Rational"}
+                  "ready": {"$ref": "#/$defs/Rational"},
+                  "events": {
+                    "type": "object",
+                    "properties": {
+                      "first": {"$ref": "#/$defs/Rational"},
+                      "last": {"$ref": "#/$defs/Rational"}
+                    },
+                    "additionalProperties": false
+                  }
                 },
-                "required": ["cycle", "read", "ready"],
+                "required": ["cycle", "read", "ready", "events"],
                 "additionalProperties": false
               },
               "routes": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/RecoveryRoute"}}

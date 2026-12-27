@@ -410,6 +410,12 @@ types:
                       cycle: {con: Scalar, type: integer, range: {min: 1}, required: true}
                       read: {use: TimeAmount, required: true}
                       ready: {use: TimeAmount, required: true}
+                      events:
+                        con: Record
+                        required: true
+                        fields:
+                          first: {use: TimeAmount}
+                          last: {use: TimeAmount}
                   routes: {use: RecoveryRouteList, required: true}
             steps:
               con: Seq

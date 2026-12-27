@@ -9,7 +9,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
 ### Changed
 
 - **Answers files**: a change in `time_runs.recovery.changes` can carry the
-  `controller` cycle number, read and answer-ready instants for a tunnel installation.
+  `controller` cycle number, read and answer-ready instants, and times of the
+  network events that reached the cycle for a tunnel installation.
 
 - **Python availability limits**: `TimeRequest.limits` contains
   `AvailabilityLimit` records. Read `max_unavailable` for the allowed number

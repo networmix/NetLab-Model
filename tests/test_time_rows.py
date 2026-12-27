@@ -131,7 +131,7 @@ def test_recovery_checks_the_cycle_of_a_controller_installation() -> None:
     doc = answer_document("ms")
     (run,) = doc["time_runs"]
     run["run"]["controller"] = {"period": 10, "phase": 10, "delay": 12, "mode": "worst"}
-    controller = {"cycle": 2, "read": 20, "ready": 32}
+    controller = {"cycle": 2, "read": 20, "ready": 32, "events": {"first": 0, "last": 0}}
     change: dict[str, Any] = {
         "instant": 38,
         "node": "A",
@@ -149,6 +149,14 @@ def test_recovery_checks_the_cycle_of_a_controller_installation() -> None:
     with pytest.raises(n.Refused, match="named cycle of the clock"):
         n.build_results(doc)
     controller["read"] = 20
+    controller["events"]["last"] = 21
+    with pytest.raises(n.Refused, match="at or before the read"):
+        n.build_results(doc)
+    controller["events"]["last"] = 1
+    with pytest.raises(n.Refused, match="name a network change"):
+        n.build_results(doc)
+    controller["events"] = {}
+    n.build_results(doc)
     change["instant"] = 31
     with pytest.raises(n.Refused, match="answer must be ready"):
         n.build_results(doc)

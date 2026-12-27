@@ -52,6 +52,18 @@ def check_recovery(
     def effective(event: Row) -> Row:
         return cast(Row, changes.get((event["instant"], event.get("batch", event["position"])), {}))
 
+    network_times = (
+        {
+            event["instant"]
+            for event in events
+            if effective(event)
+            or event["kind"] == "task_end"
+            and "capacity" in cast(Row, event.get("set", {}))
+        }
+        if clock is not None
+        else set()
+    )
+
     def cause(row: Row, instant: Exact, path: tuple[str | Index, ...]) -> Row | None:
         event = cast(int | None, row.get("event"))
         if event is None:
@@ -217,6 +229,20 @@ def check_recovery(
                 bad("Controller read must be at the named cycle of the clock", *at_cycle, "read")
             if not read <= ready <= instant or ready != read + delay:
                 bad("The controller answer must be ready before the router installs it", *at_cycle, "ready")
+            observed = cast(Row, cycle["events"])
+            if observed:
+                first, last = (
+                    cast(Exact | None, observed.get("first")),
+                    cast(Exact | None, observed.get("last")),
+                )
+                if first is None or last is None or not 0 <= first <= last <= read:
+                    bad(
+                        "Write both controller event times in order, at or before the read",
+                        *at_cycle,
+                        "events",
+                    )
+                if first not in network_times or last not in network_times:
+                    bad("A controller event time must name a network change", *at_cycle, "events")
             if any(
                 "mesh" not in route or _name(route, "destination") == _name(change, "node")
                 for route in cast(Sequence[Row], change["routes"])
