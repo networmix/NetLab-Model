@@ -1692,8 +1692,9 @@ before carried. A result inside a ring is the state that this procedure reaches,
 Y and Z of 3, 2 and 1 units carry 3 units over Y, Z, X, 1 over Z, Y, X and 3 over X, Z, Y, with ties decided in this
 order. The rounds end where nothing is delivered. If the first demand delivers 1 unit, that state keeps itself as well.
 
-The rounds of some rings alternate between states or do not end in time, 64 rounds for each link of the ring. Then the
-case has a forwarding failure and no loss, and a time question is refused. The message names the priority and the links,
+The rounds of some rings alternate between states or do not end in time. The limit is 64 rounds for each full link of the
+ring, where links of one capacity that the same traffic crosses one after another count as one. Then the case has a
+forwarding failure and its loss is unknown, and a time question is refused. The message names the priority and the links,
 and in a time question the moment. Another `resolution` can settle it.
 
 Where routing chooses the paths, what one priority leaves for the next depends on that choice, which the language does
