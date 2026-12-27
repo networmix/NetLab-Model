@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any, Literal, SupportsIndex, cast
+from typing import TYPE_CHECKING, Any, Literal, Never, SupportsIndex, cast
 
 from ._grammar import address_order, supplied_value
 from ._integer_text import decimal_text, exact_number
@@ -26,6 +26,7 @@ from ._records import (
 from ._result_outputs import case_index
 from ._schema import Cells, child_field, expand, mapping, named_type
 from ._tables import Table
+from ._time_recovery import check_recovery
 from ._values import form_key
 
 if TYPE_CHECKING:
@@ -94,6 +95,8 @@ class TimeRunResult:
     # One row per campaign, then one per field that campaigns set. The module derives both from the events.
     campaigns: tuple[Row, ...] = ()
     values: tuple[Row, ...] = ()
+    # The routing changes of the run and the steps that led to them. None unless they were asked for.
+    recovery: Row | None = None
 
     def record(self) -> dict[str, RecordValue]:
         """Return a document row, encoding exact amounts as fraction text.
@@ -108,7 +111,12 @@ class TimeRunResult:
             "convergence": self.convergence,
             "events": self.events,
         }
-        for name, value in (("peak", self.peak), ("delivery", self.delivery), ("tables_at", self.tables_at)):
+        for name, value in (
+            ("peak", self.peak),
+            ("delivery", self.delivery),
+            ("tables_at", self.tables_at),
+            ("recovery", self.recovery),
+        ):
             if value is not None:
                 record[name] = value
         if self.health:
@@ -638,7 +646,7 @@ def capture_quantum(offers: Row) -> Fraction:
 
 
 def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRunResult:
-    def bad(message: str, *path: str | Index) -> None:
+    def bad(message: str, *path: str | Index) -> Never:
         raise refuse("invalid-result", message, _site(entry, path))
 
     covered = result.covered
@@ -809,6 +817,8 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
                 "batch",
             )
 
+    if result.recovery is not None:
+        check_recovery(result.recovery, covered[1], result.events, bad)
     offsets = cast(tuple[Exact, ...], result.run.get("requested_tables", ()))
     if len(set(offsets)) != len(offsets) or any(t >= horizon for t in offsets):
         bad("Request each distinct tables_at offset in [0, horizon)", "run", "requested_tables")
@@ -913,6 +923,7 @@ def read_time_rows(entry: Entry, snapshots: Table) -> tuple[TimeRunResult, ...]:
                 for row in cast(tuple[Row, ...], raw.get("campaigns", ()))
             ),
             values=cast(tuple[Row, ...], raw.get("values", ())),
+            recovery=cast(Row | None, raw.get("recovery")),
         )
         result = _check_run(result, item, snapshots)
         if not key[-1]:

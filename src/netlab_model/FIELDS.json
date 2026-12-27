@@ -2815,6 +2815,130 @@
                 }
               }
             }
+          },
+          "recovery": {
+            "con": "Record",
+            "fields": {
+              "initial": {
+                "con": "Seq",
+                "order": "kept",
+                "required": true,
+                "item": {
+                  "use": "RecoveryRoutes"
+                }
+              },
+              "changes": {
+                "con": "Seq",
+                "order": "kept",
+                "required": true,
+                "item": {
+                  "con": "Record",
+                  "fields": {
+                    "instant": {
+                      "use": "TimeAmount",
+                      "required": true
+                    },
+                    "node": {
+                      "con": "Scalar",
+                      "type": "text",
+                      "required": true
+                    },
+                    "event": {
+                      "use": "TimeIndex"
+                    },
+                    "cause": {
+                      "con": "Scalar",
+                      "type": "enum",
+                      "allowed": [
+                        "unknown"
+                      ]
+                    },
+                    "step": {
+                      "use": "TimeIndex"
+                    },
+                    "routes": {
+                      "use": "RecoveryRouteList",
+                      "required": true
+                    }
+                  }
+                }
+              },
+              "steps": {
+                "con": "Seq",
+                "order": "kept",
+                "required": true,
+                "item": {
+                  "con": "Record",
+                  "fields": {
+                    "kind": {
+                      "con": "Scalar",
+                      "type": "enum",
+                      "allowed": [
+                        "detection",
+                        "link_down",
+                        "member_up",
+                        "adjacency",
+                        "discovery",
+                        "hello",
+                        "hold",
+                        "heartbeat",
+                        "session",
+                        "flooding",
+                        "spf",
+                        "route_delete",
+                        "bgp_decision",
+                        "bgp_update",
+                        "controller_read",
+                        "controller",
+                        "fib_update",
+                        "timer"
+                      ],
+                      "required": true
+                    },
+                    "node": {
+                      "con": "Scalar",
+                      "type": "text"
+                    },
+                    "to": {
+                      "con": "Scalar",
+                      "type": "text"
+                    },
+                    "link": {
+                      "con": "Scalar",
+                      "type": "text"
+                    },
+                    "start": {
+                      "use": "TimeAmount",
+                      "required": true
+                    },
+                    "end": {
+                      "use": "TimeAmount",
+                      "required": true
+                    },
+                    "event": {
+                      "use": "TimeIndex"
+                    },
+                    "cause": {
+                      "con": "Scalar",
+                      "type": "enum",
+                      "allowed": [
+                        "unknown"
+                      ]
+                    },
+                    "after": {
+                      "use": "TimeIndex"
+                    },
+                      "joined": {
+                      "con": "Seq",
+                      "order": "kept",
+                      "item": {
+                        "use": "TimeIndex"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -3002,6 +3126,133 @@
           }
         }
       ]
+    },
+    "RecoveryRoutes": {
+      "con": "Record",
+      "fields": {
+        "node": {
+          "con": "Scalar",
+          "type": "text",
+          "required": true
+        },
+        "routes": {
+          "use": "RecoveryRouteList",
+          "required": true
+        }
+      }
+    },
+    "RecoveryRouteList": {
+      "con": "Seq",
+      "order": "kept",
+      "item": {
+        "con": "Record",
+        "fields": {
+          "destination": {
+            "con": "Scalar",
+            "type": "text",
+            "required": true
+          },
+          "mesh": {
+            "con": "Scalar",
+            "type": "text"
+          },
+          "protocol": {
+            "con": "Scalar",
+            "type": "enum",
+            "allowed": [
+              "igp",
+              "open_r",
+              "bgp",
+              "local"
+            ]
+          },
+          "decapsulates": {
+            "use": "Flag"
+          },
+          "tunnels": {
+            "con": "Seq",
+            "order": "kept",
+            "item": {
+              "con": "Record",
+              "fields": {
+                "tail": {
+                  "con": "Scalar",
+                  "type": "text",
+                  "required": true
+                },
+                "links": {
+                  "con": "Seq",
+                  "order": "kept",
+                  "required": true,
+                  "item": {
+                    "con": "Record",
+                    "fields": {
+                      "link": {
+                        "con": "Scalar",
+                        "type": "text",
+                        "required": true
+                      },
+                      "ends": {
+                        "con": "Seq",
+                        "order": "kept",
+                        "item": {
+                          "con": "Scalar",
+                          "type": "text"
+                        }
+                      }
+                    }
+                  }
+                },
+                "mesh": {
+                  "con": "Scalar",
+                  "type": "text",
+                  "required": true
+                },
+                "head": {
+                  "con": "Scalar",
+                  "type": "text",
+                  "required": true
+                },
+                "lsps": {
+                  "con": "Seq",
+                  "order": "kept",
+                  "required": true,
+                  "item": {
+                    "use": "TimeIndex"
+                  }
+                }
+              }
+            }
+          },
+          "next_hops": {
+            "con": "Seq",
+            "order": "kept",
+            "required": true,
+            "item": {
+              "con": "Record",
+              "fields": {
+                "link": {
+                  "con": "Scalar",
+                  "type": "text",
+                  "required": true
+                },
+                "from": {
+                  "con": "Scalar",
+                  "type": "text"
+                },
+                "to": {
+                  "con": "Scalar",
+                  "type": "text"
+                },
+                "weight": {
+                  "use": "TimeAmount",
+                  "required": true
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "generic": {

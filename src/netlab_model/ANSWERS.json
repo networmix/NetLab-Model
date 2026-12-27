@@ -2484,6 +2484,107 @@
       "required": ["cause", "interval"],
       "additionalProperties": false
     },
+    "RecoveryRoute": {
+      "type": "object",
+      "properties": {
+        "destination": {"$ref": "#/$defs/Address"},
+        "mesh": {"$ref": "#/$defs/Address"},
+        "protocol": {"enum": ["igp", "open_r", "bgp", "local"]},
+        "decapsulates": {"const": true},
+        "tunnels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/TimeTunnel"}},
+        "next_hops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "link": {"$ref": "#/$defs/Address"},
+              "from": {"$ref": "#/$defs/Address"},
+              "to": {"$ref": "#/$defs/Address"},
+              "weight": {"$ref": "#/$defs/Rational"}
+            },
+            "required": ["link", "weight"],
+            "additionalProperties": false,
+            "dependentRequired": {"from": ["to"], "to": ["from"]}
+          }
+        }
+      },
+      "required": ["destination", "next_hops"],
+      "additionalProperties": false
+    },
+    "RecoveryStep": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "detection",
+            "link_down",
+            "member_up",
+            "adjacency",
+            "discovery",
+            "hello",
+            "hold",
+            "heartbeat",
+            "session",
+            "flooding",
+            "spf",
+            "route_delete",
+            "bgp_decision",
+            "bgp_update",
+            "controller_read",
+            "controller",
+            "fib_update",
+            "timer"
+          ]
+        },
+        "node": {"$ref": "#/$defs/Address"},
+        "to": {"$ref": "#/$defs/Address"},
+        "link": {"$ref": "#/$defs/Address"},
+        "start": {"$ref": "#/$defs/Rational"},
+        "end": {"$ref": "#/$defs/Rational"},
+        "event": {"type": "integer", "minimum": 0},
+        "cause": {"const": "unknown"},
+        "after": {"type": "integer", "minimum": 0},
+        "joined": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 0}}
+      },
+      "required": ["kind", "start", "end"],
+      "additionalProperties": false
+    },
+    "TimeRecovery": {
+      "type": "object",
+      "properties": {
+        "initial": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "node": {"$ref": "#/$defs/Address"},
+              "routes": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/RecoveryRoute"}}
+            },
+            "required": ["node", "routes"],
+            "additionalProperties": false
+          }
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "instant": {"$ref": "#/$defs/Rational"},
+              "node": {"$ref": "#/$defs/Address"},
+              "event": {"type": "integer", "minimum": 0},
+              "cause": {"const": "unknown"},
+              "step": {"type": "integer", "minimum": 0},
+              "routes": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/RecoveryRoute"}}
+            },
+            "required": ["instant", "node", "routes"],
+            "additionalProperties": false
+          }
+        },
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/RecoveryStep"}}
+      },
+      "required": ["initial", "changes", "steps"],
+      "additionalProperties": false
+    },
     "TimeCapture": {
       "anyOf": [
         {
@@ -2751,6 +2852,7 @@
         "peak": {"$ref": "#/$defs/TimePeak"},
         "delivery": {"type": "array", "items": {"$ref": "#/$defs/TimeDelivery"}},
         "tables_at": {"type": "array", "items": {"$ref": "#/$defs/TimeCapture"}},
+        "recovery": {"$ref": "#/$defs/TimeRecovery"},
         "health": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/TimeHealth"}},
         "tasks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/TimeTasks"}},
         "campaigns": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/TimeCampaign"}},

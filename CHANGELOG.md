@@ -30,6 +30,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
   - Each row of a placement has `offered_units`, what the case still offers of its request.
   - A pair of a replayed table names its `destinations`, before `targets`, and `most_loaded_wires` gives the capacity before failures as `configured`, before `capacity`.
   - `cause_weights` of a static case and `loss` of a load series are always there. `"loss": null` says that the loss was not recorded.
+  - A time run can keep recovery steps and forwarding changes, including local delivery and tunnel termination. Each step names its event or marks the cause unknown.
   - A tunnel in the events of a time run has `lsps`, the numbers of the LSPs that take its path, in place of `weight`.
   - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel.
 - **`centralized_te` meshes**: **BREAKING** the controller lays the LSPs of all pairs of a head and a tail in one priority in rounds, on one common remainder of the links. An LSP whose share fits on no path is laid with less. Before, the LSPs of all heads of a demand had one common size, and pairs and meshes did not see each other. With `count: {up_to: N}`, each pair gets its own count. See [how a controller lays LSPs](docs/language.md#how-a-controller-lays-lsps).

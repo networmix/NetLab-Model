@@ -87,6 +87,40 @@ def test_time_rows_require_covered_totals_and_nonconflicting_bounds() -> None:
             n.build_results(doc)
 
 
+def test_recovery_checks_event_link_and_installation_time() -> None:
+    doc = answer_document("ms")
+    (run,) = doc["time_runs"]
+    run["events"][0]["element"] = {"link": "B-D"}
+    run["events"].append(
+        {"instant": 0, "position": 2, "element": {"link": "Y-Z"}, "kind": "failed", "batch": 1}
+    )
+    detection = {"kind": "detection", "node": "B", "link": "B-D", "start": 0, "end": 10, "event": 0}
+    install = {"kind": "fib_update", "node": "A", "start": 10, "end": 50, "event": 0, "after": 0}
+    change = {
+        "instant": 50,
+        "node": "A",
+        "event": 0,
+        "step": 1,
+        "routes": [{"destination": "D", "next_hops": []}],
+    }
+    run["recovery"] = {"initial": [], "steps": [detection, install], "changes": [change]}
+    n.build_results(doc)
+    for row in (detection, install, change):
+        row["event"] = 1
+    with pytest.raises(n.Refused, match="different link"):
+        n.build_results(doc)
+    for row in (detection, install, change):
+        row["event"] = 0
+    change["instant"] = 51
+    with pytest.raises(n.Refused, match="ending at its instant"):
+        n.build_results(doc)
+    change["instant"] = 50
+    for row in (detection, install, change):
+        del row["event"]
+        row["cause"] = "unknown"
+    n.build_results(doc)
+
+
 def test_convergence_range_uses_quiet_time_and_reports_unestablished_reason() -> None:
     doc = answer_document("ms")
     row = doc["time_runs"][0]

@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Iterator
 from fractions import Fraction
 from functools import cache
-from typing import cast
+from typing import Never, cast
 
 import numpy as np
 
@@ -13,8 +13,9 @@ from ._integer_text import model_number
 from ._maintenance import ActionTargets
 from ._model import Model
 from ._open_capacities import FullestReader
-from ._placement import Fullest, question_limits, resolved_network
-from ._records import Number
+from ._placement import Fullest, connected_parts, question_limits, resolved_network
+from ._records import Index, Number
+from ._time_recovery import RecoveryTopology
 from ._view import view_digest
 
 _Limits = dict[tuple[str, int | None], tuple[Fraction | int, frozenset[str] | None]]
@@ -28,6 +29,7 @@ def check_model(model: Model, document: Object) -> None:
     if document["provenance"]["view_digest"] != view_digest(model):
         raise Invalid(("provenance", "view_digest"), "the answers are for another network than the model")
     limits = _Written(model)
+    topology: RecoveryTopology | None = None
     for i, answer in enumerate(document["answers"]):
         here: PathKey = ("answers", i)
         if answer["question"] not in model.questions.addresses:
@@ -35,6 +37,21 @@ def check_model(model: Model, document: Object) -> None:
         if limits.setting(answer["question"], "type") != answer["type"]:
             raise Invalid((*here, "type"), "the question of the model has another type")
         if answer["type"] == "loss_over_time":
+            for j, study in enumerate(answer["result"]["studies"]):
+                for k, run in enumerate(study["runs"]):
+                    if "recovery" not in run:
+                        continue
+                    if topology is None:
+                        topology = RecoveryTopology(model, connected_parts(resolved_network(model)))
+
+                    def bad_recovery(message: str, *path: str | Index) -> Never:
+                        point = (*here, "result", "studies", j, "runs", k)
+                        raise Invalid(
+                            (*point, *(part.position if isinstance(part, Index) else part for part in path)),
+                            message,
+                        )
+
+                    topology.check(run["recovery"], run["events"], bad_recovery)
             for at, check in _gate_checks(answer["result"], (*here, "result")):
                 limits.check_gate(check, at)
         else:
