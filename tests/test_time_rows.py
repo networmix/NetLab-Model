@@ -127,6 +127,33 @@ def test_recovery_checks_event_link_and_installation_time() -> None:
     n.build_results(doc)
 
 
+def test_recovery_checks_the_cycle_of_a_controller_installation() -> None:
+    doc = answer_document("ms")
+    (run,) = doc["time_runs"]
+    run["run"]["controller"] = {"period": 10, "phase": 10, "delay": 12, "mode": "worst"}
+    controller = {"cycle": 2, "read": 20, "ready": 32}
+    change: dict[str, Any] = {
+        "instant": 38,
+        "node": "A",
+        "controller": controller,
+        "routes": [{"mesh": "wan/gold", "destination": "D", "next_hops": []}],
+    }
+    run["recovery"] = {"initial": [], "steps": [], "changes": [change]}
+    n.build_results(doc)
+
+    change["event"] = 0
+    with pytest.raises(n.Refused, match="names its own cause"):
+        n.build_results(doc)
+    del change["event"]
+    controller["read"] = 21
+    with pytest.raises(n.Refused, match="named cycle of the clock"):
+        n.build_results(doc)
+    controller["read"] = 20
+    change["instant"] = 31
+    with pytest.raises(n.Refused, match="answer must be ready"):
+        n.build_results(doc)
+
+
 def test_convergence_range_uses_quiet_time_and_reports_unestablished_reason() -> None:
     doc = answer_document("ms")
     row = doc["time_runs"][0]

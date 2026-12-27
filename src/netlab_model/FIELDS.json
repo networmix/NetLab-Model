@@ -2866,6 +2866,27 @@
                     "step": {
                       "use": "TimeIndex"
                     },
+                    "controller": {
+                      "con": "Record",
+                      "fields": {
+                        "cycle": {
+                          "con": "Scalar",
+                          "type": "integer",
+                          "range": {
+                            "min": 1
+                          },
+                          "required": true
+                        },
+                        "read": {
+                          "use": "TimeAmount",
+                          "required": true
+                        },
+                        "ready": {
+                          "use": "TimeAmount",
+                          "required": true
+                        }
+                      }
+                    },
                     "routes": {
                       "use": "RecoveryRouteList",
                       "required": true

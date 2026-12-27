@@ -783,7 +783,9 @@ def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Tab
             )
 
     if result.recovery is not None:
-        check_recovery(result.recovery, covered[1], result.events, bad)
+        check_recovery(
+            result.recovery, covered[1], result.events, cast(Row | None, result.run.get("controller")), bad
+        )
     offsets = cast(tuple[Exact, ...], result.run.get("requested_tables", ()))
     if len(set(offsets)) != len(offsets) or any(t >= horizon for t in offsets):
         bad("Request each distinct tables_at offset in [0, horizon)", "run", "requested_tables")

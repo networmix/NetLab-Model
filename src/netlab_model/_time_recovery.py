@@ -42,7 +42,9 @@ def _name(row: Row, field: str) -> str | None:
     return _address(row[field]) if field in row else None
 
 
-def check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: Bad) -> None:
+def check_recovery(
+    recovery: Row, covered: Exact, events: tuple[Row, ...], clock: Row | None, bad: Bad
+) -> None:
     changes = {
         (event["instant"], event["position"]): event["change"] for event in events if "change" in event
     }
@@ -201,7 +203,26 @@ def check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: 
         if instant != before:
             changed.clear()
         routes(change, changed, path)
-        event = cause(change, instant, path)
+        cycle = cast(Row | None, change.get("controller"))
+        if cycle is not None:
+            at_cycle = (*path, "controller")
+            if any(field in change for field in ("event", "cause", "step")):
+                bad("A controller installation names its own cause", *at_cycle)
+            if clock is None:
+                bad("A controller installation requires a controller clock", *at_cycle)
+            assert clock is not None
+            period, phase, delay = (cast(Exact, clock[key]) for key in ("period", "phase", "delay"))
+            read, ready = cast(Exact, cycle["read"]), cast(Exact, cycle["ready"])
+            if read != phase + (cast(int, cycle["cycle"]) - 1) * period:
+                bad("Controller read must be at the named cycle of the clock", *at_cycle, "read")
+            if not read <= ready <= instant or ready != read + delay:
+                bad("The controller answer must be ready before the router installs it", *at_cycle, "ready")
+            if any(
+                "mesh" not in route or _name(route, "destination") == _name(change, "node")
+                for route in cast(Sequence[Row], change["routes"])
+            ):
+                bad("A controller installation changes the outgoing mesh routes of its head", *at_cycle)
+        event = cause(change, instant, path) if cycle is None else None
         if event is not None and event["kind"] == "tunnels_installed":
             installed_meshes = {
                 (_name(tunnel, "head"), _name(tunnel, "mesh"))

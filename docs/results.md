@@ -995,6 +995,12 @@ contribute to the same route calculation, its cause can be `unknown`.
 | `task_return` | started work is withdrawn before anything went down, and waits again | `reason` and the change |
 | `task_never_started`, `task_still_running`, `stop` | reports at the end of the coverage | |
 
+A change to a head's mesh routes in `recovery.changes` can carry
+`controller: {cycle, read, ready}`. `read` is when the cycle read the network,
+`ready` is when its answer became available, and the change's `instant` is
+when this router installed it. The cycle can still be open in other routers
+at this point. A change with `controller` gives its provenance in that field.
+
 The element of a task is `{task: [upgrade, nodes, B]}`, with the plan, the kind and the target, and that of a
 health group `{group: [plane, domains, planes/one]}`. The cause of their events is the plan or the policy.
 
