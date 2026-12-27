@@ -4397,25 +4397,30 @@ behavior.
 ### Inspecting model edits
 
 `references(model, kind, address)` gives the declaration and the uses known to
-the model, each with a source place and the kind, address and field of its owner.
-The language schema identifies names inside lists, records and map keys.
+the model as `Reference` objects, each with a source place and the kind,
+address and field of its owner. The language schema identifies names inside
+lists, records, map keys and conditions on the selected section.
 Relative names read from their holder according to the receiving field.
 A `literal` identifies an address written as a value and a `key` identifies a
 map key. A `selector` identifies a selection that includes the row. A
 `generated` place identifies a contributing statement. An editor can use the
 source path to change literal values and keys while preserving surrounding YAML.
+For example, `references(model, "nodes", "edge")` can find `edge` in a
+link's `ends` list and show that a domain's selector also includes the node.
 
 `references(document, kind, address)` also accepts YAML text or bytes, with
-`name` for the source label. It reads declarations and name tokens even when
-Model would refuse to build the document. Use a family's written address, for
-example `leaf` for `leaf[1]` and the other members. Each entry in `uses` gives
+`name` for the source label. The `ReferenceReport` gives declarations and name
+tokens even when Model would refuse to build the document. Use a family's
+written address, for example `leaf` for `leaf[1]` and the other members. Each entry in `uses` gives
 its path and the half-open character span of the name in the decoded scalar or
 key, where there is an editable span. Check `certain` before changing a token
 and `unread` before applying an edit across the document. `unread` includes
 parser errors, unresolved variables and external `add` files. The reader keeps
 completed top-level sections when YAML syntax prevents further parsing.
 
-`changes(before, after)` aligns rows by kind and address and reports additions,
-removals and changed field values. It includes a row for changed unit
-declarations. Source locations are excluded. Compare again after an edit and
-check the additions, removals and changed references expected from the edit.
+`changes(before, after)` aligns rows by kind and address and returns `Change`
+objects for additions, removals and changed field values. It includes a row
+for changed unit declarations. Source locations are excluded. For example, an
+edit to the capacity of an existing wire keeps its address and yields a change
+with the old and new capacity. Compare again after an edit and check the
+additions, removals and changed references expected from the edit.
