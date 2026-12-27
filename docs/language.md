@@ -4383,3 +4383,13 @@ versions side by side do no harm, and damage that depends on the share of new ve
 work on layers of a network follows only from stages with `select` or from `start`, and the model does not show the harm
 of a wrong order. A stage cannot say "one whole random hall". Name the hall and vary it between questions. For a release
 that takes down a whole domain, write a failure set for that domain.
+
+### Reading field rules from Python
+
+`netlab_model.fields()` describes the written field paths of the model language.
+Use a path such as `question.max_loss_ratio` to get that description and the
+paths within it. List items use `[]` and map values use `*` in a path.
+The descriptions give the allowed types and enumeration values, the unit where
+specified, and the kinds of questions that accept the field. A constant
+`default` is separate from the `derived` rule and the remaining `unwritten`
+behavior.

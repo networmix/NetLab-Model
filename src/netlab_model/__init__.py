@@ -86,6 +86,8 @@ from ._demand_timeline import DemandTimeline as DemandTimeline
 from ._failure_effects import FailureAction as FailureAction
 from ._failure_effects import FailureChoice as FailureChoice
 from ._failure_effects import FailureEffects as FailureEffects
+from ._fields import Field as Field
+from ._fields import fields as fields
 from ._forwarding import ForwardingModel as ForwardingModel
 from ._forwarding import RoutingDomain as RoutingDomain
 from ._forwarding_walk import RecordedOffers as RecordedOffers
@@ -283,6 +285,7 @@ __all__ = [
     "FailureEffects",
     "FailureProcess",
     "Family",
+    "Field",
     "FlagColumn",
     "FlowRequest",
     "ForwardingFailure",
@@ -418,6 +421,7 @@ __all__ = [
     "cause_labels",
     "failure_policy",
     "failure_pool",
+    "fields",
     "flow_excused",
     "forwarding_records",
     "gate_reason",
