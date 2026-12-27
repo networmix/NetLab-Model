@@ -858,7 +858,7 @@ def diagnostic_null(place: Place) -> bool:
 
 
 def read_time_rows(written: object, snapshots: Table, source: str) -> tuple[TimeRunResult, ...]:
-    """Read the `time_runs` of a results document, as a producer's plain value or the entry of a file."""
+    """Read the `time_runs` of a results document, from plain data or an entry."""
     place = Place(source, key_path=("time_runs",))
     runs = read_rows("results", "time_runs", named_type("TimeRunResults"), written, source, diagnostic_null)
     seen: set[object] = set()

@@ -95,6 +95,7 @@ from ._records import (
 )
 from ._resolution import held
 from ._routing import mesh_selection_refusals, publish_routing
+from ._row_reader import is_plain
 from ._schema import LIBRARY, LIBRARY_SECTIONS, READING, mapping, record_role, relation_fields
 from ._schema import field as field_spec
 from ._schema import names as schema_names
@@ -1212,6 +1213,12 @@ def _results_sections(entry: Entry, source: str, issues: list[Refusal]) -> dict[
     return fields(entry, "results document")
 
 
+def _load_results_entry(entry: Entry, source: _Source, issues: list[Refusal], max_rows: int) -> Results:
+    body = _results_sections(entry, source.name, issues)
+    forwarding = replace(entry, value={key: item for key, item in body.items() if key != "time_runs"})
+    return _load_results(forwarding, body, source, max_rows)
+
+
 def _load_results(entry: Entry, written: Mapping[str, object], source: _Source, max_rows: int) -> Results:
     """Read a results document: `entry` has its forwarding records, and `written` its `time_runs`."""
     model = _load([entry], (source,), [], checked_max_rows(max_rows))
@@ -1223,25 +1230,28 @@ def _load_results(entry: Entry, written: Mapping[str, object], source: _Source, 
 
 def build_results(document: Mapping[T, object], *, max_rows: int = DEFAULT_MAX_ROWS) -> Results:
     """Read recorded results from a mapping."""
-    source = "<results#1>"
+    source = _Source("<results#1>", b"", producer=True)
     issues: list[Refusal] = []
 
-    def sections(part: object) -> Entry:
-        entry = producer_entry(part, Place(source), issues, nullable=diagnostic_null)
-        _results_sections(entry, source, issues)
-        return entry
+    def normalized(part: object) -> Entry:
+        return producer_entry(part, Place(source.name), issues, nullable=diagnostic_null)
 
-    if not isinstance(cast(object, document), Mapping):
-        sections(document)
+    body = cast(object, document)
+    if (
+        type(body) is not dict
+        or not all(type(key) is str for key in cast(dict[object, object], body))
+        or not is_plain(cast(dict[str, object], body).get("time_runs"))
+    ):
+        return _load_results_entry(normalized(document), source, issues, max_rows)
+    written = cast(dict[str, object], body)
     try:
-        rest = sections({key: value for key, value in document.items() if key != "time_runs"})
-        return _load_results(
-            rest, cast(Mapping[str, object], document), _Source(source, b"", producer=True), max_rows
-        )
+        rest = normalized({key: value for key, value in written.items() if key != "time_runs"})
+        _results_sections(rest, source.name, issues)
+        return _load_results(rest, written, source, max_rows)
     except Refused:
         # Values that no document can hold are told first and together, wherever they stand.
         issues.clear()
-        sections(document)
+        _results_sections(normalized(written), source.name, issues)
         raise
 
 
@@ -1251,9 +1261,7 @@ def read_results(path: str | PathLike[str], *, max_rows: int = DEFAULT_MAX_ROWS)
     require_document_reader(str(filename))
     issues: list[Refusal] = []
     entry, raw = read_entry(filename, issues, nullable=diagnostic_null)
-    body = _results_sections(entry, str(filename), issues)
-    forwarding = replace(entry, value={key: item for key, item in body.items() if key != "time_runs"})
-    return _load_results(forwarding, body, _Source(str(filename), raw), max_rows)
+    return _load_results_entry(entry, _Source(str(filename), raw), issues, max_rows)
 
 
 def _build(

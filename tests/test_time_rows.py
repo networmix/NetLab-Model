@@ -1,17 +1,21 @@
 """Rows of a time result: their keys, their coverage and the demand they belong to."""
 
 import json
+from collections import UserList
 from copy import deepcopy
+from enum import Enum
 from fractions import Fraction
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from test_time_attach import e1_model, e1_rows
 from test_time_results import answer_document
 
 import netlab_model as n
+from netlab_model._records import Entry, Place
 
 
 def test_downtime_preserves_priority_order_at_read_and_checks_it_at_attach() -> None:
@@ -292,3 +296,114 @@ def test_documented_time_handoff_accepts_a_typed_solver_result() -> None:
     request = n.ask(model, "loss")
     result = n.Result(request.token, Fraction(1), (n.TimeStudy(e1_rows(request)),))
     assert n.attach(model, request, result).studies[0].value("lost", 1) == Fraction(1, 4)
+
+
+class Text(str):
+    pass
+
+
+class Key(str, Enum):
+    STATUS = "status"
+
+
+class Repeated(dict[str, Any]):
+    """A mapping that gives its first member twice."""
+
+    def items(self) -> Any:
+        yield next(iter(super().items()))
+        yield from super().items()
+
+
+def renamed(record: dict[str, Any], key: object) -> dict[Any, Any]:
+    return {key if name == key else name: value for name, value in record.items()}
+
+
+@pytest.mark.parametrize("where", ["document", "run", "loss"])
+def test_a_producer_mapping_that_repeats_a_key_is_refused(where: str) -> None:
+    doc = answer_document("ms")
+    run = doc["time_runs"][0]
+    path: tuple[object, ...] = ("time_runs",)
+    if where == "document":
+        doc = Repeated(time_runs=doc["time_runs"])
+    elif where == "run":
+        run["run"] = Repeated(run["run"])
+        path = (*path, n.Index(0), "run", next(iter(run["run"])))
+    else:
+        at, row = next((i, row) for i, row in enumerate(run["delivery"]) if row["loss"])
+        row["loss"] = Repeated(row["loss"])
+        path = (*path, n.Index(0), "delivery", n.Index(at), "loss", next(iter(row["loss"])))
+    with pytest.raises(n.Refused) as refused:
+        n.build_results(doc)
+    (one,) = refused.value.refusals
+    assert (one.rule, one.places[0].key_path) == ("duplicate-key", path)
+
+
+def test_only_exact_text_is_a_key_and_an_enum_becomes_its_text() -> None:
+    doc = answer_document("ms")
+    run = doc["time_runs"][0]
+    right = n.build_results(doc).time_runs[0].run
+    record = run["run"]
+    run["run"] = renamed(record, Text("status"))
+    with pytest.raises(n.Refused) as refused:
+        n.build_results(doc)
+    (one,) = refused.value.refusals
+    assert (one.rule, one.places[0].key_path) == ("missing-rule", ("time_runs", n.Index(0), "run"))
+    run["run"] = renamed(record, Key.STATUS)
+    read = n.build_results(doc).time_runs[0].run
+    assert read == right and {type(key) for key in read} == {str}
+
+
+def test_a_number_is_no_name_of_a_loss(tmp_path: Path) -> None:
+    doc = json.loads(json.dumps(answer_document("ms")))
+    at, row = next((i, row) for i, row in enumerate(doc["time_runs"][0]["delivery"]) if row["loss"])
+    row["loss"] = {3: 5}
+    file = tmp_path / "answer.yaml"
+    file.write_text(yaml.safe_dump(doc))
+    path = ("time_runs", n.Index(0), "delivery", n.Index(at), "loss", 3)
+    for read, source in ((n.build_results, doc), (n.read_results, file)):
+        with pytest.raises(n.Refused) as refused:
+            read(source)  # type: ignore[arg-type]
+        (one,) = refused.value.refusals
+        assert (one.rule, one.places[0].key_path) == ("invalid-name", path)
+
+
+def test_an_answer_with_a_key_of_another_type_is_refused() -> None:
+    model = e1_model()
+    request = n.ask(model, "loss")
+    result = n.Result(request.token, Fraction(1), (n.TimeStudy(e1_rows(request)),))
+    doc = n.project_answers(model, [n.attach(model, request, result)], versions={"netlab-sim": "sim"})
+    run = doc["answers"][0]["result"]["studies"][0]["runs"][0]
+    n.build_answers(doc)
+    run["context"] = renamed(run["context"], Text("case"))
+    with pytest.raises(n.Refused) as refused:
+        n.build_answers(doc)
+    assert refused.value.refusals[0].rule == "missing-rule"
+
+
+def test_an_entry_inside_a_producer_document_is_not_taken_as_read() -> None:
+    doc = answer_document("ms")
+    run = doc["time_runs"][0]
+    run["run"]["quiet_time"] = Entry(0, Place("elsewhere"))
+    with pytest.raises(n.Refused) as refused:
+        n.build_results(doc)
+    (one,) = refused.value.refusals
+    assert one.places[0].key_path == ("time_runs", n.Index(0), "run", "quiet_time")
+
+
+@pytest.mark.parametrize("sequence", [list, tuple, UserList])
+@pytest.mark.parametrize("later", [None, "1/0"])
+def test_any_sequence_of_runs_is_judged_run_by_run(sequence: Any, later: object) -> None:
+    doc = answer_document("ms")
+    first, second = doc["time_runs"][0], deepcopy(doc["time_runs"][0])
+    second["context"]["case"] = 2
+    first["run"]["covered"] = [0, 10**9]
+    if later is not None:
+        second["run"]["quiet_time"] = later
+    doc["time_runs"] = sequence([first, second])
+    with pytest.raises(n.Refused) as refused:
+        n.build_results(doc)
+    (one,) = refused.value.refusals
+    assert (one.rule, one.places[0].key_path) == (
+        "invalid-result",
+        ("time_runs", n.Index(0), "run", "covered"),
+    )

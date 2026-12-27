@@ -1,5 +1,7 @@
 """Read the rows of a results document from its written values, in one walk.
 
+The values are the entry of a file or of a normalized object, or data for which `is_plain` holds.
+
 The grammar's own functions judge each scalar and each free record. This module only
 goes down through the records, maps and lists between them, and does not wrap a value
 that is right. A refusal gets the steps to its place on the way back up.
@@ -7,7 +9,7 @@ that is right. A refusal gets the steps to its place on the way back up.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from types import MappingProxyType
 from typing import cast
@@ -27,7 +29,7 @@ from ._records import (
     producer_entry,
     refuse,
 )
-from ._schema import Cells, child_field, expand, mapping
+from ._schema import NESTING, Cells, child_field, expand, mapping
 
 Reader = Callable[[object], RecordValue]
 Nullable = Callable[[Place], bool]
@@ -38,6 +40,36 @@ _FOLLOWED = {
     "Map": {"con", "use", "required", "key", "value"},
     "Seq": {"con", "use", "required", "order", "item", "length"},
 }
+
+
+_LEAVES = frozenset((str, int, float, bool, type(None)))
+_PLAIN = _LEAVES | {dict, list, tuple}
+_TEXT = frozenset((str,))
+
+
+def is_plain(value: object, depth: int = cast(int, NESTING["limit"])) -> bool:
+    """Whether a value has only the types that a JSON file gives, or tuples, down to `depth` levels.
+
+    Any other object may give other keys or values each time, so `producer_entry` has to read it once.
+    """
+    kind = type(value)
+    if kind is dict:
+        record = cast(dict[object, object], value)
+        if not _TEXT.issuperset(map(type, record)):
+            return False
+        inside = record.values()
+    elif kind is list or kind is tuple:
+        inside = cast(Sequence[object], value)
+    else:
+        return kind in _LEAVES
+    kinds = set(map(type, inside))
+    if kinds <= _LEAVES:
+        return True
+    return (
+        depth > 0
+        and kinds <= _PLAIN
+        and all(type(item) in _LEAVES or is_plain(item, depth - 1) for item in inside)
+    )
 
 
 class _Fault(Exception):
@@ -145,12 +177,15 @@ def _reader(kind: str, key: str, spec: Cells, steps: KeyPath, nullable: Nullable
         def record(written: object) -> RecordValue:
             body = cast(object, written.value) if type(written) is Entry else written
             # The grammar reads a path in a key, and says what is missing or unknown.
-            if not isinstance(body, Mapping) or not required <= body.keys() <= members.keys():
+            if not isinstance(body, dict):
+                return judged(written)
+            values = cast(dict[str, object], body)
+            if not required <= values.keys() <= members.keys():
                 return judged(written)
             result: dict[str, RecordValue] = {}
             name = ""
             try:
-                for name, value in cast(Mapping[str, object], body).items():
+                for name, value in values.items():
                     result[name] = members[name](value)
             except _Fault as fault:
                 fault.steps.append(name)
@@ -166,15 +201,15 @@ def _reader(kind: str, key: str, spec: Cells, steps: KeyPath, nullable: Nullable
 
         def table(written: object) -> RecordValue:
             body = cast(object, written.value) if type(written) is Entry else written
-            if not isinstance(body, Mapping):
+            if not isinstance(body, dict):
                 return judged(written)
-            values = cast(Mapping[object, object], body)
+            values = cast(dict[object, object], body)
             if any(type(name) is not str or not name.isascii() for name in values):
                 return judged(written)
             result: dict[str, RecordValue] = {}
             name = ""
             try:
-                for name, value in cast(Mapping[str, object], values).items():
+                for name, value in cast(dict[str, object], values).items():
                     result[name] = item(value)
             except _Fault as fault:
                 fault.steps.append(name)
@@ -209,7 +244,7 @@ def _reader(kind: str, key: str, spec: Cells, steps: KeyPath, nullable: Nullable
 def read_rows(
     kind: str, key: str, spec: Cells, written: object, source: str, nullable: Nullable
 ) -> Iterator[RecordValue]:
-    """Give the rows under `key` of a results document, a producer's plain value or the entry of a file.
+    """Give the rows under `key` of a results document, from plain data or an entry.
 
     A wrong form is refused before the first row. A wrong exact amount is refused after the rows
     above its own, so that the caller can check those first.
@@ -250,8 +285,8 @@ def written_place(written: object, place: Place, path: KeyPath) -> Place:
         value = cast(object, written.value) if isinstance(written, Entry) else written
         if isinstance(step, Index) and isinstance(value, (list, tuple)):
             written = cast(list[object], value)[step.position]
-        elif isinstance(step, str) and isinstance(value, Mapping) and step in value:
-            written = cast(Mapping[str, object], value)[step]
+        elif isinstance(step, str) and isinstance(value, dict) and step in value:
+            written = cast(dict[str, object], value)[step]
         else:
             break
         steps.append(step)
