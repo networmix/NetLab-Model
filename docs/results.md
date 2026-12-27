@@ -144,6 +144,10 @@ supplied.
 | `address_order(address)`, `task_order(identity)` | sort keys. Addresses compare step by step, with numeric indices before names. Tasks compare by plan, kind and target, as in a plan state |
 | `model_number(value)` | the exact number that a model means by an `int`, `float` or `Fraction`: 1/10 for the float 0.1 |
 | `number_text(value)` | that number as text, `0.1` if its decimal form ends and `1/3` if it does not |
+| `fraction_text(value, ratio=False)` | an exact integer or reduced fraction as text, with no limit on its digit count. Use `ratio=True` to include `/1` on integers |
+| `read_fraction(value)` | read integer, decimal or ratio text into a `Fraction`, including literals beyond Python's integer digit limit. Numeric inputs use the conversion of `Fraction`, including the binary value of a `float` |
+| `number_display(value)` | a `NumberDisplay` with decimal `.text` to at most 12 significant digits and `.exact` indicating whether it preserves the value |
+| `display_number(value)` | the display text with the prefix `about` when rounding changed the value. `str()` on a `NumberDisplay` gives the same text |
 | `flow_excused(sources, destinations, down)` | whether a case excuses a flow, which holds if all its sources or all its destinations are down. The arguments are rows or addresses |
 | `version_mismatch(package, neighbor)` | a `VersionMismatch(version, needed, installed)` if the installed `neighbor` is outside the bounds that the metadata of the installed `package` writes. It is `None` if the version fits or either package runs from a source tree |
 
@@ -164,6 +168,8 @@ The `rule` of a refusal is a short stable word from [the list of refusals](langu
 file prints as `file:line:column`, and one in a map given to `build_model` as its key path, such as
 `<records#1>/network/links/l`. `elements` names the model elements involved. With rule `missing-rule`,
 `missing_rule` names the rule that the language lacks.
+`with_vars` is the tuple of variable names attached to a refusal raised while
+applying supplied variable values.
 
 A model with several faults is refused with all the faults that the first failing check finds, sorted by
 place. Once they are corrected, a later check can find others.

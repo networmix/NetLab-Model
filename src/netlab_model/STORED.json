@@ -669,6 +669,9 @@
         },
         "args": {
           "home": "value"
+        },
+        "with_vars": {
+          "home": "value"
         }
       }
     },
