@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import sys
 from copy import deepcopy
@@ -291,8 +292,11 @@ def test_what_no_time_question_can_have_is_known_before_it_is_written(
     refused = n.time_question_refusal(model, "q")
     assert refused is not None and message in refused.message
     assert place in [one.key_path for one in refused.places]
-    # The question itself is refused with the same words, places and elements.
-    assert _refusal(lambda: n.ask(model, "run")) == refused
+    # The question itself is refused with the same words and places. Each refusal names its own question.
+    asked = _refusal(lambda: n.ask(model, "run"))
+    assert (refused.elements[0], asked.elements[0]) == ("q", "run")
+    assert dataclasses.replace(asked, elements=refused.elements) == refused
+    assert asked.elements[1:] == refused.elements[1:]
 
 
 @pytest.mark.parametrize(
@@ -377,6 +381,27 @@ def test_a_time_question_cannot_drop_a_whole_domain() -> None:
     assert found == {"down": None, "one": None}
     assert refused is not None and "'drop' cannot drop domain 'pair'" in refused.message
     assert [one.key_path for one in refused.places] == [("questions", "drop", "failures")]
+    assert refused.elements[0] == "drop"
+
+
+def test_a_case_of_several_combinations_is_judged_one_at_a_time() -> None:
+    document = _placed(_IGP)
+    document["domains"]["single"] = {"nodes": "b", "failure": {}}
+    document["failures"] = {
+        "whole": {"domains": "single", "effect": "drop"},
+        "node": {"nodes": "b", "effect": "drop"},
+        "either": {"modes": [{"weight": 3, "failures": ["whole"]}, {"weight": 2, "failures": ["node"]}]},
+    }
+    document["questions"]["q"]["failures"] = "either"
+    del document["questions"]["run"]
+    model = n.build_model(document)
+    cases = n.ask(model, "q").studies[0].cases
+    (at,) = [at for at, causes in enumerate(cases.causes) if len(causes) == 2]
+    combinations = [[cases.causes[at][i] for i in members] for members, _ in cases.cause_weights[at]]
+    assert len(combinations) == 2
+    allowed = {one[0][1][1]: n.time_question_refusal(model, "q", one) is None for one in combinations}
+    assert allowed == {"domains": False, "nodes": True}
+    assert n.time_question_refusal(model, "q", cases.causes[at]) is not None
 
 
 def test_a_time_question_follows_only_a_placement() -> None:

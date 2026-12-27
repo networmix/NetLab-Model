@@ -301,7 +301,7 @@ def test_check_selected_routing_before_requesting_timers(question: str) -> None:
     with pytest.raises(n.Refused, match="does not implement centralized_te") as error:
         n.ask(bound, question)
     (reason,) = error.value.refusals
-    assert reason.elements == ("wan",)
+    assert reason.elements == (question, "wan")
     assert reason.places[0].key_path == ("domains", "wan", "forwarding", "routing")
 
 

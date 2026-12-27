@@ -73,7 +73,7 @@ results of the run should not be used. `BuildMismatch` derives from `BaseExcepti
 | `model.question_studies` | a `Relation` from each question to the failure rows that its `failures` field selects, with groups expanded, or `None` if no question selects failures |
 | `question_limits(model, question)` | the limits that a question states, each a `QuestionLimit(bound, key, limit, demands, rows)` |
 | `planned_demands(model, question)` | the demand of a question, as `PlannedDemands(demands, rates, timeline)` |
-| `time_question_refusal(model, question, causes=())` | why no `loss_over_time` question can follow a case of a placement, as a `Refusal` with its places, or `None` if one can. `causes` are those of one case, as `Cases.causes` has them. A fact that the model does not state, such as `detection_time`, is no reason. `ask` refuses the time question for the same demands and forwarding |
+| `time_question_refusal(model, question, causes=())` | why no `loss_over_time` question can [follow a case of a placement](#a-time-question-after-a-placement), as a `Refusal` with its places, or `None` if nothing rules it out |
 | `value_sources(model, question, reach)` | the [failures that follow a value](language.md#failures-that-follow-a-value) in a time question, as `ValueSource` records |
 | `cause_labels(model, causes)` | a pair of failure address and element name for each cause of a case or of a trace, in the order given |
 | `installed_equipment(model)` | the platforms and the optics at the ends of wires, default optics included. It needs no prices or power |
@@ -409,6 +409,25 @@ example `"fit": ("most",)`, or to an empty tuple. Not every reference needs an a
 `forwarding: {from: healthy}`, a placement repeats the way `healthy` installs its forwarding, on the network
 of its own plan state before its failures, and does not read the answer of `healthy`. Only a `max_scale`
 question that supplies the scale of `healthy` has to be answered first.
+
+### A time question after a placement
+
+`time_question_refusal(model, question, causes=())` tells whether a `loss_over_time` question can follow a case
+of the placement `question`. The `causes` are one simultaneous combination, not all of `Cases.causes`: a case
+holds every combination that leaves the same network, and an entry of `Cases.cause_weights` names the members
+of one. This finds the combinations of case `at` that a time question can follow:
+
+```python
+cases = answer.studies[0].cases
+combinations = [[cases.causes[at][i] for i in members] for members, _ in cases.cause_weights[at]]
+possible = [one for one in combinations if one and time_question_refusal(model, "fit", one) is None]
+```
+
+The refusal names the placement first in its `elements`. `None` means that nothing in the placement and the
+causes rules the question out. It does not promise that `ask` answers: `ask` also refuses a model that lacks a
+fact, such as `detection_time`, or states one that the protocol cannot use, such as a delay of zero under
+Open/R. A placement with `at` is always refused, because it asks about one moment and a time question about a
+whole run, even where the demand is constant and both would lose the same.
 
 ### Drawing with another seed
 

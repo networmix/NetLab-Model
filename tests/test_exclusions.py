@@ -678,5 +678,5 @@ def test_time_refusal_is_specific_to_selected_demands() -> None:
     with pytest.raises(n.Refused) as error:
         n.ask(n.build_model(doc), "time")
     (issue,) = error.value.refusals
-    assert (issue.rule, issue.elements) == ("not-implemented", ("d",))
+    assert (issue.rule, issue.elements) == ("not-implemented", ("time", "d"))
     assert "Time questions cannot use exclude" in issue.message

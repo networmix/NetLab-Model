@@ -539,7 +539,7 @@ def test_ask_refuses_two_routing_domains_under_bgp() -> None:
     (issue,) = error.value.refusals
     assert (issue.rule, issue.elements, issue.places[0].key_path) == (
         "not-implemented",
-        ("dc", "other"),
+        ("time", "dc", "other"),
         ("domains", "dc", "forwarding", "routing"),
     )
     assert "dc" in issue.message and "other" in issue.message

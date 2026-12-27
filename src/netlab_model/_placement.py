@@ -1618,15 +1618,33 @@ def _routing_protocol(policies: Iterable[ForwardingModel]) -> ForwardingModel | 
 
 def _check_over_time(
     model: Model,
+    question: str,
     network: RequestNetwork,
     demands: RequestDemands,
     policies: tuple[ForwardingModel, ...],
     scopes: DemandForwardings,
 ) -> None:
-    """Refuse demand and forwarding that no time question can have.
+    """Refuse demand and forwarding that no time question can have, and name the question.
 
     A fact that the model could still state, such as a timer, is checked where it is read.
     """
+    try:
+        _check_time_support(model, network, demands, policies, scopes)
+    except Refused as error:
+        raise Refused(tuple(_about(question, one) for one in error.refusals)) from None
+
+
+def _about(question: str, refusal: Refusal) -> Refusal:
+    return replace(refusal, elements=(question, *refusal.elements))
+
+
+def _check_time_support(
+    model: Model,
+    network: RequestNetwork,
+    demands: RequestDemands,
+    policies: tuple[ForwardingModel, ...],
+    scopes: DemandForwardings,
+) -> None:
     for demand, excluded in zip(demands.rows, demands.exclude, strict=True):
         if excluded != _NO_EXCLUSION:
             name = model.demands.addresses[int(demand)]
@@ -2222,13 +2240,18 @@ def planned_demands(model: Model, question: str) -> PlannedDemands:
 
 
 def time_question_refusal(model: Model, question: str, causes: Iterable[Picked] = ()) -> Refusal | None:
-    """Why no `loss_over_time` question can follow a case of this placement, or None if one can.
+    """Why no `loss_over_time` question can follow a case of this placement, or None if nothing rules it out.
 
     Such a question offers the same traffic, unchanged for the whole run, and starts from the forwarding that
-    the placement computes. `ask` refuses the same demand and forwarding. A fact that the model lacks, such as
-    `detection_time`, is no reason here: `ask` names it when the time question is asked.
+    the placement computes. `ask` refuses the same demand and forwarding. A placement with `at` asks about one
+    moment, and no time question follows it, also where the demand is constant.
 
-    `causes` are those of one case, as `Cases.causes` holds them. Without them, only the placement is judged.
+    None does not promise that `ask` answers. It still refuses a model that lacks a fact, such as
+    `detection_time`, or states one that the protocol cannot use, such as a delay of zero under Open/R.
+
+    `causes` are what fails together in one case: the members of `Cases.causes` that one entry of
+    `Cases.cause_weights` names. A case that several combinations give has an entry for each, so ask for one
+    at a time. Without `causes`, only the placement is judged.
     """
     row = _question_row(model, question)
     table = model.questions
@@ -2269,11 +2292,11 @@ def time_question_refusal(model: Model, question: str, causes: Iterable[Picked] 
         # The model must first say what carries the demand. `ask` tells the placement so too.
         policies = ()
     try:
-        _check_over_time(model, resolved_network(model), demands, policies, scopes)
+        _check_time_support(model, resolved_network(model), demands, policies, scopes)
         for pick in causes:
             check_drop_target(model, pick, fact_place(model, table, row, "failures"))
     except Refused as error:
-        return error.refusals[0]
+        return _about(table.addresses[row], error.refusals[0])
     return None
 
 
@@ -2526,7 +2549,7 @@ def _question_request(
     policies = models if computes else ()
     if question_type == "loss_over_time":
         if scopes is not None:
-            _check_over_time(model, network, demands, policies, scopes)
+            _check_over_time(model, question, network, demands, policies, scopes)
     elif has_exclusions and computes:
         _check_exclusion_forwarding(model, demands, models)
     if question_type not in {"max_scale", "loss_over_time"}:
