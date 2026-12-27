@@ -56,16 +56,24 @@ def check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: 
             seen.add(key)
             hops = cast(tuple[Row, ...], route["next_hops"])
             tunnels = cast(tuple[Row, ...], route.get("tunnels", ()))
-            if hops and tunnels or tunnels and "mesh" not in route:
+            weights = cast(tuple[Exact, ...], route.get("tunnel_weights", ()))
+            missing = cast(Exact, route.get("no_route_weight", 0))
+            if weights and (len(weights) != len(tunnels) or any(w <= 0 for w in weights)):
+                bad("Each recovery tunnel has one positive weight", *at, "tunnel_weights")
+            if "no_route_weight" in route and missing <= 0:
+                bad("A missing route share has positive weight", *at, "no_route_weight")
+            if (tunnels or missing) and (hops or key[1] is None):
                 bad("A recovery route uses next hops or tunnels of its own mesh", *at)
+            if "tunnel_egress" in route and (key[1] is not None or key[0] != key[2]):
+                bad("Tunnel egress belongs to the router's own route", *at, "tunnel_egress")
             if "decapsulates" in route and (
                 route["decapsulates"] is not True or key[1] is None or key[0] != key[2]
             ):
                 bad("Tunnel termination belongs to the local router of a mesh", *at, "decapsulates")
             if route.get("protocol") == "local":
-                if key[0] != key[2] or hops or tunnels:
+                if key[0] != key[2] or hops or tunnels or missing:
                     bad("A local route delivers at its own node", *at, "protocol")
-            elif not (hops or tunnels) and "protocol" in route:
+            elif not (hops or tunnels or missing) and "protocol" in route:
                 bad("A withdrawn route has no forwarding protocol", *at, "protocol")
             directions: set[tuple[str | None, str | None]] = set()
             for j, hop in enumerate(hops):
@@ -297,6 +305,22 @@ class RecoveryTopology:
                                 "Recovery next hop must use a distinct wire from this router",
                                 *at,
                                 "next_hops",
+                                Index(k),
+                            )
+                        seen.add((link, far))
+                    seen.clear()
+                    for k, wire in enumerate(cast(Sequence[Row], route.get("tunnel_egress", ()))):
+                        link = _address(wire["link"])
+                        ends = tuple(
+                            _address(name) for name in cast(Sequence[RecordValue], wire.get("ends", ()))
+                        )
+                        peer = next((name for name in ends if name != node), None)
+                        far = self.wire(link, node, peer)
+                        if far is None or (ends and set(ends) != {node, far}) or (link, far) in seen:
+                            bad(
+                                "Tunnel egress must name a distinct wire from the router",
+                                *at,
+                                "tunnel_egress",
                                 Index(k),
                             )
                         seen.add((link, far))

@@ -3169,6 +3169,27 @@
           "decapsulates": {
             "use": "Flag"
           },
+          "tunnel_weights": {
+            "con": "Seq",
+            "order": "kept",
+            "item": {"use": "TimeAmount"}
+          },
+          "no_route_weight": {"use": "TimeAmount"},
+          "tunnel_egress": {
+            "con": "Seq",
+            "order": "kept",
+            "item": {
+              "con": "Record",
+              "fields": {
+                "link": {"con": "Scalar", "type": "text", "required": true},
+                "ends": {
+                  "con": "Seq",
+                  "order": "kept",
+                  "item": {"con": "Scalar", "type": "text"}
+                }
+              }
+            }
+          },
           "tunnels": {
             "con": "Seq",
             "order": "kept",

@@ -2492,6 +2492,9 @@
         "protocol": {"enum": ["igp", "open_r", "bgp", "local"]},
         "decapsulates": {"const": true},
         "tunnels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/TimeTunnel"}},
+        "tunnel_weights": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/Rational"}},
+        "no_route_weight": {"$ref": "#/$defs/Rational"},
+        "tunnel_egress": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/Link"}},
         "next_hops": {
           "type": "array",
           "items": {
