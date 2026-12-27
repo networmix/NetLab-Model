@@ -54,6 +54,9 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - Read model field descriptions and question applicability from the language schema with `fields`.
 - `Model.places_at` reads several source places together. `Model.named_value_places`
   gives the written uses and declarations of named values.
+- `references` also reads written names and families from a YAML draft, with
+  token spans and diagnostics for the parts it could not read.
+
 - Inspect effective model changes and locate model references with their source places.
 
 - **Plan of each pair**: `PairPlan` says how much the LSPs from a head to a tail were laid for, how much they are planned with, and how many are up.

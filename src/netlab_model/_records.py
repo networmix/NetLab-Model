@@ -790,6 +790,8 @@ class _LocatedReader:
         self.data = data
         self.nullable = nullable
         self.previous: Event | None = None
+        self.completed_root: dict[str, Entry] | None = None
+        self.root: Event | None = None
 
     def event(self) -> Event:
         event = self.loader.get_event()
@@ -831,7 +833,7 @@ class _LocatedReader:
         if isinstance(start, StreamEndEvent):
             raise refuse("type", "document must be a map", Place(self.source, 1, 1))
         assert isinstance(start, DocumentStartEvent)
-        root = self.event()
+        root = self.root = self.event()
         entry = self.entry(root, self.place(root), refusals)
         document_end = self.event()
         assert isinstance(document_end, DocumentEndEvent)
@@ -890,7 +892,9 @@ class _LocatedReader:
             if tag not in (None, "!", "tag:yaml.org,2002:seq"):
                 raise refuse("invalid-yaml", "expected an ordinary YAML sequence", place)
             return Entry(tuple(items), place)
-        result: dict[str, Entry] = {}
+        result: dict[str, Entry] = (
+            self.completed_root if event is self.root and self.completed_root is not None else {}
+        )
         next_event = self.event()
         while not isinstance(next_event, MappingEndEvent):
             saved: Refused | None = None
@@ -970,6 +974,7 @@ def parse_document(
     refusals: list[Refusal],
     *,
     nullable: Callable[[Place], bool] | None = None,
+    completed_root: dict[str, Entry] | None = None,
 ) -> Entry:
     require_document_reader(source)
     if nullable is None and raw.startswith(TYPED_MODEL_PREFIX):
@@ -995,7 +1000,9 @@ def parse_document(
     data = data.removeprefix("\ufeff")
     before = len(refusals)
     try:
-        return _LocatedReader(loader, source, data, nullable).document(refusals)
+        reader = _LocatedReader(loader, source, data, nullable)
+        reader.completed_root = completed_root
+        return reader.document(refusals)
     except ReaderError as error:
         del refusals[before:]
         place = _text_place(source, raw[: error.position].decode("utf-8-sig"))

@@ -4403,6 +4403,16 @@ map key. A `selector` identifies a selection that includes the row. A
 `generated` place identifies a contributing statement. An editor can use the
 source path to change literal values and keys while preserving surrounding YAML.
 
+`references(document, kind, address)` also accepts YAML text or bytes, with
+`name` for the source label. It reads declarations and name tokens even when
+Model would refuse to build the document. Use a family's written address, for
+example `leaf` for `leaf[1]` and the other members. Each entry in `uses` gives
+its path and the half-open character span of the name in the decoded scalar or
+key, where there is an editable span. Check `certain` before changing a token
+and `unread` before applying an edit across the document. `unread` includes
+parser errors, unresolved variables and external `add` files. The reader keeps
+completed top-level sections when YAML syntax prevents further parsing.
+
 `changes(before, after)` aligns rows by kind and address and reports additions,
 removals and changed field values. It includes a row for changed unit
 declarations. Source locations are excluded. Compare again after an edit and

@@ -85,6 +85,7 @@ from ._delay_bounds import DemandBound as DemandBound
 from ._demand_timeline import DemandTimeline as DemandTimeline
 from ._edits import Change as Change
 from ._edits import Reference as Reference
+from ._edits import ReferenceReport as ReferenceReport
 from ._edits import changes as changes
 from ._edits import references as references
 from ._failure_effects import FailureAction as FailureAction
@@ -350,6 +351,7 @@ __all__ = [
     "RecordValue",
     "RecordedOffers",
     "Reference",
+    "ReferenceReport",
     "ReferenceColumn",
     "Refusal",
     "Refused",

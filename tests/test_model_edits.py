@@ -66,3 +66,91 @@ def test_a_selector_can_reach_generated_members():
     result = n.references(model, "nodes", address)
     assert any(ref.form == "selector" and ref.place.key_path == ("domains", "net", "nodes") for ref in result)
     assert any(ref.form == "generated" and ref.field == "address" for ref in result)
+
+
+def test_draft_finds_lists_map_keys_and_family_addresses_without_a_valid_model():
+    report = n.references(
+        """network:
+  nodes:
+    leaf: {count: 32, attrs: {role: leaf}}
+    hub: {}
+    leaf[1]: {attrs: {role: leaf}}
+  links:
+    wire: {ends: [leaf, hub], capacity: {leaf: 20, hub: 40}}
+failures:
+  cut: {nodes: ['leaf[1]', hub], links: [wire]}
+maintenance:
+  job: {select: {nodes: [hub, leaf]}}
+demands:
+  d: {source: leaf, destination: missing, rate: 10}
+questions:
+  q: {type: placement, max_loss: [{demands: d, limit: 0}]}
+""",
+        "nodes",
+        "leaf",
+        name="draft.yml",
+    )
+    locations = {(ref.form, ref.place.key_path, ref.span) for ref in report.uses}
+    assert locations == {
+        ("key", ("network", "nodes", "leaf"), (0, 4)),
+        ("key", ("network", "nodes", "leaf[1]"), (0, 4)),
+        ("literal", ("network", "links", "wire", "ends", n.Index(0)), (0, 4)),
+        ("key", ("network", "links", "wire", "capacity", "leaf"), (0, 4)),
+        ("literal", ("failures", "cut", "nodes", n.Index(0)), (0, 4)),
+        ("literal", ("maintenance", "job", "select", "nodes", n.Index(1)), (0, 4)),
+        ("literal", ("demands", "d", "source"), (0, 4)),
+    }
+    assert not report.unread
+    assert all(ref.place.source == "draft.yml" for ref in report.uses)
+
+
+def test_draft_reads_blueprints_study_axes_and_recipe_without_loading_files():
+    document = n.read_document(
+        """blueprints:
+  Cell:
+    nodes: {leaf: {}, top: {}}
+    links: {route: {ends: [leaf, top]}}
+network:
+  nodes: {box: {blueprint: Cell, params: {leaf.count: 2}}}
+vars: {endpoint: box/leaf}
+study:
+  placement: q
+  vars: {endpoint: [box/leaf, box/top]}
+recipe:
+  - add:
+      demands: {traffic: {source: $endpoint, destination: box/top, rate: 5}}
+      questions: {q: {type: placement}}
+  - add: {file: hidden.yaml}
+""",
+        name="study.yml",
+    )
+    leaf = n.references(document, "nodes", "Cell/leaf")
+    actual = {(ref.place.key_path, ref.span, ref.certain) for ref in leaf.uses}
+    assert (("blueprints", "Cell", "links", "route", "ends", n.Index(0)), (0, 4), True) in actual
+    assert (("network", "nodes", "box", "params", "leaf.count"), (0, 4), True) in actual
+    assert (("vars", "endpoint"), (4, 8), False) in actual
+    assert (("study", "vars", "endpoint", n.Index(0)), (4, 8), False) in actual
+    assert [issue.rule for issue in leaf.unread] == ["external-input"]
+    reports = n.references(document, "questions", "q")
+    assert any(ref.place.key_path == ("study", "placement") for ref in reports.uses)
+
+
+def test_draft_reports_unreadable_yaml():
+    result = n.references("network: {nodes: {leaf: {}}}\nrecipe: [\n", "nodes", "leaf")
+    assert [ref.place.key_path for ref in result.uses] == [("network", "nodes", "leaf")]
+    assert result.unread[0].rule == "invalid-yaml"
+
+
+def test_link_family_has_one_written_address_even_with_many_wires():
+    model = n.build_model(
+        {
+            "network": {
+                "nodes": {"a": {"count": 2}, "b": {"count": 2}},
+                "links": {"fabric": {"ends": ["a", "b"], "capacity": 10}},
+            },
+            "failures": {"cut": {"links": ["fabric"], "any": 1}},
+        }
+    )
+    refs = n.references(model, "links", "fabric")
+    assert any(ref.form == "key" and ref.field == "address" for ref in refs)
+    assert any(ref.place.key_path == ("failures", "cut", "links", n.Index(0)) for ref in refs)

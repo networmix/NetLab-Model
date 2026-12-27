@@ -4,13 +4,24 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal, cast, overload
 
 from ._columns import ReferenceColumn, State
 from ._grammar import bare_selection, value_position
 from ._model import Model, Stated, _source_entry  # pyright: ignore[reportPrivateUsage]
 from ._question_reading import question_group, written_entry
-from ._records import Entry, Index, Place, RecordValue, Refused, entry_at, model_value_key, producer_entry
+from ._records import (
+    Document,
+    Entry,
+    Index,
+    Place,
+    RecordValue,
+    Refusal,
+    Refused,
+    entry_at,
+    model_value_key,
+    producer_entry,
+)
 from ._schema import Cells, child_field, derived, expand, field, mapping
 from ._selection import select_entry
 from ._tables import LinkTable, Table
@@ -31,6 +42,20 @@ class Reference:
     field: str
     place: Place
     form: Literal["literal", "key", "selector", "generated"]
+    span: tuple[int, int] | None = None
+    certain: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class ReferenceReport:
+    """Occurrences and declarations the draft reader could not interpret.
+
+    A span is a pair of character offsets within the decoded YAML scalar or
+    key. ``certain`` is false for variable values and mixed selections.
+    """
+
+    uses: tuple[Reference, ...]
+    unread: tuple[Refusal, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,11 +148,41 @@ def _operands(entry: Entry, spec: Cells) -> Iterator[tuple[str, Entry, bool, boo
             yield from _operands(child, child_field(spec, key))
 
 
-def references(model: Model, kind: str, address: str) -> tuple[Reference, ...]:
-    """Locate checked uses of a row and the declaration that supplies it."""
+@overload
+def references(subject: Model, kind: str, address: str) -> tuple[Reference, ...]: ...
+
+
+@overload
+def references(
+    subject: Document | bytes | str, kind: str, address: str, *, name: str = "<draft>"
+) -> ReferenceReport: ...
+
+
+def references(
+    subject: Model | Document | bytes | str, kind: str, address: str, *, name: str = "<draft>"
+) -> tuple[Reference, ...] | ReferenceReport:
+    """Find effective uses in a model or authored tokens in a draft document."""
+    from ._draft_refs import draft_references
+
+    if not isinstance(subject, Model):
+        return draft_references(subject, kind, address, name)
+    model = subject
     tables = model.tables()
     target = tables[kind]
-    row = target.row(address)
+    try:
+        row = target.row(address)
+    except Refused:
+        declared = tuple(
+            dict.fromkeys(
+                ref
+                for source in model._sources  # pyright: ignore[reportPrivateUsage]
+                if source.data
+                for ref in draft_references(_source_entry(source, []), kind, address, source.name).uses
+            )
+        )
+        if any(ref.field == "address" for ref in declared):
+            return declared
+        raise
     address = target.addresses[row]
     sources: dict[str, Entry] = {}
     for source in model._sources:  # pyright: ignore[reportPrivateUsage]
@@ -226,6 +281,17 @@ def references(model: Model, kind: str, address: str) -> tuple[Reference, ...]:
                     continue
                 for mark in relation.pool[code]:
                     place = model.place(mark)
+                    operand = original(place)
+                    if operand is not None and isinstance(operand.value, tuple):
+                        for item in operand.value:
+                            try:
+                                literal = literal_address(item)
+                            except Refused:
+                                continue
+                            if literal == address:
+                                found[
+                                    Reference(owner, _address(table, index), name, item.place, "literal")
+                                ] = None
                     found[
                         Reference(owner, _address(table, index), name, place, form(place, selection=True))
                     ] = None
