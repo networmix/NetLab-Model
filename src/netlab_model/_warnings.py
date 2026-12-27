@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING, Literal, cast
@@ -26,13 +26,22 @@ class QuantityWarning:
     amount: int | Fraction
     limit: int | Fraction
     unit: str
+    question: str | None = None
 
     @property
     def message(self) -> str:
         amount = f"{number_text(self.amount)} {self.unit}"
         limit = f"{number_text(self.limit)} {self.unit}"
         if self.code == "traffic-exceeds-links":
-            return f"Node {self.record!r} offers {amount}, but its outgoing links carry {limit}"
+            scope = (
+                "When all demands are sent together"
+                if self.question is None
+                else f"In question {self.question!r}"
+            )
+            return (
+                f"{scope}, node {self.record!r} needs to send at least {amount}, "
+                f"but its outgoing links carry {limit}"
+            )
         if self.code == "power-max-below-power":
             return f"Component {self.record!r} has typical power {amount} above maximum {limit}"
         return f"The links of node {self.record!r} need {amount}, above its platform capacity of {limit}"
@@ -58,6 +67,42 @@ def quantity_warnings(model: Model) -> Iterator[QuantityWarning]:
                 "W",
             )
 
+    yield from _traffic_warnings(model)
+
+
+def _traffic_selections(
+    model: Model, rows: Iterable[int]
+) -> Iterator[tuple[str | None, int | Fraction, Iterable[int]]]:
+    from ._question_reading import declared_gates, written_field
+
+    questions = model.questions
+    groups = questions.column("is_group")
+    if not len(questions) or all(groups.value_at(row) for row in range(len(questions))):
+        yield None, 1, rows
+        return
+    selected = questions.relation("demands")
+    gates = declared_gates(model.maintenance)
+    for row, name in enumerate(questions.addresses):
+        kind = written_field(questions, row, "type")
+        # A scale search has no fixed offer. A campaign can change the capacity
+        # used by a time question or by a static question asked at a gate.
+        if kind not in ("placement", "loss_over_time") or (
+            kind == "loss_over_time" and written_field(questions, row, "campaigns")
+        ):
+            continue
+        holder = name.rpartition("/")[0]
+        while holder and holder not in gates:
+            holder = holder.rpartition("/")[0]
+        if holder:
+            continue
+        scale = written_field(questions, row, "scale")
+        if scale is None:
+            scale = 1
+        if isinstance(scale, int | float | Fraction):
+            yield name, model_number(scale), map(int, selected.targets_at(row))
+
+
+def _traffic_warnings(model: Model) -> Iterator[QuantityWarning]:
     demands = model.demands
     rates = cast(NumericColumn, demands.column("rate"))
     rows = [row for row in map(int, (rates.state == State.STATED).nonzero()[0]) if rates.value_at(row)]
@@ -70,40 +115,54 @@ def quantity_warnings(model: Model) -> Iterator[QuantityWarning]:
     destinations = demands.relation("destination")
     constant = cast(NumericColumn, demands.effective("scale").value)
     profiles = demand_scales(demands, rows)
-    offered: dict[int, Fraction] = defaultdict(Fraction)
-    places: dict[int, int] = {}
+    source_labels, destination_labels = model._demand_labels  # pyright: ignore[reportPrivateUsage]
+    offers: dict[int, tuple[int, int | Fraction]] = {}
     for index, row in enumerate(rows):
         start, end = sources.targets_at(row), destinations.targets_at(row)
-        if len(start) != 1 or len(end) != 1 or start[0] == end[0]:
+        if len(start) != 1 or not len(end) or start[0] in end:
+            continue
+        if row in source_labels or row in destination_labels:
             continue
         if (profiles.drawn_by and profiles.drawn_by[index]) or (
             profiles.means_by and profiles.means_by[index]
         ):
             continue
-        sender = int(start[0])
-        offered[sender] += model_number(rates.value_at(row)) * model_number(constant.value_at(row))
-        places.setdefault(sender, int(rates.place[row]))
-    if not offered:
+        offers[row] = (
+            int(start[0]),
+            model_number(rates.value_at(row)) * model_number(constant.value_at(row)),
+        )
+    if not offers:
         return
     network = resolved_network(model)
     capacity: dict[int, Fraction] = defaultdict(Fraction)
+    senders = {sender for sender, _ in offers.values()}
     for row, (left, right) in enumerate(zip(network.a, network.b, strict=True)):
         if left == right:
             continue
-        if int(left) in offered:
+        if int(left) in senders:
             capacity[int(left)] += model_number(network.capacity.from_a.value_at(row))
-        if int(right) in offered:
+        if int(right) in senders:
             capacity[int(right)] += model_number(network.capacity.from_b.value_at(row))
-    for node in sorted(offered):
-        if offered[node] > capacity[node]:
-            yield QuantityWarning(
-                "traffic-exceeds-links",
-                model.place(places[node]),
-                model.nodes.addresses[node],
-                offered[node],
-                capacity[node],
-                network.units.rate,
-            )
+    for question, scale, selected in _traffic_selections(model, offers):
+        offered: dict[int, Fraction] = defaultdict(Fraction)
+        places: dict[int, int] = {}
+        for row in selected:
+            if row in offers:
+                sender, amount = offers[row]
+                offered[sender] += amount
+                places.setdefault(sender, int(rates.place[row]))
+        for node in sorted(offered):
+            amount = offered[node] * scale
+            if amount > capacity[node]:
+                yield QuantityWarning(
+                    "traffic-exceeds-links",
+                    model.place(places[node]),
+                    model.nodes.addresses[node],
+                    amount,
+                    capacity[node],
+                    network.units.rate,
+                    question=question,
+                )
 
 
 @dataclass(frozen=True, slots=True)

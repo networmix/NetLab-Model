@@ -332,7 +332,7 @@ def question_group(questions: Table, name: str) -> int | None:
     return row if questions.column("is_group").value_at(row) else None
 
 
-def _declared_gates(maintenance: Table) -> dict[str, str]:
+def declared_gates(maintenance: Table) -> dict[str, str]:
     """Keep the written gate name for diagnostics, even for plans no question runs."""
     names: dict[str, str] = {}
     if (gate := maintenance.get_column("gate")) is not None:
@@ -354,7 +354,7 @@ def question_refusals(
     selected = questions.relation("demands")
     layout = layouts["questions"]
     refusals = _draw_refusals(questions, demands, places)
-    gates = _declared_gates(tables["maintenance"])
+    gates = declared_gates(tables["maintenance"])
     if gates and (times := questions.get_column("at")) is not None:
         for row in map(int, (times.state == State.STATED).nonzero()[0]):
             question = questions.addresses[row]

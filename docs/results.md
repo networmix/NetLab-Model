@@ -86,10 +86,13 @@ results of the run should not be used. `BuildMismatch` derives from `BaseExcepti
 | `routing_mask(model.domains)` | a boolean for each domain row, true if the domain states forwarding, meshes, drain or transit and so is a routing domain |
 
 A `QuantityWarning` gives the code, source place, record address, amount,
-limit and unit. `traffic-exceeds-links` compares the constant offered rate of
-demands with single source and destination nodes to the sum of rated sending
-capacities at each source. `power-max-below-power` compares typical and
-maximum component power in watts.
+limit and unit. For `traffic-exceeds-links`, the amount is a lower bound on
+the traffic that must leave the source. It counts constant offers from a
+single source outside its destinations and compares their sum to the rated
+sending capacity at that source. It counts the demands selected by each
+question together, with the question's fixed scale, and names the question.
+A model without questions assumes that all demands are sent together.
+`power-max-below-power` compares typical and maximum component power in watts.
 
 In a policy, each item of a mode's `failures` is a `PolicySet(members, pick, amount, effect, chances, name)`.
 Its `members` are the `Rows` it draws from. `pick` is `"any"` or `"probability"`, with an exact number or a

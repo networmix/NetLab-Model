@@ -55,8 +55,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Added
 
-- `Model.warnings` reports offered traffic above a node's sending capacity and
-  component power above its stated maximum.
+- `Model.warnings` reports when a question's demands exceed a node's sending
+  capacity and when component power exceeds its stated maximum.
 
 - Read model field descriptions and question applicability from the language schema with `fields`.
 - `Model.places_at` reads several source places together. `Model.named_value_places`
