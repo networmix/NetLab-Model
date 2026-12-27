@@ -302,6 +302,10 @@ def plan_states(
             tasks.append((realize.expand(name, kind, target), effects))
             causes.append(("down", (name, kind, target)))
 
+    # A state lists its tasks by address. Their places are the same in all states, of which there can be many.
+    by_address = sorted(range(len(tasks)), key=lambda i: task_order(tasks[i][0].identity))
+    place_of = {i: rank for rank, i in enumerate(by_address)}
+
     def states(subset: tuple[int, ...]) -> Iterator[PlanState]:
         for chosen in product(*(tasks[i][1] for i in subset)):
             state = realize.state(
@@ -310,13 +314,13 @@ def plan_states(
                     for i, effect in zip(subset, chosen, strict=True)
                 )
             )
-            named: list[StateTask] = [
-                (*tasks[i][0].identity, effect) if len(tasks[i][1]) > 1 else tasks[i][0].identity
-                for i, effect in zip(subset, chosen, strict=True)
-            ]
+            effect_of = dict(zip(subset, chosen, strict=True))
             yield replace(
                 state,
-                tasks=tuple(sorted(named, key=task_order)),
+                tasks=tuple(
+                    (*tasks[i][0].identity, effect_of[i]) if len(tasks[i][1]) > 1 else tasks[i][0].identity
+                    for i in sorted(subset, key=place_of.__getitem__)
+                ),
                 down=tuple(causes[i] for i, effect in zip(subset, chosen, strict=True) if effect == "down"),
             )
 
