@@ -21,6 +21,15 @@ Field = str | Index
 Bad = Callable[..., Never]
 
 _FAULTS = {"failed", "repaired", "outage_start", "outage_end"}
+_OPERATIONS = {
+    "task_start",
+    "task_phase",
+    "task_end",
+    "task_return",
+    "task_interrupt",
+    "health_phase",
+    "health_end",
+}
 _CONTROLLER = {"controller", "controller_read"}
 _MESSAGES = {"flooding", "bgp_update"}
 
@@ -34,6 +43,13 @@ def _name(row: Row, field: str) -> str | None:
 
 
 def check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: Bad) -> None:
+    changes = {
+        (event["instant"], event["position"]): event["change"] for event in events if "change" in event
+    }
+
+    def effective(event: Row) -> Row:
+        return cast(Row, changes.get((event["instant"], event.get("batch", event["position"])), {}))
+
     def cause(row: Row, instant: Exact, path: tuple[str | Index, ...]) -> Row | None:
         event = cast(int | None, row.get("event"))
         if event is None:
@@ -43,7 +59,9 @@ def check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: 
         if "cause" in row or event >= len(events) or cast(Exact, events[event]["instant"]) > instant:
             bad("The recovery event must exist and precede its effect", *path, "event")
         named = events[event]
-        if named["kind"] not in _FAULTS and named["kind"] != "tunnels_installed":
+        installed_capacity = named["kind"] == "task_end" and "capacity" in cast(Row, named.get("set", {}))
+        operation = named["kind"] in _OPERATIONS and (effective(named) or installed_capacity)
+        if named["kind"] not in _FAULTS and named["kind"] != "tunnels_installed" and not operation:
             bad("The named recovery event must change the network or install tunnels", *path, "event")
         return named
 
@@ -128,7 +146,14 @@ def check_recovery(recovery: Row, covered: Exact, events: tuple[Row, ...], bad: 
         if ("link" in step) != (kind == "detection"):
             bad("Only detection names the link it observes", *path, "link")
         event = cause(step, start, path)
-        if kind == "detection" and event is not None:
+        if kind == "detection" and event is not None and event["kind"] in _OPERATIONS:
+            if (
+                not str(event["kind"]).startswith("task_")
+                or "down" not in effective(event)
+                or start != event["instant"]
+            ):
+                bad("Detection must name the work that changed the carrier at its start", *path, "event")
+        elif kind == "detection" and event is not None:
             element = cast(Row, event["element"])
             link = _name(element, "link")
             endpoint = _name(element, "node")
@@ -192,6 +217,7 @@ class RecoveryTopology:
     """The router and wire identities against which recovery rows are read."""
 
     def __init__(self, model: Model, parts: Mapping[int, int]) -> None:
+        self.model = model
         nodes, links = model.nodes, model.links
         self.nodes = {nodes.addresses[row] for row in parts}
         self.elements = {
@@ -240,6 +266,10 @@ class RecoveryTopology:
         return pairs[0] if len(pairs) == 1 else ()
 
     def check(self, recovery: Row, events: Sequence[Row], bad: Bad) -> None:
+        from ._failure_effects import FailureEffects
+
+        effects: FailureEffects | None = None
+
         def check_router(node: str, path: tuple[Field, ...]) -> None:
             if node not in self.nodes:
                 bad("Recovery must name a router of this model", *path)
@@ -277,7 +307,36 @@ class RecoveryTopology:
                         *path,
                         "link",
                     )
-                if event is not None and "physical" not in cast(Row, event["element"]):
+                if event is not None and event["kind"] in _OPERATIONS:
+                    name, target_kind, target = cast(
+                        tuple[str, str, RecordValue], cast(Row, event["element"])["task"]
+                    )
+                    subject = (
+                        cast(Row, target)
+                        if isinstance(target, Mapping)
+                        else {target_kind.removesuffix("s"): target}
+                    )
+                    if effects is None:
+                        effects = FailureEffects(self.model)
+                    choice = effects.resolve({"effect": "down", "failure": name, "element": subject})
+                    link = _address(step["link"])
+                    assert far is not None
+                    ends = {node, far}
+                    if choice is None or not (
+                        any(self.model.nodes.addresses[row] in ends for row in choice.action.node_rows)
+                        or any(
+                            self.model.links.addresses[row] == link
+                            and {self.model.nodes.addresses[i] for i in effects.ends(row)} == ends
+                            for row, left, right in choice.action.wire_rows
+                            if left == right == 1
+                        )
+                    ):
+                        bad(
+                            "Detection must concern the precise wire or a router affected by the work",
+                            *path,
+                            "event",
+                        )
+                elif event is not None and "physical" not in cast(Row, event["element"]):
                     ends = self.fault_ends(event)
                     observed = node if event["kind"] in {"repaired", "outage_end"} else far
                     if not (ends == (observed,) or set(ends) == {node, far}):
