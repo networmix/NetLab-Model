@@ -88,6 +88,33 @@ def test_a_case_judges_its_own_capacity(wrong: tuple[int, int]) -> None:
         n.attach(model, request, _with(result, healthy, n.Fullest((0, 0), *wrong, 0)))
 
 
+@pytest.mark.parametrize(
+    ("load", "message"),
+    [(8, None), (9, "a fuller direction"), (11, r"load of 11 .* above its capacity of 10")],
+)
+def test_a_replay_that_names_only_its_greatest_loads_is_compared_with_the_capacity(
+    load: int, message: str | None
+) -> None:
+    document = _circuits()
+    document["questions"]["replay"] |= {"failures": "circuit"}
+    _snapshot(document)
+    _seal(document)
+    model = n.build_model(document)
+    request = n.ask(model, "replay")
+    answer = n.attach(model, request, netgraph_replay(request))
+    answers = n.project_answers(model, [answer], versions={"ngraph": "fixture", "netgraph-core": "fixture"})
+    case = answers["answers"][0]["result"]["studies"][0]["cases"][1]
+    del case["edge_flows"]
+    # One circuit is left. The recorded capacity of 20 is that of both.
+    (wire,) = case["most_loaded_wires"]
+    case["most_loaded_wires"] = [wire | {"from": "t", "load_units": load}, wire]
+    if message is None:
+        n.build_answers(answers, model=model)
+        return
+    with pytest.raises(ValueError, match=message):
+        n.build_answers(answers, model=model)
+
+
 def _document() -> dict[str, Any]:
     model, request, result = _replay(20, 15, 0.5)
     answer = n.attach(model, request, result)

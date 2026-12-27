@@ -1,18 +1,27 @@
 """Compare a checked answers document with the model that its answers are for."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from fractions import Fraction
 from functools import cache
 from typing import Never, cast
 
 import numpy as np
 
-from ._answers_schema import Direction, Invalid, Object, PathKey, amount, case_traffic, direction_key
+from ._answers_schema import (
+    Direction,
+    Invalid,
+    Object,
+    PathKey,
+    amount,
+    case_traffic,
+    direction_key,
+    separate_traffic,
+)
 from ._consequences import CaseRows
 from ._integer_text import model_number
 from ._maintenance import ActionTargets
 from ._model import Model
-from ._open_capacities import FullestReader
+from ._open_capacities import FullestReader, UnitCounts
 from ._placement import Fullest, connected_parts, question_limits, resolved_network
 from ._records import Index, Number
 from ._time_recovery import RecoveryTopology
@@ -56,8 +65,7 @@ def check_model(model: Model, document: Object) -> None:
                 limits.check_gate(check, at)
         else:
             limits.check(answer, here)
-            if answer["result"]["kind"] == "placement":
-                _Capacities(model, amount(answer["q"])).check(answer["result"], (*here, "result"))
+            _Capacities(model, amount(answer["q"])).check(answer["result"], (*here, "result"))
 
 
 class _Written:
@@ -195,23 +203,39 @@ class _Capacities:
             raise Invalid(path, f"link {direction[0]!r} forwards nothing from {direction[1]!r}")
         return edge
 
+    def loads(self, traffic: Mapping[Direction, int | Fraction], path: PathKey) -> UnitCounts:
+        loads = np.zeros(len(self.reader.places), dtype=object)
+        for direction, units in traffic.items():
+            loads[self.reader.places[self.edge(direction, path)]] = units
+        return loads
+
     def check(self, result: Object, path: PathKey) -> None:
+        """Compare every load that the answer keeps, and the fullest directions, with the capacities."""
         for i, study in enumerate(result["studies"]):
             drained = self.targets(study["drained"]["hard"])
             for j, case in enumerate(study["cases"]):
+                at = (*path, "studies", i, "cases", j)
+                traffic = case_traffic(case, self.q, at)
+                kept = [
+                    (place, self.loads(units, place))
+                    for place, units in separate_traffic(case, result["kind"], self.q, at)
+                ]
+                loads = None if traffic is None else self.loads(traffic, at)
+                if loads is not None:
+                    kept.append((at, loads))
+                if not kept and "fullest" not in case:
+                    continue
+                units = self.reader.left(self.case(case), drained)
+                for place, load in kept:
+                    self.reader.check_loads(load, units, str(Invalid(place, "the case")))
                 if "fullest" not in case:
                     continue
-                at = (*path, "studies", i, "cases", j)
                 fullest: Object | None = case["fullest"]
                 stated = None
                 if fullest is not None:
                     edge = self.edge(direction_key(fullest), (*at, "fullest"))
                     stated = Fullest(edge, fullest["load_units"], fullest["capacity_units"], fullest["ties"])
-                traffic = case_traffic(case, self.q, at)
-                loads = None
-                if traffic is not None:
-                    loads = np.zeros(len(self.reader.places), dtype=object)
-                    for direction, units in traffic.items():
-                        loads[self.reader.places[self.edge(direction, at)]] = units
+                # A replay without all of its flows names only the directions with the greatest loads.
+                whole = "most_loaded_wires" not in case or "edge_flows" in case
                 label = str(Invalid((*at, "fullest"), "the case"))
-                self.reader.check(stated, loads, self.case(case), drained, label)
+                self.reader.check(stated, loads, units, label, whole=whole)

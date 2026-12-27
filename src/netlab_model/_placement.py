@@ -3643,7 +3643,10 @@ def _check_fullest(
     for case, (status, stated) in enumerate(zip(study.status, study.fullest, strict=True)):
         at = f"{label} case {case}"
         if status == "ok":
-            reader.check(stated, _case_loads(study, case), case_rows(planned.cases, case), drained, at)
+            loads, units = _case_loads(study, case), reader.left(case_rows(planned.cases, case), drained)
+            if loads is not None:
+                reader.check_loads(loads, units, at)
+            reader.check(stated, loads, units, at)
         elif stated is not None:
             raise ValueError(f"{at} failed but has a fullest direction")
 

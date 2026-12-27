@@ -22,7 +22,9 @@ def _model(rates: dict[str, int], failed: dict[str, Any], question: dict[str, An
             "domains": {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths"}}},
             "demands": {name: {"source": name[0], "destination": "b", "rate": rates[name]} for name in rates},
             "failures": {"dead": failed},
-            "questions": {"q": {"demands": "**", "failures": "dead", **question}},
+            "questions": {
+                "q": {**({} if "source" in question else {"demands": "**"}), "failures": "dead", **question}
+            },
         }
     )
 
@@ -144,5 +146,91 @@ def test_a_load_on_a_direction_without_capacity_is_refused(effect: str) -> None:
     n.build_answers(document, model=model)
     healthy["scopes"][0]["loads"]["cb"]["c"] = 0
     cut["scopes"][0]["loads"]["cb"]["c"] = 1
-    with pytest.raises(ValueError, match="cases/1/fullest.* a load on a direction without capacity"):
+    with pytest.raises(
+        ValueError, match=r"cases/1: .* load of 1 on link cb \(b, c\) from 'c', above its capacity of 0"
+    ):
+        n.build_answers(document, model=model)
+
+
+def _keep(case: dict[str, Any], where: str, units: int) -> None:
+    """Leave one reading of the loads in a case, with `units` from b to a."""
+    (scope,) = case["scopes"]
+    loads = scope.pop("loads")
+    (row,) = case["rows"]
+    row.pop("edge_flows", None)
+    case.pop("edge_flows", None)
+    loads["ab"]["b"] = units
+    if where != "scopes" and "scale" in case:
+        # Only a placement keeps its scopes without their loads.
+        del case["scopes"]
+    match where:
+        case "scopes":
+            scope["loads"] = loads
+        case "selected_loads":
+            case["selected_loads"] = [{"scope": scope["scope"], "loads": loads}]
+        case "rows":
+            row["edge_flows"] = {"links": loads}
+        case _:
+            case["edge_flows"] = loads
+
+
+@pytest.mark.parametrize(
+    ("where", "question"),
+    [
+        *((where, PLACED) for where in ("scopes", "selected_loads", "rows", "edge_flows")),
+        *((where, SCALED) for where in ("scopes", "selected_loads", "rows")),
+    ],
+)
+def test_every_kept_load_is_compared_with_the_capacity(where: str, question: dict[str, Any]) -> None:
+    model = _model({"a": 3}, {"links": "cb"}, question)
+    document = netgraph_document(model, "q", loads=True)
+
+    def read(units: int, keep_fullest: bool) -> None:
+        changed = deepcopy(document)
+        case = changed["answers"][0]["result"]["studies"][0]["cases"][0]
+        _keep(case, where, units)
+        if not keep_fullest:
+            case.pop("fullest", None)
+        n.build_answers(changed, model=model)
+
+    for keep_fullest in (True, False):
+        read(2, keep_fullest)
+        with pytest.raises(
+            ValueError, match=r"load of 5 on link ab \(a, b\) from 'b', above its capacity of 4"
+        ):
+            read(5, keep_fullest)
+    # The link is as full from a to b with 3 units, and 4 units are more.
+    read(4, False)
+    if question is PLACED:
+        with pytest.raises(ValueError, match="cases/0/fullest: .*another fullest direction"):
+            read(4, True)
+
+
+def test_the_loads_of_each_probe_are_compared_with_the_capacity() -> None:
+    model = _model({"a": 3}, {"links": "cb"}, SCALED)
+    document = netgraph_document(model, "q", edge_flows=True)
+    case = document["answers"][0]["result"]["studies"][0]["cases"][0]
+    case["probe_rows"] = [{"index": case["best_probe"], "rows": deepcopy(case["rows"])}]
+    for row in case["rows"]:
+        del row["edge_flows"]
+    n.build_answers(document, model=model)
+    case["probe_rows"][0]["rows"][0]["edge_flows"]["links"]["ab"]["b"] = 5
+    with pytest.raises(ValueError, match=r"cases/0/probe_rows/0: .* load of 5 .* above its capacity of 4"):
+        n.build_answers(document, model=model)
+
+
+@pytest.mark.parametrize("field", ["edge_flows", "loads"])
+def test_the_loads_of_each_maximum_flow_are_compared_with_the_capacity(field: str) -> None:
+    question = {"type": "max_flow", "source": "a", "destination": "b"}
+    model = _model({"a": 3}, {"links": "cb"}, question)
+    document = netgraph_document(model, "q", edge_flows=True)
+    (pair,) = document["answers"][0]["result"]["studies"][0]["cases"][0]["pairs"]
+    flow = pair["edge_flows"]["links"]
+    if field == "loads":
+        pair["loads"] = flow
+        del pair["edge_flows"]
+    n.build_answers(document, model=model)
+    assert flow["ab"]["a"] == 4
+    flow["ab"]["a"] = 5
+    with pytest.raises(ValueError, match=rf"pairs/0/{field}: .* load of 5 .* above its capacity of 4"):
         n.build_answers(document, model=model)

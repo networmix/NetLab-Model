@@ -1286,8 +1286,10 @@ these too. The network must have the document's `view_digest`, and each answer t
 with the same demands and percentile and with none missing. The same holds for limits that a gate found
 broken. A stated `fullest` must be a direction that is open in the case, with its true
 capacity and no greater load. If the document has the loads, it must be the fullest one, with the number of
-its ties. Whether the engine placed the traffic correctly
-is not checked in either case, and neither are the counts of a delay limit.
+its ties. In every answer but a `loss_over_time` one, no load that the document has, also
+without `fullest`, can be above the capacity that the case leaves its direction. Whether the
+engine placed the traffic correctly is not checked in either case, and neither are the counts
+of a delay limit.
 
 ## Other exported types
 

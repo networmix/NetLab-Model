@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from fractions import Fraction
 from functools import cached_property
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -178,7 +178,7 @@ def open_capacities(
 
 
 class FullestReader:
-    """Find again the direction that a case fills most.
+    """Compare the loads of a case with its capacities, and find again the direction that it fills most.
 
     Among equal shares the first direction in address order stands for the case.
     """
@@ -195,21 +195,36 @@ class FullestReader:
         ranks = {order: i for i, order in enumerate(sorted(set(orders)))}
         return np.array([ranks[order] for order in orders], dtype=np.int64)
 
+    def left(self, case: CaseRows, drained: ActionTargets) -> UnitCounts:
+        """The units of capacity that a case and a hard drain leave, in the order of `places`."""
+        return self.capacities.left(case, drained)
+
+    def check_loads(self, loads: UnitCounts, units: UnitCounts, at: str) -> None:
+        """Refuse a load above the capacity that its case leaves. Both are in the order of `places`."""
+        over: list[int] = (loads > units).nonzero()[0].tolist()
+        if over:
+            place = over[0]
+            link, node = list(self.places)[place]
+            load, link_text = cast(Amount, loads[place]), self.model.links.identity(link)
+            raise ValueError(
+                f"{at} has a load of {number_text(load)} on link {link_text} "
+                f"from {self.model.nodes.addresses[node]!r}, above its capacity of {units[place]}, "
+                f"in units of {number_text(self.capacities.q)}"
+            )
+
     def check(
         self,
         stated: Fullest | None,
         loads: UnitCounts | None,
-        case: CaseRows,
-        drained: ActionTargets,
+        units: UnitCounts,
         at: str,
+        *,
+        whole: bool = True,
     ) -> None:
         """Refuse a fullest direction that the capacities of its case, or its loads if known, contradict.
 
-        `loads` has the units on each direction, in the order of `places`.
+        `whole` is false if `loads` can leave out directions that carry traffic.
         """
-        units = self.capacities.left(case, drained)
-        if loads is not None and loads[units == 0].any():
-            raise ValueError(f"{at} has a load on a direction without capacity")
         if stated is None:
             if units.any():
                 raise ValueError(f"{at} has capacity but no fullest direction")
@@ -229,7 +244,12 @@ class FullestReader:
             )
         if not 0 <= stated.ties < len(units.nonzero()[0]):
             raise ValueError(f"{at} has fewer other directions than share its fullest direction's share")
-        if loads is not None and not self._is_fullest(place, stated, loads, units):
+        if loads is None:
+            return
+        if not whole:
+            if (loads * stated.capacity > stated.load * units.astype(object)).any():
+                raise ValueError(f"{at} has a fuller direction than its fullest direction")
+        elif not self._is_fullest(place, stated, loads, units):
             raise ValueError(f"{at} has another load or another fullest direction than it states")
 
     def _is_fullest(self, place: int, stated: Fullest, loads: UnitCounts, units: UnitCounts) -> bool:
