@@ -73,7 +73,7 @@ results of the run should not be used. `BuildMismatch` derives from `BaseExcepti
 | `model.question_studies` | a `Relation` from each question to the failure rows that its `failures` field selects, with groups expanded, or `None` if no question selects failures |
 | `question_limits(model, question)` | the limits that a question states, each a `QuestionLimit(bound, key, limit, demands, rows)` |
 | `planned_demands(model, question)` | the demand of a question, as `PlannedDemands(demands, rates, timeline)` |
-| `time_question_refusal(model, question)` | why no `loss_over_time` question can follow a case of a placement, as a `Refusal` with its places, or `None` if one can. A fact that the model does not state, such as `detection_time`, is no reason. `ask` refuses the time question for the same demands and forwarding |
+| `time_question_refusal(model, question, causes=())` | why no `loss_over_time` question can follow a case of a placement, as a `Refusal` with its places, or `None` if one can. `causes` are those of one case, as `Cases.causes` has them. A fact that the model does not state, such as `detection_time`, is no reason. `ask` refuses the time question for the same demands and forwarding |
 | `value_sources(model, question, reach)` | the [failures that follow a value](language.md#failures-that-follow-a-value) in a time question, as `ValueSource` records |
 | `cause_labels(model, causes)` | a pair of failure address and element name for each cause of a case or of a trace, in the order given |
 | `installed_equipment(model)` | the platforms and the optics at the ends of wires, default optics included. It needs no prices or power |

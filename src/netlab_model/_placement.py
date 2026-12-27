@@ -170,6 +170,7 @@ from ._tables import Table
 from ._time import (
     TimeRequest,
     base_conflict,
+    check_drop_target,
     check_producer,
     check_time_routing,
     model_identity,
@@ -2220,12 +2221,14 @@ def planned_demands(model: Model, question: str) -> PlannedDemands:
     return PlannedDemands(demands, timeline.amounts(0), timeline)
 
 
-def time_question_refusal(model: Model, question: str) -> Refusal | None:
+def time_question_refusal(model: Model, question: str, causes: Iterable[Picked] = ()) -> Refusal | None:
     """Why no `loss_over_time` question can follow a case of this placement, or None if one can.
 
     Such a question offers the same traffic, unchanged for the whole run, and starts from the forwarding that
     the placement computes. `ask` refuses the same demand and forwarding. A fact that the model lacks, such as
     `detection_time`, is no reason here: `ask` names it when the time question is asked.
+
+    `causes` are those of one case, as `Cases.causes` holds them. Without them, only the placement is judged.
     """
     row = _question_row(model, question)
     table = model.questions
@@ -2259,8 +2262,6 @@ def time_question_refusal(model: Model, question: str) -> Refusal | None:
             fact_place(model, model.demands, int(model.demands.rows((varying[0],))[0]), "scale"),
             varying[0],
         )
-    if not len(demands.rows):
-        return None
     scopes = DemandForwardings(model)
     try:
         policies, _ = scopes.resolve(demands.rows, demands.source)
@@ -2269,6 +2270,8 @@ def time_question_refusal(model: Model, question: str) -> Refusal | None:
         policies = ()
     try:
         _check_over_time(model, resolved_network(model), demands, policies, scopes)
+        for pick in causes:
+            check_drop_target(model, pick, fact_place(model, table, row, "failures"))
     except Refused as error:
         return error.refusals[0]
     return None

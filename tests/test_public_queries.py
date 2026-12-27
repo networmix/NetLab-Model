@@ -358,6 +358,27 @@ def test_a_time_question_offers_what_the_placement_offers(
         assert [one.key_path[:3] for one in refused.places] == [place]
 
 
+def test_a_time_question_cannot_drop_a_whole_domain() -> None:
+    document = _placed(_IGP)
+    document["domains"]["pair"] = {"links": "ab", "failure": {}}
+    document["failures"] = {effect: {"domains": "pair", "effect": effect} for effect in ("down", "drop")} | {
+        "one": {"links": "ab", "effect": "drop"}
+    }
+    del document["questions"]["run"]
+    for name in document["failures"]:
+        document["questions"][name] = {"type": "placement", "demands": "**", "failures": name}
+    model = n.build_model(document)
+    found: dict[str, n.Refusal | None] = {}
+    for name in document["failures"]:
+        (causes,) = [causes for causes in n.ask(model, name).studies[0].cases.causes if causes]
+        assert n.time_question_refusal(model, name) is None
+        found[name] = n.time_question_refusal(model, name, causes)
+    refused = found.pop("drop")
+    assert found == {"down": None, "one": None}
+    assert refused is not None and "'drop' cannot drop domain 'pair'" in refused.message
+    assert [one.key_path for one in refused.places] == [("questions", "drop", "failures")]
+
+
 def test_a_time_question_follows_only_a_placement() -> None:
     document = _placed(_IGP)
     document["questions"]["most"] = {"type": "max_scale", "demands": "**", "resolution": 0.1}
