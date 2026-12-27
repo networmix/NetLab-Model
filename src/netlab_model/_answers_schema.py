@@ -6,7 +6,8 @@ import json
 import re
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -15,7 +16,7 @@ from math import ceil, gcd
 from os import PathLike
 from pathlib import Path
 from types import TracebackType
-from typing import Any, TypeAlias, cast
+from typing import Any, TypeAlias, TypeVar, cast
 
 from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSearch
 from ._delay_bounds import delay_counts, late_share
@@ -41,6 +42,11 @@ from ._values import form_key
 
 Object: TypeAlias = dict[str, Any]
 PathKey: TypeAlias = tuple[str | int, ...]
+Members: TypeAlias = AbstractSet[str]
+Check: TypeAlias = Callable[[object], Members]
+_Checked = TypeVar("_Checked")
+_NO_MEMBERS: Members = frozenset()
+_SCALARS = frozenset((str, int, bool))
 
 
 class Invalid(ValueError):
@@ -50,6 +56,10 @@ class Invalid(ValueError):
         self.rank = len(path), matched
         location = "/".join(str(key).replace("~", "~0").replace("/", "~1") for key in path)
         super().__init__(f"answers /{location}: {message}")
+
+    def enter(self, key: str | int) -> None:
+        """Put the place, found inside a member, under that member."""
+        Invalid.__init__(self, (key, *self.path), self.message, matched=self.rank[1])
 
 
 class AnswerError(ValueError):
@@ -120,113 +130,278 @@ _ANSWER_TYPES = {
 _KINDS = {"object": dict, "array": list, "string": str, "integer": int, "boolean": bool, "null": type(None)}
 
 
-def _validate(value: object, shape: Object, path: PathKey) -> set[str]:
-    """Check a record or scalar and return the member names its schema evaluated."""
+def _placed(check: Callable[[object], _Checked], value: object, path: PathKey) -> _Checked:
+    """Check a value that stands at `path`."""
+    try:
+        return check(value)
+    except Invalid as error:
+        for key in reversed(path):
+            error.enter(key)
+        raise
+
+
+# The checks below take a value and say what is wrong at a place inside it. Each record and list
+# on the way up adds its own step, so a value that is right costs no place.
+def _checker(shape: Object) -> Check:
+    """Turn a shape into its check, which returns the member names that the shape evaluated."""
     if link := shape.get("$ref"):
-        name = cast(str, link).removeprefix("#/$defs/")
-        definition = _schema()["$defs"][name]
-        if name in {"TimeReason", "TimeEvent"} and isinstance(value, dict):
-            return _validate_by_kind(cast(Object, value), definition, path, name)
-        if name == "Answer" and isinstance(value, dict):
-            # The declared type chooses the branch, so a diagnosis never depends on key order.
-            answer = cast(Object, value)
-            stated = answer.get("type")
-            declared = _ANSWER_TYPES.get(stated) if isinstance(stated, str) else None
-            if declared == "PlacementAnswer" and isinstance(answer.get("result"), dict):
-                # Both variants can name NetGraph. Diagnose the one the result actually claims.
-                declared = "ReplayAnswer" if answer["result"].get("kind") == "replay" else declared
-            if declared is not None:
-                definition = _schema()["$defs"][declared]
-        members = _validate(cast(object, value), definition, path)
-        if name in {"Rational", "NonnegativeAmount", "PositiveAmount", "Decimal"} and isinstance(value, str):
+        return _reference(cast(str, link).removeprefix("#/$defs/"))
+    if options := shape.get("anyOf"):
+        return _choice(options)
+    if components := shape.get("allOf"):
+        return _together([_checker(component) for component in components], shape)
+    inside: dict[type, Check] = {dict: _members(shape), list: _items(shape)}
+    if "minLength" in shape or "pattern" in shape:
+        inside[str] = _text(shape)
+    if "minimum" in shape:
+        inside[int] = _at_least(shape["minimum"])
+    kind = shape.get("type")
+    due = _KINDS[kind] if kind else None
+
+    def typed(value: object) -> Members:
+        stated = cast(type, type(value))
+        if due is not None and stated is not due:
+            raise Invalid((), f"expected {kind}")
+        check = inside.get(stated)
+        return check(value) if check else _NO_MEMBERS
+
+    def listed(value: object) -> Members:
+        if "const" in shape and not _same(value, shape["const"]):
+            raise Invalid((), f"expected {shape['const']!r}")
+        if "enum" in shape and not any(_same(value, item) for item in shape["enum"]):
+            raise Invalid((), f"expected one of {shape['enum']!r}")
+        return typed(value)
+
+    return listed if "const" in shape or "enum" in shape else typed
+
+
+@cache
+def _document_check() -> Check:
+    return _checker(_schema())
+
+
+@cache
+def _definition(name: str) -> Check:
+    return _checker(_schema()["$defs"][name])
+
+
+@cache
+def _row_field(name: str) -> Check:
+    return _checker(_schema()["$defs"]["PlacementRow"]["properties"][name])
+
+
+def _reference(name: str) -> Check:
+    if name in {"TimeReason", "TimeEvent"}:
+        return _by_kind(name)
+
+    def follow(value: object) -> Members:
+        return _definition(name)(value)
+
+    def fraction(value: object) -> Members:
+        members = _definition(name)(value)
+        if type(value) is str:
             n, d = map(decimal_integer, value.split("/"))
             if d == 1 or gcd(n, d) != 1:
-                raise Invalid(path, "write a whole integer or reduced fraction")
-        if name == "PoolIngress":
-            edge = cast(Object, value)
-            with answer_field((*path, "sources")):
-                pool_sources(edge["sources"], edge["source"])
-        if name == "DirectionalUnits":
-            _pool_amounts(cast(Object, value).get("pool_ingress", ()), (*path, "pool_ingress"))
-        if name in {"PlacementRow", "CapacityPair"}:
-            _pool_row(cast(Object, value), path)
-        if name == "PlacementRow" and "cost_distribution" in cast(Object, value):
-            _path_costs(cast(Object, value), (*path, "cost_distribution", "bins"))
+                raise Invalid((), "write a whole integer or reduced fraction")
         return members
+
+    def answer(value: object) -> Members:
+        # The declared type chooses the branch, so a diagnosis never depends on key order.
+        declared = None
+        if isinstance(value, dict):
+            record = cast(Object, value)
+            stated = record.get("type")
+            declared = _ANSWER_TYPES.get(stated) if isinstance(stated, str) else None
+            if declared == "PlacementAnswer" and isinstance(record.get("result"), dict):
+                # Both variants can name NetGraph. Diagnose the one the result actually claims.
+                declared = "ReplayAnswer" if record["result"].get("kind") == "replay" else declared
+        return _definition(declared or name)(cast(object, value))
+
+    def traffic(value: object) -> Members:
+        members = _definition(name)(value)
+        record = cast(Object, value)
+        if name == "PoolIngress":
+            with answer_field(("sources",)):
+                pool_sources(record["sources"], record["source"])
+        if name == "DirectionalUnits":
+            _pool_amounts(record.get("pool_ingress", ()), ("pool_ingress",))
+        if name in {"PlacementRow", "CapacityPair"}:
+            _pool_row(record, ())
+        if name == "PlacementRow" and "cost_distribution" in record:
+            _path_costs(record, ("cost_distribution", "bins"))
+        return members
+
+    if name in {"Rational", "NonnegativeAmount", "PositiveAmount", "Decimal"}:
+        return fraction
+    if name in {"PoolIngress", "DirectionalUnits", "PlacementRow", "CapacityPair"}:
+        return traffic
+    return answer if name == "Answer" else follow
+
+
+@cache
+def _by_kind(name: str) -> Check:
+    """Report a bad payload in the selected variant, not a mismatch with another tag."""
+
+    @cache
+    def variants() -> dict[str, Check]:
+        result: dict[str, Check] = {}
+        for candidate in _schema()["$defs"][name]["anyOf"]:
+            tag = candidate.get("properties", {}).get("kind", {})
+            check = _checker(candidate)
+            for kind in [tag["const"]] if "const" in tag else tag.get("enum", ()):
+                result.setdefault(kind, check)
+        return result
+
+    def check(value: object) -> Members:
+        if not isinstance(value, dict):
+            return _definition(name)(value)
+        record = cast(Object, value)
+        kind = record.get("kind")
+        if isinstance(kind, str) and (variant := variants().get(kind)):
+            return variant(record)
+        if "kind" not in record:
+            raise Invalid(("kind",), "required field is missing")
+        if name == "TimeReason":
+            raise Invalid(("kind",), "unknown reason kind")
+        raise Invalid(("kind",), f"expected one of {list(variants())!r}")
+
+    return check
+
+
+def _kinds(shape: Object) -> set[type]:
+    """The types a value of this shape can have."""
+    if link := shape.get("$ref"):
+        return _kinds(_schema()["$defs"][cast(str, link).removeprefix("#/$defs/")])
     if options := shape.get("anyOf"):
+        return set[type]().union(*map(_kinds, options))
+    if kind := shape.get("type"):
+        return {_KINDS[kind]}
+    return set(_KINDS.values())
+
+
+def _choice(options: Sequence[Object]) -> Check:
+    checks = [_checker(option) for option in options]
+
+    @cache
+    def possible(kind: type) -> list[Check]:
+        return [check for check, option in zip(checks, options, strict=True) if kind in _kinds(option)]
+
+    def choose(value: object) -> Members:
+        for check in possible(type(value)):
+            try:
+                return check(value)
+            except Invalid:
+                continue
         errors: list[Invalid] = []
         try:
-            for option in options:
+            for check in checks:
                 try:
-                    return _validate(value, option, path)
+                    return check(value)
                 except Invalid as error:
                     errors.append(error)
             raise max(errors, key=lambda error: error.rank)
         finally:
             # The tracebacks point back to this frame.
             errors.clear()
-    if components := shape.get("allOf"):
-        members: set[str] = set()
-        for component in components:
-            members.update(_validate(value, component, path))
-        if shape.get("unevaluatedProperties") is False and isinstance(value, dict):
+
+    return choose
+
+
+def _together(checks: Sequence[Check], shape: Object) -> Check:
+    closed = shape.get("unevaluatedProperties") is False
+
+    def check(value: object) -> Members:
+        members = set[str]().union(*[component(value) for component in checks])
+        if closed and isinstance(value, dict):
             for key in cast(Object, value):
                 if key not in members:
-                    raise Invalid((*path, key), "unknown field")
+                    raise Invalid((key,), "unknown field")
         return members
-    if "const" in shape and not _same(value, shape["const"]):
-        raise Invalid(path, f"expected {shape['const']!r}")
-    if "enum" in shape and not any(_same(value, item) for item in shape["enum"]):
-        raise Invalid(path, f"expected one of {shape['enum']!r}")
-    if (kind := shape.get("type")) and type(value) is not _KINDS[kind]:
-        raise Invalid(path, f"expected {kind}")
-    if isinstance(value, dict):
+
+    return check
+
+
+def _members(shape: Object) -> Check:
+    least = shape.get("minProperties", 0)
+    properties: Object = shape.get("properties", {})
+    checks = {key: _checker(position) for key, position in properties.items()}
+    required: Sequence[str] = shape.get("required", ())
+    dependent: Object = shape.get("dependentRequired", {})
+    extra = shape.get("additionalProperties", True)
+    others = _checker(cast(Object, extra)) if isinstance(extra, dict) else None
+
+    def check(value: object) -> Members:
         record = cast(Object, value)
-        if len(record) < shape.get("minProperties", 0):
-            raise Invalid(path, "write at least one field")
-        properties: Object = shape.get("properties", {})
-        for key in shape.get("required", ()):
+        if len(record) < least:
+            raise Invalid((), "write at least one field")
+        for key in required:
             if key not in record:
-                raise Invalid(
-                    (*path, key),
-                    "required field is missing",
-                    matched=not properties.keys().isdisjoint(record),
-                )
-        for key, dependencies in shape.get("dependentRequired", {}).items():
+                matched = not properties.keys().isdisjoint(record)
+                raise Invalid((key,), "required field is missing", matched=matched)
+        for key, dependencies in dependent.items():
             if key in record:
                 for dependency in dependencies:
                     if dependency not in record:
-                        raise Invalid((*path, dependency), f"required field when {key!r} is present")
-        extra = shape.get("additionalProperties", True)
-        members: set[str] = set()
-        for key, item in record.items():
-            here = (*path, key)
-            if key in properties:
-                _validate(item, properties[key], here)
-                members.add(key)
-            elif extra is False:
-                raise Invalid(here, "unknown field")
-            elif isinstance(extra, dict):
-                _validate(item, cast(Object, extra), here)
-                members.add(key)
-        return members
-    elif isinstance(value, list):
+                        raise Invalid((dependency,), f"required field when {key!r} is present")
+        key = ""
+        try:
+            for key, item in record.items():
+                if inner := checks.get(key, others):
+                    inner(item)
+                elif extra is False:
+                    raise Invalid((), "unknown field")
+        except Invalid as error:
+            error.enter(key)
+            raise
+        return record.keys() & checks.keys() if others is None else record.keys()
+
+    return check
+
+
+def _items(shape: Object) -> Check:
+    least, most = shape.get("minItems", 0), shape.get("maxItems")
+    first = [_checker(position) for position in shape.get("prefixItems", ())]
+    rest = _checker(shape["items"]) if "items" in shape else None
+
+    def check(value: object) -> Members:
         values = cast(list[object], value)
-        if not shape.get("minItems", 0) <= len(values) <= shape.get("maxItems", len(values)):
-            raise Invalid(path, "wrong array length")
-        per_position = shape.get("prefixItems", ())
-        for index, item in enumerate(values):
-            subshape = per_position[index] if index < len(per_position) else shape.get("items")
-            if subshape is not None:
-                _validate(item, subshape, (*path, index))
-    elif isinstance(value, str):
-        if len(value) < shape.get("minLength", 0):
-            raise Invalid(path, "text must not be empty")
-        if (pattern := shape.get("pattern")) and not re.fullmatch(pattern, value):
-            raise Invalid(path, "text has the wrong format")
-    elif type(value) is int and "minimum" in shape and value < shape["minimum"]:
-        raise Invalid(path, f"expected at least {shape['minimum']}")
-    return set()
+        if len(values) < least or most is not None and len(values) > most:
+            raise Invalid((), "wrong array length")
+        index = 0
+        try:
+            for index, item in enumerate(values):
+                if inner := first[index] if index < len(first) else rest:
+                    inner(item)
+        except Invalid as error:
+            error.enter(index)
+            raise
+        return _NO_MEMBERS
+
+    return check
+
+
+def _text(shape: Object) -> Check:
+    least = shape.get("minLength", 0)
+    pattern = re.compile(shape["pattern"]) if "pattern" in shape else None
+
+    def check(value: object) -> Members:
+        text = cast(str, value)
+        if len(text) < least:
+            raise Invalid((), "text must not be empty")
+        if pattern is not None and not pattern.fullmatch(text):
+            raise Invalid((), "text has the wrong format")
+        return _NO_MEMBERS
+
+    return check
+
+
+def _at_least(minimum: int) -> Check:
+    def check(value: object) -> Members:
+        if cast(int, value) < minimum:
+            raise Invalid((), f"expected at least {minimum}")
+        return _NO_MEMBERS
+
+    return check
 
 
 def _pool_amounts(readings: Sequence[Object], path: PathKey) -> None:
@@ -277,21 +452,6 @@ def _path_costs(row: Object, path: PathKey) -> None:
         raise Invalid(path, "path cost bins must add up to the row's delivered units")
 
 
-def _validate_by_kind(record: Object, shape: Object, path: PathKey, name: str) -> set[str]:
-    # Report a bad payload in the selected variant, not a mismatch with another tag.
-    kind = record.get("kind")
-    for candidate in shape["anyOf"]:
-        tag = candidate.get("properties", {}).get("kind", {})
-        if "const" in tag and _same(kind, tag["const"]) or kind in tag.get("enum", ()):
-            return _validate(record, candidate, path)
-    if "kind" not in record:
-        raise Invalid((*path, "kind"), "required field is missing")
-    if name == "TimeReason":
-        raise Invalid((*path, "kind"), "unknown reason kind")
-    kinds = [kind for candidate in shape["anyOf"] for kind in candidate["properties"]["kind"]["enum"]]
-    raise Invalid((*path, "kind"), f"expected one of {kinds!r}")
-
-
 class _Members(dict[str, object]):
     """A JSON object as read, with the first member name it repeats."""
 
@@ -308,20 +468,36 @@ def _pairs(pairs: list[tuple[str, object]]) -> _Members:
 
 
 def _plain(value: object, path: PathKey = ()) -> object:
-    if value is None or type(value) in (str, int, bool):
+    """Copy JSON data. `path` is where the value stands."""
+    return _placed(_copy, value, path)
+
+
+def _copy(value: object) -> object:
+    if value is None or type(value) in _SCALARS:
         return value
     if isinstance(value, Mapping):
         if isinstance(value, _Members) and value.repeated is not None:
-            raise Invalid((*path, value.repeated), f"duplicate JSON member {value.repeated!r}")
+            raise Invalid((value.repeated,), f"duplicate JSON member {value.repeated!r}")
         result: Object = {}
         for key, item in cast(Mapping[object, object], value).items():
             if not isinstance(key, str):
-                raise Invalid(path, "object keys must be strings")
-            result[key] = _plain(item, (*path, key))
+                raise Invalid((), "object keys must be strings")
+            try:
+                result[key] = item if type(item) in _SCALARS else _copy(item)
+            except Invalid as error:
+                error.enter(key)
+                raise
         return result
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
-        return [_plain(item, (*path, i)) for i, item in enumerate(cast(Sequence[object], value))]
-    raise Invalid(path, "expected JSON data without floating-point values")
+        items: list[object] = []
+        try:
+            for item in cast(Sequence[object], value):
+                items.append(item if type(item) in _SCALARS else _copy(item))
+        except Invalid as error:
+            error.enter(len(items))
+            raise
+        return items
+    raise Invalid((), "expected JSON data without floating-point values")
 
 
 def _freeze(value: object) -> object:
@@ -410,14 +586,14 @@ def check_gate_entry(value: object) -> None:
     path = ("gate",)
     data = cast(Object, _plain(value, path))
     # The scheduler adds the instant of the state it asked about.
-    _validate({"at": 0, **data}, _schema()["$defs"]["GateCheck"], path)
+    _placed(_definition("GateCheck"), {"at": 0, **data}, path)
     _gate_check(data, path)
 
 
 def check_time_reason(value: object, path: PathKey = ("reason",)) -> None:
     """Check a produced gate diagnostic before returning it to a simulator."""
     data = _plain(value, path)
-    _validate(data, {"$ref": "#/$defs/TimeReason"}, path)
+    _placed(_by_kind("TimeReason"), data, path)
     _reason(data, path)
 
 
@@ -1146,7 +1322,7 @@ def _time_answer(
 def check_time_answer(projected: object, digest: str, here: PathKey) -> None:
     """Apply the document rules to one time answer before handing it back to its producer."""
     data = cast(Object, _plain(projected, here))
-    _validate(data, _schema()["$defs"]["TimeAnswer"], here)
+    _placed(_definition("TimeAnswer"), data, here)
     _time_answer(data, digest, here, None, attached=True)
 
 
@@ -1704,8 +1880,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 if len(sources) != len(pair["sources"]) or len(destinations) != len(pair["destinations"]):
                     raise Invalid(pair_at, "capacity pair ends must be distinct")
                 if sources != destinations:
-                    _validate(pair["result"], _schema()["$defs"]["Delivery"], (*pair_at, "result"))
-                    row_fields = _schema()["$defs"]["PlacementRow"]["properties"]
+                    _placed(_definition("Delivery"), pair["result"], (*pair_at, "result"))
                     for field in (
                         "edge_flows",
                         "edge_reservations",
@@ -1714,13 +1889,10 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                         "saturated_boundary_edges",
                     ):
                         if field in pair:
-                            _validate(pair[field], row_fields[field], (*pair_at, field))
+                            _placed(_row_field(field), pair[field], (*pair_at, field))
                     if "cost_distribution" in pair:
-                        _validate(
-                            pair["cost_distribution"],
-                            {"$ref": "#/$defs/CapacityCostDistribution"},
-                            (*pair_at, "cost_distribution"),
-                        )
+                        at = (*pair_at, "cost_distribution")
+                        _placed(_definition("CapacityCostDistribution"), pair["cost_distribution"], at)
                     for field in ("loads", "shortfall_units"):
                         reading = cast(object, pair.get(field))
                         if isinstance(reading, Mapping) and isinstance(
@@ -2028,7 +2200,7 @@ def build_answers(document: Mapping[str, object], *, model: Model | None = None)
             f"the document is {data['schema']!r}, and this NetLab-Model reads {version!r} only. "
             "Compute the answers again",
         )
-    _validate(data, _schema(), ())
+    _document_check()(data)
     digest: str = data["provenance"]["view_digest"]
     needed = {"netlab-model"}
     questions: set[str] = set()

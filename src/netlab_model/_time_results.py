@@ -2,29 +2,27 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Literal, Never, SupportsIndex, cast
 
-from ._grammar import address_order, supplied_value
+from ._grammar import address_order
 from ._integer_text import decimal_text, exact_number, read_fraction
 from ._loads import LoadRoster, LoadSeries
 from ._question_reading import written_field
 from ._records import (
-    Entry,
     Index,
-    KeyPath,
     Number,
     Place,
     RecordValue,
     owned_value,
-    plain_value,
     refuse,
     value_key,
 )
 from ._result_outputs import case_index
-from ._schema import Cells, child_field, expand, mapping, named_type
+from ._row_reader import read_rows, written_place
+from ._schema import named_type
 from ._tables import Table
 from ._time_recovery import check_recovery
 from ._values import form_key
@@ -47,32 +45,6 @@ def _write_exact(value: RecordValue) -> RecordValue:
     if isinstance(value, Sequence) and not isinstance(value, str):
         return tuple(_write_exact(item) for item in value)
     return value
-
-
-def _read_exact(entry: Entry, spec: Cells) -> RecordValue:
-    """Decode just the exact fields of a validated result row, keeping their places for refusals."""
-    written = entry.value
-    if spec.get("type") == "time_amount":
-        if not isinstance(written, (int, float, str)) or isinstance(written, bool):
-            raise refuse("type", "Write an exact amount as a number or fraction text", entry.place)
-        try:
-            ratio = read_fraction(written)
-        except (ValueError, ZeroDivisionError, OverflowError) as error:
-            raise refuse("type", "Write an exact amount as a number or fraction text", entry.place) from error
-        if ratio < 0 or spec.get("positive") and ratio == 0:
-            limit = "positive" if spec.get("positive") else "nonnegative"
-            raise refuse("range", f"Write a {limit} exact amount", entry.place)
-        return ratio.numerator if ratio.denominator == 1 else ratio
-    if isinstance(written, dict):
-        if spec.get("con") == "Record":
-            return {key: _read_exact(item, child_field(spec, key)) for key, item in written.items()}
-        if spec.get("con") == "Map":
-            position = expand(mapping(spec["value"]))
-            return {key: _read_exact(item, position) for key, item in written.items()}
-    if isinstance(written, tuple) and spec.get("con") == "Seq":
-        position = expand(mapping(spec["item"]))
-        return tuple(_read_exact(item, position) for item in written)
-    return plain_value(entry)
 
 
 @dataclass(frozen=True, slots=True)
@@ -607,17 +579,6 @@ def time_studies(runs: tuple[TimeRunResult, ...], records: Row) -> tuple[TimeStu
     return tuple(studies)
 
 
-def _site(entry: Entry, path: KeyPath) -> Place:
-    for key in path:
-        if isinstance(key, Index) and isinstance(entry.value, tuple):
-            entry = entry.value[key.position]
-        elif isinstance(key, str) and isinstance(entry.value, dict) and key in entry.value:
-            entry = entry.value[key]
-        else:
-            return entry.place
-    return entry.place
-
-
 def capture_records(snapshots: Table, runs: tuple[TimeRunResult, ...]) -> Row:
     """Keep the resolved forwarding records actually named by the time runs."""
     names = {
@@ -645,9 +606,9 @@ def capture_quantum(offers: Row) -> Fraction:
         return Fraction(0)
 
 
-def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRunResult:
+def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Table) -> TimeRunResult:
     def bad(message: str, *path: str | Index) -> Never:
-        raise refuse("invalid-result", message, _site(entry, path))
+        raise refuse("invalid-result", message, site(*path))
 
     covered = result.covered
     horizon = cast(Exact, result.run["horizon"])
@@ -849,7 +810,7 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
             raise refuse(
                 "invalid-result",
                 f"No recorded forwarding table {name!r}",
-                _site(entry, ("tables_at", Index(i), "table")),
+                site("tables_at", Index(i), "table"),
             ) from None
         capture = cast(Row | None, written_field(snapshots, position, "model"))
         if capture is None or capture.get("digest") != cast(Row, result.context["model"])["digest"]:
@@ -881,25 +842,40 @@ def _check_run(result: TimeRunResult, entry: Entry, snapshots: Table) -> TimeRun
     return result
 
 
-def read_time_rows(entry: Entry, snapshots: Table) -> tuple[TimeRunResult, ...]:
-    spec = named_type("TimeRunResults")
-    typed = supplied_value("results", "time_runs", entry, spec)
-    item_spec = expand(mapping(spec["item"]))
-    assert isinstance(typed.value, tuple)
+def diagnostic_null(place: Place) -> bool:
+    """Whether a null stands inside the reason of a run, of its convergence, of an event or of a capture."""
+    path = place.key_path
+    if len(path) < 5 or path[0] != "time_runs" or not isinstance(path[1], Index):
+        return False
+    return (
+        path[2] in {"run", "convergence"}
+        and path[3] == "reason"
+        or len(path) >= 6
+        and path[2] in {"events", "tables_at"}
+        and isinstance(path[3], Index)
+        and path[4] == "reason"
+    )
+
+
+def read_time_rows(written: object, snapshots: Table, source: str) -> tuple[TimeRunResult, ...]:
+    """Read the `time_runs` of a results document, as a producer's plain value or the entry of a file."""
+    place = Place(source, key_path=("time_runs",))
+    runs = read_rows("results", "time_runs", named_type("TimeRunResults"), written, source, diagnostic_null)
     seen: set[object] = set()
     occurrences: set[object] = set()
     sampled: dict[tuple[object, ...], bool] = {}
     rows: list[TimeRunResult] = []
-    for item in typed.value:
-        raw = cast(Row, owned_value(_read_exact(item, item_spec)))
+    for i, raw in enumerate(cast(Iterator[Row], runs)):
+
+        def site(*path: str | Index, run: Index = Index(i)) -> Place:
+            return written_place(written, place, (run, *path))
+
         context = cast(Row, raw["context"])
         group = _group_key(context)
         occurrence = context.get("occurrence")
         key = (*group, context["case"], occurrence, context.get("control") is True)
         if key in seen or occurrence is not None and (*group, occurrence) in occurrences:
-            raise refuse(
-                "invalid-result", "Duplicate time-run context or occurrence", _site(item, ("context",))
-            )
+            raise refuse("invalid-result", "Duplicate time-run context or occurrence", site("context"))
         seen.add(key)
         if occurrence is not None:
             occurrences.add((*group, occurrence))
@@ -925,14 +901,14 @@ def read_time_rows(entry: Entry, snapshots: Table) -> tuple[TimeRunResult, ...]:
             values=cast(tuple[Row, ...], raw.get("values", ())),
             recovery=cast(Row | None, raw.get("recovery")),
         )
-        result = _check_run(result, item, snapshots)
+        result = _check_run(result, site, snapshots)
         if not key[-1]:
             per_occurrence = occurrence is not None
             if sampled.setdefault(group, per_occurrence) != per_occurrence:
                 raise refuse(
                     "invalid-result",
                     "Do not mix sampled occurrences and aggregated counts",
-                    _site(item, ("context",)),
+                    site("context"),
                 )
         rows.append(result)
     return tuple(rows)

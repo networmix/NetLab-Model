@@ -1,8 +1,10 @@
 """Rows of a time result: their keys, their coverage and the demand they belong to."""
 
+import json
 from copy import deepcopy
 from fractions import Fraction
 from hashlib import sha256
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -157,6 +159,75 @@ def test_occurrence_is_unique_across_cases_and_is_never_a_control() -> None:
     assert study.value("lost", 1, occurrence=0) == 250
     assert study.value("lost", 2, occurrence=1) == 250
     assert study.value("lost", 1, control=True) == 250
+
+
+def test_samples_and_counted_cases_do_not_mix() -> None:
+    first = answer_document("ms")["time_runs"][0]
+    sampled = {**first, "context": {**first["context"], "case": 2, "occurrence": 0}}
+    with pytest.raises(n.Refused, match="Do not mix sampled occurrences") as refused:
+        n.build_results({"time_runs": [first, sampled]})
+    assert refused.value.refusals[0].places[0].key_path == ("time_runs", n.Index(1), "context")
+
+
+@pytest.mark.parametrize("at", [0, 2])
+@pytest.mark.parametrize(
+    ("path", "written", "message"),
+    [
+        (("delivery", 1, "offered"), -1, "Write a nonnegative exact amount"),
+        (("loss", 0, "volume"), "1/0", "Write an exact amount as a number or fraction text"),
+        (("run", "horizon"), 0, "Write a positive exact amount"),
+        (("delivery", 0, "leaf", "demand"), "a$b", "a variable cannot be part of a value"),
+    ],
+)
+def test_a_wrong_value_of_any_run_is_refused_at_its_place(
+    at: int, path: tuple[str | int, ...], written: object, message: str, tmp_path: Path
+) -> None:
+    doc = answer_document("ms")
+    doc["time_runs"] = [json.loads(json.dumps(doc["time_runs"][0])) for _ in range(3)]
+    for i, run in enumerate(doc["time_runs"]):
+        run["context"]["case"] = i
+    holder: Any = doc["time_runs"][at]
+    for key in path[:-1]:
+        holder = holder[key]
+    holder[path[-1]] = written
+    steps = ("time_runs", *(n.Index(key) if isinstance(key, int) else key for key in (at, *path)))
+    with pytest.raises(n.Refused, match=message) as refused:
+        n.build_results(doc)
+    assert [place.key_path for place in refused.value.refusals[0].places] == [steps]
+    file = tmp_path / "answer.json"
+    file.write_text(json.dumps(doc, indent=1))
+    with pytest.raises(n.Refused, match=message) as refused:
+        n.read_results(file)
+    (place,) = refused.value.refusals[0].places
+    assert place.key_path == steps
+    assert json.dumps(written) in file.read_text().splitlines()[place.line - 1]
+
+
+def test_refusals_of_time_rows_keep_their_order() -> None:
+    """First what no document can hold, all together; then a wrong form; then amounts and rows, run by run."""
+
+    def places(document: dict[str, Any]) -> list[tuple[object, ...]]:
+        with pytest.raises(n.Refused) as refused:
+            n.build_results(document)
+        return [place.key_path for one in refused.value.refusals for place in one.places]
+
+    doc = answer_document("ms")
+    first = doc["time_runs"][0]
+    second = deepcopy(first)
+    second["context"]["case"] = 2
+    doc["time_runs"].append(second)
+    second["loss"][0]["volume"] = -1
+    volume = ("time_runs", n.Index(1), "loss", n.Index(0), "volume")
+    assert places(doc) == [volume]
+    first["downtime"] = []
+    assert places(doc) == [("time_runs", n.Index(0), "downtime")]
+    second["peak"]["directions"] = {}
+    assert places(doc) == [("time_runs", n.Index(1), "peak", "directions")]
+    second["peak"]["start"] = first["run"]["horizon"] = None
+    assert places(doc) == [
+        ("time_runs", n.Index(0), "run", "horizon"),
+        ("time_runs", n.Index(1), "peak", "start"),
+    ]
 
 
 def test_capture_checks_model_offers_and_stop_reason() -> None:
