@@ -1,7 +1,9 @@
 """Exact model numbers and integer text independent of the interpreter's limit."""
 
 from collections.abc import Mapping
+from decimal import Context, Decimal, Inexact
 from fractions import Fraction
+from re import compile
 from typing import cast
 
 
@@ -40,6 +42,47 @@ def decimal_text(value: int) -> str:
         number, rest = divmod(number, base)
         parts.append(f"{rest:0300d}")
     return ("-" if value < 0 else "") + str(number) + "".join(reversed(parts))
+
+
+def fraction_text(value: int | Fraction, *, ratio: bool = False) -> str:
+    """Write a reduced fraction as ``1/3`` or an integer as ``2``, regardless of length.
+
+    With ``ratio``, include the denominator even for integers (``2/1``).
+    """
+    numerator = decimal_text(value.numerator)
+    if not ratio and value.denominator == 1:
+        return numerator
+    return f"{numerator}/{decimal_text(value.denominator)}"
+
+
+_DIGITS = r"\d(?:_?\d)*"
+_RATIO = compile(rf"([+-]?{_DIGITS})\s*/\s*({_DIGITS})")
+_DECIMAL = compile(rf"[+-]?(?:{_DIGITS}(?:\.(?:{_DIGITS})?)?|\.{_DIGITS})(?:[eE][+-]?{_DIGITS})?")
+
+
+def read_fraction(value: str | int | float | Decimal | Fraction) -> Fraction:
+    """Read exact integer, ratio or decimal text regardless of its digit count.
+
+    Numeric inputs use the same conversion as `Fraction`, including a float's
+    binary value. Use `model_number` for the decimal value of a model float.
+    """
+    if not isinstance(value, str) or len(value) <= 600:
+        return Fraction(value)
+    text = value.strip()
+    if match := _RATIO.fullmatch(text):
+        top, bottom = (decimal_integer(part.replace("_", "")) for part in match.groups())
+        return Fraction(top, bottom)
+    if _DECIMAL.fullmatch(text):
+        return Fraction(Decimal(text))
+    raise ValueError(f"Invalid literal for Fraction: {value!r}")
+
+
+def display_number(value: int | Fraction) -> str:
+    """Show up to 12 significant digits, prefixed with ``about`` if rounded."""
+    context = Context(prec=12)
+    number = context.divide(Decimal(value.numerator), Decimal(value.denominator)).normalize(context)
+    form = "f" if -5 < number.adjusted() < 12 else "e"
+    return ("about " if context.flags[Inexact] else "") + f"{number:{form}}"
 
 
 def number_repr(value: object) -> str:

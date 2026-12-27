@@ -1,5 +1,6 @@
 """Check authored serialization, whole expansions and exact integer diagnostics."""
 
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,41 @@ import yaml
 from _composition_inputs import compose_records
 from test_statement import model_shape
 
-from netlab_model import Place, Refused, build_model, read_model, write_model
+from netlab_model import (
+    Place,
+    Refused,
+    build_model,
+    display_number,
+    fraction_text,
+    read_fraction,
+    read_model,
+    write_model,
+)
+
+
+def test_fraction_text_round_trips_without_an_integer_digit_limit() -> None:
+    long = 10**6000
+    cases = (
+        ("2", Fraction(2)),
+        ("+1_000.05e-2", Fraction(20001, 2000)),
+        ("-1/3", Fraction(-1, 3)),
+        ("1" + "0" * 6000, Fraction(long)),
+        ("0." + "0" * 5999 + "1", Fraction(1, long)),
+        ("-1/1" + "0" * 5999 + "1", Fraction(-1, long + 1)),
+    )
+    for text, value in cases:
+        assert read_fraction(text) == value
+        assert read_fraction(fraction_text(value)) == value
+        assert read_fraction(fraction_text(value, ratio=True)) == value
+    assert fraction_text(Fraction(2), ratio=True) == "2/1"
+    assert fraction_text(Fraction(3, 10)) == "3/10"
+    assert display_number(Fraction(1, 8)) == "0.125"
+    assert display_number(Fraction(long, 3 * long + 1)) == "about 0.333333333333"
+    assert display_number(Fraction(1, long)) == "1e-6000"
+    with pytest.raises(ValueError):
+        read_fraction("1/" + "0" * 6000 + "_2_")
+    with pytest.raises(ZeroDivisionError):
+        read_fraction("1/" + "0" * 6000)
 
 
 def test_writer_keeps_a_single_files_statements_in_order(tmp_path: Path) -> None:

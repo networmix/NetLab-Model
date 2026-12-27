@@ -107,8 +107,11 @@ from ._grammar import valid_name as valid_name
 from ._health import Breach as Breach
 from ._health import HealthGroup as HealthGroup
 from ._health import HealthPolicy as HealthPolicy
+from ._integer_text import display_number as display_number
+from ._integer_text import fraction_text as fraction_text
 from ._integer_text import model_number as model_number
 from ._integer_text import number_text as number_text
+from ._integer_text import read_fraction as read_fraction
 from ._link_directions import DirectedLink as DirectedLink
 from ._loads import LoadDirection as LoadDirection
 from ._loads import LoadInterval as LoadInterval
@@ -443,6 +446,8 @@ __all__ = [
     "lsp_units",
     "model_cost",
     "model_document",
+    "display_number",
+    "fraction_text",
     "model_number",
     "number_text",
     "open_capacities",
@@ -453,6 +458,7 @@ __all__ = [
     "question_order",
     "read_answers",
     "read_document",
+    "read_fraction",
     "read_model",
     "read_results",
     "references",
