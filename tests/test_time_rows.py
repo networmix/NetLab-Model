@@ -3,7 +3,7 @@
 import json
 from collections import UserList
 from copy import deepcopy
-from enum import Enum
+from enum import StrEnum
 from fractions import Fraction
 from hashlib import sha256
 from pathlib import Path
@@ -302,7 +302,7 @@ class Text(str):
     pass
 
 
-class Key(str, Enum):
+class Key(StrEnum):
     STATUS = "status"
 
 
