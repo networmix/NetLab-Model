@@ -510,16 +510,13 @@ def test_a_policy_cannot_drain_hard_under_bgp() -> None:
     assert issue.places[0].key_path == ("domains", "dc", "drain")
 
 
-def test_a_static_question_does_not_compute_bgp() -> None:
-    model = n.build_model(_document(FABRIC))
-    with pytest.raises(n.Refused) as error:
-        n.ask(model, "still")
-    (issue,) = error.value.refusals
-    assert (issue.rule, issue.message, issue.places[0].key_path) == (
-        "not-implemented",
-        "dc: a static question does not compute bgp. Ask a loss_over_time question",
-        ("domains", "dc", "forwarding", "routing"),
-    )
+def test_a_static_question_over_bgp_needs_no_timers() -> None:
+    document = _document(FABRIC)
+    del document["domains"]["dc"]["decision_delay"]
+    model = n.build_model(document)
+    plan = _plan(model, "still")
+    assert (plan.decision_delay, plan.spf_delay) == (None, None)
+    assert plan.forwarding.routing == "bgp" and len(plan.sessions.a) == 6
     # A maximum flow computes no routing.
     assert n.ask(model, "flow").bgp is None
 
@@ -556,9 +553,9 @@ network:
 domains:
   wan:
     nodes: '**'
-    forwarding: {routing: bgp}
+    forwarding: {routing: bgp, admission: none}
     decision_delay: 1
-    meshes: {te: {demands: tunneled, count: 1}}
+    meshes: {te: {demands: tunneled, count: 1, routing: centralized_te, admission: none}}
 demands:
   plain: {source: a, destination: b, rate: 1}
   tunneled: {source: a, destination: b, rate: 10}
@@ -571,44 +568,101 @@ questions:
 """
 
 
-@pytest.mark.parametrize("routing", ["centralized_te", "distributed_te"])
 @pytest.mark.parametrize("igp", [None, "shortest_paths", "open_r"])
-@pytest.mark.parametrize("question", ["place", "scale", "before", "mixed"])
-def test_a_static_question_does_not_guess_where_bgp_ends_the_lsps(
-    question: str, igp: str | None, routing: str
-) -> None:
-    """Between a and b, BGP splits the traffic over two planes, and each has LSPs of its own."""
+@pytest.mark.parametrize("question", ["place", "scale", "mixed"])
+def test_a_static_question_gives_the_solver_the_sessions_below_a_mesh(question: str, igp: str | None) -> None:
     document = _document(PLANES)
-    domain = document["domains"]["wan"]
-    domain["meshes"]["te"]["routing"] = routing
     if igp is not None:
-        domain["forwarding"]["igp"] = igp
+        document["domains"]["wan"]["forwarding"]["igp"] = igp
     model = n.build_model(document)
+    plan = _plan(model, question)
+    assert plan.forwarding.options.get("igp") == igp and len(plan.sessions.link) == 4
+    assert {policy.mesh for policy in n.ask(model, question).forwarding_models} == (
+        {None, "te"} if question == "mixed" else {"te"}
+    )
+
+
+_MESH = "{te: {demands: tunneled, count: 1, routing: centralized_te, admission: none}}"
+_ABOUT = "a static question over bgp"
+# The edits of PLANES and the question, then the message and the place.
+_UNSETTLED: dict[str, tuple[dict[str, str], str, str, str]] = {
+    "admission-of-the-domain": (
+        {"{routing: bgp, admission: none}": "{routing: bgp}", "demands: '**'": "demands: plain"},
+        "mixed",
+        f"wan: {_ABOUT} needs admission: none",
+        "domains/wan/forwarding",
+    ),
+    "admission-of-the-domain-below-a-mesh": (
+        {"{routing: bgp, admission: none}": "{routing: bgp}"},
+        "place",
+        f"wan: {_ABOUT} needs admission: none",
+        "domains/wan/forwarding",
+    ),
+    "admission-of-a-mesh": (
+        {_MESH: _MESH.replace(", admission: none", "")},
+        "place",
+        f"wan: mesh 'te': {_ABOUT} needs admission: none",
+        "domains/wan/meshes/te",
+    ),
+    "distributed": (
+        {_MESH: _MESH.replace("centralized", "distributed")},
+        "scale",
+        f"wan: mesh 'te': {_ABOUT} needs routing: centralized_te",
+        "domains/wan/meshes/te/routing",
+    ),
+    "forecast": (
+        {_MESH: _MESH.replace("admission", "traffic_matrix: forecast, admission")},
+        "place",
+        f"wan: mesh 'te': {_ABOUT} needs traffic_matrix: measured",
+        "domains/wan/meshes/te/traffic_matrix",
+    ),
+    "kept-paths": (
+        {},
+        "before",
+        f"wan: {_ABOUT} computes the paths of each state again. Remove forwarding.from, or give it a table",
+        "questions/before",
+    ),
+    "exclude": (
+        {"destination: b, rate: 10": "destination: b, rate: 10, exclude: {nodes: p1}"},
+        "place",
+        f"wan: {_ABOUT} cannot use exclude on a demand",
+        "questions/place",
+    ),
+    "max-delay": (
+        {"{type: placement, demands: tunneled}": "{type: placement, demands: tunneled, max_delay: 5}"},
+        "place",
+        f"wan: {_ABOUT} cannot use max_delay",
+        "questions/place",
+    ),
+    "groups": (
+        {"destination: b, rate: 10": "destination: [b, p1], mode: combine, rate: 10"},
+        "place",
+        "Demand 'tunneled' is between groups of routers, and over bgp each pair has paths of its own. "
+        "Write mode: pairwise",
+        "questions/place",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", _UNSETTLED)
+def test_what_a_settled_state_of_bgp_cannot_answer_is_refused(name: str) -> None:
+    edits, question, message, path = _UNSETTLED[name]
+    model = n.build_model(_document(PLANES, *edits.items()))
     with pytest.raises(n.Refused) as error:
         n.ask(model, question)
     (issue,) = error.value.refusals
-    assert issue.rule == "not-implemented"
-    message = "wan: a static question does not compute bgp"
-    places = [("domains", "wan", "forwarding", "routing")]
-    if question == "mixed":
-        assert issue.elements == ("wan",)
-    else:
-        assert issue.elements == ("wan", "te")
-        message += ", which decides between which routers mesh 'te' lays its LSPs"
-        places.append(("domains", "wan", "meshes", "te"))
-    message += ". Ask a loss_over_time question"
-    if question != "mixed" and routing == "distributed_te":
-        message += " with a centralized_te mesh"
-    assert issue.message == message
-    assert [place.key_path for place in issue.places] == places
-    assert n.ask(model, "flow").bgp is None
+    assert (issue.rule, issue.message, "/".join(map(str, issue.places[0].key_path))) == (
+        "not-implemented",
+        message,
+        path,
+    )
 
 
 def _backbone_with_te() -> dict[str, Any]:
     document = _document(BACKBONE)
     document["demands"]["tunnel"] = document["demands"]["out"].copy()
     document["domains"]["wan"]["meshes"] = {
-        "te": {"demands": "tunnel", "count": 1, "routing": "centralized_te"}
+        "te": {"demands": "tunnel", "count": 1, "routing": "centralized_te", "admission": "none"}
     }
     document["questions"]["placement"] = {"type": "placement", "demands": "tunnel"}
     return document
@@ -621,15 +675,18 @@ def _work_base(model: n.Model) -> n.EffectiveTimeCase:
     return n.TimeCaseResolver(model).resolve((), tasks=[(task, 0) for task in work.tasks])
 
 
-def test_a_te_gate_over_bgp_is_refused_on_its_base() -> None:
+@pytest.mark.parametrize("element", [{"links": "E1-X"}, {"nodes": "E1"}])
+def test_a_placement_below_a_mesh_reads_the_prepends_of_its_base(element: dict[str, str]) -> None:
     document = _backbone_with_te()
     document["maintenance"] = {
-        "work": {"select": {"links": "P1-E1"}, "phases": [{"drain": "soft"}], "duration": 1, "order": []}
+        "work": {"select": element, "phases": [{"drain": "soft"}], "duration": 1, "order": []}
     }
     document["questions"]["time"]["maintenance"] = ["work"]
     model = n.build_model(document)
-    with pytest.raises(n.Refused, match="a static question does not compute bgp, which decides"):
-        n.ask(model, "placement", base=_work_base(model))
+    base = _work_base(model)
+    request = n.ask(model, "placement", base=base)
+    assert request.bgp is not None and request.states == (base.drains,)
+    assert base.drains.as_path_prepend or base.drains.link_as_path_prepend
 
 
 def test_a_te_question_names_the_prepend_in_its_owning_domain() -> None:

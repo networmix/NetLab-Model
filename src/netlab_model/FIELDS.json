@@ -4326,7 +4326,7 @@
         },
         "decision_delay": {
           "use": "Timer",
-          "absent": "refused when bgp computes routes"
+          "absent": "refused when bgp computes routes in time"
         },
         "controller_period": {
           "use": "PositiveTime",

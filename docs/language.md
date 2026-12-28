@@ -335,7 +335,11 @@ an address and never a regular expression.
 
 In a failure set, a maintenance plan and an exclusion, a selection of links can name one direction of them:
 `{links: ab, from: a}` is the direction that leaves `a`. The links are found and filtered first, and `a` must be an end
-of each one that remains. Other fields take whole links and refuse `from`.
+of each one that remains. Where a selection takes whole links, write
+`links: {link: ab, from: a, to: b}` to name one wire by its two ends. Both ends are required and their order does
+not matter. A bound address variable can stand in any of the three addresses, as in
+`links: {link: up, from: 's[$k]/a', to: 's[$k]/b'}`. To filter that wire, put the wire address under `links` inside
+the selection and put `match` beside it, as in `{links: {link: ab, from: a, to: b}, match: {capacity: 10}}`.
 
 ### Conditions
 
@@ -1106,6 +1110,9 @@ Fields of a domain (`domains`; holds `domains`):
 The derived relations are `contains_nodes`, `contains_links`, `contains_physical`, `contains_domains` and `routers`.
 Domains that hold or name each other in a circle are refused.
 
+With `links: {link: ab, from: a, to: b}`, only the named wire of `ab` belongs to the domain. If the domain fails,
+both directions of that wire go down. An address whose two ends identify no wire is refused.
+
 ### Routing domains
 
 A domain with `forwarding`, `meshes`, `drain` or `transit` is a routing domain. Its routers are the nodes that it names
@@ -1267,18 +1274,16 @@ costs. In a static question, ask about the demands of meshes and about the other
 
 ### BGP
 
-`routing: bgp` is for routing between autonomous systems (RFC 4271). Only a `loss_over_time` question computes it, with
-a solver that supports BGP, such as NetLab-Sim. A static question that would have to compute it is refused
-(`not-implemented`), BGP over Open/R included. This also holds if meshes take all demands of the question, because
-[BGP decides between which routers their LSPs run](#meshes). A `max_flow` question and a table recorded for the domain
-need no computation and are allowed.
+`routing: bgp` is for routing between autonomous systems (RFC 4271). A `loss_over_time` question follows the changes of
+the routes on a clock, and `placement` and `max_scale` use the routes on which the network
+[settles](#settled-bgp). A `max_flow` question and a table recorded for the domain need no routes.
 
-The model needs one routing domain that holds every leaf node, an `asn` on every node, `decision_delay` on the domain
-and a `delay` above zero in both directions of every link. The sessions follow from the AS numbers:
+The model needs one routing domain that holds every leaf node and an `asn` on every node. A time question also needs
+`decision_delay` on the domain, with an `igp` also `spf_delay`, and a `delay` above zero in both directions of every
+link. The sessions follow from the AS numbers:
 
 - A link between two AS numbers has one eBGP session between its ports.
-- A link inside an AS belongs to the IGP, for which the domain needs `forwarding.igp` and `spf_delay`. Without an `igp`,
-  the link is refused.
+- A link inside an AS belongs to the IGP, for which the domain needs `forwarding.igp`. Without it, the link is refused.
 - The nodes of an AS that such links connect form a full mesh of iBGP sessions between loopbacks. Parts of an AS without
   an IGP link between them are separate meshes.
 
@@ -1339,6 +1344,44 @@ The model of BGP is simplified in these points, where a real network can differ:
 | among equal paths, a router announces the one without a drain inside the AS, then the one whose AS numbers are lower from left to right, then the first in node order; it still forwards over all of them | routers compare BGP identifiers |
 | a session comes up in one crossing of its path | several messages are exchanged |
 
+#### Settled BGP
+
+A static question computes the routes of each failure case and maintenance state anew, and gives the state in which a
+time question about the same change comes to rest. No timer is needed. A session over a failed link is gone, and
+traffic goes to the exits that remain. A `drop` failure is not visible to BGP, so the routes stay.
+
+Each router deals out the whole units of a demand over its equal paths in turn, in the address order of the next
+routers and then of parallel links. If 161 units go to two equal AS, the one whose router comes first by address gets
+81. Another name for that router can thus move one unit of each demand at each split, and if only one of the two has room
+for it, one unit more or less is lost. A smaller `resolution` makes the unit smaller.
+
+With [meshes](#meshes) the controller of each AS reads what reaches each entrance for each exit, after the losses on the
+way there, and lays its LSPs for that. What one AS loses changes what the next one reads. If the traffic of a priority
+crosses the AS in one order, each AS comes to rest after those before it, and only one outcome is possible. Backbone
+planes between sites are such a case, as long as no site carries traffic from one plane to another.
+
+If one demand crosses AS 10 and then AS 20, and another of the same priority AS 20 and then AS 10, the loss of each AS
+can change what the LSPs of the other have to carry, and back. The same network, with the same failures, can then come
+to rest in different states after different outages, even if nothing is down any more. A static question does not choose
+one of them. The case has no result (`failed`), and the message names the meshes and the AS. The other cases keep
+theirs. A question whose limit needs the case gets no verdict, `max_scale` gives no scale, and a work whose gate asks for
+it does not start. Ask a time question for one order of events. A static question still answers if no link on that way
+can lose traffic, whichever paths the LSPs take. For the links of an AS it takes all that enters its LSPs to be on each of
+them, so a case can be left open although one outcome is possible.
+
+A case also has no result if the losses on full links do not settle.
+
+A computed static question over BGP is refused (`not-implemented`) with:
+
+| Statement | Instead |
+| --- | --- |
+| `admission: controlled` on the domain or a mesh | `admission: none` |
+| a mesh with `routing: distributed_te` or `traffic_matrix: forecast` | `centralized_te` and `measured` |
+| a demand from or to a group with `mode: combine` | `mode: pairwise`, since each pair has paths of its own |
+| `exclude` on a demand | a `max_flow` question, or a drain of the element |
+| `max_delay` | nothing yet, leave it out |
+| `forwarding.from` without a table | the table to replay, or no `from`: BGP computes the paths of each state again |
+
 ### Meshes
 
 A mesh is a set of LSPs (a TE mesh group, RFC 4972). It lays `count` LSPs between each head and tail of the demands that
@@ -1361,7 +1404,7 @@ Heads are the source leaves of a flow and tails its destination leaves, unless t
 stay inside each AS. They run between its routers that have an eBGP session or are an end of the mesh's demands, and BGP
 chooses at each AS where the traffic enters and leaves it. If two data centers are joined by three backbones, each with
 an AS number of its own, a demand between them therefore has `count` LSPs in each backbone and none from data center to
-data center. Only a time question can answer this ([tunnels in time](#which-tunnels-a-flow-takes)).
+data center. See [settled BGP](#settled-bgp) and [tunnels in time](#which-tunnels-a-flow-takes).
 
 Demands with the same head and tail in one mesh share its LSPs, while each keeps its own claim when their priority is
 shared out (part 9). The shared LSPs obey the restrictions of all these demands together, so an element that one of them
@@ -1550,9 +1593,10 @@ that drain, or if several domains hold the node and their policies differ.
 Under `bgp`, `as_path_prepend` is required, and with an `igp` so is `metric`, which then applies to the links inside the
 AS. `hard` and `last_resort` are not available there, so a [health policy](#health-policies) can only drain softly. A
 small N may move nothing: if the other way out is two numbers longer, one more copy does not help. This is not refused,
-because traffic must stay when there is no other way out, and it shows as loss when the element goes down. A computed
-question with a TE mesh is refused if one of its states needs a prepend. A drained link inside an AS needs only the
-metric.
+because traffic must stay when there is no other way out, and it shows as loss when the element goes down. Below a mesh
+the prepend moves the exit that BGP chooses, and the controller then lays LSPs to the new one. A drained link inside an
+AS needs only the metric. A computed question about a mesh of another domain, one without BGP, is refused if one of its
+states needs a prepend.
 
 What a drained address means depends on the routing:
 
@@ -3640,7 +3684,7 @@ A time question can use the `centralized_te` meshes of one domain. A controller 
 as the network changes. The domain needs a `forwarding` of its own as well, `shortest_paths`, `open_r` or `bgp`. It
 routes the demands that no mesh takes, and the meshes depend on it. NetLab-Sim runs meshes with `admission: none` whose
 heads have `switchover: false`. Maintenance together with meshes needs Open/R, alone or as the `igp` of BGP, and soft
-drains by a metric.
+drains by a metric, under BGP with `as_path_prepend` as well.
 
 ```yaml
 # tunnels-in-time.yaml
@@ -4427,3 +4471,13 @@ for changed unit declarations. Source locations are excluded. For example, an
 edit to the capacity of an existing wire keeps its address and yields a change
 with the old and new capacity. Compare again after an edit and check the
 additions, removals and changed references expected from the edit.
+
+`model_facts(model)` returns the values that `changes` compares as a
+`ModelFacts` mapping of kind, address and field. `changes` also accepts these
+mappings in place of models. Use them when one model takes part in several
+comparisons or when its facts are stored for a later one. Always compare facts
+through `changes`: in Python `True == 1`, and `changes` tells them apart. A
+stored form has to keep the same differences. Two values must have the same form
+exactly when `changes` finds them equal, so `0.5` and `Fraction(1, 2)` are one
+value, while the number 1, the text `"1"` and `True` are three. Write both
+sides of a comparison in the same form.

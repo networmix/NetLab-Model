@@ -34,9 +34,10 @@ from ._answers_schema import PathKey, answer_field, read_time_study
 from ._bgp import (
     BgpPlan,
     bgp_plan,
+    check_bgp_pairs,
     check_protocol_domain,
     check_protocol_messages,
-    refuse_computed,
+    check_settled_bgp,
     refuse_mesh_prepend,
 )
 from ._campaigns import campaign_outcomes, run_stages
@@ -2600,14 +2601,11 @@ def _question_request(
     protocol = _routing_protocol((*policies, *beneath))
     bgp = None
     if protocol is not None:
-        if timing is None and protocol.routing == "bgp":
-            meshes = (p for p in policies if p.mesh is not None and p.domain == protocol.domain)
-            refuse_computed(model, protocol, None if protocol in policies else next(meshes))
         if timing is None:
             check_protocol_domain(model, network, protocol)
         else:
             check_protocol_messages(model, network, protocol)
-        if timing is None and mesh is not None and protocol in policies:
+        if timing is None and protocol.routing == "open_r" and mesh is not None and protocol in policies:
             raise refuse(
                 "not-implemented",
                 "Ask for open_r and mesh forwarding in separate questions",
@@ -2615,7 +2613,16 @@ def _question_request(
                 mesh.place(),
             )
         if protocol.routing == "bgp":
-            bgp = bgp_plan(model, network, protocol)
+            if timing is None:
+                check_settled_bgp(
+                    model,
+                    (*policies, protocol),
+                    question_place,
+                    kept=isinstance(forwarding, InstalledBefore),
+                    excluding=has_exclusions,
+                    delay_limited=bool(delay_bounds),
+                )
+            bgp = bgp_plan(model, network, protocol, timed=timing is not None)
 
     if timing is not None:
         if iterations is None:
@@ -2661,7 +2668,7 @@ def _question_request(
         bases = _alone_states(model, timing) if timing.task_alone else (BASE,)
     if maintenance is None and not planned and bound is not None and base is None:
         bases = (PlanState(exclude=bound.capture.hard, soft=bound.capture.soft),)
-    if mesh is not None:
+    if mesh is not None and bgp is None:
         for state in bases:
             if state.as_path_prepend or state.link_as_path_prepend:
                 refuse_mesh_prepend(model, mesh, state)
@@ -2726,6 +2733,8 @@ def _question_request(
         at=instant,
         before=before,
     )
+    if bgp is not None and timing is None:
+        check_bgp_pairs(request, question_place)
     if any(policy.routing == "pinned" and "edge_weights" in policy.options for policy in policies):
         for leaf in demand_leaves(request.demand_trees):
             check_support_weights(model, models[demands.forwarding[leaf.demand]], frozenset(leaf.destination))

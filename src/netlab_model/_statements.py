@@ -19,6 +19,7 @@ from ._grammar import (
     agree_match_operands,
     check_match_operands,
     expansion_coordinate,
+    full_link_reference,
     selection_operand,
     substitute_address,
 )
@@ -129,14 +130,21 @@ def substitute(entry: Entry, bindings: Mapping[str, Entry], *, supplier: bool = 
     return entry
 
 
-def _bind_conditions(entry: Entry, bindings: Mapping[str, Entry]) -> Entry:
-    if entry.agreement == "match":
+def _bind_selection_literals(entry: Entry, bindings: Mapping[str, Entry], wire_addresses: bool) -> Entry:
+    if entry.agreement == "match" or (wire_addresses and full_link_reference(entry)):
         return substitute(entry, bindings)
     if isinstance(entry.value, tuple):
-        return replace(entry, value=tuple(_bind_conditions(item, bindings) for item in entry.value))
+        return replace(
+            entry,
+            value=tuple(_bind_selection_literals(item, bindings, wire_addresses) for item in entry.value),
+        )
     if isinstance(entry.value, dict):
         return replace(
-            entry, value={key: _bind_conditions(item, bindings) for key, item in entry.value.items()}
+            entry,
+            value={
+                key: _bind_selection_literals(item, bindings, wire_addresses)
+                for key, item in entry.value.items()
+            },
         )
     return entry
 
@@ -267,16 +275,26 @@ def bound_condition_rows(
     bindings: Mapping[str, RowBinding],
     *,
     local_rows: Ints | None = None,
+    wire_addresses: bool = False,
 ) -> Ints | None:
-    """Run the selection with each writer member's literal values."""
+    """Run a selection whose conditions or exact wire addresses need literal values."""
     wanted = condition_variables(entry)
+    if wire_addresses and bindings:
+        # The exact wire lookup needs all three concrete addresses. Ordinary
+        # address selectors already resolve against their writer's rows.
+        wanted.update(
+            name
+            for operand in _operands(entry)
+            if full_link_reference(operand)
+            for name in referenced_variables(operand)
+        )
     if not wanted:
         return None
     rows: list[Ints] = []
     locals_ = range(writer.size) if local_rows is None else local_rows.tolist()
     for row, local in enumerate(locals_):
         values = {name: _axis_operand(bindings[name], int(bindings[name].axis.codes[row])) for name in wanted}
-        rows.append(select(_bind_conditions(entry, values), local).ravel())
+        rows.append(select(_bind_selection_literals(entry, values, wire_addresses), local).ravel())
         admit(len(locals_) * len(rows[-1]), f"{writer.owner_kind} {writer.name!r} selection", entry.place)
     result = np.full((len(rows), max(map(len, rows), default=0)), -1, dtype=np.int64)
     for local, row in enumerate(rows):
