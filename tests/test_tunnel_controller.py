@@ -223,7 +223,7 @@ def answer(
         tuple({"period": period, "leaf": {"demand": d, "expansion": 0}, "volume": 0} for d in names),
         tuple({"period": period, "demand": d, "duration": 0} for d in names),
         None,
-        {"start": 31050},
+        {"stable_from": 31050},
         (),
     )
     cut = replace(healthy, context={**context, "case": 1}, events=events)
