@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Literal, cast, overload
+from typing import Literal, TypeAlias, cast, overload
 
 from ._columns import ReferenceColumn, State
 from ._grammar import bare_selection, full_link_reference
@@ -70,21 +70,7 @@ class Change:
     after: object = None
 
 
-def _facts(tables: Mapping[str, Table], table: Table, row: int) -> dict[str, object]:
-    result: dict[str, object] = {}
-    keep = {"attrs", "holder", "end_a", "end_b", "forwards", "runs_over"}
-    excluded = derived(table.kind) - keep
-    for name in table._columns.keys() | table._effective.keys():  # pyright: ignore[reportPrivateUsage]
-        if name.split(".", 1)[0] not in excluded:
-            value = table.effective_at(name, row)
-            if value is not None:
-                result[name] = value[0]
-    for name, relation in table._relations.items():  # pyright: ignore[reportPrivateUsage]
-        if name not in excluded and relation.target_kind and relation.state[row] == State.STATED:
-            result[name] = tuple(
-                _address(tables[relation.target_kind], int(i)) for i in relation.targets_at(row)
-            )
-    return result
+ModelFacts: TypeAlias = Mapping[str, Mapping[str, Mapping[str, object]]]
 
 
 def _address(table: Table, row: int) -> str:
@@ -105,31 +91,67 @@ def _units(model: Model) -> dict[str, RecordValue]:
     return {name: value.value for name, value in values.items() if isinstance(value, Stated)}
 
 
-def changes(before: Model, after: Model) -> tuple[Change, ...]:
+def model_facts(model: Model) -> ModelFacts:
+    """Return what `changes` compares: the effective fields of each row, by kind, address and field.
+
+    The unit declarations stand under the kind `units` and an empty address. Locations and source order are
+    absent. Two models have no changes between them exactly when their facts are equal as model values.
+    """
+    tables = model.tables()
+    addresses = {kind: [_address(table, row) for row in range(len(table))] for kind, table in tables.items()}
+    keep = {"attrs", "holder", "end_a", "end_b", "forwards", "runs_over"}
+    result: dict[str, dict[str, dict[str, object]]] = {"units": {"": dict(_units(model))}}
+    for kind, table in tables.items():
+        rows: list[dict[str, object]] = [{} for _ in addresses[kind]]
+        excluded = derived(kind) - keep
+        for name in table._columns.keys() | table._effective.keys():  # pyright: ignore[reportPrivateUsage]
+            if name.split(".", 1)[0] in excluded:
+                continue
+            effective = table.get_effective(name)
+            column = table.column(name) if effective is None else effective.value
+            for row in (column.state == State.STATED).nonzero()[0].tolist():
+                rows[row][name] = column.value_at(row)
+        for name, relation in table._relations.items():  # pyright: ignore[reportPrivateUsage]
+            if name in excluded or not relation.target_kind:
+                continue
+            targets = addresses[relation.target_kind]
+            for row in (relation.state == State.STATED).nonzero()[0].tolist():
+                rows[row][name] = tuple(targets[int(target)] for target in relation.targets_at(row))
+        result[kind] = dict(zip(addresses[kind], rows, strict=True))
+    return result
+
+
+def changes(before: Model | ModelFacts, after: Model | ModelFacts) -> tuple[Change, ...]:
     """Compare model rows by kind and address, with numeric model equality.
 
     Locations and source order do not participate. An address change appears as
     removal and addition. Changed references appear on the rows that use them.
-    Unit declarations are compared separately.
+    Unit declarations are compared separately. A model that takes part in several
+    comparisons can be given as its `model_facts`.
     """
     result: list[Change] = []
-    first, second = before.tables(), after.tables()
-    units_before, units_after = _units(before), _units(after)
-    if model_value_key(units_before) != model_value_key(units_after):
-        result.append(Change("units", "", "changed", None, units_before, units_after))
-    for kind, left in first.items():
-        right = second[kind]
-        a = {_address(left, row): row for row in range(len(left))}
-        b = {_address(right, row): row for row in range(len(right))}
+    first = model_facts(before) if isinstance(before, Model) else before
+    second = model_facts(after) if isinstance(after, Model) else after
+    for kind in dict.fromkeys((*first, *second)):
+        a, b = first.get(kind, {}), second.get(kind, {})
+        if kind == "units":
+            old, new = a.get("", {}), b.get("", {})
+            if _fact_key(old) != _fact_key(new):
+                result.append(Change(kind, "", "changed", None, old, new))
+            continue
         result.extend(Change(kind, address, "removed") for address in sorted(a.keys() - b.keys()))
         result.extend(Change(kind, address, "added") for address in sorted(b.keys() - a.keys()))
         for address in sorted(a.keys() & b.keys()):
-            old, new = _facts(first, left, a[address]), _facts(second, right, b[address])
+            old, new = a[address], b[address]
             for name in sorted(old.keys() | new.keys()):
                 x, y = old.get(name), new.get(name)
-                if model_value_key(cast(RecordValue, x)) != model_value_key(cast(RecordValue, y)):
+                if _fact_key(x) != _fact_key(y):
                     result.append(Change(kind, address, "changed", name, x, y))
     return tuple(result)
+
+
+def _fact_key(value: object) -> object:
+    return model_value_key(cast(RecordValue, value))
 
 
 def _holders(tables: Mapping[str, Table], table: Table, row: int) -> Iterator[tuple[str, str]]:

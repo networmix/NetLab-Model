@@ -84,9 +84,11 @@ from ._delay_bounds import DelayWithin as DelayWithin
 from ._delay_bounds import DemandBound as DemandBound
 from ._demand_timeline import DemandTimeline as DemandTimeline
 from ._edits import Change as Change
+from ._edits import ModelFacts as ModelFacts
 from ._edits import Reference as Reference
 from ._edits import ReferenceReport as ReferenceReport
 from ._edits import changes as changes
+from ._edits import model_facts as model_facts
 from ._edits import references as references
 from ._failure_effects import FailureAction as FailureAction
 from ._failure_effects import FailureChoice as FailureChoice
@@ -333,6 +335,7 @@ __all__ = [
     "MissingInput",
     "MaintenanceFinish",
     "Model",
+    "ModelFacts",
     "Number",
     "NumberPath",
     "NumericColumn",
@@ -449,6 +452,7 @@ __all__ = [
     "lsp_units",
     "model_cost",
     "model_document",
+    "model_facts",
     "NumberDisplay",
     "display_number",
     "number_display",

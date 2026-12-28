@@ -4427,3 +4427,9 @@ for changed unit declarations. Source locations are excluded. For example, an
 edit to the capacity of an existing wire keeps its address and yields a change
 with the old and new capacity. Compare again after an edit and check the
 additions, removals and changed references expected from the edit.
+
+`model_facts(model)` returns the values that `changes` compares as a
+`ModelFacts` mapping of kind, address and field. `changes` also accepts these
+mappings in place of models. Use them when one model takes part in several
+comparisons or when its facts are stored for a later one: a program can then
+write each value as text, as long as equal values give equal text.

@@ -83,7 +83,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - `references` also reads written names and families from a YAML draft, with
   token spans and diagnostics for the parts it could not read.
 
-- Inspect effective model changes and locate model references with their source places.
+- Inspect effective model changes and locate model references with their source places. `model_facts` gives the values that `changes` compares, and `changes` accepts them in place of models, so comparing one model with many reads it once.
 
 - **Plan of each pair**: `PairPlan` says how much the LSPs from a head to a tail were laid for, how much they are planned with, and how many are up.
 - **Units on an LSP**: `lsp_units` gives the units that each LSP takes.
