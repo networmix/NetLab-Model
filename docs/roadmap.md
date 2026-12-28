@@ -58,7 +58,7 @@ available until its row says so.
 | M-19 | Share read-only network tables across edits to directly written question seeds and resolutions when the inputs show the edit is local. | M-12, M-17 | ready ([Question edits](results.md#asking-a-question)) | implemented | [Full-build comparison and concurrent reads](../tests/test_question_edits.py) |
 | M-22 | Supply converged Open/R costs and bidirectional adjacencies for static routing, including zero capacity in one direction and maintenance states. | M-21 | ready ([Open/R](language.md#8-domains-and-routing)) | implemented | [Static and time requests](../tests/test_open_r.py) |
 | M-21 | Select Open/R alone or under BGP in a time question. | M-20 | ready ([Open/R](language.md#8-domains-and-routing)) | implemented | [Binding tests](../tests/test_bgp.py) |
-| M-20 | Write BGP as a domain's routing, with an AS number on each node. Derive the eBGP sessions, the iBGP mesh and the links of the IGP, and hand them to the time solver. Drain by a longer AS path. Refuse an incomplete network, a drain its routing does not read, and a static question that would compute BGP. | M-10 | ready ([BGP and drain](language.md#8-domains-and-routing), [solver records](results.md#for-solver-front-ends)) | implemented | [BGP tests](../tests/test_bgp.py) |
+| M-20 | Write BGP as a domain's routing, with an AS number on each node. Derive the eBGP sessions, the iBGP mesh and the links of the IGP, and hand them to the static and time solvers, also for meshes. Drain by a longer AS path. Refuse an incomplete network, a drain its routing does not read, and what a settled state cannot answer. | M-10 | ready ([BGP and drain](language.md#8-domains-and-routing), [solver records](results.md#for-solver-front-ends)) | implemented | [BGP tests](../tests/test_bgp.py) |
 | M-23 | Use the meshes of a domain in a time question, checking its routing and theirs before asking for timers. Bind the controller's period, delay and first read, written as `worst`, `mean` or a time, keep the default in one place, and define the records a simulator and a tunnel placer exchange. Record the controller and its tunnel changes in the answer. Split the reactions of a tunnel head between `local_repair` and `switchover` without overlap. | M-10, M-20 | ready ([tunnels in time](language.md#tunnels-in-time), [time answers](results.md#time-answers)) | implemented | [Controller tests](../tests/test_tunnel_controller.py) |
 | M-24 | Draw uncertain demand in a placement: a `scale` with a mean, a distribution and a spread, one draw for each record that states it. Say which demand a controller laid its paths for, with `traffic_matrix` and `headroom`. Bound the lost share, and give each class of demands its own limit. Keep every draw's factors in the answer. | M-1 | ready ([uncertain demand](language.md#uncertain-demand), [limits by class](language.md#12-bounds-and-the-verdict)) | implemented | [Draws and limits](../tests/test_drawn_demand.py) |
 | M-25 | Draw failures by rate per length and by the share of time in repair. Say in health policies what must be up and which drains follow when it is not, bound unavailable elements on a domain, and give plans phases, periodic windows, a gate per policy and a deadline. Draw demand once per run and bound the traffic excused by ends that are down. | M-10, M-24 | ready ([health policies](language.md#health-policies), [limits](language.md#limits-on-unavailable-elements), [failure rates](language.md#failure-rates-and-availability)) | implemented | [Policies and limits](../tests/test_health.py), [plans](../tests/test_plan_records.py), [static states](../tests/test_static_phases.py), [demand by run](../tests/test_drawn_runs.py), [deadline](../tests/test_finish_by.py) |
@@ -151,13 +151,11 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   behind each next hop. `allocation: weighted` reads only the router's own links or a written vector, so the user
   computes and lists an entry for every router and link ([weight vectors](language.md#8-domains-and-routing)). The
   language needs a named recipe and NetGraph and NetLab-Sim need the same reading of it.
-- **BGP in static questions.** A user wants placement, capacity or failure cases on a network that routes by BGP.
-  `ask` refuses it (`a static question does not compute bgp`, `_bgp.py`), and the user imitates AS path length with
-  link metrics. Needs a solver of the settled BGP state that agrees with NetLab-Sim after convergence.
-- **BGP policy in the language.** A user wants to announce an aggregate, use AS paths of different length together, or
-  withdraw a route when too few of its next hops are alive. No field states any of these: every route is accepted and
-  announced ([BGP defaults](language.md#8-domains-and-routing)). Start with one rule that a study needs and that
-  NetLab-Sim can carry out.
+- **BGP policy in the language.** A user wants to announce an aggregate, use AS paths of different length together,
+  withdraw a route when too few of its next hops are alive, or keep an AS from
+  [carrying traffic between its neighbours](limits.md#routing-and-demands). No field states any of these: every route
+  is accepted and announced ([BGP defaults](language.md#8-domains-and-routing)). Start with one rule that a study needs
+  and that NetLab-Sim and NetGraph can carry out.
 - **Route reflectors.** A user wants iBGP as built in a large AS. Model derives a full mesh of sessions in each AS and
   has no field for a reflector or its clients (`_admit_sessions` in `_bgp.py` limits the mesh). Worth doing together
   with route reflection in NetLab-Sim.
@@ -166,7 +164,8 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   [tunnels in time](language.md#tunnels-in-time) that takes 31,050 ms by default. The language must first say how a
   backup differs from its primary and who switches to it.
 - **Several controllers in one time question.** A user wants each plane or region to have a controller with its own
-  cycle. `ask` refuses the meshes of two domains (`Time questions use the meshes of one domain`, `_controller.py`).
+  cycle. Planes that are ASes of one BGP domain have a placement of their own in each AS, but one `controller_period`,
+  `controller_delay` and phase. `ask` refuses the meshes of two domains (`Time questions use the meshes of one domain`, `_controller.py`).
   NetLab-Sim must also accept several routing domains.
 - **One parameter for several fields.** A user wants to give a pod one number of planes that sets every `count` that
   depends on it. A parameter fills one dotted path, and `vars` holds one value for the whole model, so instances that

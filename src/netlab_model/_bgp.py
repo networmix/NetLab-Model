@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, NoReturn, cast
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from ._forwarding import ForwardingModel
     from ._maintenance import PlanState
     from ._model import Model
-    from ._placement import RequestNetwork
+    from ._placement import Request, RequestNetwork
 
 # The private 32-bit AS numbers (RFC 6996).
 _PRIVATE_ASNS = range(4200000000, 4294967295)
@@ -52,25 +52,11 @@ class BgpPlan:
     """The links inside an AS. The IGP runs on these and no others."""
     drain_asn: int
     """The AS number a drained router puts into the paths it sends inside its own AS."""
-    decision_delay: Number
+    forwarding: ForwardingModel
+    """The domain's own forwarding, which the LSPs of meshes rely on."""
+    decision_delay: Number | None
+    """None in a static question, as is `spf_delay`."""
     spf_delay: Number | None
-
-
-def refuse_computed(model: Model, policy: ForwardingModel, mesh: ForwardingModel | None) -> NoReturn:
-    """Refuse a static question over BGP. `mesh` is given if only the LSPs of meshes rely on it."""
-    assert policy.domain is not None
-    name = model.domains.addresses[policy.domain]
-    message = f"{name}: a static question does not compute {policy.routing}"
-    advice = "Ask a loss_over_time question"
-    if mesh is None:
-        places, elements = (policy.place(("routing",)),), (name,)
-    else:
-        assert mesh.mesh is not None
-        message += f", which decides between which routers mesh {mesh.mesh!r} lays its LSPs"
-        if mesh.routing != "centralized_te":
-            advice += " with a centralized_te mesh"
-        places, elements = (policy.place(("routing",)), mesh.place()), (name, mesh.mesh)
-    raise refuse("not-implemented", f"{message}. {advice}", *places, elements=elements)
 
 
 def check_protocol_domain(model: Model, network: RequestNetwork, policy: ForwardingModel) -> None:
@@ -118,7 +104,72 @@ def check_protocol_messages(model: Model, network: RequestNetwork, policy: Forwa
         required_fact(model, model.domains, policy.domain, "spf_delay")
 
 
-def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel) -> BgpPlan:
+def check_settled_bgp(
+    model: Model,
+    policies: Sequence[ForwardingModel],
+    question_place: Place,
+    *,
+    kept: bool,
+    excluding: bool,
+    delay_limited: bool,
+) -> None:
+    """Refuse a static question that a settled state of BGP cannot answer.
+
+    `policies` are those of the question and of the domain that its meshes run over.
+    """
+    domain = next(policy.domain for policy in policies if policy.routing == "bgp")
+    assert domain is not None
+    name = model.domains.addresses[domain]
+    message = None
+    if kept:
+        message = "computes the paths of each state again. Remove forwarding.from, or give it a table"
+    elif excluding:
+        message = "cannot use exclude on a demand"
+    elif delay_limited:
+        message = "cannot use max_delay"
+    if message is not None:
+        raise refuse(
+            "not-implemented",
+            f"{name}: a static question over bgp {message}",
+            question_place,
+            elements=(name,),
+        )
+    for policy in policies:
+        mesh = policy.mesh
+        about, elements = (name, (name,)) if mesh is None else (f"{name}: mesh {mesh!r}", (name, mesh))
+        if policy.admission != "none":
+            place, advice = policy.place(), "admission: none"
+        elif mesh is None:
+            continue
+        elif policy.routing != "centralized_te":
+            place, advice = policy.place(("routing",)), "routing: centralized_te"
+        elif policy.options.get("traffic_matrix") == "forecast":
+            place, advice = policy.place(("traffic_matrix",)), "traffic_matrix: measured"
+        else:
+            continue
+        raise refuse(
+            "not-implemented",
+            f"{about}: a static question over bgp needs {advice}",
+            place,
+            elements=elements,
+        )
+
+
+def check_bgp_pairs(request: Request, question_place: Place) -> None:
+    """Refuse a demand between groups of routers, whose pairs can choose different paths."""
+    for leaf in request.leaves:
+        if len(leaf.source) != 1 or len(leaf.destination) != 1:
+            name = request.model.demands.addresses[int(request.demands.rows[leaf.demand])]
+            raise refuse(
+                "not-implemented",
+                f"Demand {name!r} is between groups of routers, and over bgp each pair has paths of its "
+                "own. Write mode: pairwise",
+                question_place,
+                elements=(name,),
+            )
+
+
+def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, timed: bool) -> BgpPlan:
     assert policy.domain is not None
     nodes, links, domain = model.nodes, model.links, policy.domain
     name = model.domains.addresses[domain]
@@ -167,8 +218,9 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel) -> 
         _sessions(network, external, meshes),
         tuple(internal),
         _drain_asn(model),
-        timer("decision_delay"),
-        timer("spf_delay") if igp else None,
+        policy,
+        timer("decision_delay") if timed else None,
+        timer("spf_delay") if timed and igp else None,
     )
 
 

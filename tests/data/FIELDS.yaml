@@ -1015,7 +1015,7 @@ kinds:
       hello_time: {use: PositiveTime, absent: 20 seconds under open_r}
       fastinit_hello_time: {use: PositiveTime, absent: 500 ms under open_r}
       debounce_max: {use: Timer, absent: 250 ms under open_r}
-      decision_delay: {use: Timer, absent: refused when bgp computes routes}
+      decision_delay: {use: Timer, absent: refused when bgp computes routes in time}
       controller_period: {use: PositiveTime, absent: 30 s}
       controller_delay: {use: Timer, absent: refused when a time question uses a mesh}
       nodes: {use: Selection, combine: union, target: network.nodes, population: any, draws: any_record, takes: many, scope: root, effect: with_contents, empty: stated_empty, unit: contribution, column: {form: relation, name: nodes}, read_as: resolved, absent: "no nodes"}
