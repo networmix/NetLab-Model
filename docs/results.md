@@ -1654,7 +1654,9 @@ These rules apply to the rows:
 - A direction in `peak` names exactly one wire and its sending end, once. A run with empty coverage has no
   peak.
 - The greatest share in `fullest` is `peak`, reached first at its `start` and by as many directions. If the run
-  has load series, no direction in them is fuller.
+  has load series, no direction in them is fuller, and no more of them are as full at one time than `ties` says.
+  With the series of all links, their number at each time is `ties`. Without its model a document does not show
+  whether a link is missing, so `read_answers` compares this number only with `model=`.
 - `health` and `tasks` must agree with the events before the end of the coverage. All runs of a study have the
   same groups and plans, except those without a baseline, which have neither table.
 - `campaigns` and `values` are derived from the events if you leave out both, and compared with them

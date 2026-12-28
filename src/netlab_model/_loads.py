@@ -140,13 +140,9 @@ def _routing_domain(model: Model, network: RequestNetwork) -> str:
     return names[0]
 
 
-def bind_loads(model: Model, network: RequestNetwork, loads: object) -> tuple[LoadRoster, ...] | None:
-    if loads is False:
-        return None
-    listed = None if loads is True else _written_links(loads)
-    domain = _routing_domain(model, network)
+def _wire_sides(model: Model) -> dict[str, list[LoadDirection]]:
+    """Both directions of each wire of the model, by the address of its link."""
     nodes = model.nodes.addresses
-    # Read the wires and their ends from the model, since a request's network can be replaced.
     rows = cast(FlagColumn, model.links.column("forwards")).values.nonzero()[0]
     ends = (cast(ReferenceColumn, model.links.column(end)).targets for end in ("end_a", "end_b"))
     # Several wires can share one link address, so an address selects both sides of each.
@@ -156,6 +152,21 @@ def bind_loads(model: Model, network: RequestNetwork, loads: object) -> tuple[Lo
         sides.setdefault(link, []).extend(
             (LoadDirection(link, first, second), LoadDirection(link, second, first))
         )
+    return sides
+
+
+def every_direction(model: Model) -> frozenset[LoadDirection]:
+    """The directions of all wires, which a selection of all links has."""
+    return frozenset(side for sides in _wire_sides(model).values() for side in sides)
+
+
+def bind_loads(model: Model, network: RequestNetwork, loads: object) -> tuple[LoadRoster, ...] | None:
+    if loads is False:
+        return None
+    listed = None if loads is True else _written_links(loads)
+    domain = _routing_domain(model, network)
+    # Read the wires and their ends from the model, since a request's network can be replaced.
+    sides = _wire_sides(model)
     links = tuple(sides) if listed is None else listed
     if unknown := [link for link in links if link not in sides]:
         raise Refused(

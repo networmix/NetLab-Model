@@ -24,6 +24,7 @@ from ._answer_evidence import (
     SourceWeight,
     SplitBound,
 )
+from ._answers_model import check_time_loads
 from ._answers_schema import (
     AnswerError,
     Object,
@@ -2120,7 +2121,9 @@ def _encode(value: object) -> object:
 def check_attached_time(model: Model, request: Request, answer: Answer[TimeStudy], digest: str) -> None:
     """Check the same representation that export writes, without document provenance."""
     here = ("answers", 0)
-    check_time_answer(_encode(_Projector(model).answer(request, answer, here, bound_time=True)), digest, here)
+    projected = _encode(_Projector(model).answer(request, answer, here, bound_time=True))
+    check_time_answer(projected, digest, here)
+    check_time_loads(model, cast(Object, projected), here)
 
 
 def _unbased(request: Request) -> Request:

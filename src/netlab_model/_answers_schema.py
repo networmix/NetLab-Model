@@ -658,34 +658,54 @@ def _exact(value: int | str) -> int | Fraction:
     return value if isinstance(value, int) else amount(value)
 
 
-def _fullest_loads(rows: list[Object], series: Object, roster: Object, here: PathKey) -> None:
-    """Refuse a fullest direction that the run's load series contradict. They can leave out some links."""
-    starts = [amount(row["interval"][0]) for row in rows]
-    stated = [(amount(row["load"]), amount(row["capacity"])) if "load" in row else None for row in rows]
-    equal: list[list[tuple[int | Fraction, int]]] = [[] for _ in rows]
-    for wire, direction in zip(roster["directions"], series["directions"], strict=True):
-        for start, end, *reading in direction["intervals"]:
-            value, capacity = map(amount, reading)
-            first, last = bisect_right(starts, amount(start)) - 1, bisect_left(starts, amount(end))
-            for i in range(first, last):
+def check_fullest_loads(
+    rows: list[Object], series: Object, roster: Object, here: PathKey, *, whole: bool = False
+) -> None:
+    """Refuse a fullest direction that the run's load series contradict.
+
+    They can leave out some links, and then other directions can be as full. A `whole` roster has them all.
+    """
+    starts = [_exact(row["interval"][0]) for row in rows]
+    ends = [_exact(row["interval"][1]) for row in rows]
+    stated = [(_exact(row["load"]), _exact(row["capacity"])) if "load" in row else None for row in rows]
+    # How the number of other directions with the share of a row changes, and where they and it stand.
+    changes: list[dict[int | Fraction, int]] = [{start: 0} for start in starts]
+    first: dict[int, int] = {}
+    named: dict[int, int] = {}
+    for k, (wire, direction) in enumerate(zip(roster["directions"], series["directions"], strict=True)):
+        for start, end, value, capacity in (map(_exact, reading) for reading in direction["intervals"]):
+            if not capacity:
+                continue
+            for i in range(bisect_right(starts, start) - 1, bisect_left(starts, end)):
                 known = stated[i]
                 if known is None:
-                    if value:
-                        raise Invalid((*here, i), "an interval with traffic needs its fullest direction")
-                    continue
+                    raise Invalid((*here, i), "an interval with capacity needs its fullest direction")
                 ahead = value * known[1] - known[0] * capacity
                 if ahead > 0:
                     raise Invalid((*here, i), "the load series have a fuller direction")
-                named: Object = rows[i]["direction"]
-                if all(wire[key] == name for key, name in named.items()):
+                if all(wire[key] == name for key, name in rows[i]["direction"].items()):
                     if (value, capacity) != known:
                         raise Invalid((*here, i), "the load series give this direction another load")
-                elif value and not ahead:
-                    equal[i] += (amount(start), 1), (amount(end), -1)
-    for i, changes in enumerate(equal):
-        # Others can take turns within a row. At a change those that end leave before the next ones join.
-        if max(accumulate(step for _, step in sorted(changes)), default=0) > rows[i].get("ties", 0):
+                    named[i] = k
+                elif not ahead:
+                    first.setdefault(i, k)
+                    row = changes[i]
+                    since = max(start, starts[i])
+                    row[since] = row.get(since, 0) + 1
+                    if end < ends[i]:
+                        row[end] = row.get(end, 0) - 1
+    for i, row in enumerate(changes):
+        if stated[i] is None:
+            continue
+        if i in named and first.get(i, named[i]) < named[i]:
+            raise Invalid((*here, i, "direction"), "the first direction with this share stands for all")
+        # Others can take turns within a row, so they are counted at each time.
+        counts = [*accumulate(step for _, step in sorted(row.items()))]
+        ties = rows[i]["ties"]
+        if max(counts) > ties:
             raise Invalid((*here, i, "ties"), "the load series have more directions with this share")
+        if whole and (i not in named or min(counts) < ties):
+            raise Invalid((*here, i, "ties"), "the load series have fewer directions with this share")
 
 
 def _load_series(
@@ -1062,7 +1082,7 @@ def _time(
         for j, (series, roster) in enumerate(zip(row.pop("loads", ()), scopes or (), strict=True)):
             _load_series(series, roster, meta["covered"], quantum, (*at, "loads", j))
             if "fullest" in row:
-                _fullest_loads(row["fullest"], series, roster, (*at, "fullest"))
+                check_fullest_loads(row["fullest"], series, roster, (*at, "fullest"))
         case: Object = row.pop("case")
         _run_factors(row.pop("demand_factors", {}), drawn_scales, context, at)
         weights.append(_case_weight(case, context, at, "count" in study["runs"][0]["case"]))

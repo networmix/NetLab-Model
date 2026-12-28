@@ -13,11 +13,13 @@ from ._answers_schema import (
     Object,
     PathKey,
     amount,
+    check_fullest_loads,
     direction_key,
     kept_loads,
 )
 from ._consequences import CaseRows
 from ._integer_text import model_number
+from ._loads import LoadDirection, every_direction
 from ._maintenance import ActionTargets
 from ._model import Model
 from ._open_capacities import FullestReader, UnitCounts
@@ -45,6 +47,7 @@ def check_model(model: Model, document: Object) -> None:
         if limits.setting(answer["question"], "type") != answer["type"]:
             raise Invalid((*here, "type"), "the question of the model has another type")
         if answer["type"] == "loss_over_time":
+            check_time_loads(model, answer, here)
             for j, study in enumerate(answer["result"]["studies"]):
                 for k, run in enumerate(study["runs"]):
                     if "recovery" not in run:
@@ -65,6 +68,23 @@ def check_model(model: Model, document: Object) -> None:
         else:
             limits.check(answer, here)
             _Capacities(model, amount(answer["q"])).check(answer["result"], (*here, "result"))
+
+
+def check_time_loads(model: Model, answer: Object, here: PathKey) -> None:
+    """Compare the fullest directions of each run with its load series, if these have every direction."""
+    for i, study in enumerate(answer["result"]["studies"]):
+        for k, roster in enumerate(cast(list[Object], study.get("scopes") or [])):
+            if not any("fullest" in run for run in study["runs"]):
+                continue
+            listed = frozenset(
+                LoadDirection(one["link"], one["from"], one["to"]) for one in roster["directions"]
+            )
+            if listed != every_direction(model):
+                continue
+            for j, run in enumerate(study["runs"]):
+                if "fullest" in run:
+                    at = (*here, "result", "studies", i, "runs", j, "fullest")
+                    check_fullest_loads(run["fullest"], run["loads"][k], roster, at, whole=True)
 
 
 class _Written:

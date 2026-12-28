@@ -15,7 +15,7 @@ from test_time_attach import e1_model, e1_rows
 from test_timed_capture import two_demand_capture
 
 import netlab_model as n
-from netlab_model._answers_schema import Invalid, _fullest_loads
+from netlab_model._answers_schema import Invalid, check_fullest_loads
 
 VERSIONS = {"netlab-sim": "sim"}
 SCOPE = ("domain", "net")
@@ -307,7 +307,7 @@ def test_the_fullest_directions_agree_with_the_load_series() -> None:
     with pytest.raises(ValueError, match="fullest/0/ties: the load series have more directions"):
         n.build_answers(document)
     study["runs"][1]["fullest"][0] = {"interval": [0, "1/20"]}
-    with pytest.raises(ValueError, match="fullest/0: an interval with traffic needs its fullest direction"):
+    with pytest.raises(ValueError, match="fullest/0: an interval with capacity needs its fullest direction"):
         n.build_answers(document)
 
 
@@ -324,9 +324,37 @@ def test_directions_that_take_turns_are_one_tie(start: int, refused: bool) -> No
     series = {"directions": [{"intervals": one} for one in loads]}
     if refused:
         with pytest.raises(Invalid, match="more directions with this share"):
-            _fullest_loads(rows, series, {"directions": names}, ())
+            check_fullest_loads(rows, series, {"directions": names}, ())
     else:
-        _fullest_loads(rows, series, {"directions": names}, ())
+        check_fullest_loads(rows, series, {"directions": names}, ())
+
+
+@pytest.mark.parametrize("load", [6, 0])
+@pytest.mark.parametrize(
+    ("ties", "whole", "message"), [(2, True, None), (1, False, "more"), (3, True, "fewer")]
+)
+def test_equal_directions_are_counted_by_capacity(load: int, ties: int, whole: bool, message: str) -> None:
+    """Without traffic every direction with capacity is as full, and one without any never is."""
+    names = [{"link": f"{a}-{b}", "from": a, "to": b} for a, b in ("AB", "CD", "EF", "GH")]
+    rows = [{"interval": [0, 100], "direction": names[0], "load": load, "capacity": 10, "ties": ties}]
+    series = {"directions": [{"intervals": [[0, 100, load, 10]]} for _ in names[:3]]}
+    series["directions"].append({"intervals": [[0, 100, 0, 0]]})
+    if message is None:
+        check_fullest_loads(rows, series, {"directions": names}, (), whole=whole)
+        return
+    with pytest.raises(Invalid, match=f"{message} directions with this share"):
+        check_fullest_loads(rows, series, {"directions": names}, (), whole=whole)
+    if ties == 3:
+        # A selection of links can leave out the third one.
+        check_fullest_loads(rows, series, {"directions": names}, ())
+
+
+def test_the_first_of_the_equal_directions_stands_for_them() -> None:
+    names = [{"link": f"{a}-{b}", "from": a, "to": b} for a, b in ("AB", "CD")]
+    rows = [{"interval": [0, 100], "direction": names[1], "load": 6, "capacity": 10, "ties": 1}]
+    series = {"directions": [{"intervals": [[0, 100, 6, 10]]} for _ in names]}
+    with pytest.raises(Invalid, match="stands for all"):
+        check_fullest_loads(rows, series, {"directions": names}, ())
 
 
 PLAIN_ROWS: Any = ((0, END, 5, 11),)
