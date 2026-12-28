@@ -1349,11 +1349,20 @@ routers and then of parallel links. If 161 units go to two equal AS, the one who
 for it, one unit more or less is lost. A smaller `resolution` makes the unit smaller.
 
 With [meshes](#meshes) the controller of each AS reads what reaches each entrance for each exit, after the losses on the
-way there, and lays its LSPs for that. What one AS loses changes what the next one reads, so the calculation repeats
-until the LSPs stay the same. It does so twice for each case: from no LSPs, and from those of the healthy network that
-survive. A case has no result (`failed`) if the LSPs never stay the same, if the two ends differ, because the outcome
-then depends on what happened before, or if the losses on full links do not settle. A question whose limit needs such a
-case gets no verdict. The two starts do not cover every history: ask a time question for a given order of events.
+way there, and lays its LSPs for that. What one AS loses changes what the next one reads. If the traffic of a priority
+crosses the AS in one order, each AS comes to rest after those before it, and only one outcome is possible. Backbone
+planes between sites are such a case.
+
+If one demand crosses AS 10 and then AS 20, and another of the same priority AS 20 and then AS 10, the loss of each AS
+can change what the LSPs of the other have to carry, and back. The same network, with the same failures, can then come
+to rest in different states after different outages, even if nothing is down any more. A static question does not choose
+one of them. The case has no result (`failed`), and the message names the meshes and the AS. The other cases keep
+theirs. A question whose limit needs the case gets no verdict, `max_scale` gives no scale, and a work whose gate asks for
+it does not start. Ask a time question for one order of events. A static question still answers if no link on that way
+can lose traffic, whichever paths the LSPs take. For the links of an AS it takes all that enters its LSPs to be on each of
+them, so a case can be left open although one outcome is possible.
+
+A case also has no result if the losses on full links do not settle.
 
 A computed static question over BGP is refused (`not-implemented`) with:
 
