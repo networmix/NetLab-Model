@@ -949,6 +949,7 @@ start and exclude the end.
 | `fullest` | `interval` | the `direction` with the greatest share of its capacity in use, its `load` and `capacity`, and `ties`, the number of other directions with the same share. The first in address order stands for them. A row without them is a time in which no direction has any capacity. The rows cover the run without a gap. Kept on request |
 | `convergence` | | `stable_from`, the start of the final stable interval, or the `reason` why there is none, and the `last_fib_update` |
 | `events` | `instant`, `position`, `element` | what happened, in order, see [below](#events) |
+| `recovery` | | initial forwarding, changes to it and the steps that led to them. Kept on request |
 | `health` | `group` | for each group of the [health policies](language.md#health-policies), the intervals in which it was `broken`, and those in which it was `drained`, as `[start, end, phase]` |
 | `tasks` | `plan` | the numbers of tasks `done`, `not_started` and `not_finished`, and the `end` of the last one, `None` until all are done |
 | `campaigns`, `values` | `campaign`, `field` | see [Campaigns in a time answer](#campaigns-in-a-time-answer) |
@@ -1676,8 +1677,8 @@ the end of the coverage. A run with a baseline reports `task_still_running` for 
 even if it stopped early. A task that ended earlier has a `task_end` at its start plus its `duration`. A task
 whose time is up exactly at the end of the coverage counts as done, although no event can say so.
 
-`build_results` and `read_results` check the form of event fields before checking routing recovery.
-A refusal names the offending field, and when reading a file it points to the line where it was written.
+`build_results` and `read_results` check the shape of `element`, `cause`, `change`, `set`, `added` and `removed`
+even when the run has no recovery record. A refusal gives the field path. For a file, it also gives the line and column.
 
 `outage_start` and `outage_end` stand at the start and the end of the interval in their cause, also for an
 outage at zero, and `attach` refuses one that the question does not have. For an

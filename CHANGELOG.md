@@ -8,9 +8,11 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Changed
 
-- **Answers files**: a change in `time_runs.recovery.changes` can carry the
-  `controller` cycle number, read and answer-ready instants, and times of the
-  network events that reached the cycle for a tunnel installation.
+- **Tunnel recovery**: in an answers file, each change in
+  `answers[].result.studies[].runs[].recovery.changes[]` can identify the
+  controller cycle that supplied the installed routes, when it read the
+  network, when its answer was ready, and when its first and last new network
+  events occurred.
 
 - **Python availability limits**: `TimeRequest.limits` contains
   `AvailabilityLimit` records. Read `max_unavailable` for the allowed number
@@ -41,6 +43,9 @@ A model can now say how demand is uncertain or changes through the day, what aut
   - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel.
 - **`centralized_te` meshes**: **BREAKING** the controller lays the LSPs of all pairs of a head and a tail in one priority in rounds, on one common remainder of the links. An LSP whose share fits on no path is laid with less. Before, the LSPs of all heads of a demand had one common size, and pairs and meshes did not see each other. With `count: {up_to: N}`, each pair gets its own count. See [how a controller lays LSPs](docs/language.md#how-a-controller-lays-lsps).
 - **Capacity between priorities**: **BREAKING** a `centralized_te` mesh is laid on what the plans of older meshes leave, and no longer on what their traffic leaves.
+- **Loss on a full link**: On a full link, each pair of a `pairwise` demand competes for capacity as a demand of its own.
+  Exact ties at the same priority go by demand address, then by pair order. Sim 0.3.0 made the pairs compete together,
+  so delivery by pair and total loss can change. Run time questions with `pairwise` demands again.
 - **Start of the stable interval**: **BREAKING** `TimeStudy.value("stable_from", case)` replaces `value("convergence", case)`. It is a moment of the run, not the time that routing took.
 - **Python, for controllers of tunnels**: **BREAKING** `Tunnel` has `lsps` in place of `weight`, and `TopologyEdge` requires `loads`, the traffic beside the meshes that the link carries by priority.
 - **Random failures in time**: **BREAKING** `random_failures` can draw other failures for the same `seed`, because how long an element works before each failure no longer depends on its repair times. Run both sides of a comparison again. Cases drawn from `failures` do not change outside gates.
@@ -108,7 +113,9 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - **Large records of time runs**: `build_answers`, `build_results` and `read_results` take less time for the rows of time runs. The answers of 100 failures with 9,900 demands, with delivery and recovery, take 3 s, before 16 s.
 - **Random failures stated only by a rule** had no effect if no question of the model stated `random_failures` itself, whether the rule set `random_failures` or `random_failures.links`. They now run, so such a question can show losses where it showed none.
 - **Outage events**: `attach` refuses an `outage_start` or `outage_end` that no outage of the question has.
-- **Damaged time events**: `build_results` and `read_results` refuse malformed event fields with their location before checking routing recovery.
+- **Recorded time events**: `build_results` and `read_results` check the shape of
+  `element`, `cause`, `change`, `set`, `added` and `removed` even when the run has no recovery record.
+  A refusal gives the field path. For a file, it also gives the line and column.
 - **Weight of a replayed table**: a question that replays one recorded table without `failures` has `cause_weights` too, so its answer says that the whole weight has no cause.
 - **Load series without loss** was refused in answers files of version 4 and later. See [answers documents](docs/results.md#answers-documents).
 

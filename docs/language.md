@@ -1686,11 +1686,11 @@ The turns do not look ahead. Suppose two tails, one cheap and one dear, are each
 claim that could use either takes the cheap one, a later claim that can only use the cheap one gets nothing, although
 both could have been served.
 
-With `admission: none`, all requests are sent at once. A link that cannot carry everything passes its units one at a
-time to the demand with the largest ratio of arrivals to units already passed plus 1.
-Requests of 8 and 4 on a link of 9 keep 6 and 3, and the rest is dropped there.
-With `pairwise`, every pair is a demand of its own here, and with `combine` every branch is, whose units are then
-shared the same way between its sources. Ties go by the address of the demand and then by the order of its pairs.
+With `admission: none`, all requests are sent at once. On a full link, each pair of a `pairwise` demand competes for
+capacity as a demand of its own. Exact ties at the same priority go by demand address, then by pair order.
+With `combine`, each branch competes separately and shares the capacity it gets among its sources by the same rule.
+Within a priority, each unit goes to the competitor with the largest ratio of arrivals to one plus the units it has
+already been given. Requests of 8 and 4 on a link of 9 keep 6 and 3, and the rest is dropped there.
 A pair that sends only one or two units can lose all of them next to a large demand, so take a `resolution` well below
 what one pair sends.
 
