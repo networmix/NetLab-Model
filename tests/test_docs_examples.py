@@ -133,5 +133,7 @@ def test_parallel_links_cli_matches_json_excerpt(tmp_path: Path) -> None:
         [cli, *args], cwd=tmp_path, check=True, stdout=subprocess.PIPE, text=True, timeout=8
     )
     answer = json.loads(completed.stdout)["answers"][0]
-    demands = answer["result"]["studies"][0]["cases"][0]["demands"]
+    from netlab_model import unfold_case
+
+    demands = unfold_case(answer, 0, 0)["demands"]
     assert {"q": answer["q"], "demands": demands} == json.loads(excerpt)

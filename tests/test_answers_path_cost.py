@@ -12,6 +12,7 @@ from test_answers_document import VERSIONS, static
 import netlab_model as n
 
 ROW = "answers /answers/0/result/studies/0/cases/0/rows/0/cost_distribution"
+COLUMN = "answers /answers/0/result/studies/0/cases/0/readings/leaf.cost_distribution/values/0"
 
 
 def histogram(*bins: tuple[int, int, int]) -> dict[str, Any]:
@@ -35,16 +36,23 @@ def delivering(units: int, reading: dict[str, Any]) -> dict[str, Any]:
     first = case(document)
     first.update(chance=1, cause_weights=[{"causes": [], "weight": "1/1"}])
     answer["result"]["studies"][0]["cases"] = [first]
-    (row,), (demand,), (scope,) = first["rows"], first["demands"], first["scopes"]
-    row["result"].update(requested_units=units, admitted_units=units, delivered_units=units)
-    row["reference_request_units"] = row["offered_units"] = units
-    for counts in (demand, scope):
-        counts.update(offered_units=units, delivered_units=units)
+    for field in (
+        "delivery.requested_units",
+        "delivery.admitted_units",
+        "delivery.delivered_units",
+        "leaf.reference_request_units",
+        "leaf.offered_units",
+        "demand.offered_units",
+        "demand.delivered_units",
+    ):
+        first["readings"][field] = {"values": [units]}
+    (scope,) = first["scopes"]
+    scope.update(offered_units=units, delivered_units=units)
     first["totals"].update(reference_request_units=units, delivered_units=units)
     rate = units * Fraction(answer["q"])
     rate = int(rate) if rate.denominator == 1 else str(rate)
     answer["result"]["accounting"][0].update(declared=rate, resolved=rate)
-    row["cost_distribution"] = reading
+    first["readings"]["leaf.cost_distribution"] = {"values": [reading]}
     return document
 
 
@@ -61,7 +69,8 @@ def test_an_equal_cost_split_is_one_bin_of_the_row_delivery() -> None:
     split = n.DeliveredByPathCost("physical_network", (n.PathCostBin(2, 2, 36),))
     outputs = n.CaseOutputs(5, cost_distribution={0: (n.OutputRow(0, 0, split),)})
     measured = n.attach(model, request, replace(supplied, studies=(replace(study, case_outputs=outputs),)))
-    row = case(n.project_answers(model, [measured], versions=VERSIONS))["rows"][0]
+    document = n.project_answers(model, [measured], versions=VERSIONS)
+    row = n.unfold_case(document["answers"][0], 0, 0)["rows"][0]
     assert row["result"]["delivered_units"] == 36
     assert row["cost_distribution"] == histogram((2, 2, 36))
     assert refusal(delivering(36, histogram((2, 2, 18), (2, 2, 18)))) == (
@@ -79,7 +88,8 @@ def test_bins_conserve_the_row_delivery_in_ascending_positive_costs() -> None:
         (2**64, histogram((1, 1, 2**63), (2, 2, 2**63))),
     ]
     for units, reading in accepted:
-        assert case(n.build_answers(delivering(units, reading)))["rows"][0]["cost_distribution"] == reading
+        document = n.build_answers(delivering(units, reading))
+        assert n.unfold_case(document["answers"][0], 0, 0)["rows"][0]["cost_distribution"] == reading
     refused = [
         (4, histogram((1, 1, 3)), "/bins: path cost bins must add up to the row's delivered units"),
         (4, histogram((1, 1, 5)), "/bins: path cost bins must add up to the row's delivered units"),
@@ -99,7 +109,7 @@ def test_a_placement_row_takes_no_other_cost_form() -> None:
         "bins": [{"marginal_cost": 2, "units": 36}],
     }
     for reading in (marginal, {"unavailable": "controller_table"}, {"unavailable": "mixed_cost_dag"}):
-        assert refusal(delivering(36, reading)).startswith(f"{ROW}/")
+        assert refusal(delivering(36, reading)).startswith(f"{COLUMN}/")
 
 
 def test_best_scale_and_probe_rows_are_checked_where_they_are() -> None:

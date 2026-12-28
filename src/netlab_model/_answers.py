@@ -9,12 +9,15 @@ from fractions import Fraction
 from functools import cached_property
 from typing import Any, Literal, NotRequired, TypeAlias, TypedDict, TypeVar, cast
 
+import numpy as np
+
 from ._answer_evidence import (
     CaseEvidence,
     ControllerTable,
     DeadCap,
     InputBound,
     LinkEvidence,
+    PlacementRows,
     ProgrammedRouter,
     QuestionReference,
     RangeConstraint,
@@ -66,6 +69,7 @@ from ._placement import (
     loss_limits,
     time_direction_rows,
 )
+from ._placement_document import pack_case, placement_column_names, placement_registry, recorded_column
 from ._question_reading import LimitName
 from ._records import Index, KeyPath, Number, Place, RecordValue, Refused, refuse, value_key
 from ._replay import demand_leaves, flow_excused
@@ -544,7 +548,7 @@ class _Projector:
         study: Study,
         request: Request,
         case: int,
-        rows: tuple[RowEvidence, ...],
+        rows: Sequence[RowEvidence],
         outputs: Mapping[OutputPosition | None, Object],
     ) -> list[Object]:
         leaves = request.leaves if request.type == "placement" else demand_leaves(request.demand_trees)
@@ -574,34 +578,47 @@ class _Projector:
         case: int,
         evidence: CaseEvidence,
         outputs: Mapping[OutputPosition | None, Object],
+        *,
+        packed: Object | None = None,
     ) -> Object:
         result = study._result  # pyright: ignore[reportPrivateUsage]
         names = self.model.demands.address(request.demands.rows)
-        amounts = [
-            {f"{name}_units": int(getattr(result, name)[case, i]) for name in _RATE_FIELDS}
-            for i in range(len(names))
-        ]
+        amounts = (
+            None
+            if packed is not None and evidence.scope_totals is not None
+            else [
+                {f"{name}_units": int(getattr(result, name)[case, i]) for name in _RATE_FIELDS}
+                for i in range(len(names))
+            ]
+        )
         rows = _need(evidence.rows, "placement rows")
         totals = _need(evidence.totals, "placement totals")
         scopes: list[Object] = []
         scope_fields = ("offered_units", "delivered_units", "lost_capacity_units", "lost_path_units")
         scope_keys = study.scopes
-        scope_sums = [dict.fromkeys(scope_fields, 0) for _ in scope_keys]
-        for values, scope_index in zip(amounts, study.scope_of, strict=True):
-            for name in scope_fields:
-                scope_sums[scope_index][name] += values[name]
+        if evidence.scope_totals is not None:
+            measured = dict(zip(request.scope_keys, evidence.scope_totals, strict=True))
+            scope_sums = [dict(zip(scope_fields, measured[scope], strict=True)) for scope in scope_keys]
+        else:
+            assert amounts is not None
+            scope_sums = [dict.fromkeys(scope_fields, 0) for _ in scope_keys]
+            for values, scope_index in zip(amounts, study.scope_of, strict=True):
+                for name in scope_fields:
+                    scope_sums[scope_index][name] += values[name]
         for scope, sums in zip(scope_keys, scope_sums, strict=True):
             scope_row: Object = {"scope": {"kind": scope[0], "address": scope[1]}, **sums}
             if result.scope_from_a is not None:
                 scope_row["loads"] = self.loads(study, request, case, scope=scope)
             scopes.append(scope_row)
         doc: Object = {
-            "demands": [{"demand": name, **values} for name, values in zip(names, amounts, strict=True)],
-            "rows": self.leaf_rows(study, request, case, rows, outputs),
             "totals": self.evidence(totals),
             "dead_caps": self.evidence(_need(evidence.dead_caps, "dead cap reading")),
             "scopes": scopes,
         }
+        if packed is None:
+            assert amounts is not None
+            doc["demands"] = [{"demand": name, **values} for name, values in zip(names, amounts, strict=True)]
+            doc["rows"] = self.leaf_rows(study, request, case, rows, outputs)
         state = outputs.get(None, {})
         for field in ("edge_flows", "edge_reservations", "residual"):
             raw = getattr(evidence, field)
@@ -748,16 +765,100 @@ class _Projector:
             ),
         }
 
+    def placement_columns(
+        self,
+        study: Study,
+        request: Request,
+        case: int,
+        rows: PlacementRows,
+        reference: Object | None,
+        registry: Object,
+    ) -> Object:
+        result = study._result  # pyright: ignore[reportPrivateUsage]
+        down = frozenset(map(int, study.cases.nodes.targets_at(case)))
+        offered = rows.reference
+        if down:
+            excused = np.asarray(
+                [flow_excused(leaf.source, leaf.destination, down) for leaf in request.leaves],
+                dtype=bool,
+            )
+            offered = offered.copy()
+            offered[excused] = 0
+        sources: Object = {
+            **{f"demand.{name}_units": getattr(result, name)[case] for name in _RATE_FIELDS},
+            **{f"delivery.{name}": column for name, column in rows.delivery.items()},
+            "leaf.reference_request_units": rows.reference,
+            "leaf.reference_shortfall_units": rows.shortfall,
+            "leaf.offered_units": offered,
+            "leaf.pool": rows.pools,
+        }
+        columns: Object = {}
+        for name in placement_column_names():
+            if name not in sources:
+                columns[name] = {"unavailable": "not_recorded"}
+                continue
+            values = sources[name]
+            expected = len(registry["demands" if name.startswith("demand.") else "leaves"])
+            if len(values) != expected:
+                raise AnswerError(f"wrong length in placement column {name!r}")
+            if (
+                reference is not None
+                and name in reference
+                and (
+                    values is reference[name]
+                    or (
+                        values == reference[name]
+                        if name == "leaf.pool"
+                        else np.array_equal(values, reference[name])  # pyright: ignore[reportUnknownMemberType]
+                    )
+                )
+            ):
+                columns[name] = "control"
+            elif name == "leaf.pool":
+                columns[name] = {
+                    "values": [
+                        None if pool is None else {"sources": self.names("nodes", pool)} for pool in values
+                    ]
+                }
+            else:
+                columns[name] = {"values": values.tolist()}
+        if case == 0 and reference is not None:
+            reference.update(sources)
+        return columns
+
     def static_study(
         self,
         study: Study,
         request: Request,
         answer: Answer[Study | TimeStudy],
         kind: str,
+        *,
+        compact: bool = False,
     ) -> Object:
         raw = study._result  # pyright: ignore[reportPrivateUsage]
         doc = self.study_facts(study)
+        registry = None
+        control = None
+        native_control: Object = {}
+        if compact and kind == "placement":
+            names = self.model.demands.address(request.demands.rows)
+            registry = placement_registry(
+                names,
+                [
+                    {
+                        "demand": names[leaf.demand],
+                        "expansion": leaf.expansion,
+                        "sources": self.names("nodes", leaf.source),
+                        "destinations": self.names("nodes", leaf.destination),
+                    }
+                    for leaf in request.leaves
+                ],
+            )
+            registry["scopes"] = [{"kind": kind, "address": address} for kind, address in study.scopes]
+            registry["scope_of"] = list(study.scope_of)
+            doc["registry"] = registry
         for case, info in enumerate(doc["cases"]):
+            packed = None
             evidence = raw.evidence[case] if raw.evidence is not None else None
             if (diagnostic := study.failure(case)) is not None:
                 if evidence is not None and any(
@@ -771,7 +872,15 @@ class _Projector:
                 evidence = _need(evidence, f"{kind} evidence for case {case}")
                 outputs = self.outputs(raw.case_outputs, case)
                 if kind == "placement":
-                    info.update(self.placement(study, request, case, evidence, outputs))
+                    if (
+                        registry is not None
+                        and isinstance(evidence.rows, PlacementRows)
+                        and not any(position is not None for position in outputs)
+                    ):
+                        packed = self.placement_columns(
+                            study, request, case, evidence.rows, native_control, registry
+                        )
+                    info.update(self.placement(study, request, case, evidence, outputs, packed=packed))
                 elif kind == "max_scale":
                     info.update(
                         self.scale(
@@ -808,6 +917,10 @@ class _Projector:
                     else self.evidence(group)
                     for group in groups
                 ]
+            if registry is not None:
+                pack_case(info, registry, control, packed)
+                if case == 0:
+                    control = info["readings"]
         return doc
 
     def violation(self, witness: Violation) -> Object:
@@ -885,7 +998,7 @@ class _Projector:
             check_scale(
                 request, planned, raw, answer.q, f"answers: study {i} ({raw.name!r}, state {raw.state})"
             )
-        projected = [self.static_study(study, request, answer, kind) for study in studies]
+        projected = [self.static_study(study, request, answer, kind, compact=True) for study in studies]
         result = {"kind": kind, "studies": projected}
         names = self.model.demands.address(request.demands.rows)
         if drawn := request.demands.drawn_scales:
@@ -918,10 +1031,11 @@ class _Projector:
                 for group in request.delay_bounds
             ]
         if request.delay_bounds or any(
-            "delay_distribution" in row
+            recorded_column(case, "leaf.delay_distribution")
+            if kind == "placement"
+            else any("delay_distribution" in row for row in case.get("rows", case.get("pairs", ())))
             for study in projected
             for case in study["cases"]
-            for row in case.get("rows", case.get("pairs", ()))
         ):
             result["time_unit"] = request.network.units.time
         doc["result"] = result

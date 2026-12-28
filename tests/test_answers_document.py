@@ -179,7 +179,7 @@ def test_static_diamond_and_order(offer: int, tmp_path: Path) -> None:
     assert study["state"] == []
     empty: dict[str, list[str]] = {"nodes": [], "links": [], "edges": []}
     assert study["drained"] == {"soft": empty, "hard": empty}
-    base, *cuts = study["cases"]
+    base, *cuts = [n.unfold_case(answer, 0, i) for i in range(len(study["cases"]))]
     assert base["chance"] == 0
     assert base["rows"][0]["min_cut"] == []
     assert base["scopes"][0]["loads"]["A-B"] == {"A": offer // 2, "B": 0}
@@ -416,13 +416,13 @@ def test_bad_public_fields_are_refused(field: str, value: Any) -> None:
 def test_another_version_of_the_document_is_named_and_refused(version: object) -> None:
     model, request, result = static()
     document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
-    assert document["schema"] == "netlab-answers/8"
+    assert document["schema"] == "netlab-answers/10"
     document["schema"] = version
     with pytest.raises(ValueError) as error:
         n.build_answers(document)
     assert str(error.value) == (
-        f"answers /schema: the document is {version!r}, and this NetLab-Model reads 'netlab-answers/8' only. "
-        "Compute the answers again"
+        f"answers /schema: the document is {version!r}, and this NetLab-Model reads "
+        "'netlab-answers/10' only. Compute the answers again"
     )
 
 
@@ -446,7 +446,7 @@ def test_same_schema_checks_projector_and_reader(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"/down/links/0/alias"):
         n.build_answers(document)
     path = tmp_path / "duplicate.json"
-    path.write_text('{"schema":"netlab-answers/8","schema":"netlab-answers/8"}', encoding="utf-8")
+    path.write_text('{"schema":"netlab-answers/10","schema":"netlab-answers/10"}', encoding="utf-8")
     with pytest.raises(ValueError, match=r"duplicate JSON member 'schema'"):
         n.read_answers(path)
     evidence = units(result.q)
@@ -736,7 +736,10 @@ def test_drawn_multiwire_keeps_which_end_and_first_trace() -> None:
         assert case["down"] == {"nodes": [], "links": [], "edges": [edge]}
         assert case["causes"] == [cause]
         assert case["trace"] == {"draw": draw, "mode": 0, "causes": [cause]}
-        assert case["demands"][0]["delivered_units"] == received
+        assert (
+            n.unfold_case(document["answers"][0], 0, case["index"])["demands"][0]["delivered_units"]
+            == received
+        )
     to_c["index"], to_b["index"] = to_b["index"], to_c["index"]
     with pytest.raises(ValueError, match="expected case index 1"):
         n.build_answers(document)
@@ -844,7 +847,7 @@ def test_separate_pools_keep_their_delivery_and_residuals(tmp_path: Path) -> Non
     document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
-    case = n.read_answers(path)["answers"][0]["result"]["studies"][0]["cases"][0]
+    case = n.unfold_case(n.read_answers(path)["answers"][0], 0, 0)
     assert [row["residual"] for row in case["rows"]] == [
         {"wire": {"A": 2, "T": 10}},
         {"wire": {"A": 0, "T": 10}},
@@ -933,7 +936,7 @@ def test_pool_ingress_is_separate_from_named_links(link_name: str, pooled: bool,
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     restored = n.read_answers(path)
-    (case,) = restored["answers"][0]["result"]["studies"][0]["cases"]
+    case = n.unfold_case(restored["answers"][0], 0, 0)
     (row,) = case["rows"]
     physical = {link_name: {"A": 5 if pooled else 8, "Z": 0}, "other": {"B": 3 if pooled else 0, "Z": 0}}
     expected: dict[str, Any] = {"links": physical}
@@ -945,11 +948,14 @@ def test_pool_ingress_is_separate_from_named_links(link_name: str, pooled: bool,
     assert row["edge_flows"] == row["edge_reservations"] == expected
     assert case["edge_flows"] == physical
 
-    row["edge_flows"] = {**physical, **({"pool_ingress": expected["pool_ingress"]} if pooled else {})}
-    with pytest.raises(ValueError, match=r"/rows/0/edge_flows"):
+    flows = restored["answers"][0]["result"]["studies"][0]["cases"][0]["readings"]["leaf.edge_flows"][
+        "values"
+    ]
+    flows[0] = {**physical, **({"pool_ingress": expected["pool_ingress"]} if pooled else {})}
+    with pytest.raises(ValueError, match=r"/readings/leaf.edge_flows/values/0"):
         n.build_answers(restored)
-    row["edge_flows"] = {**expected, "unexpected": []}
-    with pytest.raises(ValueError, match=r"/rows/0/edge_flows"):
+    flows[0] = {**expected, "unexpected": []}
+    with pytest.raises(ValueError, match=r"/readings/leaf.edge_flows/values/0"):
         n.build_answers(restored)
 
 
@@ -1017,9 +1023,10 @@ def test_combined_row_keeps_ingress_to_two_pools_separate(tmp_path: Path) -> Non
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(n.project_answers(model, [answer], versions=VERSIONS)), encoding="utf-8")
     restored = n.read_answers(path)
-    (row,) = restored["answers"][0]["result"]["studies"][0]["cases"][0]["rows"]
+    (row,) = n.unfold_case(restored["answers"][0], 0, 0)["rows"]
     assert row["result"]["delivered_units"] == 4
-    ingress = row["edge_flows"]["pool_ingress"]
+    readings_on_disk = restored["answers"][0]["result"]["studies"][0]["cases"][0]["readings"]
+    ingress = readings_on_disk["leaf.edge_flows"]["values"][0]["pool_ingress"]
     assert ingress == [
         {"edge": {"sources": ["A", "B"], "source": "A", "tail": tail}, "units": 2} for tail in ("U", "V")
     ]
@@ -1278,7 +1285,7 @@ def test_forwarding_from_a_recorded_table_is_a_replay_for_netgraph(tmp_path: Pat
         }
     ]
     assert reading["edge_flows"] == {"ab": {"A": 1, "B": 0}}
-    assert placement_result["result"]["studies"][0]["cases"][0]["rows"][0]["result"]["delivered_units"] == 1
+    assert n.unfold_case(placement_result, 0, 0)["rows"][0]["result"]["delivered_units"] == 1
     # Only NetGraph answers a replay.
     stale = deepcopy(output)
     stale["answers"][0]["solver"] = "module"
@@ -1454,3 +1461,70 @@ def test_a_time_result_with_static_evidence_is_refused() -> None:
     assert "search" not in control["answers"][0]["result"]
     with pytest.raises(ValueError, match="^a time result carries no static evidence$"):
         n.attach(model, request, replace(result, evidence=units(Fraction(1))))
+
+
+def test_every_placement_reading_and_column_value_is_required() -> None:
+    model, request, supplied = static()
+    document = n.project_answers(model, [n.attach(model, request, supplied)], versions=VERSIONS)
+
+    def study(saved: dict[str, Any]) -> dict[str, Any]:
+        return saved["answers"][0]["result"]["studies"][0]
+
+    for index, case in enumerate(study(document)["cases"]):
+        assert "rows" not in case and "demands" not in case
+        for field in case:
+            broken = deepcopy(document)
+            study(broken)["cases"][index].pop(field)
+            with pytest.raises(ValueError, match=r"/cases/"):
+                n.build_answers(broken)
+        for name, state in case["readings"].items():
+            broken = deepcopy(document)
+            study(broken)["cases"][index]["readings"].pop(name)
+            with pytest.raises(ValueError, match="required placement reading"):
+                n.build_answers(broken)
+            if isinstance(state, dict) and "values" in state:
+                for position in range(len(cast(list[object], state["values"]))):
+                    broken = deepcopy(document)
+                    study(broken)["cases"][index]["readings"][name]["values"].pop(position)
+                    with pytest.raises(ValueError, match="wrong column length"):
+                        n.build_answers(broken)
+
+    control, failed, *_ = study(document)["cases"]
+    use_control = next(name for name, state in failed["readings"].items() if state == "control")
+    bad = deepcopy(document)
+    study(bad)["cases"][1]["readings"][use_control] = control["readings"][use_control]
+    with pytest.raises(ValueError, match="column equal to the control"):
+        n.build_answers(bad)
+    bad = deepcopy(document)
+    study(bad)["cases"][1]["totals"]["delivered_units"] += 1
+    with pytest.raises(ValueError, match=r"/totals/delivered_units"):
+        n.build_answers(bad)
+
+
+def test_a_failed_control_has_no_measurements_to_inherit() -> None:
+    model, request, supplied = static()
+    saved = n.project_answers(model, [n.attach(model, request, supplied)], versions=VERSIONS)
+    (answer,) = saved["answers"]
+    answer.pop("verdict")
+    answer.pop("violations")
+    result = answer["result"]
+    result.pop("loss_bounds")
+    cases = result["studies"][0]["cases"]
+    control = cases[0]
+    readings = control["readings"]
+    control["readings"] = dict.fromkeys(readings, {"unavailable": "failed"})
+    control.pop("totals")
+    control.pop("scopes")
+    diagnostic = {"kind": "reaction", "message": "control failed", "in_source": False}
+    control["failed"] = diagnostic
+    for case in cases[1:]:
+        for name, state in case["readings"].items():
+            if state == "control":
+                case["readings"][name] = readings[name]
+    (checked,) = n.build_answers(saved)["answers"]
+    assert n.unfold_case(checked, 0, 0)["failed"] == diagnostic
+    assert "demands" not in n.unfold_case(checked, 0, 0)
+    assert n.unfold_case(checked, 0, 1)["demands"][0]["delivered_units"] == 30
+    cases[1]["readings"]["demand.delivered_units"] = "control"
+    with pytest.raises(ValueError, match="no measured control column"):
+        n.build_answers(saved)

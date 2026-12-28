@@ -65,11 +65,15 @@ def result(document: dict[str, Any]) -> dict[str, Any]:
     return document["answers"][0]["result"]
 
 
+def unfolded(document: dict[str, Any]) -> list[dict[str, Any]]:
+    return [n.unfold_case(document["answers"][0], 0, index) for index in range(len(cases(document)))]
+
+
 def test_a_true_answer_reads_the_same_with_its_model(tmp_path: Path) -> None:
     m = model(max_loss=0, **LIMIT)
     document = netgraph_document(m, "q", edge_flows=True, loads=True)
     # The cut leaves whole units only: 20 of 20.5.
-    assert [case["fullest"]["capacity_units"] for case in cases(document)] == [41, 20]
+    assert [case["fullest"]["capacity_units"] for case in unfolded(document)] == [41, 20]
     assert document["answers"][0]["verdict"] == "violated"
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
@@ -84,11 +88,11 @@ def _drop_limit(document: dict[str, Any]) -> None:
     del result(document)["max_utilization"], document["answers"][0]["verdict"]
     del document["answers"][0]["violations"]
     for case in cases(document):
-        del case["fullest"]
+        case["readings"]["case.fullest"] = {"unavailable": "not_recorded"}
 
 
 def _widen_link(document: dict[str, Any]) -> None:
-    cases(document)[1]["fullest"]["capacity_units"] = 41
+    cases(document)[1]["readings"]["case.fullest"] = "control"
 
 
 @pytest.mark.parametrize(
@@ -122,9 +126,9 @@ def test_a_case_with_capacity_has_a_fullest_direction() -> None:
         }
     )
     document = netgraph_document(m, "q")
-    (case,) = cases(document)
+    (case,) = unfolded(document)
     assert (case["fullest"]["load_units"], case["fullest"]["capacity_units"]) == (0, 41)
-    case["fullest"] = None
+    cases(document)[0]["readings"]["case.fullest"] = {"values": [None]}
     n.build_answers(document)
     with pytest.raises(ValueError, match="has capacity but no fullest direction"):
         n.build_answers(document, model=m)

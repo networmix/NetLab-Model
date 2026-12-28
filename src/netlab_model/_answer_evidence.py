@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import Literal
+from typing import Any, Literal, overload
+
+import numpy as np
+import numpy.typing as npt
 
 from ._columns import Absent
 from ._result_outputs import (
@@ -165,6 +169,40 @@ class RowEvidence:
     edge_flows: DenseReading | OutputUnavailable | None = None
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class PlacementRows(Sequence[RowEvidence]):
+    """Column evidence in leaf order, with equal columns shared within a study."""
+
+    delivery: Mapping[str, npt.NDArray[Any]]
+    reference: npt.NDArray[np.signedinteger[Any]]
+    shortfall: npt.NDArray[np.signedinteger[Any]]
+    pools: tuple[tuple[int, ...] | None, ...]
+
+    def __len__(self) -> int:
+        return len(self.reference)
+
+    @overload
+    def __getitem__(self, index: int) -> RowEvidence: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[RowEvidence, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> RowEvidence | tuple[RowEvidence, ...]:
+        if isinstance(index, slice):
+            return tuple(self[i] for i in range(*index.indices(len(self))))
+        return RowEvidence(
+            RowDelivery(
+                **{
+                    name: column[index].item() if isinstance(column[index], np.generic) else column[index]
+                    for name, column in self.delivery.items()
+                }
+            ),
+            self.pools[index],
+            int(self.reference[index]),
+            int(self.shortfall[index]),
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class PlacementTotals:
     reference_request_units: int
@@ -262,13 +300,14 @@ class ScaleSearch:
 class CaseEvidence:
     """What a static solver reports for one case. None marks a reading that was not requested."""
 
-    rows: tuple[RowEvidence, ...] | None = None
+    rows: Sequence[RowEvidence] | None = None
     totals: PlacementTotals | None = None
     dead_caps: tuple[DeadCap, ...] | OutputUnavailable | None = None
     edge_flows: DenseReading | OutputUnavailable | None = None
     search: ScaleSearch | None = None
     edge_reservations: DenseReading | OutputUnavailable | None = None
     residual: DenseReading | OutputUnavailable | None = None
+    scope_totals: tuple[tuple[int, int, int, int], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)

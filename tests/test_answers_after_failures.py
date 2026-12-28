@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from _netgraph import netgraph_document
+from _placement_rows import rows, with_rows
 
 import netlab_model as n
 
@@ -41,7 +42,7 @@ def test_a_drop_after_admission_leaves_the_request_and_the_repeated_offer_apart(
     # The link admits 4 of the 10, and the drop loses these 4. Nothing of the 10 arrives.
     model = _model({"a": 10}, {"links": "ab", "effect": "drop"}, PLACED)
     document = netgraph_document(model, "q")
-    _, case = document["answers"][0]["result"]["studies"][0]["cases"]
+    _, case = rows(document)
     (row,) = case["rows"]
     assert _counts(case["totals"], COUNTS) == [10, 0, 10]
     assert _counts(case["totals"], LOSSES) == [0, 0, 4]
@@ -53,7 +54,7 @@ def test_the_totals_leave_out_released_demand() -> None:
     # The 3 units of the dead source are excused. Its row still states them, and the totals count only c.
     model = _model({"a": 3, "c": 5}, {"nodes": "a"}, PLACED)
     document = netgraph_document(model, "q")
-    _, case = document["answers"][0]["result"]["studies"][0]["cases"]
+    _, case = rows(document)
     assert [_counts(row, ("reference_request_units", "offered_units")) for row in case["rows"]] == [
         [3, 0],
         [5, 5],
@@ -82,25 +83,24 @@ def test_a_failed_source_is_published(failed: dict[str, Any], question: dict[str
 def test_the_totals_follow_the_rows_that_the_case_offers(question: dict[str, Any], field: str) -> None:
     # The source of 3 units is down, so its row offers none and is no part of the totals.
     document = netgraph_document(_model({"a": 3, "c": 5}, {"nodes": "a"}, question), "q")
-    case = document["answers"][0]["result"]["studies"][0]["cases"][1]
+    measured = rows(document)
+    case = measured[1]
     assert [row["offered_units"] for row in case["rows"]] == [0, 5]
-    offered = deepcopy(document)
-    offered["answers"][0]["result"]["studies"][0]["cases"][1]["rows"][0]["offered_units"] = 3
+    offered = deepcopy(measured)
+    offered[1]["rows"][0]["offered_units"] = 3
     with pytest.raises(ValueError, match=r"rows/0/offered_units"):
-        n.build_answers(offered)
+        n.build_answers(with_rows(document, offered))
     for totals in (case["totals"], *(probe["totals"] for probe in case.get("history", ()))):
         totals[field] += 1
     with pytest.raises(ValueError, match=r"/totals/"):
-        n.build_answers(document)
+        n.build_answers(with_rows(document, measured))
 
 
 @pytest.mark.parametrize("probes", [False, True])
 def test_a_search_cannot_count_a_row_that_fell_short_as_delivered(probes: bool) -> None:
     # The link carries 4. At 7 units a placement refuses 3, and the scale 1 of 4 units delivers all.
     (short,), (whole,) = (
-        netgraph_document(_model({"a": rate}, {"links": "cb"}, PLACED), "q")["answers"][0]["result"][
-            "studies"
-        ][0]["cases"][0]["rows"]
+        rows(netgraph_document(_model({"a": rate}, {"links": "cb"}, PLACED), "q"))[0]["rows"]
         for rate in (7, 4)
     )
     document = netgraph_document(_model({"a": 4}, {"links": "cb"}, SCALED), "q")
@@ -129,12 +129,13 @@ def test_a_case_that_carries_traffic_has_a_loaded_fullest_direction(
     document = netgraph_document(model, "q", **outputs)
     (answer,) = document["answers"]
     assert answer["verdict"] == "violated"
-    for case in answer["result"]["studies"][0]["cases"]:
+    measured = rows(document)
+    for case in measured:
         assert case["fullest"] == {"link": "ab", "from": "a", "load_units": 3, "capacity_units": 4, "ties": 0}
         case["fullest"] = fullest
     answer.update(verdict="held", violations=[])
     with pytest.raises(ValueError, match="fullest"):
-        n.build_answers(document)
+        n.build_answers(with_rows(document, measured))
 
 
 @pytest.mark.parametrize("effect", ["down", "drop"])
@@ -187,11 +188,12 @@ def test_every_kept_load_is_compared_with_the_capacity(where: str, question: dic
 
     def read(units: int, keep_fullest: bool) -> None:
         changed = deepcopy(document)
-        case = changed["answers"][0]["result"]["studies"][0]["cases"][0]
+        measured = rows(changed)
+        case = measured[0]
         _keep(case, where, units)
         if not keep_fullest:
             case.pop("fullest", None)
-        n.build_answers(changed, model=model)
+        n.build_answers(with_rows(changed, measured), model=model)
 
     for keep_fullest in (True, False):
         read(2, keep_fullest)
@@ -243,7 +245,8 @@ def test_the_flows_of_some_rows_are_a_lower_bound_of_the_loads(
 ) -> None:
     model = _model({"a": 3, "c": 5}, {"links": "cb"}, question)
     document = netgraph_document(model, "q", edge_flows=True)
-    case = document["answers"][0]["result"]["studies"][0]["cases"][0]
+    measured = rows(document)
+    case = measured[0]
     placed = question is PLACED
     first, second = case["rows"]
     del second["edge_flows"]
@@ -256,28 +259,29 @@ def test_the_flows_of_some_rows_are_a_lower_bound_of_the_loads(
         case["probe_rows"] = [{"index": case["best_probe"], "rows": deepcopy(case["rows"])}]
         del first["edge_flows"]
         ((first, _),) = [probe["rows"] for probe in case["probe_rows"]]
-    n.build_answers(document, model=model)
+    n.build_answers(with_rows(document, measured), model=model)
     loads = first["edge_flows"]["links"]
     # Less than the whole load is no contradiction, and a direction can be missing.
     loads["ab"]["a"] = 2
-    n.build_answers(document, model=model)
+    n.build_answers(with_rows(document, measured), model=model)
     loads["ab"]["b"] = 4
     if placed and fullest:
         with pytest.raises(ValueError, match="cases/0/fullest: .* fuller direction"):
-            n.build_answers(document, model=model)
+            n.build_answers(with_rows(document, measured), model=model)
     else:
-        n.build_answers(document, model=model)
+        n.build_answers(with_rows(document, measured), model=model)
     loads["ab"]["b"] = 5
     with pytest.raises(ValueError, match=r"cases/0.* load of 5 .* above its capacity of 4"):
-        n.build_answers(document, model=model)
+        n.build_answers(with_rows(document, measured), model=model)
 
 
 def test_known_flows_above_the_loads_of_the_scopes_are_refused() -> None:
     model = _model({"a": 3, "c": 5}, {"links": "cb"}, PLACED)
     document = netgraph_document(model, "q", edge_flows=True, loads=True)
-    case = document["answers"][0]["result"]["studies"][0]["cases"][0]
+    measured = rows(document)
+    case = measured[0]
     del case["edge_flows"], case["rows"][1]["edge_flows"]
-    n.build_answers(document)
+    n.build_answers(with_rows(document, measured))
     case["rows"][0]["edge_flows"]["links"]["ab"]["a"] = 4
     with pytest.raises(ValueError, match="cases/0/scopes: the loads of the scopes must add up"):
-        n.build_answers(document)
+        n.build_answers(with_rows(document, measured))

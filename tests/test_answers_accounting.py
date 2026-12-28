@@ -70,7 +70,7 @@ def test_static_breaks_match_eligible_loss() -> None:
     with pytest.raises(ValueError, match="measured loss"):
         n.build_answers(bad)
     bad = deepcopy(valid)
-    case(bad, 1)["demands"][0]["delivered_units"] = 0
+    case(bad, 1)["readings"]["demand.delivered_units"] = {"values": [0]}
     with pytest.raises(ValueError, match="delivered units disagree with the leaves"):
         n.build_answers(bad)
 
@@ -287,8 +287,8 @@ def test_diagonal_rejects_nonzero_loads_and_ordinary_delivery_needs_a_list() -> 
     )
     _, request, placement = static()
     doc = project(request, placement)
-    case(doc)["rows"][0]["result"]["by_tunnel"] = {"unavailable": "engine_preparation"}
-    with pytest.raises(ValueError, match=r"/by_tunnel"):
+    case(doc)["readings"]["delivery.by_tunnel"] = {"values": [{"unavailable": "engine_preparation"}]}
+    with pytest.raises(ValueError, match=r"delivery\.by_tunnel"):
         n.build_answers(doc)
 
 

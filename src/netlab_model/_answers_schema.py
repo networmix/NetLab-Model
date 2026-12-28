@@ -1601,7 +1601,7 @@ def _delivery_counts(result: Object, path: PathKey) -> None:
 _DROPS = ("unadmitted_units", "source_drop_units", "edge_drop_units")
 
 
-def _placed_rows(rows: list[Object], down: frozenset[str], path: PathKey) -> None:
+def _placed_rows(rows: Sequence[Object], down: frozenset[str], path: PathKey) -> None:
     """Check the counts of each placement row of a case whose nodes `down` failed.
 
     `reference_request_units` is what the row asked before the failures of its case, and `offered_units` what
@@ -1624,13 +1624,17 @@ def _placed_rows(rows: list[Object], down: frozenset[str], path: PathKey) -> Non
             raise Invalid((*at, "offered_units"), f"the case offers {offered} units of this row")
 
 
-def _placed_totals(rows: list[Object], totals: Object, path: PathKey) -> None:
-    """Compare the totals of a case with its rows. They leave out the rows of released demand."""
+def _placement_total_counts(rows: Sequence[Object]) -> dict[str, int]:
+    """Add the placement rows, excluding released demand from the offer and its drops."""
     offered = [row for row in rows if row["offered_units"]]
     sums = {field: sum(row["result"][field] or 0 for row in offered) for field in _DROPS}
     sums["delivered_units"] = sum(row["result"]["delivered_units"] for row in rows)
     sums["reference_request_units"] = sum(row["offered_units"] for row in offered)
-    _same_counts(totals, sums, path, "the rows")
+    return sums
+
+
+def _placed_totals(rows: Sequence[Object], totals: Object, path: PathKey) -> None:
+    _same_counts(totals, _placement_total_counts(rows), path, "the rows")
     _check_totals(totals, path)
 
 
@@ -1648,34 +1652,59 @@ def _check_totals(totals: Object, path: PathKey) -> None:
         raise Invalid((*path, "feasible"), "a placement is feasible exactly when nothing falls short")
 
 
-def _placed_case(case: Object, resolved: Mapping[str, Fraction] | None, q: Fraction, path: PathKey) -> None:
-    """Check the demands of a placement against its rows, scopes and offers.
+_SCOPE_COUNTS: tuple[str, ...] = (
+    "offered_units",
+    "delivered_units",
+    "lost_capacity_units",
+    "lost_path_units",
+)
 
-    `resolved` has the rate that each demand asks, None where each case draws its own.
-    """
-    _placed_rows(case["rows"], frozenset(case["down"]["nodes"]), (*path, "rows"))
-    _placed_totals(case["rows"], case["totals"], (*path, "totals"))
+
+@dataclass(frozen=True, slots=True)
+class _PlacementCounts:
+    totals: dict[str, int]
+    scopes: list[dict[str, int]]
+
+
+def _placement_counts(
+    case: Object, resolved: Mapping[str, Fraction] | None, q: Fraction, registry: Object, path: PathKey
+) -> _PlacementCounts:
+    """Check all measured counts and derive totals independently of those on the wire."""
+    rows: list[Object] = list(case["rows"])
+    _placed_rows(rows, frozenset(case["down"]["nodes"]), (*path, "rows"))
     by_demand: defaultdict[str, list[Object]] = defaultdict(list)
-    for row in case["rows"]:
+    for row in rows:
         by_demand[row["demand"]].append(row)
-    for i, demand in enumerate(case["demands"]):
+    grouped = [dict.fromkeys(_SCOPE_COUNTS, 0) for _ in registry["scopes"]]
+    scope_of = cast(list[int], registry["scope_of"])
+    for i, (scope, demand) in enumerate(zip(scope_of, case["demands"], strict=True)):
         at, name = (*path, "demands", i), demand["demand"]
-        rows = by_demand[name]
+        leaves = by_demand[name]
         sums = {
-            "offered_units": sum(row["offered_units"] for row in rows),
-            "delivered_units": sum(row["result"]["delivered_units"] for row in rows),
+            "offered_units": sum(row["offered_units"] for row in leaves),
+            "delivered_units": sum(row["result"]["delivered_units"] for row in leaves),
         }
         _same_counts(demand, sums, at, "the leaves")
-        _sum(demand, at, "offered_units", "delivered_units", "lost_capacity_units", "lost_path_units")
+        _sum(demand, at, *_SCOPE_COUNTS)
         if resolved is not None:
             units = ceil(resolved[name] / q)
             if demand["offered_units"] + demand["excused_units"] != units:
                 raise Invalid((*at, "excused_units"), f"the demand must offer or excuse {units} units")
-    fields = ("offered_units", "delivered_units", "lost_capacity_units", "lost_path_units")
-    for i, scope in enumerate(case["scopes"]):
-        _sum(scope, (*path, "scopes", i), *fields)
-    if _add_up(case["scopes"], fields) != _add_up(case["demands"], fields):
-        raise Invalid((*path, "scopes"), "the scopes must add up to the demands")
+        for field in _SCOPE_COUNTS:
+            grouped[scope][field] += demand[field]
+    return _PlacementCounts(_placement_total_counts(rows), grouped)
+
+
+def _placed_case(
+    case: Object, registry: Object, counts: _PlacementCounts, q: Fraction, path: PathKey
+) -> None:
+    _same_counts(case["totals"], counts.totals, (*path, "totals"), "the rows")
+    _check_totals(case["totals"], (*path, "totals"))
+    scopes = cast(list[Object], case["scopes"])
+    if [row["scope"] for row in scopes] != registry["scopes"]:
+        raise Invalid((*path, "scopes"), "the scopes differ from the study roster")
+    for i, (scope, sums) in enumerate(zip(scopes, counts.scopes, strict=True)):
+        _same_counts(scope, sums, (*path, "scopes", i), "the demands of the scope")
     _placed_loads(case, q, path)
 
 
@@ -1709,8 +1738,12 @@ class KeptLoads:
         return KeptLoads(units, False)
 
 
-def _kept_flows(rows: list[Object]) -> KeptLoads | None:
+def _kept_flows(rows: Sequence[Object]) -> KeptLoads | None:
     """The flows that the rows of one placement keep, or None if no row keeps any."""
+    from ._placement_document import PlacementRowView
+
+    if isinstance(rows, PlacementRowView) and rows and not rows.keeps("edge_flows"):
+        return None
     parts: list[Object] = []
     for row in rows:
         flow: Object | None = row.get("edge_flows")
@@ -1865,7 +1898,7 @@ def _accounts(accounts: list[Object], path: PathKey) -> dict[str, Fraction]:
     return {row["demand"]: amount(row["resolved"]) for row in accounts}
 
 
-def _roster(rows: list[Object], path: PathKey) -> set[str]:
+def _roster(rows: Sequence[Object], path: PathKey) -> set[str]:
     demands: set[str] = set()
     for i, row in enumerate(rows):
         if row["demand"] in demands:
@@ -1874,7 +1907,7 @@ def _roster(rows: list[Object], path: PathKey) -> set[str]:
     return demands
 
 
-def _leaf_rows(rows: list[Object], roster: set[str], path: PathKey) -> None:
+def _leaf_rows(rows: Sequence[Object], roster: set[str], path: PathKey) -> None:
     seen: set[tuple[str, int]] = set()
     for i, row in enumerate(rows):
         demand, expansion = row["demand"], row["expansion"]
@@ -2128,9 +2161,27 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         if identity in seen_studies:
             raise Invalid(location, "duplicate study and plan state")
         seen_studies.add(identity)
+        if result["kind"] == "placement":
+            names = [entry["demand"] for entry in result["accounting"]]
+            registry = study["registry"]
+            if registry["demands"] != names:
+                raise Invalid((*location, "registry", "demands"), "registry differs from the ordered demands")
+            _leaf_rows(registry["leaves"], roster, (*location, "registry", "leaves"))
+            scopes = [(row["kind"], row["address"]) for row in registry["scopes"]]
+            if scopes != sorted(set(scopes), key=lambda key: (key[0], address_order(key[1]))):
+                raise Invalid(
+                    (*location, "registry", "scopes"), "scopes must be distinct and in address order"
+                )
+            if len(registry["scope_of"]) != len(names) or any(
+                index >= len(scopes) for index in registry["scope_of"]
+            ):
+                raise Invalid(
+                    (*location, "registry", "scope_of"), "each demand needs a scope from the roster"
+                )
         if not study["cases"]:
             raise Invalid((*location, "cases"), "study has no base case")
         weight: Fraction = Fraction()
+        control_counts: _PlacementCounts | None = None
         for j, case in enumerate(study["cases"]):
             at = (*location, "cases", j)
             if case["index"] != j:
@@ -2148,17 +2199,29 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 if "failed" in case:
                     raise Invalid((*at, "failed"), "a verdict needs a measured eligible case")
             names = roster
-            if "demands" in case:
+            if result["kind"] == "placement" and "failed" not in case:
+                control = study["cases"][0]
+                registry = study["registry"]
+                q = amount(answer["q"])
+                if (
+                    control_counts is not None
+                    and case["down"]["nodes"] == control["down"]["nodes"]
+                    and case["rows"].shares_columns(control["rows"])
+                    and case["demands"].shares_columns(control["demands"])
+                ):
+                    counts = control_counts
+                else:
+                    counts = _placement_counts(
+                        case, None if "drawn_scales" in result else resolved, q, registry, at
+                    )
+                    if j == 0:
+                        control_counts = counts
+                _placed_case(case, registry, counts, q, at)
+            elif result["kind"] == "replay" and "demands" in case:
                 names = _roster(case["demands"], (*at, "demands"))
                 if names != roster:
                     raise Invalid((*at, "demands"), "case demands differ from the answer roster")
-                if "rows" in case:
-                    _leaf_rows(case["rows"], names, (*at, "rows"))
-                    _placed_case(
-                        case, None if "drawn_scales" in result else resolved, amount(answer["q"]), at
-                    )
-                elif "pairs" in case:
-                    _replayed(case, at)
+                _replayed(case, at)
             if "history" in case:
                 _search(case, amount(answer["q"]), at)
                 _leaf_rows(case.get("rows", []), roster, (*at, "rows"))
@@ -2514,7 +2577,10 @@ def build_answers(document: Mapping[str, object], *, model: Model | None = None)
             f"the document is {data['schema']!r}, and this NetLab-Model reads {version!r} only. "
             "Compute the answers again",
         )
+    from ._placement_document import answer_view
+
     _document_check()(data)
+    viewed: list[Object] = []
     digest: str = data["provenance"]["view_digest"]
     needed = {"netlab-model"}
     questions: set[str] = set()
@@ -2530,6 +2596,8 @@ def build_answers(document: Mapping[str, object], *, model: Model | None = None)
             needed.update(("ngraph", "netgraph-core"))
         elif solver == "netlab-sim":
             needed.add("netlab-sim")
+        answer = answer_view(answer, here=here)
+        viewed.append(answer)
         result = answer["result"]
         if solver == "netlab-sim":
             document_digest = _time_answer(answer, digest, here, document_digest)
@@ -2543,7 +2611,7 @@ def build_answers(document: Mapping[str, object], *, model: Model | None = None)
     if model is not None:
         from ._answers_model import check_model
 
-        check_model(model, data)
+        check_model(model, {**data, "answers": viewed})
     return data
 
 

@@ -166,9 +166,8 @@ def test_diagonal_cost_and_ordinary_availability_follow_the_output_contract() ->
     raw = supplied.studies[0]
 
     def project_options(options: n.CaseOutputs) -> dict[str, Any]:
-        return case(project(request, replace(supplied, studies=(replace(raw, case_outputs=options),))))[
-            "rows"
-        ][0]
+        document = project(request, replace(supplied, studies=(replace(raw, case_outputs=options),)))
+        return n.unfold_case(document["answers"][0], 0, 0)["rows"][0]
 
     for field, reason in (
         ("by_source", "engine_preparation"),
@@ -202,7 +201,7 @@ def test_diagonal_cost_and_ordinary_availability_follow_the_output_contract() ->
         n.OutputUnavailable("controller_table"),
         n.MarginalCurve("physical_network", (n.MarginalCostBin(2, 0),)),
     ):
-        with pytest.raises(ValueError, match="/rows/0/cost_distribution/"):
+        with pytest.raises(ValueError, match=r"/readings/leaf\.cost_distribution/values/0/"):
             project_options(n.CaseOutputs(5, cost_distribution={0: (n.OutputRow(0, 0, distribution),)}))
     assert valid["result"]["by_source"] == []
     assert valid["edge_reservations"] == {"links": {"A-B": {"A": 0, "B": 0}}}

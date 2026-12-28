@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://netgraph.dev/schemas/netlab-answers/8",
+  "$id": "https://netgraph.dev/schemas/netlab-answers/10",
   "title": "NetLab answers",
   "description": "Every document has the version in `schema`, whatever readings it holds. build_answers and read_answers also check what the schema cannot say: that totals, weights, limits and references agree.",
   "type": "object",
   "properties": {
-    "schema": {"const": "netlab-answers/8"},
+    "schema": {"const": "netlab-answers/10"},
     "provenance": {"$ref": "#/$defs/Provenance"},
     "answers": {"type": "array", "items": {"$ref": "#/$defs/Answer"}}
   },
@@ -959,9 +959,6 @@
       "properties": {
         "delay_within": {"$ref": "#/$defs/DelayWithin"},
         "fullest": {"$ref": "#/$defs/FullestDirection"},
-        "demands": {"type": "array", "items": {"$ref": "#/$defs/Demand"}},
-        "rows": {"type": "array", "items": {"$ref": "#/$defs/PlacementRow"}},
-        "totals": {"$ref": "#/$defs/PlacementTotals"},
         "dead_caps": {
           "anyOf": [
             {"type": "array", "items": {"$ref": "#/$defs/DeadCap"}},
@@ -973,27 +970,84 @@
             }
           ]
         },
-        "scopes": {"type": "array", "items": {"$ref": "#/$defs/ScopeReading"}},
         "edge_flows": {"$ref": "#/$defs/PhysicalUnits"},
         "edge_reservations": {"$ref": "#/$defs/PhysicalUnits"},
         "residual": {"$ref": "#/$defs/PhysicalUnits"}
       },
-      "required": ["demands", "rows", "totals", "dead_caps", "scopes"]
+      "required": ["dead_caps"]
+    },
+    "PlacementRegistry": {
+      "type": "object",
+      "properties": {
+        "demands": {"type": "array", "items": {"type": "string"}},
+        "scopes": {"type": "array", "items": {"$ref": "#/$defs/Scope"}},
+        "scope_of": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "leaves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "demand": {"type": "string"},
+              "expansion": {"type": "integer", "minimum": 0},
+              "sources": {"type": "array", "items": {"type": "string"}},
+              "destinations": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["demand", "expansion", "sources", "destinations"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["demands", "leaves", "scopes", "scope_of"],
+      "additionalProperties": false
+    },
+    "PlacementCaseReadings": {
+      "type": "object",
+      "properties": {
+        "readings": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {"const": "control"},
+              {
+                "type": "object",
+                "properties": {"values": {"type": "array"}},
+                "required": ["values"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {"unavailable": {"enum": ["failed", "not_recorded"]}},
+                "required": ["unavailable"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": ["readings"]
+    },
+    "PlacementAggregates": {
+      "type": "object",
+      "properties": {
+        "totals": {"$ref": "#/$defs/PlacementTotals"},
+        "scopes": {"type": "array", "items": {"$ref": "#/$defs/ScopeReading"}}
+      },
+      "required": ["totals", "scopes"]
     },
     "PlacementCaseExact": {
-      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/PlacementReading"}],
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/PlacementAggregates"}, {"$ref": "#/$defs/PlacementCaseReadings"}],
       "unevaluatedProperties": false
     },
     "PlacementFailedCaseExact": {
-      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/FailedReading"}, {"$ref": "#/$defs/PlacementCaseReadings"}],
       "unevaluatedProperties": false
     },
     "PlacementCaseDrawn": {
-      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/PlacementReading"}],
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/PlacementAggregates"}, {"$ref": "#/$defs/PlacementCaseReadings"}],
       "unevaluatedProperties": false
     },
     "PlacementFailedCaseDrawn": {
-      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/FailedReading"}, {"$ref": "#/$defs/PlacementCaseReadings"}],
       "unevaluatedProperties": false
     },
     "PlacementStudy": {
@@ -1005,6 +1059,7 @@
             "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "exact"},
+            "registry": {"$ref": "#/$defs/PlacementRegistry"},
             "cases": {
               "type": "array",
               "items": {
@@ -1012,7 +1067,7 @@
               }
             }
           },
-          "required": ["name", "state", "drained", "kind", "cases"],
+          "required": ["name", "state", "drained", "kind", "registry", "cases"],
           "additionalProperties": false
         },
         {
@@ -1022,6 +1077,7 @@
             "state": {"type": "array", "items": {"$ref": "#/$defs/StateTask"}},
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "drawn"},
+            "registry": {"$ref": "#/$defs/PlacementRegistry"},
             "cases": {
               "type": "array",
               "items": {
@@ -1031,7 +1087,7 @@
             "seed": {"type": "integer"},
             "iterations": {"type": "integer", "minimum": 0}
           },
-          "required": ["name", "state", "drained", "kind", "cases", "seed", "iterations"],
+          "required": ["name", "state", "drained", "kind", "registry", "cases", "seed", "iterations"],
           "additionalProperties": false
         }
       ]

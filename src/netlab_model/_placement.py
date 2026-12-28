@@ -24,6 +24,7 @@ from ._answer_evidence import (
     CaseEvidence,
     DeliveredByPathDelay,
     PathDelayBin,
+    PlacementRows,
     RowEvidence,
     ScaleSearch,
     StaticEvidence,
@@ -3718,14 +3719,19 @@ def _attach_leaves(request: Request, study: ResultStudy, label: str) -> ResultSt
         for i, evidence in enumerate(study.evidence):
             if evidence is None:
                 continue
-            if evidence.rows is not None and (
-                len(evidence.rows) != len(request.leaves)
-                or any(
-                    whole_count(row.result.delivered_units, "leaf delivered units") != count
-                    for row, count in zip(evidence.rows, amounts["delivered"][i], strict=True)
+            rows = evidence.rows
+            if rows is not None:
+                delivered = amounts["delivered"][i]
+                matches = (
+                    np.array_equal(rows.delivery["delivered_units"], delivered)  # pyright: ignore[reportUnknownMemberType]
+                    if isinstance(rows, PlacementRows)
+                    else all(
+                        whole_count(row.result.delivered_units, "leaf delivered units") == count
+                        for row, count in zip(rows, delivered)
+                    )
                 )
-            ):
-                raise ValueError(f"{label} delivery evidence disagrees with attached leaf quantities")
+                if len(rows) != len(request.leaves) or not matches:
+                    raise ValueError(f"{label} delivery evidence disagrees with attached leaf quantities")
             if evidence.totals is not None and whole_count(
                 evidence.totals.delivered_units, "total delivered units"
             ) != sum(map(int, demand_amounts["delivered"][i])):
@@ -4334,7 +4340,9 @@ def _check_bound_evidence(request: Request, study: ResultStudy, here: PathKey) -
                 if row is not None:
                     check_owning_pool(edge.sources, row.pool)
 
-    def rows(values: tuple[RowEvidence, ...], path: PathKey) -> None:
+    def rows(values: Sequence[RowEvidence], path: PathKey) -> None:
+        if isinstance(values, PlacementRows):
+            return  # These columns carry no directional evidence.
         for i, (row, pair) in enumerate(zip(values, ends)):
             at = (*path, i)
             check(row.edge_flows, pair, (*at, "edge_flows", "pool_ingress"), row)
@@ -4342,9 +4350,11 @@ def _check_bound_evidence(request: Request, study: ResultStudy, here: PathKey) -
                 check(getattr(row.result, field), pair, (*at, "result", field), row)
 
     def outputs(
-        values: CaseOutputs | None, case: int, path: PathKey, evidence: tuple[RowEvidence, ...] | None
+        values: CaseOutputs | None, case: int, path: PathKey, evidence: Sequence[RowEvidence] | None
     ) -> None:
         if values is None:
+            return
+        if values.edge_reservations is None and not values.drops_by_edge.get(case):
             return
         owners = dict(zip(positions, evidence or ()))
         if values.edge_reservations is not None:

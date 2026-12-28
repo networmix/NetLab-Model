@@ -1,0 +1,285 @@
+"""Ordered placement readings in the answers document."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from copy import deepcopy
+from functools import cache
+from typing import cast, overload
+
+from ._answers_schema import (
+    Check,
+    Invalid,
+    Object,
+    PathKey,
+    _checker,  # pyright: ignore[reportPrivateUsage]
+    _path_costs,  # pyright: ignore[reportPrivateUsage]
+    _placed,  # pyright: ignore[reportPrivateUsage]
+    _pool_row,  # pyright: ignore[reportPrivateUsage]
+    _schema,  # pyright: ignore[reportPrivateUsage]
+)
+
+_LEAF_KEYS = ("demand", "expansion", "sources", "destinations")
+_NOT_RECORDED = {"unavailable": "not_recorded"}
+_FAILED = {"unavailable": "failed"}
+
+
+@cache
+def _readings() -> dict[str, tuple[Object, bool]]:
+    defs = _schema()["$defs"]
+    fields: dict[str, tuple[Object, bool]] = {}
+    for prefix, definition, exclude in (
+        ("demand", "Demand", ("demand",)),
+        ("leaf", "PlacementRow", (*_LEAF_KEYS, "result")),
+        ("delivery", "DeliveryCore", ()),
+        ("delivery", "DeliveryDetails", ()),
+        ("case", "PlacementReading", ("readings", "totals", "scopes")),
+    ):
+        shape = defs[definition]
+        required = shape.get("required", ())
+        fields.update(
+            (f"{prefix}.{name}", (body, name in required))
+            for name, body in shape["properties"].items()
+            if name not in exclude
+        )
+    fields["case.selected_loads"] = ({"$ref": "#/$defs/SelectedLoads"}, False)
+    return fields
+
+
+def placement_registry(demands: Sequence[str], leaves: Sequence[Object]) -> Object:
+    return {"demands": list(demands), "leaves": list(leaves)}
+
+
+def _columns(case: Object, registry: Object, packed: Object | None) -> Object:
+    """Extract whole readings from one projected case."""
+    if "failed" in case:
+        return dict.fromkeys(_readings(), _FAILED)
+    if packed is None:
+        demands = case.pop("demands")
+        leaves = case.pop("rows")
+        if [row["demand"] for row in demands] != registry["demands"] or [
+            {key: row[key] for key in _LEAF_KEYS} for row in leaves
+        ] != registry["leaves"]:
+            raise ValueError("answers: placement case differs from its ordered registry")
+        groups = {"demand": demands, "leaf": leaves, "delivery": [leaf["result"] for leaf in leaves]}
+        readings: Object = {}
+        for name, (_, required) in _readings().items():
+            group, field = name.split(".", 1)
+            if group != "case":
+                values = [row[field] if required else row.get(field, _NOT_RECORDED) for row in groups[group]]
+                readings[name] = _own(values, required)
+    else:
+        readings = packed
+    for name in _readings():
+        group, field = name.split(".", 1)
+        if group == "case":
+            readings[name] = {"values": [case.pop(field)]} if field in case else _NOT_RECORDED
+    return readings
+
+
+def _own(values: list[object], required: bool) -> Object:
+    return {"values": values} if required or any(item != _NOT_RECORDED for item in values) else _NOT_RECORDED
+
+
+def placement_column_names() -> tuple[str, ...]:
+    return tuple(name for name in _readings() if not name.startswith("case."))
+
+
+def pack_case(case: Object, registry: Object, control: Object | None, packed: Object | None) -> None:
+    readings = _columns(case, registry, packed)
+    if control is not None:
+        for name, reading in readings.items():
+            if isinstance(reading, dict) and "values" in reading and reading == control[name]:
+                readings[name] = "control"
+    case["readings"] = readings
+
+
+def recorded_column(case: Object, name: str) -> bool:
+    reading = case["readings"][name]
+    return reading != _NOT_RECORDED and reading != _FAILED
+
+
+def set_selected_loads(case: Object, loads: object, *, control: Object | None = None) -> None:
+    """Add the selected loads to a measured placement case before sealing."""
+    if "failed" in case:
+        raise ValueError("answers: selected loads need a measured placement")
+    name = "case.selected_loads"
+    own = {"values": [loads]}
+    case["readings"][name] = "control" if control is not None and own == control["readings"][name] else own
+
+
+@cache
+def _value_check(name: str) -> Check:
+    return _checker(_readings()[name][0])
+
+
+def _resolve(case: Object, registry: Object, control: Object | None, path: PathKey, *, check: bool) -> Object:
+    readings = case["readings"]
+    if check and (missing := _readings().keys() - readings.keys()):
+        raise Invalid((*path, min(missing)), "required placement reading is missing")
+    if check and (extra := readings.keys() - _readings().keys()):
+        raise Invalid((*path, min(extra)), "unknown placement reading")
+    failed = "failed" in case
+    result: Object = {}
+    for name, (_, required) in _readings().items():
+        reading = readings[name]
+        group = name.partition(".")[0]
+        if failed:
+            if reading != _FAILED:
+                raise Invalid((*path, name), "failed case cannot carry a measurement")
+            continue
+        if reading == _NOT_RECORDED:
+            if required:
+                raise Invalid((*path, name), "this measurement is required")
+            continue
+        if reading == "control":
+            if control is None or name not in control:
+                raise Invalid((*path, name), "no measured control column")
+            result[name] = control[name]
+            continue
+        if "values" not in reading:
+            raise Invalid((*path, name), "expected values, control or an unavailable reading")
+        values = reading["values"]
+        if check:
+            size = 1 if group == "case" else len(registry["demands" if group == "demand" else "leaves"])
+            if len(values) != size:
+                raise Invalid((*path, name, "values"), "wrong column length")
+            if control is not None and name in control and values == control[name]:
+                raise Invalid((*path, name), "column equal to the control must reference it")
+            if not required and all(item == _NOT_RECORDED for item in values):
+                raise Invalid((*path, name), "a column with no values must be unavailable")
+            for position, item in enumerate(values):
+                if not required and group != "case" and item == _NOT_RECORDED:
+                    continue
+                _placed(_value_check(name), item, (*path, name, "values", position))
+        result[name] = values
+    return result
+
+
+class PlacementRowView(Sequence[Object]):
+    """Reconstruct only the requested row in the study registry."""
+
+    def __init__(self, identities: Sequence[Object], columns: Object, *, demands: bool) -> None:
+        self._identities = identities
+        self._fields = {
+            name.partition(".")[2]: values
+            for name, values in columns.items()
+            if name.startswith("demand." if demands else "leaf.")
+        }
+        self._delivery = (
+            None
+            if demands
+            else {
+                name.partition(".")[2]: values
+                for name, values in columns.items()
+                if name.startswith("delivery.")
+            }
+        )
+
+    def keeps(self, name: str) -> bool:
+        return name in self._fields
+
+    def shares_columns(self, control: PlacementRowView) -> bool:
+        if self._fields.keys() != control._fields.keys():
+            return False
+        if any(column is not control._fields[name] for name, column in self._fields.items()):
+            return False
+        if self._delivery is None or control._delivery is None:
+            return self._delivery is control._delivery
+        return self._delivery.keys() == control._delivery.keys() and all(
+            column is control._delivery[name] for name, column in self._delivery.items()
+        )
+
+    def __len__(self) -> int:
+        return len(self._identities)
+
+    @overload
+    def __getitem__(self, position: int) -> Object: ...
+
+    @overload
+    def __getitem__(self, position: slice) -> list[Object]: ...
+
+    def __getitem__(self, position: int | slice) -> Object | list[Object]:
+        if isinstance(position, slice):
+            return [self[index] for index in range(*position.indices(len(self)))]
+        row = dict(self._identities[position])
+        for name, column in self._fields.items():
+            if (value := column[position]) != _NOT_RECORDED:
+                row[name] = value
+        if self._delivery is not None:
+            row["result"] = {
+                name: value
+                for name, column in self._delivery.items()
+                if (value := column[position]) != _NOT_RECORDED
+            }
+        return row
+
+
+def _cases(study: Object, path: PathKey, *, check: bool) -> Iterator[Object]:
+    registry = study["registry"]
+    demands = [{"demand": name} for name in registry["demands"]]
+    leaves = registry["leaves"]
+    control = None
+    for i, case in enumerate(study["cases"]):
+        at = (*path, "cases", i)
+        if check and "selected_loads" in case:
+            raise Invalid((*at, "selected_loads"), "write loads in readings.case.selected_loads")
+        columns = _resolve(case, registry, control, (*at, "readings"), check=check)
+        if i == 0:
+            control = columns
+        dense = {name: value for name, value in case.items() if name != "readings"}
+        if "failed" not in case:
+            dense["demands"] = PlacementRowView(demands, columns, demands=True)
+            dense["rows"] = PlacementRowView(leaves, columns, demands=False)
+            for name, values in columns.items():
+                if name.startswith("case."):
+                    dense[name.partition(".")[2]] = values[0]
+            if check and (
+                {
+                    "leaf.edge_flows",
+                    "leaf.edge_reservations",
+                    "leaf.cost_distribution",
+                    "delivery.edge_drops",
+                    "delivery.call_edge_drops",
+                }
+                & columns.keys()
+            ):
+                for j, row in enumerate(dense["rows"]):
+                    row_path = (*at, "rows", j)
+                    _pool_row(row, row_path)
+                    if "cost_distribution" in row:
+                        _path_costs(row, (*row_path, "cost_distribution", "bins"))
+        yield dense
+
+
+def answer_view(answer: Object, *, here: PathKey | None = None) -> Object:
+    """Use ordered case readings from an already checked answer on demand."""
+    result = answer["result"]
+    if result["kind"] != "placement":
+        return answer
+    studies = [
+        {
+            **study,
+            "cases": list(_cases(study, (*(here or ()), "result", "studies", i), check=here is not None)),
+        }
+        for i, study in enumerate(result["studies"])
+    ]
+    return {**answer, "result": {**result, "studies": studies}}
+
+
+def unfold_case(answer: Object, study: int, case: int) -> Object:
+    """Return a detached, ordinary JSON object for one case of a checked static answer."""
+    result = answer["result"]
+    if result["kind"] != "placement":
+        return deepcopy(result["studies"][study]["cases"][case])
+    stored = result["studies"][study]
+    index = range(len(stored["cases"]))[case]
+    subset = {
+        **stored,
+        "cases": stored["cases"][:1] if index == 0 else [stored["cases"][0], stored["cases"][index]],
+    }
+    unfolded = list(_cases(subset, (), check=False))[-1]
+    for name in ("rows", "demands"):
+        if name in unfolded:
+            unfolded[name] = list(cast(Sequence[Object], unfolded[name]))
+    return deepcopy(unfolded)

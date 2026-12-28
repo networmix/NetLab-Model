@@ -132,7 +132,7 @@ def test_ny_chi_summary_and_ordinary_document(tmp_path: Path) -> None:
     view = row["result"]
     assert view["delay_bounds"] == [{"key": 0, "limit": 10, "demands": ["ny-chi"]}]
     assert view["time_unit"] == "ms" and view["delay_percentile"] == 95
-    case = view["studies"][0]["cases"][5]
+    case = n.unfold_case(row, 0, 5)
     assert case["delay_within"] == [{"key": 0, "within": 40, "delivered": 80, "offered": 80}]
     assert case["rows"][0]["delay_distribution"] == {
         "kind": "delivered_by_path_delay",
@@ -141,7 +141,7 @@ def test_ny_chi_summary_and_ordinary_document(tmp_path: Path) -> None:
     path = tmp_path / "answer.json"
     path.write_text(json.dumps(doc))
     assert n.read_answers(path) == doc
-    case["delay_within"][0]["within"] = 80
+    view["studies"][0]["cases"][5]["readings"]["case.delay_within"] = "control"
     with pytest.raises(ValueError, match="delay counts disagree with the bins"):
         n.build_answers(doc)
 
@@ -233,9 +233,7 @@ def test_named_bound_follows_final_demand_order(
     assert row["verdict"] == "violated"
     result_view = row["result"]
     assert result_view["delay_bounds"] == [{"key": 0, "limit": 2, "demands": ["a"]}]
-    assert result_view["studies"][0]["cases"][0]["delay_within"] == [
-        {"key": 0, "within": 0, "delivered": 7, "offered": 7}
-    ]
+    assert n.unfold_case(row, 0, 0)["delay_within"] == [{"key": 0, "within": 0, "delivered": 7, "offered": 7}]
     with pytest.raises(ValueError, match="delay_within disagrees with the delay bins for group 0"):
         n.attach(model, request, snapshot(request, amounts, amounts, ((3,),), histogram=bins))
 
@@ -285,12 +283,12 @@ def test_overlapping_groups_follow_address_order_through_request_and_document() 
         {"key": 0, "limit": 10, "demands": ["gold/ny-cle", "gold/ny-chi"]},
         {"key": 1, "limit": 13, "demands": ["gold/ny-chi"]},
     ]
-    case = view["studies"][0]["cases"][0]
+    case = n.unfold_case(doc["answers"][0], 0, 0)
     assert case["delay_within"] == [
         {"key": 0, "within": 45, "delivered": 90, "offered": 90},
         {"key": 1, "within": 80, "delivered": 80, "offered": 80},
     ]
-    case["delay_within"].reverse()
+    view["studies"][0]["cases"][0]["readings"]["case.delay_within"]["values"][0].reverse()
     with pytest.raises(ValueError, match="delay readings must be in bound group order"):
         n.build_answers(doc)
 
@@ -340,7 +338,7 @@ def test_refused_or_missing_case_has_no_verdict_only_when_judged(tmp_path: Path)
             (n.DelayWithin(None, 10, 0, 100, 100),) if entry == (0,) else entry
         )
         saved = n.project_answers(model, [answer], versions=VERSIONS)
-        measured = saved["answers"][0]["result"]["studies"][0]["cases"][1]
+        measured = n.unfold_case(saved["answers"][0], 0, 1)
         if entry == (refused,):
             assert measured["delay_within"] == [
                 {"kind": "ambiguous", "demand": 0, "message": "both 40 and 50 fit"}
@@ -428,7 +426,8 @@ def test_attach_checks_counts_histograms_and_group_axes() -> None:
     # An unsealed document checks arithmetic, not authenticity.
     supplied = replace(good, studies=(replace(base, case_outputs=None),))
     doc = n.project_answers(model, [n.attach(model, request, supplied)], versions=VERSIONS)
-    measure = doc["answers"][0]["result"]["studies"][0]["cases"][0]["delay_within"][0]
+    case = doc["answers"][0]["result"]["studies"][0]["cases"][0]
+    measure = case["readings"]["case.delay_within"]["values"][0][0]
     measure["within"] = 79
     with pytest.raises(ValueError, match="delay violations disagree with the measured delay counts"):
         n.build_answers(doc)
@@ -668,14 +667,16 @@ def test_held_delay_document_needs_judged_counts_and_the_whole_scalar_roster() -
     assert n.build_answers(saved) == saved
 
     missing = deepcopy(saved)
-    del missing["answers"][0]["result"]["studies"][0]["cases"][0]["delay_within"]
+    case = missing["answers"][0]["result"]["studies"][0]["cases"][0]
+    case["readings"]["case.delay_within"] = {"unavailable": "not_recorded"}
     with pytest.raises(ValueError, match="delay bound needs a reading for each judged case"):
         n.build_answers(missing)
 
     refused = deepcopy(saved)
-    refused["answers"][0]["result"]["studies"][0]["cases"][0]["delay_within"] = [
-        {"kind": "ambiguous", "demand": 0, "message": "both counts fit"}
-    ]
+    case = refused["answers"][0]["result"]["studies"][0]["cases"][0]
+    case["readings"]["case.delay_within"] = {
+        "values": [[{"kind": "ambiguous", "demand": 0, "message": "both counts fit"}]]
+    }
     with pytest.raises(ValueError, match="invalid delay refusal for this case and group"):
         n.build_answers(refused)
 

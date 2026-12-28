@@ -25,7 +25,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
   | `max_loss: {gold: 0}`, and the same for `max_delay` | `max_loss: [{demands: gold, limit: 0}]`, where `demands` is any selection |
 
 - **Saved models**: as after every new version, `load_model` opens no file that an earlier one saved. Build the model from its source and save it again.
-- **Answers files**: **BREAKING** every file is `netlab-answers/8`, and files of earlier releases, `netlab-answers/2` to `6`, do not open, so run the questions again. A program that reads the file must follow these changes:
+- **Answers files**: **BREAKING** every file is `netlab-answers/10`, and files of earlier releases, `netlab-answers/2` to `6`, do not open, so run the questions again. A program that reads the file must follow these changes:
+  - Computed placement has ordered registries and explicit whole-column readings per case. See the [placement format](docs/placement-answers.md) and `unfold_case`.
   - A violation of a limit from a list has `key`, the place of the limit in the list from 0, in place of `demands`. For `max_delay`, the entry of `delay_bounds` with that `key` gives the demands. For the limits on loss and excused traffic, match both `bound` and `key` in `loss_bounds`. A single limit has no `key` in its violations and `null` in the bounds.
   - Each row of a placement has `offered_units`, what the case still offers of its request.
   - A pair of a replayed table names its `destinations`, before `targets`, and `most_loaded_wires` gives the capacity before failures as `configured`, before `capacity`.

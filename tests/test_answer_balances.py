@@ -7,6 +7,7 @@ from fractions import Fraction
 from typing import Any, cast
 
 import pytest
+from _placement_rows import rows, with_rows
 from test_answers_contract import case
 from test_answers_path_cost import placement
 from test_fullest_direction import _document as replay  # pyright: ignore[reportPrivateUsage]
@@ -61,30 +62,35 @@ def _changed(value: Any) -> object:
 def _placement_with_flows() -> dict[str, Any]:
     document = placement()
     q = Fraction(document["answers"][0]["q"])
-    for measured in document["answers"][0]["result"]["studies"][0]["cases"]:
+    cases = rows(document)
+    for measured in cases:
         (scope,) = measured["scopes"]
         measured["edge_flows"] = {
             link: {end: int(Fraction(load) / q) for end, load in ends.items()}
             for link, ends in scope["loads"].items()
         }
-    return document
+    return with_rows(document, cases)
 
 
 @pytest.mark.parametrize("make", [_placement_with_flows, replay])
 def test_a_count_that_the_others_contradict_is_refused(make: Any) -> None:
     document = make()
     n.build_answers(document)
-    places = [place for place in _places(document["answers"][0]["result"]) if place[-1] != "limit"]
+    result = deepcopy(document["answers"][0]["result"])
+    result["studies"][0]["cases"] = rows(document)
+    places = [place for place in _places(result) if place[-1] != "limit"]
     assert len(places) > 15
     accepted: list[tuple[str | int, ...]] = []
     for place in places:
         bad = deepcopy(document)
-        holder = bad["answers"][0]["result"]
+        measured = deepcopy(result)
+        holder = measured
         for key in place[:-1]:
             holder = holder[key]
         holder[place[-1]] = _changed(holder[place[-1]])
         try:
-            n.build_answers(bad)
+            bad["answers"][0]["result"] = measured
+            n.build_answers(with_rows(bad, measured["studies"][0]["cases"]))
         except ValueError:
             continue
         accepted.append(place)

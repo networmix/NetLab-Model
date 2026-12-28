@@ -111,12 +111,15 @@ def fail_case(row: dict[str, Any]) -> None:
 
 
 def test_detached_verdict_needs_an_eligible_measured_case() -> None:
+    from _placement_rows import rows, with_rows
+
     _, request, result = static(8)
     valid = project(request, result)
     bad = deepcopy(valid)
-    fail_case(case(bad))
+    measured = rows(bad)
+    fail_case(measured[0])
     with pytest.raises(ValueError, match="measured eligible case"):
-        n.build_answers(bad)
+        n.build_answers(with_rows(bad, measured))
     stale = deepcopy(valid)
     case(stale)["priorities"] = [{"priority": 0, "proven": True}]
     with pytest.raises(ValueError, match="priorities"):
@@ -127,7 +130,9 @@ def test_detached_verdict_needs_an_eligible_measured_case() -> None:
     case(allowed, 1)["cause_weights"] = []
     case(allowed, 2)["chance"] = "1/2"
     case(allowed, 2)["cause_weights"][0]["weight"] = "1/2"
-    fail_case(case(allowed, 1))
+    measured = rows(allowed)
+    fail_case(measured[1])
+    allowed = with_rows(allowed, measured)
     assert n.build_answers(allowed) == allowed
 
 
@@ -541,7 +546,8 @@ def test_search_keeps_measured_below_resolution_and_checks_the_best() -> None:
 def test_dense_readings_validate_counts_shape_and_model_rows() -> None:
     _, request, result = static()
     ok = n.DenseReading(np.array([[3], [0]], dtype=np.int64), (0,))
-    assert case(project(request, with_first(result, residual=ok)))["residual"] == {"A-B": {"A": 3, "B": 0}}
+    document = project(request, with_first(result, residual=ok))
+    assert n.unfold_case(answer(document), 0, 0)["residual"] == {"A-B": {"A": 3, "B": 0}}
     for rows, values, message in (
         ((0,), [[1.75], [0]], "whole counts"),
         ((0, 0), [[3, 8], [0, 0]], "distinct"),
@@ -560,11 +566,11 @@ def test_detached_ranges_preserve_zero_positive_fraction_and_signed_delta() -> N
     valid = project(
         request, with_first(result, residual=n.DenseReading(np.array([[0], [3]], dtype=np.int64), (0,)))
     )
-    case(valid)["rows"][0]["result"]["delivery_delta_units"] = -2
+    case(valid)["readings"]["delivery.delivery_delta_units"] = {"values": [-2]}
     assert n.build_answers(valid) == valid
     assert answer(valid)["units_report"]["precision"] == "1/1000"
     changes: tuple[Callable[[dict[str, Any]], None], ...] = (
-        lambda d: case(d)["residual"]["A-B"].update(A=-1),
+        lambda d: case(d)["readings"]["case.residual"]["values"][0]["A-B"].update(A=-1),
         lambda d: case(d)["scopes"][0].update(delivered_units=-1),
         lambda d: answer(d)["units_report"].update(precision="-1/1000"),
     )
@@ -579,11 +585,16 @@ def test_detached_local_rosters_weights_occurrences_and_digests_are_checked() ->
     _, request, result = static()
     valid = project(request, result)
     bad = deepcopy(valid)
-    case(bad)["rows"][0]["demand"] = "absent"
+    answer(bad)["result"]["studies"][0]["registry"]["leaves"][0]["demand"] = "absent"
     with pytest.raises(ValueError, match="missing from its roster"):
         n.build_answers(bad)
     bad = deepcopy(valid)
-    case(bad)["rows"].append(case(bad)["rows"][0])
+    leaves = answer(bad)["result"]["studies"][0]["registry"]["leaves"]
+    leaves.append(leaves[0])
+    for row in answer(bad)["result"]["studies"][0]["cases"]:
+        for field, column in row["readings"].items():
+            if field.startswith(("leaf.", "delivery.")) and isinstance(column, dict) and "values" in column:
+                column["values"].append(column["values"][0])
     with pytest.raises(ValueError, match="duplicate delivery leaf"):
         n.build_answers(bad)
     bad = deepcopy(valid)
@@ -655,7 +666,7 @@ def test_distributed_tunnel_plan_keeps_undefined_and_measured_zero_distinct() ->
         scoped = replace(plan, headroom_penalty=penalty)
         options = n.CaseOutputs(1, plan={0: (n.OutputRow(0, 0, scoped),)})
         document = project(request, replace(result, studies=(replace(study, case_outputs=options),)))
-        record = case(document)["rows"][0]["result"]["plan"]
+        record = case(document)["readings"]["delivery.plan"]["values"][0]
         assert record["headroom_penalty"] is penalty
         assert record["pairs"] == [
             {
@@ -670,7 +681,7 @@ def test_distributed_tunnel_plan_keeps_undefined_and_measured_zero_distinct() ->
         assert record["total_planned_bandwidth_units"] is None
         assert record["max_lossless_offer_units"] is None
         record["headroom_penalty"] = -1
-        with pytest.raises(ValueError, match=r"/plan/headroom_penalty"):
+        with pytest.raises(ValueError, match=r"delivery\.plan/values/0/headroom_penalty"):
             n.build_answers(document)
 
 

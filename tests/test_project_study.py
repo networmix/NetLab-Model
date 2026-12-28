@@ -370,7 +370,10 @@ def test_a_drawn_study_states_its_draws(model: n.Model) -> None:
 
 def without_readings(entry: dict[str, Any]) -> dict[str, Any]:
     """A document study with only the facts of each case."""
-    return {**entry, "cases": [{k: v for k, v in item.items() if k in FACTS} for item in entry["cases"]]}
+    return {
+        **{key: value for key, value in entry.items() if key != "registry"},
+        "cases": [{k: v for k, v in item.items() if k in FACTS} for item in entry["cases"]],
+    }
 
 
 @pytest.mark.parametrize("question", ["cases", "drawn", "in-fanback"])
@@ -383,7 +386,7 @@ def test_the_answers_document_writes_the_same_study(model: n.Model, question: st
         assert n.project_study(study) == without_readings(entry)
         # Only readings are left out: a failure diagnostic, or the placement's readings.
         assert [item.keys() - FACTS for item in entry["cases"]] == [
-            {"failed"} if item["index"] == 1 else {"demands", "rows", "totals", "dead_caps", "scopes"}
+            {"failed", "readings"} if item["index"] == 1 else {"readings", "totals", "scopes"}
             for item in entry["cases"]
         ]
 

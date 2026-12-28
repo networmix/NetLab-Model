@@ -131,6 +131,10 @@ supplied.
 | `read_results(path, *, max_rows=10_000_000)`, `build_results(document, *, max_rows=10_000_000)` | the `Results` in a file or a map that holds `results`, `time_runs` or both: recorded forwarding for `ask` and time tables to read |
 | `forwarding_records(answer, names, *, producer=None)` | the forwarding tables of a replay answer as a document for `build_results`. `names` maps each (study index, case index) to the name of its table |
 | `project_answers(model, answers, *, versions=None)` | an [answers document](#answers-documents) with attached answers of one model, ready to write as JSON |
+| `unfold_case(answer, study, case)` | a detached placement case with its ordered demand and delivery rows |
+| `answer_view(answer)` | a read view of an already checked answer that reconstructs its placement rows on access |
+| `set_selected_loads(case, loads, *, control=None)` | the scoped loads of a measured case, added before sealing the document |
+| `PlacementRows` | solver evidence held as delivery columns with a row interface |
 | `project_placement_case(answer, study, case)` | one case of a computed placement as that document writes it, also for an answer to `request.for_case(study, case)` |
 | `project_study(study)` | the plan state and cases of a static study as that document writes them, without readings |
 | `read_answers(path, *, model=None)`, `build_answers(document, *, model=None)` | a checked copy of an answers document from a file or a map, with exact amounts as they are written. Give the `model` to compare the two |
@@ -1119,7 +1123,7 @@ other readings of the answer stay complete.
 ## Answers documents
 
 `project_answers(model, answers, versions=...)` writes attached answers as one JSON document,
-`netlab-answers/8`, in the order in which you pass them. The answers must have been asked on the same `model`
+`netlab-answers/10`, in the order in which you pass them. See the [placement format](placement-answers.md) for whole-column readings and `unfold_case`. The answers must have been asked on the same `model`
 object, and not on a base, as those of a gate are. Computed static answers also need the evidence that `run`
 keeps with `evidence=True`; a replay does not. `versions` names the versions of exactly the engines that
 answered: `ngraph` and `netgraph-core` for static answers, including replays, and `netlab-sim` for time

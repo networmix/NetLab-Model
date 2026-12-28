@@ -43,8 +43,9 @@ The NetGraph command solves the question and, with `--results -`, prints the ans
 ngraph run three_node.yaml --results -
 ```
 
-The quantum is in `answers[0].q`, in the model's rate unit, which is Gb/s here. The demands of the healthy
-network are in `answers[0].result.studies[0].cases[0].demands`. Together the two fields read:
+The quantum is in `answers[0].q`, in the model's rate unit, which is Gb/s here. Read the control's demand
+rows with `netlab_model.unfold_case(document["answers"][0], 0, 0)["demands"]`. Together the quantum and the
+resolved demand rows give this result.
 
 ```json
 {

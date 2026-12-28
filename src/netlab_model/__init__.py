@@ -13,6 +13,7 @@ from ._answer_evidence import MarginalCurve as MarginalCurve
 from ._answer_evidence import MemberWeight as MemberWeight
 from ._answer_evidence import PathCostBin as PathCostBin
 from ._answer_evidence import PathDelayBin as PathDelayBin
+from ._answer_evidence import PlacementRows as PlacementRows
 from ._answer_evidence import PlacementTotals as PlacementTotals
 from ._answer_evidence import ProbeRows as ProbeRows
 from ._answer_evidence import ProgrammedRouter as ProgrammedRouter
@@ -178,6 +179,9 @@ from ._placement import question_order as question_order
 from ._placement import resolved_network as resolved_network
 from ._placement import time_question_refusal as time_question_refusal
 from ._placement import value_sources as value_sources
+from ._placement_document import answer_view as answer_view
+from ._placement_document import set_selected_loads as set_selected_loads
+from ._placement_document import unfold_case as unfold_case
 from ._question_reading import QUESTION_LIMITS as QUESTION_LIMITS
 from ._question_reading import QuestionLimit as QuestionLimit
 from ._records import Document as Document
@@ -346,6 +350,7 @@ __all__ = [
     "Picked",
     "Place",
     "PlacementTotals",
+    "PlacementRows",
     "PlanState",
     "PolicyMode",
     "PolicySet",
@@ -426,6 +431,7 @@ __all__ = [
     "WeightApproximation",
     "Window",
     "address_order",
+    "answer_view",
     "ask",
     "attach",
     "build_answers",
@@ -471,6 +477,8 @@ __all__ = [
     "routing_mask",
     "save_model",
     "select",
+    "set_selected_loads",
+    "unfold_case",
     "task_order",
     "valid_name",
     "view_digest",
