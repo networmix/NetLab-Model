@@ -65,13 +65,17 @@ def test_unsupported_drains(policy: dict[str, str]) -> None:
         n.build_model(doc)
 
 
-def test_open_r_as_bgp_igp_does_not_make_bgp_static() -> None:
+def test_open_r_as_the_igp_of_bgp_leaves_its_costs_to_the_solver() -> None:
     doc = network()
     domain = doc["domains"]["d"]
-    domain["forwarding"] = {"routing": "bgp", "igp": "open_r"}
+    domain["forwarding"] = {"routing": "bgp", "igp": "open_r", "admission": "none"}
+    for node in doc["network"]["nodes"].values():
+        node["asn"] = 1
     domain["drain"]["soft"]["as_path_prepend"] = 1
-    with pytest.raises(n.Refused, match="does not compute bgp"):
-        n.ask(n.build_model(doc), "q")
+    request = n.ask(n.build_model(doc), "q")
+    assert request.bgp is not None and request.bgp.igp_links == (0,)
+    assert request.network.metric.from_a.value_at(0) == 1
+    assert any(state.metric for state in request.states)
 
 
 def test_time_agents_receive_the_original_costs_and_static_base_takes_the_maximum() -> None:
