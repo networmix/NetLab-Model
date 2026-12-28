@@ -5,6 +5,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from types import MappingProxyType
 from typing import cast, overload
 
@@ -55,6 +56,29 @@ def render(pattern: Pattern, index: int) -> str:
 
 
 class _StringSequence(Sequence[str]):
+    @cached_property
+    def _first_rows(self) -> dict[str, int]:
+        render_row = self._renderer()
+        rows: dict[str, int] = {}
+        for row in range(len(self)):
+            rows.setdefault(render_row(row), row)
+        return rows
+
+    def __contains__(self, value: object) -> bool:
+        if type(value) is str:
+            return value in self._first_rows
+        return super().__contains__(value)
+
+    def index(self, value: str, start: int = 0, stop: int | None = None) -> int:
+        if type(value) is str and type(start) is int and start == 0 and stop is None:
+            row = self._first_rows.get(value)
+            if row is None:
+                raise ValueError
+            return row
+        if stop is None:
+            return super().index(value, start)
+        return super().index(value, start, stop)
+
     @overload
     def __getitem__(self, index: int) -> str: ...
 

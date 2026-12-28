@@ -8,6 +8,51 @@ from _composition_inputs import compose_records
 from netlab_model import Index, Refused, build_model, read_model, select
 
 
+@pytest.mark.parametrize("size", [32, 64])
+def test_literal_address_lookups_render_at_most_one_copy_per_row(
+    size: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from netlab_model import _addressing
+
+    addresses = build_model({"network": {"nodes": {"device": {"count": size}}}}).nodes.addresses
+    expected = [f"device[{row + 1}]" for row in range(size)]
+    calls = 0
+    render = _addressing.render
+
+    def counted(pattern: _addressing.Pattern, row: int) -> str:
+        nonlocal calls
+        calls += 1
+        return render(pattern, row)
+
+    monkeypatch.setattr(_addressing, "render", counted)
+    for row, address in enumerate(expected):
+        assert address in addresses
+        assert addresses.index(address) == row
+    assert "/device[1]" not in addresses
+    with pytest.raises(ValueError, match="^$"):
+        addresses.index("device[01]")
+    assert calls <= size
+
+
+def test_link_address_lookup_keeps_the_first_wire_and_honors_index_bounds() -> None:
+    model = build_model(
+        {
+            "network": {
+                "nodes": {"device": {"count": 3}, "end": {}},
+                "links": {"wire": {"ends": ["device", "end"], "capacity": 10}},
+            }
+        }
+    )
+    addresses = model.links.addresses
+    assert tuple(addresses) == ("wire",) * 3
+    assert "wire" in addresses
+    assert addresses.index("wire") == 0
+    assert addresses.index("wire", -2, -1) == 1
+    assert addresses.index("wire", 2) == 2
+    with pytest.raises(ValueError, match="^$"):
+        addresses.index("wire", 1, 1)
+
+
 @pytest.mark.parametrize(
     ("body", "expected"),
     [

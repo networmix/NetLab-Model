@@ -107,6 +107,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Fixed
 
+- Publishing and checking answers for thousands of demands is faster. Exact address lookups use an index built by the table on its first lookup.
 - **Groups that fail through a member**: with `expand_groups: true`, a failure domain that failed through one of its members left up what lies in the domains and physical objects it contains, so the loss could be too small. It now fails with all it contains. Earlier answers with `expand_groups` can change.
 - **Meshes over BGP in static questions**: **BREAKING** a static question whose demands all belong to meshes was answered in a domain with `routing: bgp`, with LSPs from the source of a demand to its destination across all AS numbers. It could show loss where there is none, or none where there is. It is now refused (`not-implemented`), like other static questions over BGP, also in a gate. Ask a `loss_over_time` question, or `max_flow` for a bound. See [meshes](docs/language.md#meshes).
 - **Many draws over many elements**: `ask` draws a failure set with `probability`
