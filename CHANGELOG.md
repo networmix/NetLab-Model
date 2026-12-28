@@ -68,6 +68,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Added
 
+- **BGP in placement and scale questions**: `placement` and `max_scale` on a domain with `routing: bgp` are answered with the routes on which the network settles after each failure and in each maintenance state, with or without `centralized_te` meshes, and so are gates. They need NetGraph 0.30 and no timers. Without meshes, 0.4.1 refused them. `Request.bgp` holds the sessions for static questions too, and `BgpPlan.forwarding` the policy of the domain. See [settled BGP](docs/language.md#settled-bgp) for what is still refused, and [limits](docs/limits.md#routing-and-demands) for traffic that crosses an AS on its way.
+- **Drains by a longer AS path below a mesh**: a question with a `centralized_te` mesh can use `as_path_prepend`, static and in time.
 - **Fullest direction of every case**: an answers file states for each case of a placement the direction with the greatest share of its capacity in use, also without `max_utilization`, and how many others have the same share (`ties`). `study.fullest(case)` reads it, and `Fullest` requires `ties`. It tells how near a design without loss is to its limit, without the loads of all links. With `model=`, `read_answers` checks it against the capacities of the case, and against the loads if the file has them.
 - **Loads above the capacity**: with `model=`, `read_answers` and `build_answers` refuse an answer with a load above the capacity that its case leaves the direction. They compare every load of a placement, a scale with its probes, a replay and a maximum flow, wherever the file keeps it, also if it keeps the flows of only some rows. The loads of a `loss_over_time` answer are not compared.
 - `read_fraction` and `fraction_text` read and write exact fractions of any
@@ -108,7 +110,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 ### Fixed
 
 - **Groups that fail through a member**: with `expand_groups: true`, a failure domain that failed through one of its members left up what lies in the domains and physical objects it contains, so the loss could be too small. It now fails with all it contains. Earlier answers with `expand_groups` can change.
-- **Meshes over BGP in static questions**: **BREAKING** a static question whose demands all belong to meshes was answered in a domain with `routing: bgp`, with LSPs from the source of a demand to its destination across all AS numbers. It could show loss where there is none, or none where there is. It is now refused (`not-implemented`), like other static questions over BGP, also in a gate. Ask a `loss_over_time` question, or `max_flow` for a bound. See [meshes](docs/language.md#meshes).
+- **Meshes over BGP in static questions**: **BREAKING** a static question whose demands all belong to meshes was answered in a domain with `routing: bgp`, with LSPs from the source of a demand to its destination across all AS numbers. It could show loss where there is none, or none where there is. The LSPs now stay inside each AS and follow the exits that BGP chooses, so run these questions again. See [settled BGP](docs/language.md#settled-bgp).
 - **Many draws over many elements**: `ask` draws a failure set with `probability`
   or `weight_by` faster. The draws stay the same, except that two elements of a
   weighted pick that are too close for floats, or whose weights are below

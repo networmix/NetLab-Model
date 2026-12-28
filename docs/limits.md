@@ -116,6 +116,16 @@ group is needed.
   duct, select them: `{links: '**', match: {via: duct-7}}`. This finds links that name the carrier itself, not links on
   a chain that contains it.
 - **Domains.** Routing domains do not split a demand into segments. The domain of its sources carries it all the way.
+- **Every AS carries transit traffic.** Under `bgp` an AS announces to each neighbour what it learned from the others. In
+  a network where sites and backbone planes are ASes, a site then connects two planes: if plane 1 has lost its way to
+  site T and plane 2 its link from site S, traffic from S to T can go through plane 1, site U and plane 2. A network
+  whose sites announce only their own addresses loses it instead. The language cannot say this. To see how much of a
+  result rests on it, look at the loads into and out of the links of site U, or remove U in a copy of the model.
+- **Equal BGP paths and names.** The odd unit of a demand goes to the path whose next router comes first by address
+  ([settled BGP](language.md#settled-bgp)), so a new name can change a loss by one unit for each demand and split. Use a
+  `resolution` that is small against the rates.
+- **Loads at a node that drops.** In a static question a direction to or from a node with `effect: drop` has no capacity
+  and shows no load, and what was sent into it counts as `lost_path`. A time question shows the load up to the node.
 - **Pooled demands with a searched scale.** A `combine` branch with several leaves at an end and `admission: none`
   cannot take its `scale` from a `max_scale` question (`not-implemented`). Write a number or use controlled admission.
 - **Pooled ends of `max_flow`.** They must not overlap (`missing-rule`). Use `mode: pairwise`, or groups without a
