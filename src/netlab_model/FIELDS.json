@@ -2582,7 +2582,8 @@
                 },
                 "element": {
                   "con": "Opaque",
-                  "required": true
+                  "required": true,
+                  "answers_event": true
                 },
                 "kind": {
                   "con": "Scalar",
@@ -2590,7 +2591,8 @@
                   "required": true
                 },
                 "cause": {
-                  "con": "Opaque"
+                  "con": "Opaque",
+                  "answers_event": true
                 },
                 "work_effect": {
                   "con": "Scalar",
@@ -2603,7 +2605,8 @@
                   "item": {"con": "Scalar", "type": "text"}
                 },
                 "change": {
-                  "con": "Opaque"
+                  "con": "Opaque",
+                  "answers_event": true
                 },
                 "reason": {
                   "con": "Opaque"
@@ -2618,10 +2621,12 @@
                   "use": "TimeAmount"
                 },
                 "removed": {
-                  "con": "Opaque"
+                  "con": "Opaque",
+                  "answers_event": true
                 },
                 "added": {
-                  "con": "Opaque"
+                  "con": "Opaque",
+                  "answers_event": true
                 },
                 "phase": {
                   "use": "TimeIndex"
@@ -2645,7 +2650,8 @@
                   "con": "Opaque"
                 },
                 "set": {
-                  "con": "Opaque"
+                  "con": "Opaque",
+                  "answers_event": true
                 },
                 "start": {
                   "use": "TimeAmount"

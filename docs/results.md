@@ -1676,6 +1676,9 @@ the end of the coverage. A run with a baseline reports `task_still_running` for 
 even if it stopped early. A task that ended earlier has a `task_end` at its start plus its `duration`. A task
 whose time is up exactly at the end of the coverage counts as done, although no event can say so.
 
+`build_results` and `read_results` check the form of event fields before checking routing recovery.
+A refusal names the offending field, and when reading a file it points to the line where it was written.
+
 `outage_start` and `outage_end` stand at the start and the end of the interval in their cause, also for an
 outage at zero, and `attach` refuses one that the question does not have. For an
 [announced outage](language.md#announced-outages), record an `outage_notice` at `known_from` for each cause,

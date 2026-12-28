@@ -108,6 +108,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - **Large records of time runs**: `build_answers`, `build_results` and `read_results` take less time for the rows of time runs. The answers of 100 failures with 9,900 demands, with delivery and recovery, take 3 s, before 16 s.
 - **Random failures stated only by a rule** had no effect if no question of the model stated `random_failures` itself, whether the rule set `random_failures` or `random_failures.links`. They now run, so such a question can show losses where it showed none.
 - **Outage events**: `attach` refuses an `outage_start` or `outage_end` that no outage of the question has.
+- **Damaged time events**: `build_results` and `read_results` refuse malformed event fields with their location before checking routing recovery.
 - **Weight of a replayed table**: a question that replays one recorded table without `failures` has `cause_weights` too, so its answer says that the whole weight has no cause.
 - **Load series without loss** was refused in answers files of version 4 and later. See [answers documents](docs/results.md#answers-documents).
 

@@ -663,6 +663,8 @@ def _same_direction(one: Row, other: RecordValue) -> bool:
 
 
 def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Table) -> TimeRunResult:
+    from ._answers_schema import Invalid, check_recorded_event
+
     def bad(message: str, *path: str | Index) -> Never:
         raise refuse("invalid-result", message, site(*path))
 
@@ -806,6 +808,16 @@ def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Tab
     for i, event in enumerate(result.events):
         key = cast(Exact, event["instant"]), cast(int, event["position"])
         kind = cast(str, event["kind"])
+        try:
+            check_recorded_event(event, kind)
+        except Invalid as error:
+            error.enter(i)
+            error.enter("events")
+            path = tuple(Index(step) if isinstance(step, int) else step for step in error.path)
+            place = site(*path)
+            # A missing field has its parent's line, with the path of the missing field.
+            point = replace(place, key_path=(*place.key_path[:2], *path))
+            raise refuse("invalid-result", str(error).removeprefix("answers /"), point) from error
         if key[0] > covered[1] or previous is not None and key < previous:
             bad("Events must be ordered by instant and position within coverage", "events", Index(i))
         if key[0] == covered[1] and kind not in terminal:

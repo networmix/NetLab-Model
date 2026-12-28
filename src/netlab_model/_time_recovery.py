@@ -175,7 +175,15 @@ def check_recovery(
                 bad("Detection must name the work that changed the carrier at its start", *path, "event")
         elif kind == "detection" and event is not None:
             element = cast(Row, event["element"])
-            link = _name(element, "link")
+            wire = element.get("link")
+            if isinstance(wire, Mapping):
+                link = _name(wire, "link")
+                endpoints = (_address(wire["from"]), _address(wire["to"]))
+            else:
+                link = _name(element, "link")
+                endpoints = tuple(
+                    _address(end) for end in cast(Sequence[RecordValue], element.get("ends", ()))
+                )
             endpoint = _name(element, "node")
             physical = _name(element, "physical")
             starts = event["kind"] in {"failed", "outage_start"}
@@ -194,7 +202,6 @@ def check_recovery(
                 outage = cast(Row, event["cause"])
                 if cast(Row, outage["cause"])["effect"] != "down":
                     bad("Link detection cannot be triggered by a traffic drop", *path, "event")
-            endpoints = tuple(_address(end) for end in cast(Sequence[RecordValue], element.get("ends", ())))
             if endpoints and (node not in endpoints or to is not None and to not in endpoints):
                 bad("Detection is at a router outside its event's link", *path, "node")
         if after is not None and (after >= i or ends[after] != start):

@@ -25,10 +25,11 @@ from ._grammar import AddressOrder, address_order
 from ._integer_text import decimal_integer, read_fraction
 from ._model import Model, Results, build_results
 from ._question_reading import LOSS_BOUNDS, QUESTION_LIMITS
-from ._records import Index, Place, Refused
+from ._records import Index, Place, RecordValue, Refused
 from ._replay import flow_excused
 from ._result_outputs import ForwardingFailure, check_owning_pool, check_pool_ends, pool_sources
 from ._scale_proof import NoLimit, SearchRefusal, check_search, least_scale
+from ._schema import child_field, expand, mapping, named_type
 from ._time_results import (
     CampaignWork,
     campaign_course,
@@ -147,8 +148,10 @@ def _checker(shape: Object) -> Check:
     """Turn a shape into its check, which returns the member names that the shape evaluated."""
     if link := shape.get("$ref"):
         return _reference(cast(str, link).removeprefix("#/$defs/"))
+    if shape.get("format") == "recorded-amount":
+        return _recorded_amount
     if options := shape.get("anyOf"):
-        return _choice(options)
+        return _choice(options, shape.get("title"))
     if components := shape.get("allOf"):
         return _together([_checker(component) for component in components], shape)
     inside: dict[type, Check] = {dict: _members(shape), list: _items(shape)}
@@ -280,8 +283,13 @@ def _kinds(shape: Object) -> set[type]:
     return set(_KINDS.values())
 
 
-def _choice(options: Sequence[Object]) -> Check:
+def _choice(options: Sequence[Object], expected: str | None = None) -> Check:
     checks = [_checker(option) for option in options]
+
+    def relevance(error: Invalid) -> tuple[int, bool, int]:
+        # A tuple variant that got past its discriminator gives a more useful item error.
+        first = error.path[0] if error.path else None
+        return (*error.rank, first if isinstance(first, int) else -1)
 
     @cache
     def possible(kind: type) -> list[Check]:
@@ -300,7 +308,10 @@ def _choice(options: Sequence[Object]) -> Check:
                     return check(value)
                 except Invalid as error:
                     errors.append(error)
-            raise max(errors, key=lambda error: error.rank)
+            error = max(errors, key=relevance)
+            if expected is not None and len(error.path) <= 1 and not error.rank[1]:
+                raise Invalid((), f"expected {expected}", matched=False)
+            raise error
         finally:
             # The tracebacks point back to this frame.
             errors.clear()
@@ -403,6 +414,158 @@ def _at_least(minimum: int) -> Check:
         return _NO_MEMBERS
 
     return check
+
+
+def _recorded_amount(value: object) -> Members:
+    if type(value) in (str, int, float, Fraction):
+        try:
+            read_fraction(cast(str | int | float | Fraction, value))
+            return _NO_MEMBERS
+        except (ValueError, ArithmeticError):
+            pass
+    raise Invalid((), "expected a number or fraction text")
+
+
+def _event_alias(shape: Object, singular: str, plural: str) -> Object:
+    return {
+        **shape,
+        "properties": {
+            plural if key == singular else key: child for key, child in shape["properties"].items()
+        },
+        "required": [plural if key == singular else key for key in shape["required"]],
+    }
+
+
+def _recorded_event_shape(shape: Object) -> Object:
+    """Keep the answers shape while allowing values that the projector resolves later."""
+    if link := shape.get("$ref"):
+        name = cast(str, link).removeprefix("#/$defs/")
+        if name == "FieldValue":
+            # A solver can give the written value itself. The projection describes that value.
+            return {}
+        if name == "Rational":
+            return {"format": "recorded-amount"}
+        definition = cast(Object, _schema()["$defs"][name])
+        result = _recorded_event_shape(definition)
+        if name in {"Link", "DirectedLink"}:
+            # The projector can resolve an expanded wire before writing its canonical ends.
+            direction = _schema()["$defs"]["DirectedLink"]["properties"]
+            expanded = {
+                "type": "object",
+                "properties": {
+                    "link": {
+                        "type": "object",
+                        "properties": direction,
+                        "required": ["link", "from", "to"],
+                        "additionalProperties": False,
+                    },
+                    "from": direction["from"],
+                },
+                "required": result["required"],
+                "additionalProperties": False,
+            }
+            return {
+                "anyOf": [
+                    result,
+                    expanded,
+                    _event_alias(result, "link", "links"),
+                    _event_alias(expanded, "link", "links"),
+                ]
+            }
+        if name == "Element":
+            result["title"] = "a network element"
+            alternatives = cast(list[Object], result["anyOf"])
+            for position in tuple(alternatives):
+                for singular, plural in (("node", "nodes"), ("domain", "domains")):
+                    if singular in position.get("properties", {}):
+                        alternatives.append(_event_alias(position, singular, plural))
+        if name == "TimeChange":
+            # Other effects can be recorded alongside the projected network targets.
+            result["additionalProperties"] = True
+        if name == "Targets":
+            # Projecting a whole wire resolves bare addresses and fills out the empty groups.
+            result.pop("required", None)
+            links = result["properties"]["links"]
+            links["items"] = {"anyOf": [links["items"], {"$ref": "#/$defs/Address"}]}
+        if name == "CircuitLoss":
+            properties = result["properties"]
+            properties["link"] = {"anyOf": [properties["link"], {"$ref": "#/$defs/Address"}]}
+        return result
+    result = dict(shape)
+    for key in ("anyOf", "allOf", "prefixItems"):
+        if key in shape:
+            result[key] = [_recorded_event_shape(child) for child in shape[key]]
+    if "properties" in shape:
+        result["properties"] = {
+            key: _recorded_event_shape(child) for key, child in shape["properties"].items()
+        }
+    for key in ("items", "additionalProperties"):
+        if isinstance(child := shape.get(key), dict):
+            result[key] = _recorded_event_shape(cast(Object, child))
+    return result
+
+
+@cache
+def _recorded_event_checks() -> tuple[dict[str, Check], dict[str, tuple[dict[str, Check], tuple[str, ...]]]]:
+    run = expand(mapping(named_type("TimeRunResults")["item"]))
+    event = expand(mapping(child_field(run, "events")["item"]))
+    fields: dict[str, list[Object]] = {
+        key: [] for key, cell in mapping(event["fields"]).items() if mapping(cell).get("answers_event")
+    }
+    choices: dict[str, tuple[dict[str, Check], tuple[str, ...]]] = {}
+    for variant in _schema()["$defs"]["TimeEvent"]["anyOf"]:
+        properties = cast(Object, variant["properties"])
+        checks: dict[str, Check] = {}
+        for key in fields.keys() & properties.keys():
+            shape = _recorded_event_shape(properties[key])
+            if shape not in fields[key]:
+                fields[key].append(shape)
+            # Binding an element to its event's task or health policy is checked in attach.
+            if key != "element":
+                checks[key] = _checker(shape)
+        # A recorded work or health cause can be omitted. An outage carries the cause
+        # and a tunnel installation carries the lists read by routing recovery.
+        required = tuple(
+            key
+            for key in variant["required"]
+            if key in fields and (key != "cause" or properties[key].get("$ref") == "#/$defs/OutageCause")
+        )
+        for kind in properties["kind"]["enum"]:
+            choices[kind] = checks, required
+    fallback = {
+        key: _choice(shapes, "an event element" if key == "element" else None)
+        for key, shapes in fields.items()
+    }
+    return fallback, choices
+
+
+def _recorded_event_value(value: RecordValue) -> object:
+    if isinstance(value, Mapping):
+        return {key: _recorded_event_value(item) for key, item in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, str):
+        return [_recorded_event_value(item) for item in value]
+    return value
+
+
+def check_recorded_event(event: Mapping[str, RecordValue], kind: str) -> None:
+    """Check fields the time-row grammar reads without projecting their values."""
+    fields, choices = _recorded_event_checks()
+    checks, required = choices.get(kind, ({}, ()))
+    for key in required:
+        if key not in event:
+            raise Invalid((key,), "required field is missing")
+    for key, default in fields.items():
+        if key not in event:
+            continue
+        value = event[key]
+        if (
+            key == "element"
+            and kind in ("task_never_started", "task_still_running")
+            and isinstance(value, str)
+        ):
+            # A terminal task report can give its address as text.
+            continue
+        _placed(checks.get(key, default), _recorded_event_value(value), (key,))
 
 
 def _pool_amounts(readings: Sequence[Object], path: PathKey) -> None:
@@ -603,6 +766,10 @@ def read_time_study(runs: object, records: object, here: PathKey) -> Results:
     try:
         return build_results({"time_runs": runs, "results": records})
     except Refused as error:
+        if isinstance(issue := error.__cause__, Invalid):
+            (place,) = error.refusals[0].places
+            run = cast(Index, place.key_path[1]).position
+            raise Invalid((*here, "runs", run, *issue.path), issue.message) from error
         root = _answer_place(here)
 
         def place_in_study(place: Place) -> Place:

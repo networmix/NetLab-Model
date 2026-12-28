@@ -216,7 +216,7 @@ def test_attachment_and_projection_report_the_same_time_field(slot: str, bad: An
     control = _attach(request, good)
     n.project_answers(request.model, [control], versions=VERSIONS)
     # A caller can manufacture an Answer via dataclasses.replace. Export must still check it.
-    runs = n.build_results({"time_runs": [n.TimeRunResult(**row).record()]}).time_runs
+    runs = (n.TimeRunResult(**row),)
     invalid = replace(control, studies=(replace(control.studies[0], runs=runs),))
     with pytest.raises(ValueError) as exported:
         n.project_answers(request.model, [invalid], versions=VERSIONS)

@@ -111,6 +111,9 @@ def test_recovery_checks_event_link_and_installation_time() -> None:
     }
     run["recovery"] = {"initial": [], "steps": [detection, install], "changes": [change]}
     n.build_results(doc)
+    run["events"][0]["element"] = {"link": {"link": "B-D", "from": "B", "to": "D"}}
+    n.build_results(doc)
+    run["events"][0]["element"] = {"link": "B-D"}
     for row in (detection, install, change):
         row["event"] = 1
     with pytest.raises(n.Refused, match="different link"):
@@ -185,6 +188,95 @@ def test_recovery_refuses_a_non_numeric_event_instant(instant: object, tmp_path:
         n.read_results(path)
     (place,) = read.value.refusals[0].places
     assert place.key_path == field
+    assert place.source == str(path)
+    assert place.line > 0 and place.column > 0
+
+
+def event_payloads() -> dict[str, dict[str, Any]]:
+    return {
+        "failed": {
+            "element": {"link": "B-D", "ends": ["B", "D"]},
+            "change": {"down": {"links": [{"links": "B-D"}]}},
+        },
+        "task_end": {"element": {"task": ["plan", "links", "B-D"]}, "set": {"capacity": 5}, "change": {}},
+        "outage_start": {
+            "element": {"links": "B-D"},
+            "cause": {
+                "cause": {"failure": "cut", "effect": "down", "element": {"link": "B-D"}},
+                "interval": ["0.0", 10.5],
+            },
+            "change": {"down": {"links": ["B-D"]}},
+        },
+        "tunnels_installed": {
+            "element": {"domain": "wan"},
+            "cycle": 1,
+            "read": 0,
+            "added": [
+                {"head": "A", "mesh": "wan/gold", "tail": "D", "lsps": [0], "links": [{"link": "A-C"}]}
+            ],
+            "removed": [],
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "field", "replacement", "reason"),
+    [
+        ("task_end", ("set",), 5, "expected object"),
+        ("task_end", ("element", "task", 2), 5, "expected string"),
+        ("failed", ("element",), [], "expected object"),
+        ("failed", ("element", "link"), 5, "expected string"),
+        ("failed", ("element", "ends"), 5, "expected array"),
+        ("failed", ("element", "ends", 0), 5, "expected string"),
+        ("failed", ("change",), 5, "expected object"),
+        ("failed", ("change", "down", "links"), 5, "expected array"),
+        ("outage_start", ("cause",), 5, "expected object"),
+        ("outage_start", ("cause", "cause"), 5, "expected object"),
+        ("outage_start", ("cause", "cause"), None, "required field is missing"),
+        ("tunnels_installed", ("added",), 5, "expected array"),
+        ("tunnels_installed", ("added", 0), 5, "expected object"),
+        ("tunnels_installed", ("added", 0, "head"), 5, "expected string"),
+        ("tunnels_installed", ("removed",), 5, "expected array"),
+        ("tunnels_installed", ("removed",), None, "required field is missing"),
+    ],
+)
+def test_time_result_refuses_a_malformed_event_field(
+    kind: str,
+    field: tuple[str | int, ...],
+    replacement: int | list[object] | None,
+    reason: str,
+    tmp_path: Path,
+) -> None:
+    doc = answer_document("ms")
+    (run,) = doc["time_runs"]
+    event = {"instant": 0, "position": 1, "kind": kind, **event_payloads()[kind]}
+    run["events"] = [event]
+    assert "recovery" not in run
+    n.build_results(doc)
+    parent: Any = event
+    for step in field[:-1]:
+        parent = parent[step]
+    if replacement is None:
+        del parent[field[-1]]
+    else:
+        parent[field[-1]] = replacement
+    key_path = (
+        "time_runs",
+        Index(0),
+        "events",
+        Index(0),
+        *(Index(step) if isinstance(step, int) else step for step in field),
+    )
+    with pytest.raises(n.Refused, match=reason) as built:
+        n.build_results(doc)
+    assert built.value.refusals[0].places == (Place("<results#1>", key_path=key_path),)
+
+    path = tmp_path / "answer.yaml"
+    path.write_text(json.dumps(doc, indent=2))
+    with pytest.raises(n.Refused, match=reason) as read:
+        n.read_results(path)
+    (place,) = read.value.refusals[0].places
+    assert place.key_path == key_path
     assert place.source == str(path)
     assert place.line > 0 and place.column > 0
 

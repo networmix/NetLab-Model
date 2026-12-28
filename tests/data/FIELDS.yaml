@@ -300,18 +300,18 @@ types:
             fields:
               instant: {use: TimeAmount, required: true}
               position: {use: TimeIndex, required: true}
-              element: {con: Opaque, required: true}
+              element: {con: Opaque, required: true, answers_event: true}
               kind: {con: Scalar, type: text, required: true}
-              cause: {con: Opaque}
+              cause: {con: Opaque, answers_event: true}
               work_effect: {con: Scalar, type: enum, allowed: [none, network, carrier]}
               campaigns: {con: Seq, order: kept, item: {con: Scalar, type: text}}
-              change: {con: Opaque}
+              change: {con: Opaque, answers_event: true}
               batch: {use: TimeIndex}
               reason: {con: Opaque}
               cycle: {use: TimeIndex}
               read: {use: TimeAmount}
-              removed: {con: Opaque}
-              added: {con: Opaque}
+              removed: {con: Opaque, answers_event: true}
+              added: {con: Opaque, answers_event: true}
               phase: {use: TimeIndex}
               breaches: {con: Opaque}
               stage: {use: TimeIndex}
@@ -319,7 +319,7 @@ types:
               of: {use: TimeIndex}
               affected: {use: TimeIndex}
               targets: {con: Opaque}
-              set: {con: Opaque}
+              set: {con: Opaque, answers_event: true}
               start: {use: TimeAmount}
               end: {use: TimeAmount}
         health:

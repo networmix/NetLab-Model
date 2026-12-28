@@ -337,7 +337,7 @@ def test_time_events_check_wire_members_and_normalize_authored_intervals() -> No
         "interval": [0, 1],
     }
     for element, message in (
-        ({"links": {**wire, "extra": 7}}, "unknown wire member"),
+        ({"links": {**wire, "extra": 7}}, "events/0/element/links/extra: unknown field"),
         ({"links": wire, "from": "D"}, "does not name one wire"),
     ):
         with pytest.raises(ValueError, match=message):

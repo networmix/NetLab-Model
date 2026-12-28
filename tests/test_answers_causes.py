@@ -648,7 +648,7 @@ def test_an_outage_event_names_its_cause_with_the_same_record() -> None:
     (run,) = outage_document(wrapped(record))["answers"][0]["result"]["studies"][0]["runs"]
     assert run["case"]["causes"] == [] and run["case"]["down"] == targets()
     assert run["events"][0]["cause"] == {"cause": record, "interval": ["1/50", "3/50"]}
-    with pytest.raises(ValueError, match="unknown cause member 'target'"):
+    with pytest.raises(n.Refused, match="events/0/cause/cause/element: required field is missing"):
         outage_document(wrapped({"failure": "cutbd", "effect": "down", "target": {"link": "B-D"}}))
     with pytest.raises(ValueError, match="network element"):
         outage_document(wrapped(cause("cutbd", "down", task=["x", "links", "B-D"])))
