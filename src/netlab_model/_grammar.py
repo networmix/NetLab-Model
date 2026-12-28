@@ -1672,6 +1672,7 @@ def _typed_value(
         target = spec.get("target")
         targets = names(cast(object, target)) if isinstance(target, list) else (cast(str, target),)
         targets = tuple(name.split(".")[-1] for name in targets)
+        rule = receiver(kind, key)
         options: Cells | None = None
         if isinstance(value.value, (dict, tuple)):
             options = mapping(spec.get("options", selection_options()))
@@ -1690,7 +1691,8 @@ def _typed_value(
             assert options is not None
             problems: list[Refusal] = []
             if "links" in selectors and full_link_reference(value):
-                return _reference(value, label, root=spec.get("scope") == "root", target="links")
+                wire = _reference(value, label, root=spec.get("scope") == "root", target="links")
+                return replace(wire, agreement=rule.agreement) if rule is not None else wire
             if "from" in value.value:
                 raise refuse(
                     "unknown-key",
@@ -1716,7 +1718,6 @@ def _typed_value(
                 )
             if problems:
                 raise Refused(problems)
-        rule = receiver(kind, key)
         root = _declared_start(spec.get("scope"), (targets[0] if len(targets) == 1 else ""))
         resolved_kind = "" if rule is None else rule.target
         read = _reference(
