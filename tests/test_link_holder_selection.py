@@ -128,6 +128,33 @@ def test_domain_named_link_membership_keeps_the_holder_and_all_held_wires(sites:
     assert tuple(model.links.identity(int(row)) for row in contained) == (HOLDER, *WIRES)
 
 
+def test_failing_domain_contains_the_exact_wire_it_names(sites: dict[str, Any]) -> None:
+    wire = {"link": "A-B/wire", "from": "B/r[2]", "to": "A/r[1]"}
+    sites["domains"]["cut"] = {"links": wire, "failure": {}}
+    sites["failures"] = {"outage": {"domains": "cut"}}
+    sites["questions"]["q"]["failures"] = "outage"
+    model = build_model(sites)
+    (cut,) = model.domains.rows(["cut"])
+    rows = model.links.link_rows((("A-B/wire", "A/r[1]", "B/r[2]"),)).tolist()
+    assert tuple(model.links.identity(row) for row in rows) == (WIRES[1],)
+    for relation in ("links", "contains_links"):
+        assert model.domains.relation(relation).targets_at(int(cut)).tolist() == rows
+    (study,) = ask(model, "q").studies
+    cases = study.cases
+    assert case_labels(model, cases) == ((), (("outage", "cut"),))
+    assert cases.chances == (0, 1)
+    assert cases.links.targets_at(1).tolist() == rows
+    assert cases.edges == ((), ())
+
+
+def test_domain_unites_an_exact_wire_with_another_statement(sites: dict[str, Any]) -> None:
+    sites["domains"]["cut"] = {"links": {"link": "A-B/wire", "from": "A/r[1]", "to": "B/r[2]"}}
+    model = compose_records(sites, {"domains": {"cut": {"links": "local"}}})
+    (cut,) = model.domains.rows(["cut"])
+    contained = model.domains.relation("contains_links").targets_at(int(cut))
+    assert tuple(model.links.identity(int(row)) for row in contained) == (WIRES[1], "local (A/r[1], A/r[2])")
+
+
 def test_rule_names_only_the_holder(sites: dict[str, Any]) -> None:
     sites["rules"] = [{"links": "A-B", "set": {"attrs.mark": "site"}}]
     model = build_model(sites)

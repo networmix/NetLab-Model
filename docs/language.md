@@ -335,7 +335,9 @@ an address and never a regular expression.
 
 In a failure set, a maintenance plan and an exclusion, a selection of links can name one direction of them:
 `{links: ab, from: a}` is the direction that leaves `a`. The links are found and filtered first, and `a` must be an end
-of each one that remains. Other fields take whole links and refuse `from`.
+of each one that remains. Where a selection takes whole links, write
+`links: {link: ab, from: a, to: b}` to name one wire by its two ends. Both ends are required and their order does
+not matter.
 
 ### Conditions
 
@@ -1105,6 +1107,9 @@ Fields of a domain (`domains`; holds `domains`):
 
 The derived relations are `contains_nodes`, `contains_links`, `contains_physical`, `contains_domains` and `routers`.
 Domains that hold or name each other in a circle are refused.
+
+With `links: {link: ab, from: a, to: b}`, only the named wire of `ab` belongs to the domain. If the domain fails,
+both directions of that wire go down. An address whose two ends identify no wire is refused.
 
 ### Routing domains
 
