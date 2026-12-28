@@ -10,6 +10,7 @@ from functools import cached_property
 from typing import Any, Literal, NotRequired, TypeAlias, TypedDict, TypeVar, cast
 
 import numpy as np
+from numpy.typing import NDArray
 
 from ._answer_evidence import (
     CaseEvidence,
@@ -400,11 +401,15 @@ class _Projector:
             }
         return value
 
-    def outputs(self, outputs: CaseOutputs | None, case: int) -> dict[OutputPosition | None, Object]:
+    def outputs(
+        self, outputs: CaseOutputs | None, case: int, *, skip_cost: bool = False
+    ) -> dict[OutputPosition | None, Object]:
         by_row: dict[OutputPosition | None, Object] = {}
         if outputs is None:
             return by_row
         for field in sorted(OUTPUT_NAMES):
+            if skip_cost and field == "cost_distribution":
+                continue
             value = outputs.read(field, case)
             if value is None:
                 continue
@@ -834,12 +839,14 @@ class _Projector:
         kind: str,
         *,
         compact: bool = False,
+        selected: Mapping[int, NDArray[np.int64]] | None = None,
     ) -> Object:
         raw = study._result  # pyright: ignore[reportPrivateUsage]
         doc = self.study_facts(study)
         registry = None
         control = None
         native_control: Object = {}
+        scope_index = {scope: i for i, scope in enumerate(request.scope_keys)} if selected is not None else {}
         if compact and kind == "placement":
             names = self.model.demands.address(request.demands.rows)
             registry = placement_registry(
@@ -870,7 +877,19 @@ class _Projector:
                 info.update(self.replay(study, request, case, answer))
             else:
                 evidence = _need(evidence, f"{kind} evidence for case {case}")
-                outputs = self.outputs(raw.case_outputs, case)
+                options = raw.case_outputs
+                costs = None if options is None else options.cost_distribution.get(case)
+                column_cost = (
+                    registry is not None
+                    and isinstance(evidence.rows, PlacementRows)
+                    and costs is not None
+                    and len(costs) == len(request.leaves)
+                    and all(
+                        cost.position == leaf.demand and cost.expansion == leaf.expansion
+                        for cost, leaf in zip(costs, request.leaves, strict=True)
+                    )
+                )
+                outputs = self.outputs(options, case, skip_cost=column_cost)
                 if kind == "placement":
                     if (
                         registry is not None
@@ -880,7 +899,40 @@ class _Projector:
                         packed = self.placement_columns(
                             study, request, case, evidence.rows, native_control, registry
                         )
+                        if column_cost:
+                            key = "leaf.cost_distribution"
+                            assert costs is not None
+                            if case == 0:
+                                native_control[key] = costs
+                            packed[key] = (
+                                "control"
+                                if case and costs == native_control.get(key)
+                                else {"values": [self.evidence(cost.value) for cost in costs]}
+                            )
+                    elif column_cost:
+                        outputs = self.outputs(options, case)
                     info.update(self.placement(study, request, case, evidence, outputs, packed=packed))
+                    if selected is not None and case in selected and raw.scope_from_a is None:
+                        counts = selected[case]
+                        info["selected_loads"] = [
+                            {
+                                "scope": _load_scope(scope),
+                                "loads": self.direction_map(
+                                    (
+                                        (
+                                            link,
+                                            self.topology.rows(link)[int(side)],
+                                            int(units[column, side]) * answer.q,
+                                        )
+                                        for column, side in zip(*np.nonzero(units), strict=True)
+                                        for link in (int(request.network.link_rows[column]),)
+                                    ),
+                                    amount_key="value",
+                                ),
+                            }
+                            for scope in study.scopes
+                            for units in (counts[scope_index[scope]],)
+                        ]
                 elif kind == "max_scale":
                     info.update(
                         self.scale(
@@ -998,7 +1050,13 @@ class _Projector:
             check_scale(
                 request, planned, raw, answer.q, f"answers: study {i} ({raw.name!r}, state {raw.state})"
             )
-        projected = [self.static_study(study, request, answer, kind, compact=True) for study in studies]
+        selected = answer.selected_loads
+        projected = [
+            self.static_study(
+                study, request, answer, kind, compact=True, selected=None if selected is None else selected[i]
+            )
+            for i, study in enumerate(studies)
+        ]
         result = {"kind": kind, "studies": projected}
         names = self.model.demands.address(request.demands.rows)
         if drawn := request.demands.drawn_scales:

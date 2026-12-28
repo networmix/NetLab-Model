@@ -606,13 +606,16 @@ def _pool_row(row: Object, path: PathKey) -> None:
 
 def _path_costs(row: Object, path: PathKey) -> None:
     """Delivered units by path cost: ascending distinct costs, nonempty bins, the row's delivery in all."""
-    bins: list[Object] = row["cost_distribution"]["bins"]
+    _path_cost_bins(row["cost_distribution"]["bins"], row["result"]["delivered_units"], path)
+
+
+def _path_cost_bins(bins: list[Object], delivered: int, path: PathKey) -> None:
     for i, entry in enumerate(bins):
         if i and entry["cost"] <= bins[i - 1]["cost"]:
             raise Invalid((*path, i, "cost"), "path costs must be distinct and ascending")
         if entry["delivered_units"] == 0:
             raise Invalid((*path, i, "delivered_units"), "a path cost bin must deliver units")
-    if sum(entry["delivered_units"] for entry in bins) != row["result"]["delivered_units"]:
+    if sum(entry["delivered_units"] for entry in bins) != delivered:
         raise Invalid(path, "path cost bins must add up to the row's delivered units")
 
 
@@ -2206,8 +2209,8 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 if (
                     control_counts is not None
                     and case["down"]["nodes"] == control["down"]["nodes"]
-                    and case["rows"].shares_columns(control["rows"])
-                    and case["demands"].shares_columns(control["demands"])
+                    and case["rows"].shares_counts(control["rows"])
+                    and case["demands"].shares_counts(control["demands"])
                 ):
                     counts = control_counts
                 else:

@@ -204,6 +204,7 @@ _TrafficQuantity = Literal[
 ]
 _Units = NDArray[np.int64]
 _Counts = _Units | NDArray[np.object_]
+_SelectedLoads = tuple[Mapping[int, _Units], ...]
 
 
 _CountGrid = tuple[tuple[int, ...], ...]
@@ -712,6 +713,7 @@ class Result(Generic[_ResultStudyT]):
     native: object = None
     evidence: StaticEvidence | None = dataclass_field(default=None, kw_only=True)
     load_size_limit: LoadSizeLimit | None = dataclass_field(default=None, kw_only=True)
+    selected_loads: _SelectedLoads | None = dataclass_field(default=None, kw_only=True, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1275,6 +1277,7 @@ class Answer(Generic[_StudyT]):
     request: Request | None = dataclass_field(default=None, kw_only=True, repr=False)
     evidence: StaticEvidence | None = dataclass_field(default=None, kw_only=True)
     load_size_limit: LoadSizeLimit | None = dataclass_field(default=None, kw_only=True)
+    selected_loads: _SelectedLoads | None = dataclass_field(default=None, kw_only=True, repr=False)
 
     def lost_by(self, field: str) -> tuple[tuple[Mapping[RecordValue | None, Exact] | None, ...], ...]:
         """The volume that each class of demand lost over the coverage of each run of a time answer.
@@ -4213,6 +4216,8 @@ def attach(
         raise ValueError("request belongs to another model")
     if result.token is not request.token:
         raise ValueError("result belongs to another request")
+    if result.selected_loads is not None and (request.type != "placement" or request.replays):
+        raise ValueError("selected loads require a computed placement")
     if request.solver != "netlab-sim":
         if result.load_size_limit is not None:
             raise ValueError("only a time result carries a load size limit")
@@ -4485,6 +4490,20 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         for study, planned in zip(attached, request.studies, strict=True)
     )
     result = replace(result, studies=tuple(attached))
+    selected = None
+    if result.selected_loads is not None:
+        dimensions = len(scope_keys), len(request.network.link_rows), 2
+        maps: list[Mapping[int, _Units]] = []
+        for study, coverage in zip(attached, result.selected_loads, strict=True):
+            cases: dict[int, _Units] = {}
+            for case, values in coverage.items():
+                if type(case) is not int or not 0 <= case < len(study.status) or study.status[case] != "ok":
+                    raise ValueError("selected loads require a measured case")
+                if values.shape != dimensions or values.dtype != np.dtype(np.int64) or (values < 0).any():
+                    raise ValueError("selected loads need nonnegative counts by scope, wire and direction")
+                cases[case] = immutable(values, np.int64)
+            maps.append(MappingProxyType(cases))
+        selected = tuple(maps)
     verdict, violating = _bound_verdict(request, result, readings)
     table = request.forwarding if isinstance(request.forwarding, BoundTable) else None
     snapshots = tuple(snapshot for study in result.studies for snapshot in study.tables)
@@ -4502,6 +4521,7 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         None if table is None else table.name,
         request=request,
         evidence=result.evidence,
+        selected_loads=selected,
         view_digest=view,
         document_digest=document,
     )

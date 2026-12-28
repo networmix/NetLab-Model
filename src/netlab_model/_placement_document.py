@@ -13,7 +13,7 @@ from ._answers_schema import (
     Object,
     PathKey,
     _checker,  # pyright: ignore[reportPrivateUsage]
-    _path_costs,  # pyright: ignore[reportPrivateUsage]
+    _path_cost_bins,  # pyright: ignore[reportPrivateUsage]
     _placed,  # pyright: ignore[reportPrivateUsage]
     _pool_row,  # pyright: ignore[reportPrivateUsage]
     _schema,  # pyright: ignore[reportPrivateUsage]
@@ -99,15 +99,6 @@ def recorded_column(case: Object, name: str) -> bool:
     return reading != _NOT_RECORDED and reading != _FAILED
 
 
-def set_selected_loads(case: Object, loads: object, *, control: Object | None = None) -> None:
-    """Add the selected loads to a measured placement case before sealing."""
-    if "failed" in case:
-        raise ValueError("answers: selected loads need a measured placement")
-    name = "case.selected_loads"
-    own = {"values": [loads]}
-    case["readings"][name] = "control" if control is not None and own == control["readings"][name] else own
-
-
 @cache
 def _value_check(name: str) -> Check:
     return _checker(_readings()[name][0])
@@ -179,15 +170,26 @@ class PlacementRowView(Sequence[Object]):
     def keeps(self, name: str) -> bool:
         return name in self._fields
 
-    def shares_columns(self, control: PlacementRowView) -> bool:
-        if self._fields.keys() != control._fields.keys():
-            return False
-        if any(column is not control._fields[name] for name, column in self._fields.items()):
-            return False
+    def shares_counts(self, control: PlacementRowView) -> bool:
         if self._delivery is None or control._delivery is None:
-            return self._delivery is control._delivery
-        return self._delivery.keys() == control._delivery.keys() and all(
-            column is control._delivery[name] for name, column in self._delivery.items()
+            return self._delivery is control._delivery and all(
+                column is control._fields[name] for name, column in self._fields.items()
+            )
+        return all(
+            self._fields[name] is control._fields[name]
+            for name in ("reference_request_units", "reference_shortfall_units", "offered_units")
+        ) and all(
+            self._delivery.get(name) is control._delivery.get(name)
+            for name in (
+                "requested_units",
+                "admitted_units",
+                "delivered_units",
+                "unadmitted_units",
+                "source_drop_units",
+                "edge_drop_units",
+                "by_source",
+                "by_tunnel",
+            )
         )
 
     def __len__(self) -> int:
@@ -238,7 +240,6 @@ def _cases(study: Object, path: PathKey, *, check: bool) -> Iterator[Object]:
                 {
                     "leaf.edge_flows",
                     "leaf.edge_reservations",
-                    "leaf.cost_distribution",
                     "delivery.edge_drops",
                     "delivery.call_edge_drops",
                 }
@@ -247,8 +248,22 @@ def _cases(study: Object, path: PathKey, *, check: bool) -> Iterator[Object]:
                 for j, row in enumerate(dense["rows"]):
                     row_path = (*at, "rows", j)
                     _pool_row(row, row_path)
-                    if "cost_distribution" in row:
-                        _path_costs(row, (*row_path, "cost_distribution", "bins"))
+            costs = columns.get("leaf.cost_distribution")
+            if check and costs is not None:
+                delivered = columns["delivery.delivered_units"]
+                if (
+                    i == 0
+                    or control is None
+                    or not (
+                        costs is control.get("leaf.cost_distribution")
+                        and delivered is control.get("delivery.delivered_units")
+                    )
+                ):
+                    for j, (cost, units) in enumerate(zip(costs, delivered, strict=True)):
+                        if cost != _NOT_RECORDED:
+                            _path_cost_bins(
+                                cost["bins"], units, (*at, "rows", j, "cost_distribution", "bins")
+                            )
         yield dense
 
 

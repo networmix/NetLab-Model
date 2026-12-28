@@ -133,7 +133,6 @@ supplied.
 | `project_answers(model, answers, *, versions=None)` | an [answers document](#answers-documents) with attached answers of one model, ready to write as JSON |
 | `unfold_case(answer, study, case)` | a detached placement case with its ordered demand and delivery rows |
 | `answer_view(answer)` | a read view of an already checked answer that reconstructs its placement rows on access |
-| `set_selected_loads(case, loads, *, control=None)` | the scoped loads of a measured case, added before sealing the document |
 | `PlacementRows` | solver evidence held as delivery columns with a row interface |
 | `project_placement_case(answer, study, case)` | one case of a computed placement as that document writes it, also for an answer to `request.for_case(study, case)` |
 | `project_study(study)` | the plan state and cases of a static study as that document writes them, without readings |

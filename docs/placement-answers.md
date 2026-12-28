@@ -29,6 +29,11 @@ whole observation of the case, such as `fullest` or `selected_loads`.
   invalid. A value can also carry its own reason, such as
   `{"unavailable": "inapplicable"}` for a plan that does not apply.
 
+A measured `case.selected_loads` lists the loads by forwarding scope in
+registry order. The reading covers all wire directions of every listed
+scope. An omitted direction within a measured scope carries zero. With
+no measurement the reading explicitly says it was not recorded.
+
 Every measured case has its own `totals` and `scopes`. The reader checks them
 against the columns. The `q` and `rate_unit` of the answer give the physical
 rate of each unit. The case retains its own consequences, causes and weight.
