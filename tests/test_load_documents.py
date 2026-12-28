@@ -355,6 +355,12 @@ def test_the_first_of_the_equal_directions_stands_for_them() -> None:
     series = {"directions": [{"intervals": [[0, 100, 6, 10]]} for _ in names]}
     with pytest.raises(Invalid, match="stands for all"):
         check_fullest_loads(rows, series, {"directions": names}, ())
+    # It is refuted also if the loads leave out the direction that the row names.
+    with pytest.raises(Invalid, match="stands for all"):
+        check_fullest_loads(rows, {"directions": series["directions"][:1]}, {"directions": names[:1]}, ())
+    # A later one that is as full does not refute it.
+    rows[0]["direction"] = names[0]
+    check_fullest_loads(rows, {"directions": series["directions"][1:]}, {"directions": names[1:]}, ())
 
 
 PLAIN_ROWS: Any = ((0, END, 5, 11),)

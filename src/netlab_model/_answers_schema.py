@@ -658,6 +658,11 @@ def _exact(value: int | str) -> int | Fraction:
     return value if isinstance(value, int) else amount(value)
 
 
+def _direction_order(direction: Object, keys: Iterable[str]) -> tuple[AddressOrder, ...]:
+    """The place of a direction in address order, by those of its names that are among `keys`."""
+    return tuple(address_order(direction[key]) for key in ("link", "from", "to") if key in keys)
+
+
 def check_fullest_loads(
     rows: list[Object], series: Object, roster: Object, here: PathKey, *, whole: bool = False
 ) -> None:
@@ -668,11 +673,12 @@ def check_fullest_loads(
     starts = [_exact(row["interval"][0]) for row in rows]
     ends = [_exact(row["interval"][1]) for row in rows]
     stated = [(_exact(row["load"]), _exact(row["capacity"])) if "load" in row else None for row in rows]
-    # How the number of other directions with the share of a row changes, and where they and it stand.
+    # How the number of other directions with the share of a row changes, the first of them, and the rows
+    # whose own direction has a series.
     changes: list[dict[int | Fraction, int]] = [{start: 0} for start in starts]
-    first: dict[int, int] = {}
-    named: dict[int, int] = {}
-    for k, (wire, direction) in enumerate(zip(roster["directions"], series["directions"], strict=True)):
+    first: dict[int, Object] = {}
+    named: set[int] = set()
+    for wire, direction in zip(roster["directions"], series["directions"], strict=True):
         for start, end, value, capacity in (map(_exact, reading) for reading in direction["intervals"]):
             if not capacity:
                 continue
@@ -686,9 +692,9 @@ def check_fullest_loads(
                 if all(wire[key] == name for key, name in rows[i]["direction"].items()):
                     if (value, capacity) != known:
                         raise Invalid((*here, i), "the load series give this direction another load")
-                    named[i] = k
+                    named.add(i)
                 elif not ahead:
-                    first.setdefault(i, k)
+                    first.setdefault(i, wire)
                     row = changes[i]
                     since = max(start, starts[i])
                     row[since] = row.get(since, 0) + 1
@@ -697,7 +703,8 @@ def check_fullest_loads(
     for i, row in enumerate(changes):
         if stated[i] is None:
             continue
-        if i in named and first.get(i, named[i]) < named[i]:
+        direction: Object = rows[i]["direction"]
+        if i in first and _direction_order(first[i], direction) < _direction_order(direction, direction):
             raise Invalid((*here, i, "direction"), "the first direction with this share stands for all")
         # Others can take turns within a row, so they are counted at each time.
         counts = [*accumulate(step for _, step in sorted(row.items()))]
