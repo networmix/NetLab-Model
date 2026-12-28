@@ -87,6 +87,37 @@ def test_node_name_occurrences_have_different_meanings() -> None:
     assert n.changes(after, model("X", "X"))
 
 
+def test_facts_compare_as_their_models_do() -> None:
+    def model(**link: object) -> n.Model:
+        return n.build_model(
+            {
+                "units": {"rate": "Mb/s"},
+                "network": {
+                    "nodes": {"A": {"count": 2, "attrs": {"spare": 1}}, "B": {}},
+                    "links": {"wire": {"ends": ["A", "B"], "capacity": 10, **link}},
+                },
+                "domains": {"igp": {"nodes": "**"}},
+            }
+        )
+
+    before = model(attrs={"share": 0.5, "on": True})
+    for after, fields in (
+        (model(attrs={"share": 0.5, "on": True}, capacity=10.0), set[str]()),
+        (model(attrs={"share": 0.5, "on": 1}), {"attrs"}),
+        (model(attrs={"share": 0.5, "on": True}, capacity=20), {"capacity"}),
+    ):
+        found = n.changes(before, after)
+        assert {one.field for one in found if one.kind == "links"} == fields
+        assert found == n.changes(n.model_facts(before), n.model_facts(after))
+        assert found == n.changes(before, n.model_facts(after))
+    facts = n.model_facts(before)
+    assert facts["units"][""] == {"rate": "Mb/s"}
+    # Two wires of one record differ by their ends.
+    assert set(facts["links"]) == {"wire (A[1], B)", "wire (A[2], B)"}
+    assert facts["links"]["wire (A[1], B)"]["end_a"] == "A[1]"
+    assert facts["domains"]["igp"]["nodes"] == ("A[1]", "A[2]", "B")
+
+
 def test_mesh_demand_has_an_address_in_the_source() -> None:
     model = n.build_model(
         {

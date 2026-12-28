@@ -4434,3 +4434,13 @@ for changed unit declarations. Source locations are excluded. For example, an
 edit to the capacity of an existing wire keeps its address and yields a change
 with the old and new capacity. Compare again after an edit and check the
 additions, removals and changed references expected from the edit.
+
+`model_facts(model)` returns the values that `changes` compares as a
+`ModelFacts` mapping of kind, address and field. `changes` also accepts these
+mappings in place of models. Use them when one model takes part in several
+comparisons or when its facts are stored for a later one. Always compare facts
+through `changes`: in Python `True == 1`, and `changes` tells them apart. A
+stored form has to keep the same differences. Two values must have the same form
+exactly when `changes` finds them equal, so `0.5` and `Fraction(1, 2)` are one
+value, while the number 1, the text `"1"` and `True` are three. Write both
+sides of a comparison in the same form.
