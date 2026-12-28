@@ -551,6 +551,18 @@ def full_link_reference(entry: Entry) -> bool:
     return isinstance(entry.value, dict) and entry.value.keys() == {"link", "from", "to"}
 
 
+def selection_from_refusal(body: Mapping[str, Entry], *, takes_links: bool) -> Refused:
+    if not takes_links:
+        message = "Unknown selection key 'from'"
+    elif set(body) == {"link", "from", "to", "match"}:
+        message = "Put match beside links. Write {links: {link: ab, from: a, to: b}, match: {capacity: 10}}"
+    elif "link" in body:
+        message = "Write {link: ab, from: a, to: b} to name one wire by its two ends"
+    else:
+        message = "Write {links: ab} to select the link record, or {link: ab, from: a, to: b} for one wire"
+    return refuse("unknown-key", message, body["from"].place)
+
+
 def is_reference(entry: Entry, kind: str) -> bool:
     if entry.agreement == "holding":
         return False
@@ -1083,16 +1095,14 @@ def _reference(
         if options is None:
             options = selection_options()
         if "from" in body:
-            raise refuse(
-                "unknown-key",
-                "This field takes whole links. Omit from or write {link, from, to} for one wire",
-                body["from"].place,
-            )
+            raise selection_from_refusal(body, takes_links=target == "links" or "links" in body)
         if not (entry.value.keys() <= options.keys() | _MODEL_FIELDS):
             raise refuse("unknown-key", f"{label}: invalid selection", entry.place)
         members = dict(selection_members(entry, (target,) if target else ()))
         for key, operand in members.items():
             if isinstance(operand.value, dict) and not is_reference(operand, key):
+                if key == "links" and "from" in operand.value:
+                    raise selection_from_refusal(operand.value, takes_links=True)
                 raise refuse("type", f"{label}: {key} requires an address or selection", operand.place)
         paths = {
             key: _reference(value, label, root=root, options=options, target=target or key)
@@ -1351,6 +1361,13 @@ def _record(
                 )
                 and not is_reference(value, key)
             ):
+                if (
+                    key == "links"
+                    and address_position(spec)
+                    and isinstance(value.value, dict)
+                    and "from" in value.value
+                ):
+                    raise selection_from_refusal(value.value, takes_links=True)
                 raise refuse("invalid-holder", f"{label} cannot hold {key}", value.place)
             if in_blueprint and value.value == "required" and key not in {"blueprint", "attrs", "params"}:
                 _agree(normalized, key, replace(value, agreement="required"))
@@ -1694,11 +1711,7 @@ def _typed_value(
                 wire = _reference(value, label, root=spec.get("scope") == "root", target="links")
                 return replace(wire, agreement=rule.agreement) if rule is not None else wire
             if "from" in value.value:
-                raise refuse(
-                    "unknown-key",
-                    "This field takes whole links. Omit from or write {link, from, to} for one wire",
-                    value.value["from"].place,
-                )
+                raise selection_from_refusal(value.value, takes_links="links" in selectors)
             bad = value.value.keys() - (selectors | options.keys())
             for name in bad:
                 if not isinstance(cast(object, name), str):

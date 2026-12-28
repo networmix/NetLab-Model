@@ -337,7 +337,9 @@ In a failure set, a maintenance plan and an exclusion, a selection of links can 
 `{links: ab, from: a}` is the direction that leaves `a`. The links are found and filtered first, and `a` must be an end
 of each one that remains. Where a selection takes whole links, write
 `links: {link: ab, from: a, to: b}` to name one wire by its two ends. Both ends are required and their order does
-not matter.
+not matter. A bound address variable can stand in any of the three addresses, as in
+`links: {link: up, from: 's[$k]/a', to: 's[$k]/b'}`. To filter that wire, put the wire address under `links` inside
+the selection and put `match` beside it, as in `{links: {link: ab, from: a, to: b}, match: {capacity: 10}}`.
 
 ### Conditions
 

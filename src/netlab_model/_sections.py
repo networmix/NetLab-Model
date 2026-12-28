@@ -340,7 +340,11 @@ def _reference_block(
 
     if (
         writer is not None
-        and (selected := bound_condition_rows(value, writer, selected_row, bindings, local_rows=local_rows))
+        and (
+            selected := bound_condition_rows(
+                value, writer, selected_row, bindings, local_rows=local_rows, wire_addresses=target == "links"
+            )
+        )
         is not None
     ):
         return selected

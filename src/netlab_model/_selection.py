@@ -43,6 +43,7 @@ from ._grammar import (
     check_match_operands,
     condition_variable,
     full_link_reference,
+    selection_from_refusal,
     selection_operand,
 )
 from ._integer_text import model_number, number_repr
@@ -624,11 +625,7 @@ def select_entry(
                 tuple(replace(issue, places=(clause.place,)) for issue in error.refusals)
             ) from error
     if "from" in body:
-        raise refuse(
-            "unknown-key",
-            "This field takes whole links. Omit from or write {link, from, to} for one wire",
-            body["from"].place,
-        )
+        raise selection_from_refusal(body, takes_links=kind == "links")
     if body.keys() - ({kind} | options.keys()):
         raise refuse("unknown-key", f"invalid selection for {kind}", clause.place)
     if "group_by" in body and not isinstance(body["group_by"].value, str):
