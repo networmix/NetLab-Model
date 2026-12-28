@@ -333,7 +333,9 @@ def test_directions_that_take_turns_are_one_tie(start: int, refused: bool) -> No
 @pytest.mark.parametrize(
     ("ties", "whole", "message"), [(2, True, None), (1, False, "more"), (3, True, "fewer")]
 )
-def test_equal_directions_are_counted_by_capacity(load: int, ties: int, whole: bool, message: str) -> None:
+def test_equal_directions_are_counted_by_capacity(
+    load: int, ties: int, whole: bool, message: str | None
+) -> None:
     """Without traffic every direction with capacity is as full, and one without any never is."""
     names = [{"link": f"{a}-{b}", "from": a, "to": b} for a, b in ("AB", "CD", "EF", "GH")]
     rows = [{"interval": [0, 100], "direction": names[0], "load": load, "capacity": 10, "ties": ties}]

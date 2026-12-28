@@ -15,7 +15,7 @@ from test_time_attach import e1_model, e1_rows
 from test_time_results import answer_document
 
 import netlab_model as n
-from netlab_model._records import Entry, Place
+from netlab_model._records import Entry, Index, Place
 
 
 def test_downtime_preserves_priority_order_at_read_and_checks_it_at_attach() -> None:
@@ -131,7 +131,8 @@ def test_recovery_checks_the_cycle_of_a_controller_installation() -> None:
     doc = answer_document("ms")
     (run,) = doc["time_runs"]
     run["run"]["controller"] = {"period": 10, "phase": 10, "delay": 12, "mode": "worst"}
-    controller = {"cycle": 2, "read": 20, "ready": 32, "events": {"first": 0, "last": 0}}
+    observed = {"first": 0, "last": 0}
+    controller = {"cycle": 2, "read": 20, "ready": 32, "events": observed}
     change: dict[str, Any] = {
         "instant": 38,
         "node": "A",
@@ -149,10 +150,10 @@ def test_recovery_checks_the_cycle_of_a_controller_installation() -> None:
     with pytest.raises(n.Refused, match="named cycle of the clock"):
         n.build_results(doc)
     controller["read"] = 20
-    controller["events"]["last"] = 21
+    observed["last"] = 21
     with pytest.raises(n.Refused, match="at or before the read"):
         n.build_results(doc)
-    controller["events"]["last"] = 1
+    observed["last"] = 1
     with pytest.raises(n.Refused, match="name a network change"):
         n.build_results(doc)
     controller["events"] = {}
@@ -160,6 +161,32 @@ def test_recovery_checks_the_cycle_of_a_controller_installation() -> None:
     change["instant"] = 31
     with pytest.raises(n.Refused, match="answer must be ready"):
         n.build_results(doc)
+
+
+@pytest.mark.parametrize("instant", [[0], {"value": 0}])
+def test_recovery_refuses_a_non_numeric_event_instant(instant: object, tmp_path: Path) -> None:
+    doc = answer_document("ms")
+    (run,) = doc["time_runs"]
+    run["run"]["controller"] = {"period": 10, "phase": 10, "delay": 12, "mode": "worst"}
+    run["recovery"] = {"initial": [], "steps": [], "changes": []}
+    n.build_results(doc)
+    run["events"][0]["instant"] = instant
+    field = ("time_runs", Index(0), "events", Index(0), "instant")
+    message = "Write an exact amount as a number or fraction text"
+
+    with pytest.raises(n.Refused, match=message) as built:
+        n.build_results(doc)
+    (place,) = built.value.refusals[0].places
+    assert place == Place("<results#1>", key_path=field)
+
+    path = tmp_path / "answer.yaml"
+    path.write_text(json.dumps(doc, indent=2))
+    with pytest.raises(n.Refused, match=message) as read:
+        n.read_results(path)
+    (place,) = read.value.refusals[0].places
+    assert place.key_path == field
+    assert place.source == str(path)
+    assert place.line > 0 and place.column > 0
 
 
 def test_convergence_range_uses_quiet_time_and_reports_unestablished_reason() -> None:

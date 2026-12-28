@@ -52,9 +52,10 @@ def check_recovery(
     def effective(event: Row) -> Row:
         return cast(Row, changes.get((event["instant"], event.get("batch", event["position"])), {}))
 
-    network_times = (
+    # The time-row reader has already parsed event instants as exact numbers.
+    network_times: set[Exact] = (
         {
-            event["instant"]
+            cast(Exact, event["instant"])
             for event in events
             if effective(event)
             or event["kind"] == "task_end"

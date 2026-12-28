@@ -184,21 +184,21 @@ def test_the_fullest_directions_of_a_run_read_back() -> None:
     assert n.build_results(doc).time_runs[0].fullest == ({"interval": (0, 0.1)},)
 
 
-@pytest.mark.parametrize(
-    ("changes", "message"),
-    [
-        ([{}, {"interval": [0.06, 0.1]}], "without a gap"),
-        ([{}, {"interval": [0.05, 0.09]}], "cover the run exactly"),
-        ([{}], "cover the run exactly"),
-        ([{}, {"load": 12}], "must not exceed its capacity"),
-        ([{}, {"load": 0, "capacity": 0}], "must not exceed its capacity"),
-        ([{}, {"load": 9}], "peak must be the greatest share"),
-        ([{"load": 10}, {}], "peak must be the greatest share"),
-        ([{}, {"ties": 0}], "peak must be the greatest share"),
-        ([{}, {"direction": {"link": "C-D", "from": "C"}}], "peak must be the greatest share"),
-    ],
-)
-def test_wrong_fullest_directions_are_refused(changes: list[dict[str, Any]], message: str) -> None:
+_WRONG_FULLEST_DIRECTIONS: list[tuple[list[dict[str, object]], str]] = [
+    ([{}, {"interval": [0.06, 0.1]}], "without a gap"),
+    ([{}, {"interval": [0.05, 0.09]}], "cover the run exactly"),
+    ([{}], "cover the run exactly"),
+    ([{}, {"load": 12}], "must not exceed its capacity"),
+    ([{}, {"load": 0, "capacity": 0}], "must not exceed its capacity"),
+    ([{}, {"load": 9}], "peak must be the greatest share"),
+    ([{"load": 10}, {}], "peak must be the greatest share"),
+    ([{}, {"ties": 0}], "peak must be the greatest share"),
+    ([{}, {"direction": {"link": "C-D", "from": "C"}}], "peak must be the greatest share"),
+]
+
+
+@pytest.mark.parametrize(("changes", "message"), _WRONG_FULLEST_DIRECTIONS)
+def test_wrong_fullest_directions_are_refused(changes: list[dict[str, object]], message: str) -> None:
     doc = answer_document("s")
     rows = fullest_rows()[: len(changes)]
     doc["time_runs"][0]["fullest"] = [{**row, **change} for row, change in zip(rows, changes, strict=True)]
