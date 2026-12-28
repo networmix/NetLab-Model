@@ -1351,7 +1351,7 @@ for it, one unit more or less is lost. A smaller `resolution` makes the unit sma
 With [meshes](#meshes) the controller of each AS reads what reaches each entrance for each exit, after the losses on the
 way there, and lays its LSPs for that. What one AS loses changes what the next one reads. If the traffic of a priority
 crosses the AS in one order, each AS comes to rest after those before it, and only one outcome is possible. Backbone
-planes between sites are such a case.
+planes between sites are such a case, as long as no site carries traffic from one plane to another.
 
 If one demand crosses AS 10 and then AS 20, and another of the same priority AS 20 and then AS 10, the loss of each AS
 can change what the LSPs of the other have to carry, and back. The same network, with the same failures, can then come

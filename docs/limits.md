@@ -120,7 +120,8 @@ group is needed.
   a network where sites and backbone planes are ASes, a site then connects two planes: if plane 1 has lost its way to
   site T and plane 2 its link from site S, traffic from S to T can go through plane 1, site U and plane 2. A network
   whose sites announce only their own addresses loses it instead. The language cannot say this. To see how much of a
-  result rests on it, look at the loads into and out of the links of site U, or remove U in a copy of the model.
+  result rests on it, look at the loads into and out of the links of site U, or remove U in a copy of the model. If S-T and T-S both take
+  such a way through full planes with meshes, a static question has [no result](language.md#settled-bgp) for the case.
 - **Equal BGP paths and names.** The odd unit of a demand goes to the path whose next router comes first by address
   ([settled BGP](language.md#settled-bgp)), so a new name can change a loss by one unit for each demand and split. Use a
   `resolution` that is small against the rates.
