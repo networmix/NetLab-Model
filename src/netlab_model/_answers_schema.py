@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache
 from importlib.resources import files
+from itertools import accumulate
 from math import ceil, gcd
 from os import PathLike
 from pathlib import Path
@@ -661,8 +662,8 @@ def _fullest_loads(rows: list[Object], series: Object, roster: Object, here: Pat
     """Refuse a fullest direction that the run's load series contradict. They can leave out some links."""
     starts = [amount(row["interval"][0]) for row in rows]
     stated = [(amount(row["load"]), amount(row["capacity"])) if "load" in row else None for row in rows]
-    equal: list[set[int]] = [set() for _ in rows]
-    for k, (wire, direction) in enumerate(zip(roster["directions"], series["directions"], strict=True)):
+    equal: list[list[tuple[int | Fraction, int]]] = [[] for _ in rows]
+    for wire, direction in zip(roster["directions"], series["directions"], strict=True):
         for start, end, *reading in direction["intervals"]:
             value, capacity = map(amount, reading)
             first, last = bisect_right(starts, amount(start)) - 1, bisect_left(starts, amount(end))
@@ -680,9 +681,10 @@ def _fullest_loads(rows: list[Object], series: Object, roster: Object, here: Pat
                     if (value, capacity) != known:
                         raise Invalid((*here, i), "the load series give this direction another load")
                 elif value and not ahead:
-                    equal[i].add(k)
-    for i, tied in enumerate(equal):
-        if len(tied) > rows[i].get("ties", 0):
+                    equal[i] += (amount(start), 1), (amount(end), -1)
+    for i, changes in enumerate(equal):
+        # Others can take turns within a row. At a change those that end leave before the next ones join.
+        if max(accumulate(step for _, step in sorted(changes)), default=0) > rows[i].get("ties", 0):
             raise Invalid((*here, i, "ties"), "the load series have more directions with this share")
 
 

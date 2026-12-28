@@ -15,6 +15,7 @@ from test_time_attach import e1_model, e1_rows
 from test_timed_capture import two_demand_capture
 
 import netlab_model as n
+from netlab_model._answers_schema import Invalid, _fullest_loads
 
 VERSIONS = {"netlab-sim": "sim"}
 SCOPE = ("domain", "net")
@@ -308,6 +309,24 @@ def test_the_fullest_directions_agree_with_the_load_series() -> None:
     study["runs"][1]["fullest"][0] = {"interval": [0, "1/20"]}
     with pytest.raises(ValueError, match="fullest/0: an interval with traffic needs its fullest direction"):
         n.build_answers(document)
+
+
+@pytest.mark.parametrize(("start", "refused"), [(50, False), (49, True)])
+def test_directions_that_take_turns_are_one_tie(start: int, refused: bool) -> None:
+    """One other direction at a time is as full as A-B, whose row goes on while they change."""
+    names = [{"link": f"{a}-{b}", "from": a, "to": b} for a, b in ("AB", "CD", "EF")]
+    rows = [{"interval": [0, 100], "direction": names[0], "load": 6, "capacity": 10, "ties": 1}]
+    loads = [
+        [[0, 100, 6, 10]],
+        [[0, 50, 6, 10], [50, 100, 0, 10]],
+        [[0, start, 0, 10], [start, 100, 6, 10]],
+    ]
+    series = {"directions": [{"intervals": one} for one in loads]}
+    if refused:
+        with pytest.raises(Invalid, match="more directions with this share"):
+            _fullest_loads(rows, series, {"directions": names}, ())
+    else:
+        _fullest_loads(rows, series, {"directions": names}, ())
 
 
 PLAIN_ROWS: Any = ((0, END, 5, 11),)
