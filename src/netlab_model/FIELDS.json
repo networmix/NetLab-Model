@@ -3591,6 +3591,15 @@
             "max": 4294967295
           },
           "absent": "refused when the node routes by bgp"
+        },
+        "ebgp_export": {
+          "con": "Scalar",
+          "type": "enum",
+          "allowed": [
+            "all",
+            "own"
+          ],
+          "default": "all"
         }
       }
     },

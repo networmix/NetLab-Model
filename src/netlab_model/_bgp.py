@@ -47,6 +47,8 @@ class BgpPlan:
 
     domain: int
     asn: Mapping[int, int]
+    own_only: frozenset[int]
+    """The routers that announce only the addresses of their own AS over eBGP."""
     sessions: BgpSessions
     igp_links: tuple[int, ...]
     """The links inside an AS. The IGP runs on these and no others."""
@@ -215,6 +217,7 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
     return BgpPlan(
         domain,
         MappingProxyType(asn),
+        frozenset(row for row in routers if nodes.value("ebgp_export", row) == "own"),
         _sessions(network, external, meshes),
         tuple(internal),
         _drain_asn(model),

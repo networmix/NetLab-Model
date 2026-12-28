@@ -177,6 +177,18 @@ def test_a_backbone_runs_an_internal_mesh_over_its_igp() -> None:
         assert column.dtype == np.int64 and not column.flags.writeable
 
 
+def test_the_plan_names_the_routers_that_announce_only_their_own_as() -> None:
+    document = _document(BACKBONE)
+    model = n.build_model(document)
+    assert _plan(model).own_only == frozenset()
+    document["rules"].append({"nodes": ["E1", "E2"], "set": {"ebgp_export": "$export"}})
+    document["vars"] = {"export": "own"}
+    model = n.build_model(document)
+    assert {model.nodes.addresses[row] for row in _plan(model).own_only} == {"E1", "E2"}
+    document["vars"] = {"export": "all"}
+    assert _plan(n.build_model(document)).own_only == frozenset()
+
+
 def test_one_as_in_two_places_is_two_meshes() -> None:
     document = _document(BACKBONE)
     # With E1 outside the AS, and E2 reached only through it, AS 65000 falls apart.
