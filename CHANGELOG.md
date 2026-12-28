@@ -8,12 +8,6 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Changed
 
-- **Tunnel recovery**: in an answers file, each change in
-  `answers[].result.studies[].runs[].recovery.changes[]` can identify the
-  controller cycle that supplied the installed routes, when it read the
-  network, when its answer was ready, and when its first and last new network
-  events occurred.
-
 - **Python availability limits**: `TimeRequest.limits` contains
   `AvailabilityLimit` records. Read `max_unavailable` for the allowed number
   and `counts` for the sources included in that limit.
@@ -39,13 +33,19 @@ A model can now say how demand is uncertain or changes through the day, what aut
   - `convergence` of a time run gives the start of the final stable interval as `stable_from`, before `start`.
   - A time run can keep `fullest`, the direction with the greatest share of its capacity in use in each interval.
   - A time run can keep recovery steps and forwarding changes, including local delivery and tunnel termination. Each step names its event or marks the cause unknown.
+    Each change in `answers[].result.studies[].runs[].recovery.changes[]` can
+    identify the controller cycle that supplied the installed routes, when it
+    read the network, when its answer was ready, and when its first and last new
+    network events occurred.
   - A tunnel in the events of a time run has `lsps`, the numbers of the LSPs that take its path, in place of `weight`.
   - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel.
 - **`centralized_te` meshes**: **BREAKING** the controller lays the LSPs of all pairs of a head and a tail in one priority in rounds, on one common remainder of the links. An LSP whose share fits on no path is laid with less. Before, the LSPs of all heads of a demand had one common size, and pairs and meshes did not see each other. With `count: {up_to: N}`, each pair gets its own count. See [how a controller lays LSPs](docs/language.md#how-a-controller-lays-lsps).
 - **Capacity between priorities**: **BREAKING** a `centralized_te` mesh is laid on what the plans of older meshes leave, and no longer on what their traffic leaves.
-- **Loss on a full link**: On a full link, each pair of a `pairwise` demand competes for capacity as a demand of its own.
-  Exact ties at the same priority go by demand address, then by pair order. Sim 0.3.0 made the pairs compete together,
-  so delivery by pair and total loss can change. Run time questions with `pairwise` demands again.
+- **Loss on a full link in time questions**: each pair of a `pairwise` demand now
+  competes for capacity as a demand of its own, as it already did in a placement.
+  NetLab-Sim 0.3.0 made the pairs compete together, so delivery by pair and total
+  loss can change. Run time questions with `pairwise` demands again. Exact ties
+  at the same priority go by demand address, then by pair order.
 - **Start of the stable interval**: **BREAKING** `TimeStudy.value("stable_from", case)` replaces `value("convergence", case)`. It is a moment of the run, not the time that routing took.
 - **Python, for controllers of tunnels**: **BREAKING** `Tunnel` has `lsps` in place of `weight`, and `TopologyEdge` requires `loads`, the traffic beside the meshes that the link carries by priority.
 - **Random failures in time**: **BREAKING** `random_failures` can draw other failures for the same `seed`, because how long an element works before each failure no longer depends on its repair times. Run both sides of a comparison again. Cases drawn from `failures` do not change outside gates.
@@ -109,7 +109,11 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 - **Groups that fail through a member**: with `expand_groups: true`, a failure domain that failed through one of its members left up what lies in the domains and physical objects it contains, so the loss could be too small. It now fails with all it contains. Earlier answers with `expand_groups` can change.
 - **Meshes over BGP in static questions**: **BREAKING** a static question whose demands all belong to meshes was answered in a domain with `routing: bgp`, with LSPs from the source of a demand to its destination across all AS numbers. It could show loss where there is none, or none where there is. It is now refused (`not-implemented`), like other static questions over BGP, also in a gate. Ask a `loss_over_time` question, or `max_flow` for a bound. See [meshes](docs/language.md#meshes).
-- **Many draws over many elements**: `ask` draws a failure set with `probability` or `weight_by` faster. 20,000 draws of 4,811 cable segments with `probability: steady_state` take 2 s, before 69 s. The draws stay the same, except that two elements of a weighted pick that are too close for floats, or whose weights are below 1e-307, are now compared with 50 digits. A weighted draw is thus the same on every machine.
+- **Many draws over many elements**: `ask` draws a failure set with `probability`
+  or `weight_by` faster. The draws stay the same, except that two elements of a
+  weighted pick that are too close for floats, or whose weights are below
+  1e-307, are now compared with 50 digits. A weighted draw is thus the same on
+  every machine.
 - **Large records of time runs**: `build_answers`, `build_results` and `read_results` take less time for the rows of time runs. The answers of 100 failures with 9,900 demands, with delivery and recovery, take 3 s, before 16 s.
 - **Random failures stated only by a rule** had no effect if no question of the model stated `random_failures` itself, whether the rule set `random_failures` or `random_failures.links`. They now run, so such a question can show losses where it showed none.
 - **Outage events**: `attach` refuses an `outage_start` or `outage_end` that no outage of the question has.
