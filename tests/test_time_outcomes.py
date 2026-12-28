@@ -255,7 +255,7 @@ def test_a_disputed_run_keeps_the_order_that_stopped_it() -> None:
     row = disputed(request)
     saved = run_of(export(request, row))
     assert saved["run"]["status"] == "disputed" and saved["run"]["reason"] == row["run"]["reason"]
-    assert saved["convergence"] == {"start": None, "reason": row["run"]["reason"]}
+    assert saved["convergence"] == {"stable_from": None, "reason": row["run"]["reason"]}
     for reason in (
         {**row["run"]["reason"], "instant": 1},
         {"kind": "order", "at": 0, "members": [FIRST, SECOND]},

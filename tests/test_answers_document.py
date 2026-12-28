@@ -335,7 +335,7 @@ def test_time_e1_replays_from_the_public_document(tmp_path: Path) -> None:
     assert run["downtime"] == [{"period": [0, 100], "demand": "d", "duration": 50}]
     assert Fraction(run["loss"][0]["volume"], 1000) == Fraction(1, 4)
     assert Fraction(run["downtime"][0]["duration"], 1000) == Fraction(1, 20)
-    assert run["convergence"] == {"start": 50, "last_fib_update": 50}
+    assert run["convergence"] == {"stable_from": 50, "last_fib_update": 50}
     assert run["peak"] == {
         "utilization": "10/11",
         "start": 50,
@@ -667,7 +667,7 @@ def test_time_early_stop_has_no_peak_or_fake_snapshot() -> None:
     assert run["run"]["covered"] == [0, 0]
     assert run["run"]["status"] == "budget_exceeded"
     assert "peak" not in run and study["records"] == {}
-    assert run["convergence"] == {"start": None, "reason": "budget_exceeded"}
+    assert run["convergence"] == {"stable_from": None, "reason": "budget_exceeded"}
     assert run["tables_at"] == [{"instant": "3/100", "status": "not_captured", "reason": "budget_exceeded"}]
     run["tables_at"][0]["status"] = "not_replayable"
     with pytest.raises(ValueError, match="capture status disagrees"):

@@ -74,7 +74,7 @@ def answer_document(
                         {"link": "C-D", "from": "C"},
                     ],
                 },
-                "convergence": {"start": install, "last_fib_update": install},
+                "convergence": {"stable_from": install, "last_fib_update": install},
                 "events": [
                     {
                         "instant": 0,
@@ -144,7 +144,7 @@ def test_diamond_time_tables_read_back(
         "start": install,
         "directions": ({"link": "A-C", "from": "A"}, {"link": "C-D", "from": "C"}),
     }
-    assert run.convergence == {"start": install, "last_fib_update": install}
+    assert run.convergence == {"stable_from": install, "last_fib_update": install}
     assert run.events == (
         {
             "instant": 0,
@@ -158,7 +158,7 @@ def test_diamond_time_tables_read_back(
     assert study.value("lost", 1) == lost
     assert study.value("downtime", 1) == (install,)
     assert study.value("peak", 1) == Fraction(10, 11)
-    assert study.value("convergence", 1) == install
+    assert study.value("stable_from", 1) == install
 
 
 def test_equal_leaf_losses_do_not_determine_demand_downtime() -> None:
@@ -200,7 +200,7 @@ def test_empty_coverage_and_requested_table_record_the_reason() -> None:
     assert answer.tables_at == ({"instant": 0, "reason": "budget_exceeded"},)
     assert answer.convergence == {"reason": "budget_exceeded"}
     assert study.value("peak", 1) is None
-    assert study.value("convergence", 1) is None
+    assert study.value("stable_from", 1) is None
     run["tables_at"][0] = {"instant": 0, "table": "baseline"}
     with pytest.raises(n.Refused, match="within coverage"):
         n.build_results(doc)

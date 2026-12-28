@@ -2101,11 +2101,11 @@
     "TimeConvergence": {
       "type": "object",
       "properties": {
-        "start": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
+        "stable_from": {"anyOf": [{"$ref": "#/$defs/Rational"}, {"type": "null"}]},
         "last_fib_update": {"$ref": "#/$defs/Rational"},
         "reason": {"$ref": "#/$defs/TimeReason"}
       },
-      "required": ["start"],
+      "required": ["stable_from"],
       "additionalProperties": false
     },
     "TimeEvent": {

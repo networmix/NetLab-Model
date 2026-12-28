@@ -1073,10 +1073,10 @@ def _time(
             row["campaigns"] = [
                 {k: v for k, v in entry.items() if v is not None} for entry in row["campaigns"]
             ]
-        if convergence["start"] is None:
+        if convergence["stable_from"] is None:
             if "reason" not in convergence:
                 raise Invalid((*at, "convergence", "reason"), "unestablished convergence needs a reason")
-            del convergence["start"]
+            del convergence["stable_from"]
         row["convergence"] = convergence
         if "tables_at" in row:
             captures: list[Object] = []

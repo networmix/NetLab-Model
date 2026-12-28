@@ -272,7 +272,7 @@ types:
           con: Record
           required: true
           fields:
-            start: {use: TimeAmount}
+            stable_from: {use: TimeAmount}
             reason: {con: Opaque}
             last_fib_update: {use: TimeAmount}
         events:

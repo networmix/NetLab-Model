@@ -16,14 +16,14 @@ def _asked(quiet_time: object | None) -> tuple[n.Request, dict[str, Any]]:
     request = n.ask(n.build_model(doc), "q")
     row = healthy_result(request)
     # The run's last event is at 0 and its routing settles at exactly 1/20 of its horizon of 1/10.
-    row["convergence"].update(start="1/20", last_fib_update="1/20")
+    row["convergence"].update(stable_from="1/20", last_fib_update="1/20")
     return request, row
 
 
 def test_an_omitted_quiet_time_is_zero() -> None:
     request, row = _asked(None)
     assert request.time is not None and request.time.quiet_time == 0
-    assert attach_time(request, row).value("convergence", 0) == Fraction(1, 20)
+    assert attach_time(request, row).value("stable_from", 0) == Fraction(1, 20)
 
 
 def test_the_run_states_the_quiet_time_of_its_question() -> None:
@@ -31,7 +31,7 @@ def test_the_run_states_the_quiet_time_of_its_question() -> None:
     assert request.time is not None and request.time.quiet_time == Fraction(1, 20)
     # Stable from 1/20 to the end of coverage at 1/10: exactly the quiet time.
     row["run"]["quiet_time"] = "1/20"
-    assert attach_time(request, row).value("convergence", 0) == Fraction(1, 20)
+    assert attach_time(request, row).value("stable_from", 0) == Fraction(1, 20)
     row["run"]["quiet_time"] = 0
     with pytest.raises(ValueError) as refused:
         attach_time(request, row)

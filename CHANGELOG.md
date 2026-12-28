@@ -34,11 +34,13 @@ A model can now say how demand is uncertain or changes through the day, what aut
   - Each row of a placement has `offered_units`, what the case still offers of its request.
   - A pair of a replayed table names its `destinations`, before `targets`, and `most_loaded_wires` gives the capacity before failures as `configured`, before `capacity`.
   - `cause_weights` of a static case and `loss` of a load series are always there. `"loss": null` says that the loss was not recorded.
+  - `convergence` of a time run gives the start of the final stable interval as `stable_from`, before `start`.
   - A time run can keep recovery steps and forwarding changes, including local delivery and tunnel termination. Each step names its event or marks the cause unknown.
   - A tunnel in the events of a time run has `lsps`, the numbers of the LSPs that take its path, in place of `weight`.
   - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel.
 - **`centralized_te` meshes**: **BREAKING** the controller lays the LSPs of all pairs of a head and a tail in one priority in rounds, on one common remainder of the links. An LSP whose share fits on no path is laid with less. Before, the LSPs of all heads of a demand had one common size, and pairs and meshes did not see each other. With `count: {up_to: N}`, each pair gets its own count. See [how a controller lays LSPs](docs/language.md#how-a-controller-lays-lsps).
 - **Capacity between priorities**: **BREAKING** a `centralized_te` mesh is laid on what the plans of older meshes leave, and no longer on what their traffic leaves.
+- **Start of the stable interval**: **BREAKING** `TimeStudy.value("stable_from", case)` replaces `value("convergence", case)`. It is a moment of the run, not the time that routing took.
 - **Python, for controllers of tunnels**: **BREAKING** `Tunnel` has `lsps` in place of `weight`, and `TopologyEdge` requires `loads`, the traffic beside the meshes that the link carries by priority.
 - **Random failures in time**: **BREAKING** `random_failures` can draw other failures for the same `seed`, because how long an element works before each failure no longer depends on its repair times. Run both sides of a comparison again. Cases drawn from `failures` do not change outside gates.
 - **Gates with random draws**: **BREAKING** a gate question with `iterations` can draw other failures for the same `seed`, and so admit other work. Before, a gate with the `seed` of the time question knew the failures of the run in advance.

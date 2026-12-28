@@ -1643,7 +1643,7 @@ def _time_run(
             context["task"] = _task(projector, _sequence(context["task"]))
     metadata = _bound_gate_reason(projector, request, _object(run.run), (*here, "run"))
     convergence = _bound_gate_reason(
-        projector, request, {"start": None, **run.convergence}, (*here, "convergence")
+        projector, request, {"stable_from": None, **run.convergence}, (*here, "convergence")
     )
     running: dict[object, str] = {}
     projected: Object = {

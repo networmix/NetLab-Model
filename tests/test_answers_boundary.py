@@ -238,7 +238,7 @@ def test_outage_and_health_vocabulary_preserves_events_and_measurements(tmp_path
             "start": 70,
             "directions": [{"link": "A-C", "from": "A"}, {"link": "C-D", "from": "C"}],
         },
-        convergence={"start": 70, "last_fib_update": 70},
+        convergence={"stable_from": 70, "last_fib_update": 70},
     )
     del row["delivery"]
     element = {"link": "B-D"}
@@ -357,7 +357,7 @@ def test_tagged_task_and_effective_drain(mode: str, tmp_path: Path) -> None:
         loss=[{"period": [0, 200], "leaf": {"demand": "d", "expansion": 0}, "volume": 0}],
         downtime=[{"period": [0, 200], "demand": "d", "duration": 0}],
         peak=None,
-        convergence={"start": 60},
+        convergence={"stable_from": 60},
     )
     del row["delivery"]
     element = {"task": ["upgrade", "nodes", "B"]}
@@ -443,7 +443,7 @@ def test_each_blocking_gate_question_keeps_its_typed_evidence(stop: bool, tmp_pa
     if stop:
         assert got["run"]["covered"] == [0, 0]
         assert got["run"]["reason"] == expected
-        assert got["convergence"] == {"start": None, "reason": expected}
+        assert got["convergence"] == {"stable_from": None, "reason": expected}
         assert got["tables_at"] == [{"instant": 0, "status": "not_captured", "reason": expected}]
         assert got["events"] == got["loss"] == got["downtime"] == []
         assert "peak" not in got and "delivery" not in got
@@ -478,7 +478,7 @@ def test_expanded_task_target_keeps_the_wire_and_optional_direction(tmp_path: Pa
             loss=[{"period": [0, 100], "leaf": {"demand": "d", "expansion": 0}, "volume": 0}],
             downtime=[{"period": [0, 100], "demand": "d", "duration": 0}],
             peak=None,
-            convergence={"start": 30},
+            convergence={"stable_from": 30},
         )
         del row["delivery"]
         plan, kind, target = identity[:3]

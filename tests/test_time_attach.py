@@ -80,7 +80,7 @@ def e1_rows(request: n.Request, row: dict[str, Any] | None = None) -> tuple[n.Ti
                 events=[],
                 loss=[{"period": [0, "1/10"], "leaf": {"demand": "d", "expansion": 0}, "volume": 0}],
                 downtime=[{"period": [0, "1/10"], "demand": "d", "duration": 0}],
-                convergence={"start": 0},
+                convergence={"stable_from": 0},
                 peak={"utilization": "5/11", "start": 0, "directions": [{"link": "A-C", "from": "A"}]},
             )
             del row["delivery"]
@@ -128,7 +128,7 @@ def test_typed_time_result_attaches_on_the_ordinary_result_boundary(tmp_path: Pa
     assert attached.value("lost", 1) == Fraction(1, 4)
     assert attached.value("downtime", 1) == (0.05,)
     assert attached.value("peak", 1) == Fraction(10, 11)
-    assert attached.value("convergence", 1) == 0.05
+    assert attached.value("stable_from", 1) == 0.05
     assert attached.runs[1].peak == {
         "utilization": Fraction(10, 11),
         "start": 0.05,

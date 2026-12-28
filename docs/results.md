@@ -892,7 +892,7 @@ Read the main quantities with `study.value(quantity, case)`:
 | `"lost"` | the volume lost over the time covered, in rate unit × time unit |
 | `"downtime"` | for each demand in request order, how long it was short of traffic |
 | `"peak"` | the highest utilization of any direction |
-| `"convergence"` | when the final stable interval began, or `None` if none was established |
+| `"stable_from"` | when the final stable interval began, or `None` if none was established |
 
 If a case has several runs, add its number with `occurrence=1`. `control=True` selects the undrawn control,
 the run without any drawn failure. `Study` and `TimeStudy` share no other methods.
@@ -946,7 +946,7 @@ start and exclude the end.
 | `downtime` | `period`, `demand` | the `duration` for which the demand was short |
 | `delivery` | `interval`, `leaf` | rates that were constant in the interval: `offered`, `delivered`, `excused` and the `loss` by cause. Kept on request |
 | `peak` | | the highest `utilization`, its `start`, and the `directions` that reached it then |
-| `convergence` | | the `start` of the final stable interval, or the `reason` why there is none, and the `last_fib_update` |
+| `convergence` | | `stable_from`, the start of the final stable interval, or the `reason` why there is none, and the `last_fib_update` |
 | `events` | `instant`, `position`, `element` | what happened, in order, see [below](#events) |
 | `health` | `group` | for each group of the [health policies](language.md#health-policies), the intervals in which it was `broken`, and those in which it was `drained`, as `[start, end, phase]` |
 | `tasks` | `plan` | the numbers of tasks `done`, `not_started` and `not_finished`, and the `end` of the last one, `None` until all are done |

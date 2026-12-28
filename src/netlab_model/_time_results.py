@@ -136,7 +136,7 @@ class TimeStudy:
 
     def value(
         self,
-        quantity: Literal["lost", "downtime", "peak", "convergence"],
+        quantity: Literal["lost", "downtime", "peak", "stable_from"],
         case: SupportsIndex,
         *,
         occurrence: SupportsIndex | None = None,
@@ -146,7 +146,7 @@ class TimeStudy:
 
         Give the `occurrence` if the case has several runs. `control` selects the undrawn control.
         """
-        if quantity not in ("lost", "downtime", "peak", "convergence"):
+        if quantity not in ("lost", "downtime", "peak", "stable_from"):
             raise ValueError(f"Unknown time quantity {quantity!r}")
         case = case_index(case)
         if occurrence is not None:
@@ -176,7 +176,7 @@ class TimeStudy:
             return tuple(cast(Exact, row["duration"]) for row in run.downtime if row["period"] == run.covered)
         if quantity == "peak":
             return None if run.peak is None else cast(Exact, run.peak["utilization"])
-        return cast(Exact | None, run.convergence.get("start"))
+        return cast(Exact | None, run.convergence.get("stable_from"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -693,14 +693,14 @@ def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Tab
         )
         if directions != ordered:
             bad("Tied peak directions must be in typed address order", "peak", "directions")
-    stable = cast(Exact | None, result.convergence.get("start"))
+    stable = cast(Exact | None, result.convergence.get("stable_from"))
     if stable is not None and (
         not 0 <= stable < covered[1] or covered[1] - stable < cast(Exact, result.run["quiet_time"])
     ):
         bad(
             "Convergence requires a positive covered stable interval of at least the quiet time",
             "convergence",
-            "start",
+            "stable_from",
         )
     status = result.run["status"]
     if (
@@ -709,7 +709,7 @@ def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Tab
         or status in {"deadline_exceeded", "incomplete_baseline"}
         and stable is not None
     ):
-        bad("Convergence and run status disagree", "convergence", "start")
+        bad("Convergence and run status disagree", "convergence", "stable_from")
     if (
         "last_fib_update" in result.convergence
         and cast(Exact, result.convergence["last_fib_update"]) >= covered[1]

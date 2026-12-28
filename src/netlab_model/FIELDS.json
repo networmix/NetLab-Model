@@ -2513,7 +2513,7 @@
             "con": "Record",
             "required": true,
             "fields": {
-              "start": {
+              "stable_from": {
                 "use": "TimeAmount"
               },
               "reason": {

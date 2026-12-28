@@ -253,7 +253,7 @@ def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> 
         {"leaf": leaf, "interval": [time, 1], "offered": 13, "delivered": 13, "excused": 0, "loss": {}},
     ]
     row["peak"].update(start=time, utilization=Fraction(13, 17))
-    row["convergence"].update(start=time, last_fib_update=time)
+    row["convergence"].update(stable_from=time, last_fib_update=time)
     row["events"].append(
         {
             "instant": time,
@@ -269,7 +269,7 @@ def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> 
     attached = attach_time(request, row)
     assert attached.value("lost", 0) == volume
     assert attached.value("downtime", 0) == (time,)
-    assert attached.value("convergence", 0) == time
+    assert attached.value("stable_from", 0) == time
     assert attached.value("peak", 0) == Fraction(13, 17)
     assert type(attached.runs[0].loss[0]["volume"]) is Fraction
     written = attached.runs[0].record()
@@ -333,7 +333,7 @@ def two_demand_capture(
             for name, duration in (("a", 0), ("b", loss))
         ],
         peak={"utilization": 1, "start": 0, "directions": [direction]},
-        convergence={"start": 0},
+        convergence={"stable_from": 0},
         delivery=[
             {
                 "leaf": {"demand": name, "expansion": 0},
@@ -461,7 +461,7 @@ def test_pooled_offer_replay_refusal_keeps_time_measurements_after_identity_chec
             "start": 0,
             "directions": [{"link": "ab", "from": "A"}, {"link": "cb", "from": "C"}],
         },
-        convergence={"start": 0},
+        convergence={"stable_from": 0},
         events=[],
     )
     plain = attach_time(request, row)
@@ -578,7 +578,7 @@ def test_fixed_decimal_resolution_agrees_through_time_attachment_and_replay(tmp_
     raw.update(
         loss=[{"leaf": {"demand": "d", "expansion": 0}, "period": [0, 1], "volume": 0}],
         downtime=[{"demand": "d", "period": [0, 1], "duration": 0}],
-        convergence={"start": 0},
+        convergence={"stable_from": 0},
         events=[],
     )
     bare = n.Result(request.token, quantum, (n.TimeStudy((n.TimeRunResult(**raw),)),))

@@ -166,14 +166,14 @@ def test_convergence_range_uses_quiet_time_and_reports_unestablished_reason() ->
     doc = answer_document("ms")
     row = doc["time_runs"][0]
     row["run"]["quiet_time"] = 50
-    assert n.build_results(doc).time_studies[0].value("convergence", 1) == 50
+    assert n.build_results(doc).time_studies[0].value("stable_from", 1) == 50
     row["run"]["quiet_time"] = 51
     with pytest.raises(n.Refused, match="quiet time"):
         n.build_results(doc)
     row["run"]["status"] = "deadline_exceeded"
     row["convergence"] = {}
     (study,) = n.build_results(doc).time_studies
-    assert study.value("convergence", 1) is None
+    assert study.value("stable_from", 1) is None
     assert study.runs[0].convergence["reason"] == "deadline_exceeded"
 
 

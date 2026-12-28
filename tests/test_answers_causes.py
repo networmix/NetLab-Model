@@ -131,7 +131,7 @@ def healthy_runs(request: n.Request, **extra: Any) -> tuple[n.TimeStudy, ...]:
                         for leaf in request.leaves
                     ],
                     "downtime": [{"period": [0, horizon], "demand": name, "duration": 0} for name in names],
-                    "convergence": {"start": 0},
+                    "convergence": {"stable_from": 0},
                     "events": [],
                     **extra,
                 }

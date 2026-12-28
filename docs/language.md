@@ -3522,9 +3522,9 @@ The run starts from settled forwarding and covers the time from 0 up to but not 
 it. The answers are described under [time answers](results.md#time-answers), and what a solver has to return under
 [solver front ends](results.md#for-solver-front-ends).
 
-A run has converged at the start of its last stretch without events if this stretch is long enough within the time
-covered. How long is said by `quiet_time`, and with the default 0 any length will do. If the last event is at 40 s and
-the horizon at 50 s, the run converged at 40 s with `quiet_time: 10` and did not converge with 11.
+A run has converged if its last stretch without events is long enough within the time covered, and it is stable from the
+start of that stretch. How long is said by `quiet_time`, and with the default 0 any length will do. If the last event is
+at 40 s and the horizon at 50 s, the run is stable from 40 s with `quiet_time: 10` and did not converge with 11.
 
 Demands with an `exclude` are refused (`not-implemented`).
 
