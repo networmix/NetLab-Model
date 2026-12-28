@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
@@ -657,6 +657,35 @@ def _exact(value: int | str) -> int | Fraction:
     return value if isinstance(value, int) else amount(value)
 
 
+def _fullest_loads(rows: list[Object], series: Object, roster: Object, here: PathKey) -> None:
+    """Refuse a fullest direction that the run's load series contradict. They can leave out some links."""
+    starts = [amount(row["interval"][0]) for row in rows]
+    stated = [(amount(row["load"]), amount(row["capacity"])) if "load" in row else None for row in rows]
+    equal: list[set[int]] = [set() for _ in rows]
+    for k, (wire, direction) in enumerate(zip(roster["directions"], series["directions"], strict=True)):
+        for start, end, *reading in direction["intervals"]:
+            value, capacity = map(amount, reading)
+            first, last = bisect_right(starts, amount(start)) - 1, bisect_left(starts, amount(end))
+            for i in range(first, last):
+                known = stated[i]
+                if known is None:
+                    if value:
+                        raise Invalid((*here, i), "an interval with traffic needs its fullest direction")
+                    continue
+                ahead = value * known[1] - known[0] * capacity
+                if ahead > 0:
+                    raise Invalid((*here, i), "the load series have a fuller direction")
+                named: Object = rows[i]["direction"]
+                if all(wire[key] == name for key, name in named.items()):
+                    if (value, capacity) != known:
+                        raise Invalid((*here, i), "the load series give this direction another load")
+                elif value and not ahead:
+                    equal[i].add(k)
+    for i, tied in enumerate(equal):
+        if len(tied) > rows[i].get("ties", 0):
+            raise Invalid((*here, i, "ties"), "the load series have more directions with this share")
+
+
 def _load_series(
     series: Object, roster: Object, covered: list[int | str], q: int | Fraction, here: PathKey
 ) -> None:
@@ -1030,6 +1059,8 @@ def _time(
             raise Invalid((*at, "loads"), "a run has load series exactly when its study has their scopes")
         for j, (series, roster) in enumerate(zip(row.pop("loads", ()), scopes or (), strict=True)):
             _load_series(series, roster, meta["covered"], quantum, (*at, "loads", j))
+            if "fullest" in row:
+                _fullest_loads(row["fullest"], series, roster, (*at, "fullest"))
         case: Object = row.pop("case")
         _run_factors(row.pop("demand_factors", {}), drawn_scales, context, at)
         weights.append(_case_weight(case, context, at, "count" in study["runs"][0]["case"]))

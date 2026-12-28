@@ -272,6 +272,44 @@ def test_a_document_with_a_wrong_series_is_refused(edit: Edit, where: str) -> No
         n.build_answers(document)
 
 
+def filled() -> dict[str, Any]:
+    """The reference document with the fullest directions of its cut."""
+    document = reference()
+    (study,) = document["answers"][0]["result"]["studies"]
+    part = {"link": "A-B", "from": "A", "to": "B"}
+    detour = {"link": "A-C", "from": "A", "to": "C"}
+    study["runs"][1]["peak"]["start"] = "1/20"
+    study["runs"][1]["fullest"] = [
+        {"interval": [0, "1/20"], "direction": part, "load": 5, "capacity": 11, "ties": 2},
+        {"interval": ["1/20", "1/10"], "direction": detour, "load": 10, "capacity": 11, "ties": 1},
+    ]
+    return document
+
+
+def test_the_fullest_directions_agree_with_the_load_series() -> None:
+    document = filled()
+    assert n.build_answers(document) == document
+    (study,) = document["answers"][0]["result"]["studies"]
+    # The series of A-C tell of a fuller direction, of another load of it and of a tie that nobody counted.
+    study["runs"][1]["loads"][0]["directions"][0]["intervals"] = [
+        [0, "1/20", 6, 11],
+        ["1/20", "1/10", 10, 11],
+    ]
+    with pytest.raises(ValueError, match="fullest/0: the load series have a fuller direction"):
+        n.build_answers(document)
+    study["runs"][1]["loads"][0]["directions"][0]["intervals"] = [[0, "1/20", 5, 11], ["1/20", "1/10", 9, 11]]
+    with pytest.raises(ValueError, match="fullest/1: the load series give this direction another load"):
+        n.build_answers(document)
+    document = filled()
+    (study,) = document["answers"][0]["result"]["studies"]
+    study["runs"][1]["fullest"][0]["ties"] = 0
+    with pytest.raises(ValueError, match="fullest/0/ties: the load series have more directions"):
+        n.build_answers(document)
+    study["runs"][1]["fullest"][0] = {"interval": [0, "1/20"]}
+    with pytest.raises(ValueError, match="fullest/0: an interval with traffic needs its fullest direction"):
+        n.build_answers(document)
+
+
 PLAIN_ROWS: Any = ((0, END, 5, 11),)
 LISTED_ROWS: Any = [*level(5)]
 

@@ -3753,19 +3753,21 @@ def _attach_leaves(request: Request, study: ResultStudy, label: str) -> ResultSt
     )
 
 
-def time_peak_rows(request: Request, peak: Mapping[str, RecordValue]) -> tuple[tuple[int, int], ...]:
-    """The link and sender rows of the directions in a peak, each named once and without ambiguity."""
+def time_direction_rows(
+    request: Request, directions: Iterable[Mapping[str, RecordValue]], what: str
+) -> tuple[tuple[int, int], ...]:
+    """The link and sender rows of directions that a time run names, without ambiguity and in their order."""
     links, nodes = request.model.links, request.model.nodes.addresses
     network = request.network
-    seen: dict[tuple[int, int], None] = {}
-    for direction in cast(Sequence[Mapping[str, str]], peak["directions"]):
+    found: list[tuple[int, int]] = []
+    for direction in cast(Iterable[Mapping[str, str]], directions):
         name = direction["link"].removeprefix("/")
         sender = direction["from"].removeprefix("/")
         receiver = direction["to"].removeprefix("/") if "to" in direction else None
         try:
             rows = links.rows((name,))
         except Refused as error:
-            raise ValueError(f"Time run peak names no request wire {direction['link']!r}") from error
+            raise ValueError(f"Time run {what} names no request wire {direction['link']!r}") from error
         has_wire = False
         match = None
         for row in map(int, rows):
@@ -3781,18 +3783,16 @@ def time_peak_rows(request: Request, peak: Mapping[str, RecordValue]) -> tuple[t
             else:
                 continue
             if match is not None:
-                raise ValueError(f"Time run peak {dict(direction)!r} names several request wires. Write to")
+                raise ValueError(f"Time run {what} {dict(direction)!r} names several request wires. Write to")
             match = row, start
         if not has_wire:
-            raise ValueError(f"Time run peak names no request wire {direction['link']!r}")
+            raise ValueError(f"Time run {what} names no request wire {direction['link']!r}")
         if match is None:
             raise ValueError(
-                f"Time run peak {dict(direction)!r} has no sending end with the requested endpoints"
+                f"Time run {what} {dict(direction)!r} has no sending end with the requested endpoints"
             )
-        if match in seen:
-            raise refuse("invalid-result", "Record each tied peak direction once")
-        seen[match] = None
-    return tuple(seen)
+        found.append(match)
+    return tuple(found)
 
 
 def _unavailable_captures(run: TimeRunResult, reasons: Mapping[str, str]) -> TimeRunResult:

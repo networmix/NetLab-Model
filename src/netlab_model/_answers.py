@@ -63,10 +63,10 @@ from ._placement import (
     check_time_producers,
     gate_coordinates,
     loss_limits,
-    time_peak_rows,
+    time_direction_rows,
 )
 from ._question_reading import LimitName
-from ._records import Index, KeyPath, Number, Place, RecordValue, Refused, value_key
+from ._records import Index, KeyPath, Number, Place, RecordValue, Refused, refuse, value_key
 from ._replay import demand_leaves, flow_excused
 from ._result_outputs import (
     OUTPUT_NAMES,
@@ -1693,13 +1693,21 @@ def _time_run(
             projected[field] = rows
     if run.peak is not None:
         with answer_field((*here, "peak", "directions")):
-            directions = [projector.direction(*wire) for wire in time_peak_rows(request, run.peak)]
+            wires = time_direction_rows(
+                request, cast(Iterable[Mapping[str, RecordValue]], run.peak["directions"]), "peak"
+            )
+            if len(set(wires)) != len(wires):
+                raise refuse("invalid-result", "Record each tied peak direction once")
+            directions = [projector.direction(*wire) for wire in wires]
         directions.sort(
             key=lambda item: tuple(address_order(item[key]) for key in ("link", "from", "to") if key in item)
         )
         projected["peak"] = {**run.peak, "directions": directions}
     if run.delivery is not None:
         projected["delivery"] = run.delivery
+    if run.fullest is not None:
+        with answer_field((*here, "fullest")):
+            projected["fullest"] = _time_fullest(projector, request, run.fullest)
     if run.tables_at is not None:
         captures: list[Object] = []
         for i, entry in enumerate(run.tables_at):
@@ -1728,6 +1736,23 @@ def _time_run(
             for series in run.loads
         ]
     return projected
+
+
+def _time_fullest(
+    projector: _Projector, request: Request, rows: Sequence[Mapping[str, RecordValue]]
+) -> list[Object]:
+    """Name the fullest directions of a run as the rest of the document names them."""
+    given = {
+        value_key(row["direction"]): cast(Mapping[str, RecordValue], row["direction"])
+        for row in rows
+        if "direction" in row
+    }
+    wires = time_direction_rows(request, given.values(), "fullest direction")
+    named = {key: projector.direction(*wire) for key, wire in zip(given, wires, strict=True)}
+    return [
+        {**row, "direction": named[value_key(row["direction"])]} if "direction" in row else {**row}
+        for row in rows
+    ]
 
 
 def _stated_campaigns(time: TimeRequest) -> Object:

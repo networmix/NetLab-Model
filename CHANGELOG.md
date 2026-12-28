@@ -35,6 +35,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
   - A pair of a replayed table names its `destinations`, before `targets`, and `most_loaded_wires` gives the capacity before failures as `configured`, before `capacity`.
   - `cause_weights` of a static case and `loss` of a load series are always there. `"loss": null` says that the loss was not recorded.
   - `convergence` of a time run gives the start of the final stable interval as `stable_from`, before `start`.
+  - A time run can keep `fullest`, the direction with the greatest share of its capacity in use in each interval.
   - A time run can keep recovery steps and forwarding changes, including local delivery and tunnel termination. Each step names its event or marks the cause unknown.
   - A tunnel in the events of a time run has `lsps`, the numbers of the LSPs that take its path, in place of `weight`.
   - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel.

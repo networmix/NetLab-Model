@@ -69,6 +69,8 @@ class TimeRunResult:
     values: tuple[Row, ...] = ()
     # The routing changes of the run and the steps that led to them. None unless they were asked for.
     recovery: Row | None = None
+    # The direction with the greatest share of its capacity in use, in each interval. None unless asked for.
+    fullest: tuple[Row, ...] | None = None
 
     def record(self) -> dict[str, RecordValue]:
         """Return a document row, encoding exact amounts as fraction text.
@@ -88,6 +90,7 @@ class TimeRunResult:
             ("delivery", self.delivery),
             ("tables_at", self.tables_at),
             ("recovery", self.recovery),
+            ("fullest", self.fullest),
         ):
             if value is not None:
                 record[name] = value
@@ -606,6 +609,59 @@ def capture_quantum(offers: Row) -> Fraction:
         return Fraction(0)
 
 
+def _check_fullest(result: TimeRunResult, bad: Callable[..., Never]) -> None:
+    """Refuse fullest directions that leave out a part of the run or disagree with its peak."""
+    if result.fullest is None:
+        return
+    reached: Exact = 0
+    greatest: tuple[Fraction, Exact, Row] | None = None
+    for i, row in enumerate(result.fullest):
+        start, end = cast(Period, row["interval"])
+        if start != reached or end <= start:
+            bad(
+                "The fullest directions must follow one another without a gap",
+                "fullest",
+                Index(i),
+                "interval",
+            )
+        reached = end
+        stated = sum(name in row for name in ("direction", "load", "capacity", "ties"))
+        if not stated:
+            continue
+        if stated < 4:
+            bad(
+                "Give direction, load, capacity and ties, or none of them if no direction has capacity",
+                "fullest",
+                Index(i),
+            )
+        load, capacity = cast(Exact, row["load"]), cast(Exact, row["capacity"])
+        if not 0 <= load <= capacity or not capacity:
+            bad("A load must not exceed its capacity, which must be positive", "fullest", Index(i), "load")
+        share = Fraction(load) / capacity
+        if greatest is None or share > greatest[0]:
+            greatest = share, start, row
+    if reached != result.covered[1]:
+        bad("The fullest directions must cover the run exactly", "fullest")
+    peak = result.peak
+    if (
+        peak is not None or greatest is not None
+        if peak is None or greatest is None
+        else (peak["utilization"], peak["start"], len(cast(tuple[Row, ...], peak["directions"])))
+        != (*greatest[:2], cast(int, greatest[2]["ties"]) + 1)
+        or not _same_direction(cast(tuple[Row, ...], peak["directions"])[0], greatest[2]["direction"])
+    ):
+        bad("The peak must be the greatest share among the fullest directions", "peak")
+
+
+def _same_direction(one: Row, other: RecordValue) -> bool:
+    """Whether two names of a direction agree in link, sender and, where both state it, receiver."""
+    return all(
+        cast(str, one[key]).removeprefix("/") == cast(str, value).removeprefix("/")
+        for key, value in cast(Row, other).items()
+        if key in one
+    )
+
+
 def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Table) -> TimeRunResult:
     def bad(message: str, *path: str | Index) -> Never:
         raise refuse("invalid-result", message, site(*path))
@@ -693,6 +749,7 @@ def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Tab
         )
         if directions != ordered:
             bad("Tied peak directions must be in typed address order", "peak", "directions")
+    _check_fullest(result, bad)
     stable = cast(Exact | None, result.convergence.get("stable_from"))
     if stable is not None and (
         not 0 <= stable < covered[1] or covered[1] - stable < cast(Exact, result.run["quiet_time"])
@@ -906,6 +963,7 @@ def read_time_rows(written: object, snapshots: Table, source: str) -> tuple[Time
             ),
             values=cast(tuple[Row, ...], raw.get("values", ())),
             recovery=cast(Row | None, raw.get("recovery")),
+            fullest=cast(tuple[Row, ...] | None, raw.get("fullest")),
         )
         result = _check_run(result, site, snapshots)
         if not key[-1]:

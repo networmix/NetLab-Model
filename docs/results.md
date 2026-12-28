@@ -946,6 +946,7 @@ start and exclude the end.
 | `downtime` | `period`, `demand` | the `duration` for which the demand was short |
 | `delivery` | `interval`, `leaf` | rates that were constant in the interval: `offered`, `delivered`, `excused` and the `loss` by cause. Kept on request |
 | `peak` | | the highest `utilization`, its `start`, and the `directions` that reached it then |
+| `fullest` | `interval` | the `direction` with the greatest share of its capacity in use, its `load` and `capacity`, and `ties`, the number of other directions with the same share. The first in address order stands for them. A row without them is a time in which no direction has any capacity. The rows cover the run without a gap. Kept on request |
 | `convergence` | | `stable_from`, the start of the final stable interval, or the `reason` why there is none, and the `last_fib_update` |
 | `events` | `instant`, `position`, `element` | what happened, in order, see [below](#events) |
 | `health` | `group` | for each group of the [health policies](language.md#health-policies), the intervals in which it was `broken`, and those in which it was `drained`, as `[start, end, phase]` |
@@ -1652,6 +1653,8 @@ These rules apply to the rows:
   planned offers.
 - A direction in `peak` names exactly one wire and its sending end, once. A run with empty coverage has no
   peak.
+- The greatest share in `fullest` is `peak`, reached first at its `start` and by as many directions. If the run
+  has load series, no direction in them is fuller.
 - `health` and `tasks` must agree with the events before the end of the coverage. All runs of a study have the
   same groups and plans, except those without a baseline, which have neither table.
 - `campaigns` and `values` are derived from the events if you leave out both, and compared with them

@@ -2509,6 +2509,47 @@
               }
             }
           },
+          "fullest": {
+            "con": "Seq",
+            "order": "kept",
+            "item": {
+              "con": "Record",
+              "fields": {
+                "interval": {
+                  "use": "TimePeriod",
+                  "required": true
+                },
+                "direction": {
+                  "con": "Record",
+                  "fields": {
+                    "link": {
+                      "con": "Scalar",
+                      "type": "text",
+                      "required": true
+                    },
+                    "from": {
+                      "con": "Scalar",
+                      "type": "text",
+                      "required": true
+                    },
+                    "to": {
+                      "con": "Scalar",
+                      "type": "text"
+                    }
+                  }
+                },
+                "load": {
+                  "use": "TimeAmount"
+                },
+                "capacity": {
+                  "use": "TimeAmount"
+                },
+                "ties": {
+                  "use": "TimeIndex"
+                }
+              }
+            }
+          },
           "convergence": {
             "con": "Record",
             "required": true,

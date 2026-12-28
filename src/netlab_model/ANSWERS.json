@@ -2098,6 +2098,18 @@
       "required": ["utilization", "start", "directions"],
       "additionalProperties": false
     },
+    "TimeFullest": {
+      "type": "object",
+      "properties": {
+        "interval": {"$ref": "#/$defs/TimePeriod"},
+        "direction": {"$ref": "#/$defs/DirectedLink"},
+        "load": {"$ref": "#/$defs/Rational"},
+        "capacity": {"$ref": "#/$defs/Rational"},
+        "ties": {"type": "integer", "minimum": 0}
+      },
+      "required": ["interval"],
+      "additionalProperties": false
+    },
     "TimeConvergence": {
       "type": "object",
       "properties": {
@@ -2879,6 +2891,7 @@
         "convergence": {"$ref": "#/$defs/TimeConvergence"},
         "events": {"type": "array", "items": {"$ref": "#/$defs/TimeEvent"}},
         "peak": {"$ref": "#/$defs/TimePeak"},
+        "fullest": {"type": "array", "items": {"$ref": "#/$defs/TimeFullest"}},
         "delivery": {"type": "array", "items": {"$ref": "#/$defs/TimeDelivery"}},
         "tables_at": {"type": "array", "items": {"$ref": "#/$defs/TimeCapture"}},
         "recovery": {"$ref": "#/$defs/TimeRecovery"},

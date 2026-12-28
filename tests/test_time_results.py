@@ -161,6 +161,60 @@ def test_diamond_time_tables_read_back(
     assert study.value("stable_from", 1) == install
 
 
+def fullest_rows() -> list[dict[str, Any]]:
+    """The fullest directions of the cut in `answer_document`, as a file gives them."""
+    first = {"direction": {"link": "A-B", "from": "A"}, "load": 5, "capacity": 11, "ties": 2}
+    second = {"direction": {"link": "A-C", "from": "A"}, "load": 10, "capacity": 11, "ties": 1}
+    return [{"interval": [0, 0.05], **first}, {"interval": [0.05, 0.1], **second}]
+
+
+def test_the_fullest_directions_of_a_run_read_back() -> None:
+    doc = answer_document("s")
+    assert n.build_results(doc).time_runs[0].fullest is None
+    doc["time_runs"][0]["fullest"] = fullest_rows()
+    (run,) = n.build_results(doc).time_runs
+    assert run.fullest == tuple({**row, "interval": tuple(row["interval"])} for row in fullest_rows())
+    written = json.loads(json.dumps(run.record(), default=dict))
+    assert n.build_results({"time_runs": [written]}).time_runs[0].fullest == run.fullest
+
+    # Without any capacity in the whole run there is no peak either.
+    closed = doc["time_runs"][0]
+    closed["fullest"] = [{"interval": [0, 0.1]}]
+    del closed["peak"]
+    assert n.build_results(doc).time_runs[0].fullest == ({"interval": (0, 0.1)},)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ([{}, {"interval": [0.06, 0.1]}], "without a gap"),
+        ([{}, {"interval": [0.05, 0.09]}], "cover the run exactly"),
+        ([{}], "cover the run exactly"),
+        ([{}, {"load": 12}], "must not exceed its capacity"),
+        ([{}, {"load": 0, "capacity": 0}], "must not exceed its capacity"),
+        ([{}, {"load": 9}], "peak must be the greatest share"),
+        ([{"load": 10}, {}], "peak must be the greatest share"),
+        ([{}, {"ties": 0}], "peak must be the greatest share"),
+        ([{}, {"direction": {"link": "C-D", "from": "C"}}], "peak must be the greatest share"),
+    ],
+)
+def test_wrong_fullest_directions_are_refused(changes: list[dict[str, Any]], message: str) -> None:
+    doc = answer_document("s")
+    rows = fullest_rows()[: len(changes)]
+    doc["time_runs"][0]["fullest"] = [{**row, **change} for row, change in zip(rows, changes, strict=True)]
+    with pytest.raises(n.Refused, match=message):
+        n.build_results(doc)
+
+
+@pytest.mark.parametrize("name", ["direction", "load", "capacity", "ties"])
+def test_a_fullest_direction_is_stated_whole(name: str) -> None:
+    doc = answer_document("s")
+    doc["time_runs"][0]["fullest"] = fullest_rows()
+    del doc["time_runs"][0]["fullest"][0][name]
+    with pytest.raises(n.Refused, match="Give direction, load, capacity and ties"):
+        n.build_results(doc)
+
+
 def test_equal_leaf_losses_do_not_determine_demand_downtime() -> None:
     doc = answer_document("s")
     first = doc["time_runs"][0]
