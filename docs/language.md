@@ -1687,9 +1687,12 @@ claim that could use either takes the cheap one, a later claim that can only use
 both could have been served.
 
 With `admission: none`, all requests are sent at once. A link that cannot carry everything passes its units one at a
-time to the demand with the largest ratio of arrivals to units already passed plus 1, and ties go to the first address.
-Requests of 8 and 4 on a link of 9 keep 6 and 3, and the rest is dropped there. Within a demand, the units are shared
-the same way between its sources.
+time to the demand with the largest ratio of arrivals to units already passed plus 1.
+Requests of 8 and 4 on a link of 9 keep 6 and 3, and the rest is dropped there.
+With `pairwise`, every pair is a demand of its own here, and with `combine` every branch is, whose units are then
+shared the same way between its sources. Ties go by the address of the demand and then by the order of its pairs.
+A pair that sends only one or two units can lose all of them next to a large demand, so take a `resolution` well below
+what one pair sends.
 
 Links can lose traffic for each other in a ring: one demand crosses X and then Y, another Y and then X. What X loses
 then depends on Y, and the other way round. Such links are settled together, in rounds. The first round starts from
