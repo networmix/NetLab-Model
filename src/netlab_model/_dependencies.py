@@ -855,8 +855,8 @@ class Dependencies:
         """The fields that expanding an access can add, by the recipes alone.
 
         This follows `_expand` without its populations and conditions, so it can name more fields but never
-        fewer. A path through a relation, an equipment field, a carrier and a conditional selection can lead
-        to any field.
+        fewer. A path through a relation, an equipment field, a carrier, a conditional selection and a read
+        of an unknown form can lead to any field.
         """
         resolved = condition_path(kind, path)
         root = field_steps(path)[0]
@@ -889,30 +889,44 @@ class Dependencies:
                         (kind, source) in self.conditional_references for source in sources
                     ):
                         yield _ANYTHING
-                else:
+                elif scope in {"selected", "selected_held", "containing", "column"}:
                     # A record's own reads leave the rows that it selects to the step that selects them.
+                    continue
+                else:
+                    yield _ANYTHING
                     continue
                 for target in targets:
                     if not _applies(row, target):
                         continue
                     if name == "same":
                         yield target, actual
-                    elif name == "relation":
-                        yield from (
-                            (target, _relation_field(relation)) for relation in relation_fields(target)
-                        )
-                    elif name == "selection":
-                        yield target, _MEMBERS
-                        if target == "links":
-                            yield target, "wires"
-                    elif name in {"group_by", "rest"}:
-                        yield _ANYTHING
-                    elif name == "holds" and not field(target, name):
-                        yield from ((child, _MEMBERS) for child in HOLDS.get(target, ()))
+                    elif name == "selection" and scope in {"ends", "carriers", "target"}:
+                        yield from self._possible_selection_reads(target, statement)
                     else:
-                        yield target, name
-                        if _declares_relation(target, name):
-                            yield target, _relation_field(name)
+                        yield from self._possible_field_reads(target, name)
+
+    def _possible_selection_reads(self, kind: str, statement: Entry) -> Iterator[tuple[str, str]]:
+        """The fields that `_select` can add for a selection of this kind that states no condition."""
+        for row in _registry("selection", statement, at_row=False):
+            if not _applies(row, kind):
+                continue
+            if "when" not in row and row["field"] != "match":
+                yield from self._possible_field_reads(kind, cast(str, row["field"]))
+            elif row["field"] != "match" and row["when"] not in {"failure_draws", "match_on_selection"}:
+                yield _ANYTHING
+
+    def _possible_field_reads(self, kind: str, name: str) -> Iterator[tuple[str, str]]:
+        """The fields that one read of a recipe can add on the rows that it reaches."""
+        if name == "relation":
+            yield from ((kind, _relation_field(relation)) for relation in relation_fields(kind))
+        elif name == "holds" and not field(kind, name):
+            yield from ((child, _MEMBERS) for child in HOLDS.get(kind, ()))
+        elif name in {"selection", "group_by", "rest"}:
+            yield _ANYTHING
+        else:
+            yield kind, name
+            if _declares_relation(kind, name):
+                yield kind, _relation_field(name)
 
     def _expand(self, reads: Reads, kind: str, path: str, population: Pattern) -> Iterator[_Need]:
         resolved = condition_path(kind, path)
