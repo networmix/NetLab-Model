@@ -2318,13 +2318,16 @@ def project_answers(
     *,
     versions: Mapping[str, str] | None = None,
     worst_loads: bool = False,
+    check: bool = True,
 ) -> Object:
     """Return the answers document of attached answers of one model.
 
     `versions` has the version of each engine that answered. With `worst_loads`, a `max_scale` answer keeps
     the loads of its healthy case and of the cases that limit its scale, and drops the others.
 
-    The finished document is checked as when it is read with the model, and against the requests.
+    The finished document is checked as when it is read with the model, and against the requests. With
+    `check=False` it is not: a caller that still works on the document gives its final form to
+    `build_answers`, with the model.
     """
     versions = versions or {}
     if "netlab-model" in versions:
@@ -2354,7 +2357,8 @@ def project_answers(
             }
         ),
     )
-    check_answers(document, model, requests)
+    if check:
+        check_answers(document, model, requests)
     return document
 
 

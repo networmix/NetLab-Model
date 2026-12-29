@@ -129,7 +129,7 @@ supplied.
 | `attach(model, request, result)` | the `Answer` made from a solver's result, after checking the two against each other |
 | `read_results(path, *, max_rows=10_000_000)`, `build_results(document, *, max_rows=10_000_000)` | the `Results` in a file or a map that holds `results`, `time_runs` or both: recorded forwarding for `ask` and time tables to read |
 | `forwarding_records(answer, names, *, producer=None)` | the forwarding tables of a replay answer as a document for `build_results`. `names` maps each (study index, case index) to the name of its table |
-| `project_answers(model, answers, *, versions=None, worst_loads=False)` | an [answers document](#answers-documents) with attached answers of one model, ready to write as JSON |
+| `project_answers(model, answers, *, versions=None, worst_loads=False, check=True)` | an [answers document](#answers-documents) with attached answers of one model, ready to write as JSON |
 | `unfold_case(answer, study, case)` | a detached placement case with its ordered demand and delivery rows |
 | `answer_view(answer)` | a read view of an already checked answer that reconstructs its placement rows on access |
 | `PlacementRows` | solver evidence held as delivery columns with a row interface |
@@ -1550,7 +1550,8 @@ same offers as such a probe above it, or lie at or above a probe that cannot be 
 limit proves nothing and is refused, as is one whose next probe failed. The bound itself is taken on trust.
 
 `project_answers` relies on that check. It checks the finished document, like one that is read back, as far
-as its own fields allow. Only a `max_scale` case can fail with the kind `search`, which says that the search could not finish.
+as its own fields allow. If you still work on the document before you write it, pass `check=False` and give
+the final form to `build_answers` with the model: a mistake made in between is then refused too. Only a `max_scale` case can fail with the kind `search`, which says that the search could not finish.
 
 ### The state of a run
 
