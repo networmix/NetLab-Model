@@ -1342,7 +1342,8 @@ Rows are positions in the model's tables, and positions count within the request
 The order of both must survive the translation to the solver and back. Capacities, rates and numeric options
 are exact model numbers. A request has no output flags, thread counts or costs: they are arguments of the
 front end, and `model_cost(model)` gives the costs. `resolved_network(model)` returns the same
-`RequestNetwork` for a model without questions.
+`RequestNetwork` for a model without questions. `divided_systems(model)` returns the AS numbers that several
+parts of the network have, which only other ASes join, also without a question.
 
 ### The request
 

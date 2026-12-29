@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -178,6 +179,41 @@ def check_bgp_pairs(request: Request, question_place: Place) -> None:
             )
 
 
+def _parts(asn: Mapping[int, int], network: RequestNetwork) -> dict[int, list[int]]:
+    """Group the routers that links inside an AS join, with one key for each part."""
+    group = {row: row for row in asn}
+
+    def root(row: int) -> int:
+        while group[row] != row:
+            group[row] = row = group[group[row]]
+        return row
+
+    for a, b in zip(network.a.tolist(), network.b.tolist(), strict=True):
+        if a in asn and b in asn and asn[a] == asn[b]:
+            group[root(a)] = root(b)
+    parts: dict[int, list[int]] = {}
+    for row in asn:
+        parts.setdefault(root(row), []).append(row)
+    return parts
+
+
+def divided_systems(model: Model) -> frozenset[int]:
+    """The AS numbers that several parts of the network have, which only other ASes join.
+
+    This reads the network with nothing failed, without a question. A node without `asn` is in no part.
+    """
+    from ._placement import resolved_network
+
+    column = model.nodes.get_column("asn")
+    if column is None:
+        return frozenset()
+    network = resolved_network(model)
+    stated = column.state == State.STATED
+    asn = {row: cast(int, column.value_at(row)) for row in map(int, network.leaves) if stated[row]}
+    parts = Counter(asn[members[0]] for members in _parts(asn, network).values())
+    return frozenset(number for number, count in parts.items() if count > 1)
+
+
 def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, timed: bool) -> BgpPlan:
     assert policy.domain is not None
     nodes, links, domain = model.nodes, model.links, policy.domain
@@ -186,13 +222,6 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
     routers = sorted(map(int, network.leaves))
     igp = "igp" in policy.options
     asn = {row: cast(int, required_fact(model, nodes, row, "asn")) for row in routers}
-    group = {row: row for row in routers}
-
-    def root(row: int) -> int:
-        while group[row] != row:
-            group[row] = row = group[group[row]]
-        return row
-
     external: list[int] = []
     internal: list[int] = []
     for i, (link, a, b) in enumerate(
@@ -212,10 +241,7 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
                 elements=(wire, name),
             )
         internal.append(link)
-        group[root(a)] = root(b)
-    meshes: dict[int, list[int]] = {}
-    for row in routers:
-        meshes.setdefault(root(row), []).append(row)
+    meshes = _parts(asn, network)
     _admit_sessions(model, len(external), meshes, name, routing)
 
     def timer(field: str) -> Number:
