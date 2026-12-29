@@ -681,6 +681,77 @@ def test_the_recipes_foresee_every_field_that_an_access_reads(monkeypatch: pytes
     assert ("physical", "ends", "physical", "relation:segments") in pairs
 
 
+_UNCONDITIONAL = """
+physical: {p: {}}
+network:
+  nodes: {a: {location: {physical: '*', match: {attrs.ok: 1}}}, b: {}}
+  links: {w: {ends: [a, b], links: {x: {capacity: 4, ends: [a, b]}}}}
+domains: {D: {links: w/x, attrs.tag: 1}}
+rules:
+- {nodes: a, set: {attrs.tag: 1}}
+"""
+_CLOSED = """
+- physical: p
+  expand: {vars: [{t: {domains: D, match: {links: w/x}, group_by: attrs.tag}}]}
+  set: {attrs.ok: $t}
+"""
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        None,
+        ("selection", {"kind": "node", "field": "location", "over": "selected"}),
+        ("selection", {"kind": "node", "field": "relation", "over": "selected"}),
+        ("wires", {"kind": "node", "field": "location", "over": "ends"}),
+        ("wires", {"kind": "node", "field": "attrs.tag", "over": "ends"}),
+        ("held_by", {"kind": "link", "field": "attrs.tag", "over": "holders"}),
+    ],
+)
+@pytest.mark.parametrize("text", [_TOUCHING, _UNCONDITIONAL, _UNCONDITIONAL + _CLOSED])
+def test_a_new_registry_read_orders_the_literal_relations(
+    monkeypatch: pytest.MonkeyPatch, text: str, extra: tuple[str, dict[str, object]] | None
+) -> None:
+    # The recipes decide which reads can be left out, so nothing may change when none is left out.
+    if extra is not None:
+        name, row = extra
+        recipe = deepcopy(dict(mapping(COMPUTATIONS[name])))
+        cast(list[dict[str, object]], recipe["reads"]).append(row)
+        monkeypatch.setitem(cast(MutableMapping[str, object], COMPUTATIONS), name, recipe)
+    found = _orders(monkeypatch)
+
+    def outcome() -> tuple[object, ...]:
+        found.clear()
+        try:
+            result: object = write_model(build_model(yaml.safe_load(text)))
+        except Refused as error:
+            result = error.refusals
+        return result, [
+            (order.fixed, [step.selector for step in order.steps], order._depth)  # pyright: ignore[reportPrivateUsage]
+            for _, order in found
+        ]
+
+    foreseen = outcome()
+    monkeypatch.setattr(Dependencies, "_reaches_written", lambda *_: True)
+    assert foreseen == outcome()
+
+
+def test_a_selection_that_reads_a_location_closes_a_cycle(monkeypatch: pytest.MonkeyPatch) -> None:
+    document = _UNCONDITIONAL.replace("- {nodes: a, set: {attrs.tag: 1}}\n", "") + _CLOSED.lstrip()
+    recipe = deepcopy(dict(mapping(COMPUTATIONS["selection"])))
+    cast(list[dict[str, object]], recipe["reads"]).append(
+        {"kind": "node", "field": "location", "over": "selected"}
+    )
+    build_model(yaml.safe_load(document))
+    monkeypatch.setitem(cast(MutableMapping[str, object], COMPUTATIONS), "selection", recipe)
+    with pytest.raises(Refused) as refused:
+        build_model(yaml.safe_load(document))
+    (issue,) = refused.value.refusals
+    assert issue.rule == "cycle"
+    assert "domains/D links reads nodes.relation:location from network/nodes/a location" in issue.message
+    assert len(issue.places) == 4
+
+
 def test_a_rule_does_not_order_the_literal_relations_it_cannot_touch(monkeypatch: pytest.MonkeyPatch) -> None:
     def document(size: int) -> dict[str, Any]:
         cables = {
