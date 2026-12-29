@@ -1,6 +1,8 @@
 """Check time results, exact readings and captured forwarding tables."""
 
+import json
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
 from hashlib import sha256
@@ -154,12 +156,11 @@ def test_timed_capture_offers_must_pass_the_same_keys_as_replay() -> None:
         attach_time(
             request, raw, records={"after": {**capture, "offers": {**capture["offers"], "q": 2}}}, q=2
         )
-    for units in (0, 10):
-        capture["offers"]["rows"] = [
-            {"demand": "d", "expansion": 0, "sources": [{"node": "A", "units": units}]},
-        ]
-        attached = attach_time(request, raw, records={"after": capture})
-        assert replay(dict(attached.records)) == [[units]]
+    with pytest.raises(ValueError, match="offered units by source differ from the request"):
+        attach_time(request, raw, records={"after": capture})
+    capture["offers"]["rows"][0]["sources"][0]["units"] = 10
+    attached = attach_time(request, raw, records={"after": capture})
+    assert replay(dict(attached.records)) == [[10]]
 
 
 def test_same_instant_change_does_not_depend_on_the_display_position() -> None:
@@ -400,6 +401,61 @@ def test_timed_capture_replays_its_offers_in_its_capture_case(capacity: int, cir
     assert run.tables_at == ({"instant": 0, "table": "cap"},)
     # Offers of 3 and 5 share seven units by highest averages: b, a, b, b, a, b, then a on the tie at 1.
     assert replay_time_capture(request, attached.records) == ([[3, 4]] if capacity == 7 else [[3, 5]])
+
+
+@pytest.mark.parametrize("capture_requested", [False, True])
+def test_public_time_answers_bound_loss_even_without_delivery(
+    tmp_path: Path, capture_requested: bool
+) -> None:
+    request, row, capture = two_demand_capture(7)
+    del row["delivery"]
+    records = {}
+    if capture_requested:
+        row["run"]["requested_tables"] = [0]
+        row["tables_at"] = [{"instant": 0, "table": "cap"}]
+        records["cap"] = capture
+
+    def result(run: dict[str, Any]) -> n.Result[n.TimeStudy]:
+        study = n.TimeStudy((n.TimeRunResult(**run),), records=records)
+        return n.Result(request.token, Fraction(1), (study,))
+
+    answer = n.attach(request.model, request, result(row))
+    versions = {"netlab-sim": "test"}
+    document = n.project_answers(request.model, (answer,), versions=versions, check=True)
+    path = tmp_path / "answer.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert n.read_answers(path, model=request.model) == document
+
+    wrong = deepcopy(row)
+    wrong["loss"][1]["volume"] = 999
+    with pytest.raises(ValueError, match="loss exceeds the integral"):
+        n.attach(request.model, request, result(wrong))
+    altered = replace(answer, studies=result(wrong).studies)
+    with pytest.raises(ValueError, match="loss exceeds the integral"):
+        n.project_answers(request.model, (altered,), versions=versions, check=True)
+
+
+def test_public_time_answers_check_captured_source_units(tmp_path: Path) -> None:
+    request, row, capture = two_demand_capture(7)
+    row["run"]["requested_tables"] = [0]
+    row["tables_at"] = [{"instant": 0, "table": "cap"}]
+    run = n.TimeRunResult(**row)
+    source = n.TimeStudy((run,), records={"cap": capture})
+    answer = n.attach(request.model, request, n.Result(request.token, Fraction(1), (source,)))
+    versions = {"netlab-sim": "test"}
+    document = n.project_answers(request.model, (answer,), versions=versions, check=True)
+    path = tmp_path / "answer.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert n.read_answers(path, model=request.model) == document
+
+    wrong = deepcopy(capture)
+    wrong["offers"]["rows"][0]["sources"][0]["units"] = 4
+    study = replace(source, records={"cap": wrong})
+    with pytest.raises(ValueError, match="offered units by source differ from the request"):
+        n.attach(request.model, request, n.Result(request.token, Fraction(1), (study,)))
+    altered = replace(answer, studies=(replace(answer.studies[0], records=study.records),))
+    with pytest.raises(ValueError, match="offered units by source differ from the request"):
+        n.project_answers(request.model, (altered,), versions=versions, check=True)
 
 
 def test_timed_capture_refusal_keeps_other_instants_and_reads_back() -> None:

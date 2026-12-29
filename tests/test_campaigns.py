@@ -747,7 +747,6 @@ def closed(doc: dict[str, Any], **change: Any) -> tuple[n.Model, n.Request, n.Ti
         "peak": None,
         "convergence": {},
         "events": tuple(events),
-        "delivery": (),
         "tasks": tuple(totals),
         "health": tuple({"group": group.identity, "broken": (), "drained": ()} for group in time.groups),
         **change,

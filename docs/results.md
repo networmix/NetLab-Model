@@ -1284,6 +1284,11 @@ so that a reading that was removed cannot pass for one that was never taken. A l
 `{"out": 0, "cause": "capacity", "priority": 1, "intervals": [[0, 10, 30]]}`. The document does not say when a
 series was left out for its size; only `answer.load_size_limit` does.
 
+A caller coordinating an in-process solver can use `prepare_time_answer(request, result, versions=...)`
+to stage the attached answer and its document. Call `check_prepared_time_answer(request, document)`
+with the unchanged document before giving either value to a consumer. Use `attach` for independent
+solver results.
+
 ### What reading a document checks
 
 `read_answers` and `build_answers` refuse missing and unknown fields, and `read_answers` also a JSON object
@@ -1292,8 +1297,8 @@ parts of the document with each other. The counts of static answers must add up 
 and totals. Violations must follow from the stated limits and counts, and the readings of a scale search must
 agree with its result. The health, task and campaign tables of a time run must follow from its events.
 
-In time answers a volume or downtime that disagrees with the recorded delivery is accepted, since a simulator
-can write rounded numbers.
+In time answers, recorded delivery must account for the stated volume and downtime in each recorded period.
+Without delivery, a check against the request bounds each recorded loss by the integral of its leaf's offer over that period.
 
 A document alone cannot show that its limits and capacities are those of the model. Pass `model=` to compare
 these too. The network must have the document's `view_digest`, and each answer the limits of its question,

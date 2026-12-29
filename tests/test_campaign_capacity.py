@@ -266,7 +266,6 @@ def test_an_answer_keeps_the_capacities_over_time(given: dict[str, Any]) -> None
         peak=None,
         convergence={},
         events=tuple(events),
-        delivery=(),
         tasks=({"plan": "swap", "done": 2, "not_started": 0, "not_finished": 0, "end": 8},),
     )
     result = n.Result(request.token, Fraction(1), (n.TimeStudy((run,)),))

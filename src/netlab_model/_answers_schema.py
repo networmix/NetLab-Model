@@ -31,7 +31,7 @@ from ._grammar import AddressOrder, address_order
 from ._integer_text import decimal_integer, read_fraction
 from ._model import Model, Results, build_results
 from ._question_reading import LOSS_BOUNDS, QUESTION_LIMITS
-from ._records import Index, Place, RecordValue, Refused
+from ._records import Index, Place, RecordValue, Refused, refuse
 from ._replay import flow_excused
 from ._result_outputs import ForwardingFailure, check_owning_pool, check_pool_ends, pool_sources
 from ._scale_proof import NoLimit, SearchRefusal, check_search, least_scale
@@ -88,6 +88,10 @@ class AnswerError(ValueError):
 
 def _answer_place(path: PathKey) -> Place:
     return Place("answers", key_path=tuple(Index(key) if isinstance(key, int) else key for key in path))
+
+
+def time_document_refusal(question: str, error: Invalid) -> Refused:
+    return refuse("invalid-time-run", str(error), _answer_place(error.path), elements=(question,))
 
 
 class answer_field:
@@ -777,7 +781,7 @@ def _gate_check(record: Object, path: PathKey) -> None:
         return
     places: set[object] = set()
     for i, place in enumerate(record.get("places", ())):
-        if (key := tuple(place)) in places:
+        if (key := tuple(cast(Sequence[object], place))) in places:
             raise Invalid((*path, "places", i), "duplicate refusal place")
         places.add(key)
     seen: set[object] = set()
@@ -2923,8 +2927,8 @@ def check_answers(
         viewed.append(answer)
         result = answer["result"]
         if solver == "netlab-sim":
-            request = requests[i] if requests is not None and captures_bound else None
-            if requests is None and model is not None:
+            request = None if requests is None else requests[i]
+            if request is None and model is not None:
                 from ._placement import ask
 
                 with answer_field((*here, "question")):
@@ -2943,6 +2947,14 @@ def check_answers(
         from ._answers_model import check_model
 
         check_model(model, {**data, "answers": viewed}, requests)
+
+
+def check_prepared_time_answer(request: Request, document: Object) -> None:
+    """Check a time document from `prepare_time_answer` before exposing or writing it."""
+    try:
+        check_answers(document, request.model, (request,), captures_bound=True)
+    except Invalid as error:
+        raise time_document_refusal(request.question, error) from error
 
 
 def read_answers(path: str | PathLike[str], *, model: Model | None = None) -> Object:

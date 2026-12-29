@@ -36,10 +36,12 @@ from ._answers import GateViolations as GateViolations
 from ._answers import gate_reason as gate_reason
 from ._answers import gate_refusal_reason as gate_refusal_reason
 from ._answers import gate_violations as gate_violations
+from ._answers import prepare_time_answer as prepare_time_answer
 from ._answers import project_answers as project_answers
 from ._answers import project_placement_case as project_placement_case
 from ._answers import project_study as project_study
 from ._answers_schema import build_answers as build_answers
+from ._answers_schema import check_prepared_time_answer as check_prepared_time_answer
 from ._answers_schema import read_answers as read_answers
 from ._availability import AvailabilityLimit as AvailabilityLimit
 from ._bgp import BgpPlan as BgpPlan
@@ -446,6 +448,7 @@ __all__ = [
     "case_capacities",
     "cause_labels",
     "changes",
+    "check_prepared_time_answer",
     "divided_systems",
     "failure_policy",
     "failure_pool",
@@ -468,6 +471,7 @@ __all__ = [
     "model_number",
     "number_text",
     "open_capacities",
+    "prepare_time_answer",
     "project_answers",
     "project_placement_case",
     "project_study",

@@ -97,7 +97,6 @@ def document(
         "peak": None,
         "convergence": {},
         "events": [],
-        "delivery": [],
     }
     doc = deepcopy(projected(request, row))
     (answer,) = doc["answers"]

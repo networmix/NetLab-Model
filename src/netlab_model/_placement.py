@@ -120,6 +120,8 @@ from ._records import (
     value_key,
 )
 from ._replay import (
+    DemandFlow,
+    DemandSplit,
     DemandTree,
     DemandUnplaced,
     Leaf,
@@ -132,6 +134,7 @@ from ._replay import (
     offer_units,
     prepare_demand_trees,
     prepare_pairs,
+    shares,
 )
 from ._result_outputs import (
     OUTPUT_NAMES,
@@ -4097,7 +4100,6 @@ def check_time_input(
         for run, supplied in zip(checked.time_runs, study.runs, strict=True)
     )
     runs = bind_time_runs(request, planned, runs, here, view, document)
-    check_time_request_runs(request, planned, runs, q, here)
     return checked, runs
 
 
@@ -4107,7 +4109,7 @@ def check_time_request_runs(
     runs: tuple[TimeRunResult, ...],
     q: Fraction,
     here: PathKey,
-    records: Object | None = None,
+    records: Mapping[str, RecordValue],
 ) -> None:
     """Compare rates, loss bounds, snapshots and demand changes with the request."""
     study_index = next(i for i, study in enumerate(request.studies) if study is planned)
@@ -4125,7 +4127,7 @@ def check_time_request_runs(
                     _check_run_offers(request, factors, run, q)
         with answer_field((*path, "events")):
             _check_demand_events(timeline, run)
-        if records is None or (run.delivery is not None or not run.loss) and not run.tables_at:
+        if (run.delivery is not None or not run.loss) and not run.tables_at:
             continue
         if offers is None:
             offers = _TimeOffers(request, q)
@@ -4136,7 +4138,7 @@ def check_time_request_runs(
                 at, maximum = start, 0
                 key = leaf_key(loss)
                 while at < end:
-                    rates = offers.at(amounts if timeline is None else timeline.amounts(at))[1]
+                    rates = offers.at(amounts if timeline is None else timeline.amounts(at))
                     until = end if timeline is None else min(end, timeline.next_change(at) or end)
                     maximum += rates.get(key, 0) * (until - at)
                     at = until
@@ -4149,55 +4151,66 @@ def check_time_request_runs(
                 continue
             name = cast(str, capture["table"]).removeprefix("/")
             at = cast(Exact, capture["instant"])
-            sources, _ = offers.at(amounts if timeline is None else timeline.amounts(at))
-            offers.check_capture(records[name]["offers"], sources, (*path, "tables_at", j, "table"))
+            expected = offers.at(amounts if timeline is None else timeline.amounts(at))
+            snapshot = cast(Object, records[name])
+            offers.check_capture(snapshot["offers"], expected, (*path, "tables_at", j, "table"))
 
 
-_SourceUnits = dict[tuple[str, int, str], int]
 _LeafUnits = dict[tuple[str, int], int]
 
 
+def _time_leaf_units(tree: DemandTree, units: int) -> Iterator[int]:
+    if isinstance(tree, DemandFlow):
+        yield units
+    elif isinstance(tree, DemandSplit):
+        for child, share in zip(tree.children, shares(units, len(tree.children)), strict=True):
+            yield from _time_leaf_units(child, share)
+
+
 class _TimeOffers:
-    """Reuse a study's identical matrices and shared snapshot offers."""
+    """Reuse the split of each distinct set of offers and the parsed capture rows."""
 
     def __init__(self, request: Request, q: Fraction) -> None:
-        pairs = self.pairs = request.pairs
-        demands, nodes = request.model.demands.addresses, request.model.nodes.addresses
-        self.keys = tuple(
-            (demands[int(pairs.demand[pos])], pairs.expansion[pos], nodes[int(pairs.source[pos])])
-            for pos in pairs.leaf_order
-        )
+        self.trees = request.demand_trees
+        self.names = request.demand_names
         self.q = q
-        self.expected: dict[tuple[Exact, ...], tuple[_SourceUnits, _LeafUnits]] = {}
-        self.written: dict[int, _SourceUnits] = {}
+        nodes = request.model.nodes.addresses
+        self.sources = {
+            (self.names[leaf.demand], leaf.expansion, nodes[node])
+            for leaf in request.leaves
+            for node in leaf.source
+        }
+        self.expected: dict[tuple[Exact, ...], _LeafUnits] = {}
+        self.written: dict[int, _LeafUnits] = {}
         self.checked: set[tuple[int, int]] = set()
 
-    def at(self, amounts: tuple[Exact, ...]) -> tuple[_SourceUnits, _LeafUnits]:
+    def at(self, amounts: tuple[Exact, ...]) -> _LeafUnits:
         if amounts not in self.expected:
-            counts = self.pairs.split(tuple(offer_units(amount, self.q) for amount in amounts))
-            sources: _SourceUnits = {}
-            leaves: _LeafUnits = {}
-            for key, position in zip(self.keys, self.pairs.leaf_order, strict=True):
-                units = int(counts[position])
-                leaf = key[0], key[1]
-                sources[key] = sources.get(key, 0) + units
-                leaves[leaf] = leaves.get(leaf, 0) + units
-            self.expected[amounts] = sources, leaves
+            self.expected[amounts] = {
+                (name, expansion): units
+                for name, tree, amount in zip(self.names, self.trees, amounts, strict=True)
+                for expansion, units in enumerate(_time_leaf_units(tree, offer_units(amount, self.q)))
+            }
         return self.expected[amounts]
 
-    def check_capture(self, written: Object, expected: _SourceUnits, here: PathKey) -> None:
+    def check_capture(self, written: Object, expected: _LeafUnits, here: PathKey) -> None:
         key = id(written), id(expected)
         if key in self.checked:
             return
         if id(written) not in self.written:
-            sources: _SourceUnits = {}
+            sources: set[tuple[str, int, str]] = set()
+            totals: _LeafUnits = {}
             for row in written["rows"]:
+                leaf = row["demand"].removeprefix("/"), row["expansion"]
                 for source in row["sources"]:
-                    one = row["demand"].removeprefix("/"), row["expansion"], source["node"].removeprefix("/")
+                    one = *leaf, source["node"].removeprefix("/")
                     if one in sources:
                         raise Invalid(here, "capture lists the same source of a demand expansion twice")
-                    sources[one] = source["units"]
-            self.written[id(written)] = sources
+                    sources.add(one)
+                    totals[leaf] = totals.get(leaf, 0) + source["units"]
+            if sources != self.sources:
+                raise Invalid(here, "the capture's demand expansions and sources differ from the request")
+            self.written[id(written)] = totals
         if self.written[id(written)] != expected:
             raise Invalid(
                 here, "the capture's offered units by source differ from the request at this offset"
@@ -4364,9 +4377,11 @@ def _attach_time(
     for i, (supplied, planned) in enumerate(zip(result.studies, request.studies, strict=True)):
         here: PathKey = ("answers", 0, "result", "studies", i)
         place = Place("<time capture>")
+        verified_records = None
         if checked_input:
             checked, runs = check_time_input(request, planned, supplied, result.q, here, view, document)
             (verified,) = checked.time_studies
+            verified_records = verified.records
             bindings = TableBindings(model, (checked,))
             tables = (
                 (bindings.bind(bindings.read(Entry(name, place))), cast(Mapping[str, RecordValue], row))
@@ -4413,6 +4428,8 @@ def _attach_time(
             else:
                 bound_records[name] = snapshot
                 records[name] = row
+        if verified_records is not None:
+            check_time_request_runs(request, planned, runs, result.q, here, verified_records)
         if reasons:
             runs = tuple(_unavailable_captures(run, reasons) for run in runs)
         runs = tuple(_with_campaigns(request, run, (*here, "runs", j)) for j, run in enumerate(runs))

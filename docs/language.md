@@ -3393,7 +3393,7 @@ A forwarding table that was recorded elsewhere, in a controller, a router or a s
 
 | Field | Value |
 | --- | --- |
-| `model` | `{digest: 'sha256:...', producer: <text>}`. The digest must be that of `view_digest(model)`, which ties the table to the network and domains on which it was recorded. The producer is optional |
+| `model` | `{digest: 'sha256:...', producer: <text>}`. The digest must be that of `view_digest(model)`, which ties the table to the network and domains on which it was recorded. Timed captures state the producer and `captured_at`, the offset in the run's time unit. For other tables the producer is optional |
 | `case` | the state in which it was recorded: `down` for nodes, links and directions, `circuits` for lost circuits, and `drain: {soft: [...], hard: [...]}` for drains. Leave out what does not apply |
 | `offers` | the traffic that was offered, if it should replace that of the model: `{q: <quantum>, rows: [{demand, expansion, sources: [{node, units}]}]}` |
 | `forwarding` | list of rows (below) |

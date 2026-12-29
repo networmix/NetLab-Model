@@ -723,7 +723,7 @@ def test_recorded_quanta_keep_their_own_identity_through_attachment(
             ],
             "offers": {
                 "q": q,
-                "rows": [{"demand": "d", "expansion": 0, "sources": [{"node": "A", "units": 0}]}],
+                "rows": [{"demand": "d", "expansion": 0, "sources": [{"node": "A", "units": 1}]}],
             },
         }
 

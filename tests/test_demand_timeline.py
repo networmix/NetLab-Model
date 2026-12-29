@@ -179,12 +179,12 @@ def test_timed_delivery_checks_changes_inside_an_interval() -> None:
             "interval": [at, at + 50],
             "leaf": {"demand": name, "expansion": 0},
             "offered": ceil(amount),
-            "delivered": ceil(amount),
+            "delivered": ceil(amount) - lost,
             "excused": 0,
-            "loss": {},
+            "loss": {"down": lost} if lost else {},
         }
         for at, amounts in ((0, (80, 40, 10)), (50, (160, 80, 10)))
-        for name, amount in zip(names, amounts, strict=True)
+        for name, amount, lost in zip(names, amounts, (1, 0, 1), strict=True)
     ]
     with pytest.raises(ValueError, match="demand_change at 50 must name m"):
         n.attach(model, request, result(request, delivery=delivery))

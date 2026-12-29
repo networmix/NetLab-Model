@@ -31,6 +31,7 @@ from ._answer_evidence import (
 from ._answers_model import check_time_loads
 from ._answers_schema import (
     AnswerError,
+    Invalid,
     Object,
     PathKey,
     answer_field,
@@ -41,6 +42,7 @@ from ._answers_schema import (
     check_time_answer,
     check_time_reason,
     copy_scalar_column,
+    time_document_refusal,
 )
 from ._campaigns import campaign_outcomes, stated_fields
 from ._columns import Absent
@@ -60,12 +62,15 @@ from ._placement import (
     InstalledBefore,
     Request,
     RequestStudy,
+    Result,
     ScopeKey,
     Study,
     Violation,
+    attach_sim_result,
     bind_size_limit,
     check_time_input,
     check_time_producers,
+    check_time_request_runs,
     gate_coordinates,
     loss_limits,
     time_direction_rows,
@@ -2033,9 +2038,11 @@ def _time_study(
 ) -> Object:
     runs = study.runs
     if not bound:
-        _, runs = check_time_input(
+        checked, runs = check_time_input(
             request, planned, study, q, here, projector.view_digest, projector.document_digest
         )
+        (verified,) = checked.time_studies
+        check_time_request_runs(request, planned, runs, q, here, verified.records)
 
     def capture_targets(targets: ActionTargets) -> list[Object]:
         return [
@@ -2361,9 +2368,24 @@ def project_answers(
     )
 
 
-def project_sim_answer(model: Model, answer: Answer[TimeStudy], *, versions: Mapping[str, str]) -> Object:
-    """Project a freshly attached time answer for the caller to check."""
-    return _project_answers(model, (answer,), versions=versions, bound_time=True, check=False)
+def prepare_time_answer(
+    request: Request,
+    result: Result[TimeStudy],
+    *,
+    versions: Mapping[str, str],
+) -> tuple[Answer[TimeStudy], Object]:
+    """Prepare an in-process solver answer for validation at its output boundary.
+
+    The caller must pass the document unchanged to `check_prepared_time_answer` before
+    giving either value to a consumer. Use `attach` for independent solver results.
+    """
+    model = request.model
+    try:
+        answer = attach_sim_result(model, request, result)
+        document = _project_answers(model, (answer,), versions=versions, bound_time=True, check=False)
+    except Invalid as error:
+        raise time_document_refusal(request.question, error) from error
+    return answer, document
 
 
 def _project_answers(
