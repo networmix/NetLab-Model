@@ -325,38 +325,36 @@ def drain_refusals(model: Model) -> list[Refusal]:
 
 
 def export_refusals(model: Model) -> list[Refusal]:
-    """Judge each place that writes `ebgp_export: own`. One router that runs BGP is enough for it."""
+    """Refuse `ebgp_export: own` if no node that has it runs BGP.
+
+    A column keeps only the last place that wrote a value, so this does not judge each rule:
+    the outcome would depend on the order of rules that set the same value.
+    """
     nodes, domains = model.nodes, model.domains
     column = nodes.get_column("ebgp_export")
     if column is None:
         return []
-    written: dict[Place, list[int]] = {}
-    for row in map(int, (column.state == State.STATED).nonzero()[0]):
-        if column.value_at(row) == "own":
-            written.setdefault(fact_place(model, nodes, row, "ebgp_export"), []).append(row)
-    if not written:
+    stated = map(int, (column.state == State.STATED).nonzero()[0])
+    rows = [row for row in stated if column.value_at(row) == "own"]
+    if not rows:
         return []
-    routing: dict[int, RecordValue] = {}
+    reader = None
     for domain in map(int, routing_mask(domains).nonzero()[0]):
         forwarding = written_field(domains, domain, "forwarding")
-        if isinstance(forwarding, Mapping) and (reader := forwarding.get("routing")) is not None:
-            for router in map(int, domains.relation("routers").targets_at(domain)):
-                if routing.get(router) != "bgp":
-                    routing[router] = reader
-    issues: list[Refusal] = []
-    for place, rows in written.items():
-        readers = [routing[row] for row in rows if row in routing]
-        if "bgp" in readers:
-            continue
-        names = nodes.address(rows)
-        error = refuse(
-            "rule-refused",
-            "ebgp_export: own "
-            + (f"is not read by {readers[0]}" if readers else "needs routing: bgp")
-            + f". It has no effect on {names[0]!r}"
-            + (f" and {len(names) - 1} more" if len(names) > 1 else ""),
-            place,
-            elements=tuple(names),
-        )
-        issues.extend(error.refusals)
-    return issues
+        routing = forwarding.get("routing") if isinstance(forwarding, Mapping) else None
+        routers = domains.relation("routers").targets_at(domain)
+        if routing == "bgp" and not set(rows).isdisjoint(map(int, routers)):
+            return []
+        if reader is None and rows[0] in routers:
+            reader = routing
+    names = tuple(nodes.address(rows))
+    error = refuse(
+        "rule-refused",
+        "ebgp_export: own "
+        + (f"is not read by {reader}" if reader else "needs routing: bgp")
+        + f". It has no effect on {names[0]!r}"
+        + (f" and {len(names) - 1} more" if len(names) > 1 else ""),
+        fact_place(model, nodes, rows[0], "ebgp_export"),
+        elements=names,
+    )
+    return list(error.refusals)

@@ -1,5 +1,6 @@
 """What a domain routed by BGP writes, what the model derives from it, and what it refuses."""
 
+import itertools
 from pathlib import Path
 from typing import Any
 
@@ -495,6 +496,17 @@ def test_an_export_policy_stands_if_one_router_that_it_is_written_for_runs_bgp()
     # The default says nothing that BGP would have to carry out, so a study can switch both together.
     document["rules"][-1]["set"]["ebgp_export"] = "all"
     n.build_model(document)
+
+
+def test_the_order_of_equal_export_rules_does_not_decide_whether_they_stand() -> None:
+    edge = ("nodes:\n    leaf", "nodes:\n    host: {}\n    leaf")
+    link = ("links:\n", "links:\n    out: {ends: [host, 'leaf[65001]'], capacity: 9}\n")
+    domain = ("    nodes: '**'\n    decision", "    nodes: [leaf, spine]\n    decision")
+    own = [{"nodes": nodes, "set": {"ebgp_export": "own"}} for nodes in ("**", "leaf[65001]", "host")]
+    for rules in itertools.permutations(own):
+        document = _document(FABRIC, edge, link, domain)
+        document["rules"] += rules
+        n.build_model(document)
 
 
 def test_an_export_policy_inside_an_as_or_behind_failed_links_is_no_mistake() -> None:
