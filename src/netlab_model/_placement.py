@@ -2392,8 +2392,8 @@ def _check_separate_networks(request: Request, planned: Sequence[StudyPlan], pla
     """Refuse demands in networks that no link joins if a failure or work can take out an end of one.
 
     The traffic of that end is then excused, or a drain leaves it in place, which reads as if nothing were
-    lost where the networks are planes that carry the same traffic. Whoever writes `max_excused`, for any demand,
-    knows of excused traffic. What a set can pick decides, so the outcome depends on no draw.
+    lost where the networks are planes that carry the same traffic. Whoever writes `max_excused`, for any
+    demand, knows of excused traffic. What a set can pick decides, so the outcome depends on no draw.
     """
     model, timing = request.model, request.time
     if request.max_excused is not None or request.base is not None:
@@ -2404,7 +2404,8 @@ def _check_separate_networks(request: Request, planned: Sequence[StudyPlan], pla
     if len(set(part.values())) < 2:
         return
     offering = _offering(request)
-    # A flow of several leaves can move between the networks that hold them, so only one inside a network counts.
+    # A flow of several leaves can move between the networks that hold them.
+    # Only one inside a network counts.
     inside = [
         leaf
         for leaf in demand_leaves(request.demand_trees)
@@ -2429,10 +2430,11 @@ def _check_separate_networks(request: Request, planned: Sequence[StudyPlan], pla
             }.get(request.type, "")
             raise refuse(
                 "invalid-question",
-                f"Question {request.question!r} has demands in {len(networks)} networks that no link joins, and "
-                f"{cause} can {verb} {node}, an end of demand {demand!r}. No traffic moves from one network to "
-                "another. If they carry the same traffic, as backbone planes do, write demands between sites "
-                f"that enter all of them. If they are separate, ask about each in its own question{advice}",
+                f"Question {request.question!r} has demands in {len(networks)} networks that no link joins, "
+                f"and {cause} can {verb} {node}, an end of demand {demand!r}. "
+                "No traffic moves from one network to another. If they carry the same traffic, as backbone "
+                "planes do, write demands between sites that enter all of them. "
+                f"If they are separate, ask about each in its own question{advice}",
                 place,
                 elements=(request.question, demand, node),
             )
