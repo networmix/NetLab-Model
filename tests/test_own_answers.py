@@ -3,69 +3,72 @@
 from collections.abc import Callable
 from copy import deepcopy
 from random import Random
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from _netgraph import netgraph_document
 
 import netlab_model as n
-from netlab_model import _answers, _model
+from netlab_model import (
+    _answers,  # pyright: ignore[reportPrivateUsage]
+    _model,  # pyright: ignore[reportPrivateUsage]
+)
 
 Document = dict[str, Any]
+Change = Callable[[Document], object]
 
 
 @pytest.fixture(scope="module")
 def model() -> n.Model:
-    return n.build_model(
-        {
-            "units": {"resolution": 1},
-            "network": {
-                "nodes": {node: {} for node in "ABCDE"},
-                "links": {
-                    "ab": {"ends": ["A", "B"], "capacity": 11},
-                    "bd": {"ends": ["B", "D"], "capacity": 11},
-                    "ac": {"ends": ["A", "C"], "capacity": 6, "metric": 3},
-                    "cd": {"ends": ["C", "D"], "capacity": 6, "metric": 3},
-                    "de": {"ends": ["D", "E"], "capacity": 20},
-                },
+    document: Document = {
+        "units": {"resolution": 1},
+        "network": {
+            "nodes": {node: {} for node in "ABCDE"},
+            "links": {
+                "ab": {"ends": ["A", "B"], "capacity": 11},
+                "bd": {"ends": ["B", "D"], "capacity": 11},
+                "ac": {"ends": ["A", "C"], "capacity": 6, "metric": 3},
+                "cd": {"ends": ["C", "D"], "capacity": 6, "metric": 3},
+                "de": {"ends": ["D", "E"], "capacity": 20},
             },
-            "domains": {
-                "net": {
-                    "nodes": "**",
-                    "forwarding": {"routing": "shortest_paths", "admission": "none"},
-                }
+        },
+        "domains": {
+            "net": {
+                "nodes": "**",
+                "forwarding": {"routing": "shortest_paths", "admission": "none"},
+            }
+        },
+        "demands": {
+            "gold": {"source": "A", "destination": "D", "rate": 8},
+            "silver": {"source": "D", "destination": "E", "rate": 4},
+        },
+        "failures": {"cut": {"links": "bd"}, "site": {"nodes": "E"}},
+        "questions": {
+            "fit": {
+                "type": "placement",
+                "demands": "**",
+                "failures": ["cut", "site"],
+                "max_loss": 0,
             },
-            "demands": {
-                "gold": {"source": "A", "destination": "D", "rate": 8},
-                "silver": {"source": "D", "destination": "E", "rate": 4},
+            "most": {
+                "type": "max_scale",
+                "demands": "**",
+                "failures": ["cut", "site"],
+                "resolution": 0.25,
             },
-            "failures": {"cut": {"links": "bd"}, "site": {"nodes": "E"}},
-            "questions": {
-                "fit": {
-                    "type": "placement",
-                    "demands": "**",
-                    "failures": ["cut", "site"],
-                    "max_loss": 0,
-                },
-                "most": {
-                    "type": "max_scale",
-                    "demands": "**",
-                    "failures": ["cut", "site"],
-                    "resolution": 0.25,
-                },
-            },
-        }
-    )
+        },
+    }
+    return n.build_model(document)
 
 
-def planted(monkeypatch: pytest.MonkeyPatch, change: Callable[[Document], object]) -> None:
+def planted(monkeypatch: pytest.MonkeyPatch, change: Change) -> None:
     """Make a mistake in the last step that writes an answer."""
     encode = _answers._encode  # pyright: ignore[reportPrivateUsage]
 
     def wrong(value: object) -> object:
         document = encode(value)
         if isinstance(value, dict) and "provenance" in value:
-            change(document["answers"][0])  # type: ignore[index]
+            change(cast(Document, document)["answers"][0])
         return document
 
     monkeypatch.setattr(_answers, "_encode", wrong)
@@ -79,7 +82,7 @@ def _column(answer: Document, name: str) -> list[Any]:
     return _cases(answer)[0]["readings"][name]["values"]
 
 
-def _add(name: str, *amounts: int) -> Callable[[Document], object]:
+def _add(name: str, *amounts: int) -> Change:
     def change(answer: Document) -> None:
         column = _column(answer, name)
         for i, amount in enumerate(amounts):
@@ -88,7 +91,7 @@ def _add(name: str, *amounts: int) -> Callable[[Document], object]:
     return change
 
 
-def _set(name: str, value: object) -> Callable[[Document], object]:
+def _set(name: str, value: object) -> Change:
     return lambda answer: _column(answer, name).__setitem__(0, value)
 
 
@@ -129,57 +132,57 @@ def test_only_the_cases_that_limit_a_scale_keep_their_loads(model: n.Model) -> N
     assert kept == full
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        pytest.param(_add("delivery.delivered_units", 1), id="delivered"),
-        pytest.param(_add("delivery.unadmitted_units", 1), id="not admitted"),
-        pytest.param(_add("leaf.reference_shortfall_units", 1), id="lost by a pair"),
-        pytest.param(_add("leaf.offered_units", 1), id="offered by a pair"),
-        pytest.param(_add("demand.delivered_units", 1), id="delivered to a demand"),
-        pytest.param(_add("demand.lost_capacity_units", 1), id="lost by a demand"),
-        pytest.param(_add("demand.excused_units", 1), id="excused"),
-        pytest.param(_add("demand.delivered_units", 1, -1), id="swapped demands"),
-        pytest.param(_shift, id="negative"),
-        pytest.param(_set("delivery.delivered_units", float("nan")), id="nan"),
-        pytest.param(_set("delivery.requested_units", 8.0), id="float"),
-        pytest.param(lambda a: _column(a, "leaf.offered_units").pop(), id="short column"),
-        pytest.param(lambda a: _cases(a)[0]["totals"].update(delivered_units=11), id="case total"),
-        pytest.param(lambda a: _cases(a)[0]["totals"].update(delivery_ratio="1/2"), id="ratio"),
-        pytest.param(lambda a: _cases(a)[0]["scopes"][0].update(offered_units=11), id="total of a scope"),
-        pytest.param(lambda a: _cases(a)[0]["scopes"][0]["loads"]["ab"].update(A=9), id="load of a link"),
-        pytest.param(lambda a: _cases(a)[0]["fullest"].update(capacity_units=99), id="capacity of a link"),
-        pytest.param(lambda a: _cases(a)[1].update(chance="1/7"), id="chance of a case"),
-        pytest.param(lambda a: a["result"]["studies"][0]["cases"].pop(), id="last case"),
-        pytest.param(lambda a: a["result"]["studies"].pop(), id="study"),
-        pytest.param(_missing_demand, id="missing demand"),
-        pytest.param(_twice, id="demand twice"),
-        pytest.param(lambda a: a.update(verdict="satisfied", violations=[]), id="verdict"),
-        pytest.param(lambda a: a["violations"].pop(), id="one of the breaks"),
-        pytest.param(lambda a: a["result"]["loss_bounds"][0].update(limit=1), id="limit of the question"),
-    ],
-)
+PLACEMENT_MISTAKES: dict[str, Change] = {
+    "delivered": _add("delivery.delivered_units", 1),
+    "not admitted": _add("delivery.unadmitted_units", 1),
+    "lost by a pair": _add("leaf.reference_shortfall_units", 1),
+    "offered by a pair": _add("leaf.offered_units", 1),
+    "delivered to a demand": _add("demand.delivered_units", 1),
+    "lost by a demand": _add("demand.lost_capacity_units", 1),
+    "excused": _add("demand.excused_units", 1),
+    "swapped demands": _add("demand.delivered_units", 1, -1),
+    "negative": _shift,
+    "nan": _set("delivery.delivered_units", float("nan")),
+    "float": _set("delivery.requested_units", 8.0),
+    "short column": lambda a: _column(a, "leaf.offered_units").pop(),
+    "case total": lambda a: _cases(a)[0]["totals"].update(delivered_units=11),
+    "ratio": lambda a: _cases(a)[0]["totals"].update(delivery_ratio="1/2"),
+    "total of a scope": lambda a: _cases(a)[0]["scopes"][0].update(offered_units=11),
+    "load of a link": lambda a: _cases(a)[0]["scopes"][0]["loads"]["ab"].update(A=9),
+    "capacity of a link": lambda a: _cases(a)[0]["fullest"].update(capacity_units=99),
+    "chance of a case": lambda a: _cases(a)[1].update(chance="1/7"),
+    "last case": lambda a: a["result"]["studies"][0]["cases"].pop(),
+    "study": lambda a: a["result"]["studies"].pop(),
+    "missing demand": _missing_demand,
+    "demand twice": _twice,
+    "verdict": lambda a: a.update(verdict="satisfied", violations=[]),
+    "one of the breaks": lambda a: a["violations"].pop(),
+    "limit of the question": lambda a: a["result"]["loss_bounds"][0].update(limit=1),
+}
+
+
+@pytest.mark.parametrize("change", PLACEMENT_MISTAKES.values(), ids=PLACEMENT_MISTAKES)
 def test_a_mistake_in_a_placement_is_refused(
-    model: n.Model, monkeypatch: pytest.MonkeyPatch, change: Callable[[Document], object]
+    model: n.Model, monkeypatch: pytest.MonkeyPatch, change: Change
 ) -> None:
     planted(monkeypatch, change)
     with pytest.raises((ValueError, KeyError)):
         netgraph_document(model, "fit", loads=True)
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        pytest.param(lambda a: a["result"].update(scale="5/4"), id="scale"),
-        pytest.param(lambda a: _cases(a)[1].update(scale="5/4"), id="scale of a case"),
-        pytest.param(lambda a: _cases(a)[1]["history"].pop(), id="last probe"),
-        pytest.param(lambda a: _cases(a)[0]["totals"].update(delivered_units=1), id="total"),
-        pytest.param(lambda a: _cases(a)[0]["rows"].pop(), id="missing pair"),
-        pytest.param(lambda a: _cases(a)[0]["scopes"][0]["loads"]["ab"].update(A=99), id="load of a link"),
-    ],
-)
+SCALE_MISTAKES: dict[str, Change] = {
+    "scale": lambda a: a["result"].update(scale="5/4"),
+    "scale of a case": lambda a: _cases(a)[1].update(scale="5/4"),
+    "last probe": lambda a: _cases(a)[1]["history"].pop(),
+    "total": lambda a: _cases(a)[0]["totals"].update(delivered_units=1),
+    "missing pair": lambda a: _cases(a)[0]["rows"].pop(),
+    "load of a link": lambda a: _cases(a)[0]["scopes"][0]["loads"]["ab"].update(A=99),
+}
+
+
+@pytest.mark.parametrize("change", SCALE_MISTAKES.values(), ids=SCALE_MISTAKES)
 def test_a_mistake_in_a_scale_is_refused(
-    model: n.Model, monkeypatch: pytest.MonkeyPatch, change: Callable[[Document], object]
+    model: n.Model, monkeypatch: pytest.MonkeyPatch, change: Change
 ) -> None:
     planted(monkeypatch, change)
     with pytest.raises((ValueError, KeyError)):

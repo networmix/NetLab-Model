@@ -409,7 +409,7 @@ def test_public_time_answers_bound_loss_even_without_delivery(
 ) -> None:
     request, row, capture = two_demand_capture(7)
     del row["delivery"]
-    records = {}
+    records: dict[str, Any] = {}
     if capture_requested:
         row["run"]["requested_tables"] = [0]
         row["tables_at"] = [{"instant": 0, "table": "cap"}]

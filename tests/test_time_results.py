@@ -270,9 +270,10 @@ def test_capture_names_an_existing_recorded_forwarding_table() -> None:
     run["tables_at"] = [{"instant": 0, "table": "start"}]
     with pytest.raises(n.Refused, match="No recorded forwarding table 'start'"):
         n.build_results(doc)
+    table: dict[str, Any] = {"digest": "sha256:" + "1" * 64}
     doc["results"] = {
         "start": {
-            "model": {"digest": "sha256:" + "1" * 64},
+            "model": table,
             "offers": {
                 "q": 1,
                 "rows": [{"demand": "d", "expansion": 0, "sources": [{"node": "A", "units": 10}]}],
@@ -284,7 +285,7 @@ def test_capture_names_an_existing_recorded_forwarding_table() -> None:
     }
     with pytest.raises(n.Refused, match="lacks its capture offset"):
         n.build_results(doc)
-    doc["results"]["start"]["model"]["captured_at"] = 0
+    table["captured_at"] = 0
     result = n.build_results(doc)
     assert result.time_runs[0].tables_at == ({"instant": 0, "table": "start"},)
     assert tuple(result.results.addresses) == ("start",)
