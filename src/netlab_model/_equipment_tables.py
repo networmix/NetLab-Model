@@ -46,6 +46,10 @@ class _EquipmentTable(Table):
 class _EquipmentLinkTable(_EquipmentTable, LinkTable):
     __slots__ = ()
 
+    def effective_at(self, name: str, row: int) -> tuple[object, tuple[int, ...]] | None:
+        (path,) = self._spelled(name, np.asarray([row], dtype=np.int64))
+        return super().effective_at(path, row)
+
 
 def with_equipment_places(table: Table) -> Table:
     if isinstance(table, _EquipmentTable):

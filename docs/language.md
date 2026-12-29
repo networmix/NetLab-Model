@@ -538,6 +538,13 @@ families. A key that is not an end is refused, and so is a key that names both e
 map for all the links it selects. Each link then takes the values of its own ends, and every key must be an end of some
 selected link.
 
+An end is the same key in each spelling of its address. For a link written inside the node `S`, `r` and `/S/r` are one
+end, and a rule or `links.column` can also write `S/r`. If two statements give one end different values, both are
+refused. The keys of `hardware` (part 13) work the same way, also in a condition: `match: {hardware./S/r.component: O}`
+finds the optic that the record gives to `r`. The table shows a key of `hardware` in the shortest spelling, here `r`, and
+for a link at the root without a leading `/`. A key that stands for several ends, such as `leaf` for all members of a
+family or `b[$k]`, keeps its own name, and a condition has to use that name.
+
 A direction with capacity 0 is left out of routing. A metric of 0 is accepted in the model, but computed routes need at
 least 1, and the question is refused otherwise.
 

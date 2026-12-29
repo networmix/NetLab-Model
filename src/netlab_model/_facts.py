@@ -840,6 +840,15 @@ def assign(
         else:
             target = chosen.ravel()
         column = _reference_column(column, target_table)
+    changed = rows
+    if (
+        isinstance(table, LinkTable)
+        and path in DIRECTIONAL_FIELDS
+        and isinstance(raw, Mapping)
+        and (ends := table._end_names) is not None  # pyright: ignore[reportPrivateUsage]
+    ):
+        # The same map in another spelling of the ends only adds its place.
+        changed = rows[~ends.agreeing(cast(ValueColumn, column), raw, rows)]
     merge_map = (
         isinstance(column, ValueColumn)
         and _composes(position, equipment, statement)
@@ -859,7 +868,7 @@ def assign(
                     places,
                 )
     elif not merge_map and (kind, path) != ("physical", "segments"):
-        _compare(table, column, path, rows, raw, statement, places)
+        _compare(table, column, path, changed, raw, statement, places)
     merged = None
     if merge_map:
         assert isinstance(column, ValueColumn)
@@ -885,7 +894,7 @@ def assign(
         written = (
             merged.column(marks, states)
             if merged is not None
-            else _write_values(column, ((rows, raw),), marks, states, statement)
+            else _write_values(column, ((changed, raw),), marks, states, statement)
         )
     effect = _effective(table, written, path, sets.codes, sets.bundles)
     if isinstance(table, LinkTable) and path == "metric" and isinstance(written, ValueColumn):

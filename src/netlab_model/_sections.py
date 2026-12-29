@@ -117,7 +117,7 @@ from ._schema import names as schema_names
 from ._selection import recursive_address, select_entry
 from ._size import admit
 from ._statements import bound_condition_rows, check_bound_operands
-from ._tables import Table
+from ._tables import LinkTable, Table
 
 _GENERIC = (
     "physical",
@@ -913,6 +913,8 @@ def read_equipment(
         entries=(immutable(entry_codes, np.int32), tuple(entries)),
         entry_places=entry_places(entries, fill.places, nested=True),
     )
+    if isinstance(table, LinkTable):
+        column = table._spelled_maps(name, column)  # pyright: ignore[reportPrivateUsage]
     tables[kind] = with_equipment_places(table._with_fields(columns={name: column}))  # pyright: ignore[reportPrivateUsage]
 
     return publication

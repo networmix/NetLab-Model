@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING, Literal, cast
 import numpy as np
 
 from ._columns import FlagColumn, Ints, NumericColumn, PlaceIndex, ReferenceColumn, State, ValueColumn
+from ._end_keys import rooted_readings, written_key
 from ._field_rules import equipment_fields
 from ._grammar import address_order, equipment_leaves
 from ._integer_text import model_number
-from ._records import Entry, Place, RecordValue, Refusal, Refused, refuse
+from ._records import Entry, Place, RecordValue, Refusal, Refused, fields, refuse
 from ._schema import Cells, expand, field, mapping, names
 from ._selection import select_entry
 from ._tables import LinkTable, Table
@@ -347,7 +348,8 @@ def link_hardware(
         cast(ReferenceColumn, members.column(f"{kind}_holder")).targets for kind in ("node", "link")
     )
     result: dict[tuple[int, int], tuple[Mapping[str, RecordValue], tuple[str, ...]]] = {}
-    inputs: dict[tuple[int, str], bool] = {}
+    inputs: dict[tuple[int, str, str], bool] = {}
+    shown: dict[tuple[int, str, str], str] = {}
     resolved: dict[tuple[str, str], frozenset[int]] = {}
     for row in map(int, (col.state == State.STATED).nonzero()[0]):
         spec = _hardware(col, row)
@@ -372,8 +374,9 @@ def link_hardware(
                 continue
             mark = col.leaf_place(entry, (key,))
             mark = int(col.place[row]) if mark < 0 else mark
-            identity = mark, key
+            identity = mark, key, holder
             inputs.setdefault(identity, False)
+            shown[identity] = written_key(key, fields(entry, "hardware")[key])
             resolved_key = links._bound_hardware_keys.get(row, {}).get(key, key)  # pyright: ignore[reportPrivateUsage]
             name = holder, resolved_key
             reached = resolved.get(name)
@@ -403,10 +406,18 @@ def link_hardware(
                 result[slot] = hardware, (key,)
     if all(inputs.values()):
         return result
+    # A key that one statement gives to wires of several nodes has a spelling for each node.
+    found: dict[Place, set[str]] = {}
+    for (mark, key, holder), matched in inputs.items():
+        if matched:
+            site = place(mark)
+            found.setdefault(site, set()).update((key, *_readings(key, holder, site)))
     written: dict[tuple[Place, str], bool] = {}
-    for (mark, key), matched in inputs.items():
-        identity = place(mark), key
-        written[identity] = written.get(identity, False) or matched
+    for (mark, key, holder), matched in inputs.items():
+        site = place(mark)
+        used = matched or not found.get(site, set()).isdisjoint((key, *_readings(key, holder, site)))
+        identity = site, shown[mark, key, holder]
+        written[identity] = written.get(identity, False) or used
     if issues := [
         Refusal(
             "not-its-end",
@@ -419,6 +430,10 @@ def link_hardware(
     ]:
         raise Refused(issues)
     return result
+
+
+def _readings(key: str, holder: str, site: Place) -> frozenset[str]:
+    return rooted_readings(key, holder, rooted=site.key_path[:1] == ("rules",))
 
 
 def installed_equipment(model: Model) -> tuple[Installed, ...]:

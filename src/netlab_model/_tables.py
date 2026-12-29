@@ -33,7 +33,8 @@ from ._columns import (
     source_kinds,
     value_column,
 )
-from ._grammar import address_order, address_parts, projected_path
+from ._end_keys import EndNames, rooted_path
+from ._grammar import DIRECTIONAL_FIELDS, address_order, address_parts, projected_path
 from ._projections import JoinedPool, project_path
 from ._records import Entry, Place, RecordValue, Refusal, Refused, refuse
 from ._schema import field_steps, path_positions
@@ -186,6 +187,7 @@ class Table:
         """Return the named column or raise a refusal."""
         if name in self._columns:
             return self._columns[name]
+        name = rooted_path(self.kind, name)
         head, *rest = field_steps(name)
         column = self._columns.get(head)
         if (
@@ -253,7 +255,7 @@ class Table:
         head = name
         path: tuple[str, ...] = ()
         if column is None:
-            head, *steps = field_steps(name)
+            head, *steps = field_steps(rooted_path(self.kind, name))
             path = tuple(steps)
             column = self.get_column(head)
             if not path or not isinstance(column, ValueColumn):
@@ -406,6 +408,85 @@ class LinkTable(Table):
         default_factory=lambda: MappingProxyType({}), repr=False
     )
 
+    # The node row that holds each wire, or -1 at the root. A key that names an end is read from there.
+    _holding_nodes: Ints | None = field(default=None, repr=False)
+
+    @property
+    def _end_names(self) -> EndNames | None:
+        if self._holding_nodes is None:
+            return None
+        a, b = (cast(ReferenceColumn, self._columns[end]) for end in ("end_a", "end_b"))
+        return EndNames(self._holding_nodes, cast(Addresses, a._target_addresses), a.targets, b.targets)  # pyright: ignore[reportPrivateUsage]
+
+    def _spelled(self, name: str, rows: Ints | None = None) -> dict[str, Ints]:
+        """Return the name of a field as the table holds it, with the rows for each spelling."""
+        if rows is None:
+            rows = np.arange(len(self), dtype=np.int64)
+        return (
+            {name: rows} if self._end_names is None or "." not in name else self._end_names.paths(name, rows)
+        )
+
+    def _spelled_maps(self, name: str, column: ValueColumn) -> ValueColumn:
+        """Return the declared maps of a field with each end in the spelling that the table has for it."""
+        return column if (ends := self._end_names) is None else ends.declared(name, column)
+
+    def column(self, name: str) -> Column:
+        """Return the named column or raise a refusal."""
+        spelled = self._spelled(name)
+        if len(spelled) == 1:
+            return Table.column(self, *spelled)
+        state = np.zeros(len(self), dtype=np.uint8)
+        place, codes = np.full(len(self), -1, dtype=np.int64), np.full(len(self), -1, dtype=np.int32)
+        pools: list[Sequence[RecordValue]] = []
+        ends = [0]
+        for path, rows in spelled.items():
+            column = Table.column(self, path)
+            assert isinstance(column, ValueColumn)
+            stated = rows[column.codes[rows] >= 0]
+            codes[stated] = column.codes[stated] + ends[-1]
+            state[rows], place[rows] = column.state[rows], column.place[rows]
+            pools.append(column.pool)
+            ends.append(ends[-1] + len(column.pool))
+        return ValueColumn(
+            immutable(state, np.uint8),
+            immutable(place, np.int64),
+            immutable(codes, np.int32),
+            JoinedPool(tuple(pools), tuple(ends[1:])),
+        )
+
+    def effective(self, name: str) -> Effective:
+        """Return the effective value, sources and places for the named field."""
+        spelled = self._spelled(name)
+        if len(spelled) == 1:
+            return Table.effective(self, *spelled)
+        places = np.full(len(self), -1, dtype=np.int64)
+        bundles: list[tuple[int, ...]] = []
+        for path, rows in spelled.items():
+            relation = Table.effective(self, path).places
+            stated = rows[relation.places[rows] >= 0]
+            places[stated] = relation.places[stated] + len(bundles)
+            bundles.extend(relation.pool)
+        return replace(Table.effective(self, name), places=pooled_places(bundles, places))
+
+    def _project_column(self, name: str, column: ValueColumn, path: tuple[str, ...]) -> ValueColumn:
+        if name in DIRECTIONAL_FIELDS and (ends := self._end_names) is not None:
+            column = ends.values(column, (column.codes >= 0).nonzero()[0])
+        return Table._project_column(self, name, column, path)
+
+    def effective_at(self, name: str, row: int) -> tuple[object, tuple[int, ...]] | None:
+        """Return the value that the model uses for a field of one row with the ids of its places."""
+        rows = np.asarray([row], dtype=np.int64)
+        (path,) = self._spelled(name, rows)
+        head, *steps = field_steps(path)
+        if steps and head in DIRECTIONAL_FIELDS and (ends := self._end_names) is not None:
+            column = self._columns[head]
+            if not isinstance(column, ValueColumn) or not isinstance(held := column.value_at(row), Mapping):
+                return None
+            (value, _), *_ = ends.by_name(held, rows)
+            read = cast(Mapping[str, RecordValue], value).get(steps[0])
+            return None if read is None or len(steps) > 1 else (read, (int(column.place[row]),))
+        return Table.effective_at(self, path, row)
+
     def circuit_carriers(self, row: int) -> tuple[CircuitCarrier, ...]:
         """Return the carrier entries for the link row's circuits."""
         return self._circuit_carriers.get(row, ())
@@ -493,3 +574,17 @@ class LinkTable(Table):
 class Rows:
     kind: str
     rows: NDArray[np.int64]
+
+
+def holding_nodes(links: LinkTable, members: Table) -> Ints:
+    """Return the row of the node whose record has each wire, also through links that hold it, or -1."""
+    nodes, holders = (
+        cast(ReferenceColumn, members.column(f"{kind}_holder")).targets for kind in ("node", "link")
+    )
+    above = holders
+    while (inside := above >= 0).any():
+        nodes = np.where(inside, nodes[above], nodes)  # pyright: ignore[reportUnknownMemberType]
+        # A holder stands before what it holds.
+        further = np.where(inside, holders[above], -1)  # pyright: ignore[reportUnknownMemberType]
+        above = np.where(further < above, further, -1)  # pyright: ignore[reportUnknownMemberType]
+    return immutable(nodes[cast(ReferenceColumn, links.column("member")).targets], np.int64)

@@ -13,6 +13,7 @@ from typing import cast
 import numpy as np
 
 from ._columns import Ints, NumericColumn, ReferenceColumn, State, ValueColumn, value_column
+from ._end_keys import rooted_readings
 from ._grammar import address_parts, address_text
 from ._integer_text import model_number
 from ._records import (
@@ -202,6 +203,7 @@ def resolved_maps(
         return node_matches[address]
 
     resolved: dict[int, RecordValue] = {}
+    nodes = directions.nodes.addresses
     duplicates: set[tuple[Place, str, int]] = set()
     for (mark, code, _), wires in groups.items():
         raw = cast(Mapping[str, RecordValue], column.pool[code])
@@ -214,6 +216,7 @@ def resolved_maps(
                 uses[scopes[wire]][end].append(wire)
                 roster.add(directions.nodes.addresses[end])
         keys: dict[int, dict[int, RecordValue]] = {wire: {} for wire in wires}
+        written: dict[tuple[int, int], str] = {}
         failed = False
         for address, amount in raw.items():
             hits: defaultdict[int, set[int]] = defaultdict(set)
@@ -302,6 +305,14 @@ def resolved_maps(
                     continue
                 (end,) = ends
                 if end in keys[wire]:
+                    prior, holder = written[wire, end], scopes[wire]
+                    first, second = (
+                        rooted_readings(key, nodes[holder] if holder >= 0 else "", rooted=rooted)
+                        for key in (prior, address)
+                    )
+                    one_address = not first.isdisjoint(second)
+                    if one_address and keys[wire][end] == amount:
+                        continue
                     site = _key_place(column, wire, address, source)
                     if (site, address, end) not in duplicates:
                         duplicates.add((site, address, end))
@@ -310,12 +321,13 @@ def resolved_maps(
                             Refusal(
                                 "stated-twice",
                                 f"Write just one {name} for sending end {label!r}",
-                                (site,),
+                                (_key_place(column, wire, prior, source), site) if one_address else (site,),
                                 (label,),
                             )
                         )
                     failed = True
                 keys[wire][end] = amount
+                written[wire, end] = address
                 if on_direction is not None:
                     on_direction(wire, end, _key_place(column, wire, address, source))
         if failed:
