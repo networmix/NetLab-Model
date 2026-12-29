@@ -407,7 +407,7 @@ def test_a_map_that_contradicts_itself_does_not_agree_with_another(
 @pytest.mark.parametrize("field", ["capacity", "metric", "delay"])
 def test_the_name_of_a_family_from_the_root_is_the_same_end_in_each_member(field: str) -> None:
     wire: dict[str, Any] = {"ends": ["r", "t"], "capacity": 1}
-    pod = {"count": 2, "nodes": {"r": {}, "t": {}}, "links": {"w": wire}}
+    pod: dict[str, Any] = {"count": 2, "nodes": {"r": {}, "t": {}}, "links": {"w": wire}}
     document: dict[str, Any] = {"network": {"nodes": {"S": pod}}}
     for keys in (("r", "/S/r"), ("/S/r", "r")):
         wire[field] = dict.fromkeys(keys, 2) | {"t": 3}
