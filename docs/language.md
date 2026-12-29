@@ -440,7 +440,8 @@ Fields of a node (`network.nodes`; holds `nodes` and `links`):
 | `requires` | `{min_up: [{physical: ..., limit: n}]}` | the node needs nothing | how many physical elements, such as power feeds, must be up for the node to be up ([part 6](#what-a-node-requires)) |
 | `hardware` | `{component: C, count: n, default_optic: O}` | none | on a leaf only: the node's platform, and the optic for the ends of its links where a link names none (part 13) |
 | `asn` | whole number from 1 to 4294967295 | refused where the node routes by `bgp` | the node's AS number (part 8) |
-| `ebgp_export` | `all` or `own` | `all` | what a node announces to other AS under `bgp`: every best route, or only the addresses of its own AS ([part 8](#what-an-as-announces)) |
+| `ebgp_export` | `all` or `own` | `all` | what a node announces to other AS under `bgp`: the route that it selected for each address, or only those with an empty AS path ([part 8](#what-an-as-announces)) |
+| `allowas_in` | whole number from 0 | `0` | how many times the AS path of a route may have the number of the node's own AS for the node to accept it under `bgp` ([part 8](#what-an-as-accepts)) |
 | `local_repair`, `switchover` | flag | refused where an answer depends on it | how the node reacts to a failure before routing does (below) |
 
 Its timers and its failure process are described with [time questions](#time-facts). The derived columns are `is_leaf`
@@ -1339,7 +1340,7 @@ The model of BGP is simplified in these points, where a real network can differ:
 
 | Here | In a real network |
 | --- | --- |
-| eBGP accepts every route and, without `ebgp_export: own`, announces every route, so any AS carries traffic between its neighbours | without a written policy, RFC 8212 lets nothing through |
+| a router accepts every route without its own AS number and, without `ebgp_export: own`, announces every route that it selected, so any AS carries traffic between its neighbours | without a written policy, RFC 8212 lets nothing through |
 | announcements have no minimum interval (MRAI 0) | an interval slows the second and later changes |
 | an AS has a full iBGP mesh over one IGP, and a node one address | there are route reflectors, or planes with an IGP each |
 | among equal paths, a router announces the one without a drain inside the AS, then the one whose AS numbers are lower from left to right, then the first in node order; it still forwards over all of them | routers compare BGP identifiers |
@@ -1347,11 +1348,12 @@ The model of BGP is simplified in these points, where a real network can differ:
 
 #### What an AS announces
 
-`ebgp_export` on a node is its export policy for all its eBGP sessions. With `all`, the default, it announces its best
-route to every address, so its AS carries traffic between its neighbours. With `own` it announces only the addresses of
-its own AS, which are the routes with an empty AS path. Routers are often given this policy as a filter on the AS path
-`^$`. An AS whose nodes all have it is a multihomed AS that carries no transit traffic (RFC 1772). iBGP announces the
-same routes in both cases, so the nodes of the AS still reach everything that it learned.
+`ebgp_export` on a node is its export policy for all its eBGP sessions. A router selects one route for each address,
+even if it forwards over several equal ones. With `all`, the default, it announces this route, so its AS carries traffic
+between its neighbours. With `own` it announces the route only if its AS path is empty before the router adds its own
+number. Such a route leads to an address of its own AS, also if the router learned it over iBGP. Routers are often given
+this policy as a filter on the AS path `^$`. If all nodes of an AS have it, the AS carries no traffic between its
+neighbours. iBGP announces the same routes in both cases, so the nodes of the AS still reach everything that it learned.
 
 One rule gives the policy to all sites of a network, and a [variable](#3-variables-and-names) in it lets a study compare
 both:
@@ -1392,13 +1394,82 @@ If plane 65001 loses its link to site 65102, and plane 65002 its link to site 65
 
 The policy belongs to the node with the session. If two nodes of an AS have sessions to the same neighbour and one of
 them has `own`, the neighbour can still send transit traffic through the other. The language has no policy for a single
-neighbour or address.
+neighbour or address. An AS that announces its customers' addresses to its providers, but not those of one provider to
+another, can thus be written neither with `all` nor with `own`.
 
 A model in which nodes have `own`, but none of them is in a domain with `routing: bgp`, is refused (`rule-refused`),
 because the policy would do nothing. One such node is enough for the whole model, so a rule can cover nodes outside the
 domain too, and `own` on a node outside it is then not noticed. A node whose neighbours are all in its own AS can also
 have `own`, as can one that loses its sessions in a failure. `all` is accepted everywhere. A study that compares BGP
-with another routing therefore puts both values in variables that change together.
+with another routing therefore puts both values in variables that change together. The same holds for `allowas_in` above
+0.
+
+#### What an AS accepts
+
+A router ignores a route whose AS path has the number of its own AS (RFC 4271, section 9.1.2). This check prevents
+loops. It also keeps two parts of one AS apart if only other ASes join them, because the way from one part to the other
+has the number in its path. Sites that share one AS number are such parts, and so are backbone planes that share one.
+Each part has an IGP, iBGP sessions and LSPs of its own.
+
+`allowas_in` on a node says how many times the path of a route may have the number of its own AS for the node to accept
+it. The default 0 accepts none, and `allowas_in: 1` joins two sites with one number over the planes between them:
+
+```yaml
+# shared-asn.yaml
+vars: {accepted: 1}
+network:
+  nodes:
+    S: {asn: 65100, allowas_in: $accepted}
+    T: {asn: 65100, allowas_in: $accepted}
+    plane: {expand: {vars: [{as: [65001, 65002]}]}, asn: $as}
+  links:
+    enter: {expand: {vars: [{at: [S, T]}]}, ends: [$at, plane], capacity: 100}
+domains:
+  wan: {nodes: '**', forwarding: {routing: bgp, admission: none}}
+demands:
+  web: {source: S, destination: T, rate: 80}
+questions:
+  now: {type: placement, demands: web}
+```
+
+```python
+import netlab_model as n
+
+model = n.read_model("shared-asn.yaml")
+plan, names = n.ask(model, "now").bgp, model.nodes.addresses
+for row, first in plan.part.items():
+    print(names[row], plan.asn[row], "in the part of", names[first], "accepts", plan.allowas_in[row])
+```
+
+```text
+S 65100 in the part of S accepts 1
+T 65100 in the part of T accepts 1
+plane[65001] 65001 in the part of plane[65001] accepts 0
+plane[65002] 65002 in the part of plane[65002] accepts 0
+```
+
+Every occurrence of the number counts, next to another or not, and also those that a drain adds. If T has a soft drain
+with `as_path_prepend: 2`, its path has the number three times, and S needs `allowas_in: 3` to reach T during the work.
+The check is the same for routes from other ASes and over iBGP. Routers call the exception Allowas-in, and RFC 7938,
+section 5.2.2, describes it for eBGP sessions of data centres. A limit as a number, its use on iBGP and the default 0
+are choices of this language, because the RFCs do not define them.
+
+Planes with one number do not need the field to carry traffic between sites, as no path passes two of them. If the sites
+have `ebgp_export: all`, a site can join two planes after failures, and the planes accept such a way only with
+`allowas_in: 1`.
+
+The limit belongs to the node that gets the route and holds for all its neighbours, so the node cannot accept its number
+from one and refuse it from another. A direct link between nodes of one AS number is always inside the AS: it has the
+IGP and iBGP, and neither field concerns it. Give the nodes of a connected part the same limit. If a router inside it
+has a lower one, it can lack a route that its neighbours have. A packet without an LSP is lost there, while an LSP
+passes through. It can also choose another exit than they do and send packets back, and a static question gives such a
+loop no result (`failed`).
+
+A node that refuses the only route to a destination has none, and its traffic is lost as `lost_path`, just as without a
+link. NetLab warns of this if it happens without a failure. After a failure, look at the AS numbers on the ways that
+remain: one that has the number of the receiving node more often than its limit does not count. The higher the limits
+are, the longer BGP can take to settle after a destination is gone, because routes to it can go round between the parts
+until their paths are too long.
 
 #### Settled BGP
 
@@ -1420,8 +1491,8 @@ planes between sites are such a case, as long as no site carries traffic from on
 If one demand crosses AS 10 and then AS 20, and another of the same priority AS 20 and then AS 10, the loss of each AS
 can change what the LSPs of the other have to carry, and back. The same network, with the same failures, can then come
 to rest in different states after different outages, even if nothing is down any more. A static question does not choose
-one of them. The case has no result (`failed`), and the message names the meshes and the AS. The other cases keep
-theirs. A question whose limit needs the case gets no verdict, `max_scale` gives no scale, and a work whose gate asks for
+one of them. The case has no result (`failed`), and the message names the meshes and the AS, with one router of each part if
+several parts share the number. The other cases keep theirs. A question whose limit needs the case gets no verdict, `max_scale` gives no scale, and a work whose gate asks for
 it does not start. Ask a time question for one order of events. A static question still answers if no link on that way
 can lose traffic, whichever paths the LSPs take. For each direction of a link of an AS it counts all LSPs that could use
 it on some path without a loop, as if all did at once. A case can therefore be left open although one outcome is
@@ -3567,7 +3638,7 @@ read or a question is asked:
 | `held-by-two`, `end-outside-holder` | a held link inside two links of its holder, or outside all; a held node at a place outside that of its holder | a held link inside one link; a place inside that of the holder |
 | `end-outside-carrier`, `broken-chain` | a link whose nodes do not stand at the ends of its carrier; segments with a gap, a branch or a ring | a carrier between the places of both nodes; segments that join up |
 | `not-settable` | a rule that sets a defining or derived field, or a field of a recorded result | the field in the record |
-| `rule-refused` | a field that this record cannot have, such as the `capacity` of a holder; an `exclude` that names an end of its demand; a written route through an excluded element; `ebgp_export: own` if no node that has it runs BGP | the form that the message names |
+| `rule-refused` | a field that this record cannot have, such as the `capacity` of a holder; an `exclude` that names an end of its demand; a written route through an excluded element; `ebgp_export: own` or an `allowas_in` above 0 if no node that has it runs BGP | the form that the message names |
 | `cycle` | rules, domains or blueprints that depend on each other in a circle | a value in the record in place of one of the rules, or another structure |
 | `unbound-variable`, `binding-not-allowed`, `binding-conflict`, `placeholder`, `invalid-binding` | a variable read where nothing binds it; a bound number used as a stored value; one variable bound twice; a variable building a name | bind it in a key or an `expand`, or define it in `vars`; write the value |
 | `invalid-index`, `index-arity`, `invalid-expand`, `duplicate-member`, `count-beside-product` | a counting form whose size does not divide the count; the wrong number of indices; an `expand` with columns that do not pair; two members with one address; `count` beside a product of several columns | a form that fits the family |

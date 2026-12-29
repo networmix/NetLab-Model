@@ -53,7 +53,9 @@ class BgpPlan:
     An AS can have several parts, which only other ASes join. Each has iBGP sessions, an IGP and LSPs of
     its own."""
     own_only: frozenset[int]
-    """The routers that announce only the addresses of their own AS over eBGP."""
+    """The routers that announce only routes with an empty AS path over eBGP."""
+    allowas_in: Mapping[int, int]
+    """How many times each router accepts its own AS number in a path."""
     sessions: BgpSessions
     igp_links: tuple[int, ...]
     """The links inside an AS. The IGP runs on these and no others."""
@@ -224,6 +226,7 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
         MappingProxyType(asn),
         MappingProxyType({row: members[0] for members in meshes.values() for row in members}),
         frozenset(row for row in routers if nodes.value("ebgp_export", row) == "own"),
+        MappingProxyType({row: cast(int, nodes.value("allowas_in", row) or 0) for row in routers}),
         _sessions(network, external, meshes),
         tuple(internal),
         _drain_asn(model),
@@ -330,37 +333,40 @@ def drain_refusals(model: Model) -> list[Refusal]:
     return issues
 
 
-def export_refusals(model: Model) -> list[Refusal]:
-    """Refuse `ebgp_export: own` if no node that has it runs BGP.
+def policy_refusals(model: Model) -> list[Refusal]:
+    """Refuse a BGP policy of nodes, other than the default, if no node that has it runs BGP.
 
     A column keeps only the last place that wrote a value, so this does not judge each rule:
     the outcome would depend on the order of rules that set the same value.
     """
+    return [*_unread_policy(model, "ebgp_export", "all"), *_unread_policy(model, "allowas_in", 0)]
+
+
+def _unread_policy(model: Model, field: str, default: RecordValue) -> Sequence[Refusal]:
     nodes, domains = model.nodes, model.domains
-    column = nodes.get_column("ebgp_export")
+    column = nodes.get_column(field)
     if column is None:
-        return []
+        return ()
     stated = map(int, (column.state == State.STATED).nonzero()[0])
-    rows = [row for row in stated if column.value_at(row) == "own"]
+    rows = [row for row in stated if column.value_at(row) != default]
     if not rows:
-        return []
+        return ()
     reader = None
     for domain in map(int, routing_mask(domains).nonzero()[0]):
         forwarding = written_field(domains, domain, "forwarding")
         routing = forwarding.get("routing") if isinstance(forwarding, Mapping) else None
         routers = domains.relation("routers").targets_at(domain)
         if routing == "bgp" and not set(rows).isdisjoint(map(int, routers)):
-            return []
+            return ()
         if reader is None and rows[0] in routers:
             reader = routing
     names = tuple(nodes.address(rows))
-    error = refuse(
+    return refuse(
         "rule-refused",
-        "ebgp_export: own "
+        f"{field}: {column.value_at(rows[0])} "
         + (f"is not read by {reader}" if reader else "needs routing: bgp")
         + f". It has no effect on {names[0]!r}"
         + (f" and {len(names) - 1} more" if len(names) > 1 else ""),
-        fact_place(model, nodes, rows[0], "ebgp_export"),
+        fact_place(model, nodes, rows[0], field),
         elements=names,
-    )
-    return list(error.refusals)
+    ).refusals

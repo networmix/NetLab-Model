@@ -3600,6 +3600,14 @@
             "own"
           ],
           "default": "all"
+        },
+        "allowas_in": {
+          "con": "Scalar",
+          "type": "integer",
+          "range": {
+            "min": 0
+          },
+          "default": 0
         }
       }
     },

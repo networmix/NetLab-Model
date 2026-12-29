@@ -190,6 +190,22 @@ def test_the_plan_names_the_routers_that_announce_only_their_own_as() -> None:
     assert _plan(n.build_model(document)).own_only == frozenset()
 
 
+def test_the_plan_has_the_limit_of_every_router_for_its_own_as_number() -> None:
+    document = _document(BACKBONE)
+    routers = {"P1", "P2", "E1", "E2", "R", "X"}
+    assert set(_plan(n.build_model(document)).allowas_in.values()) == {0}
+    document["rules"].append({"nodes": ["E1", "E2"], "set": {"allowas_in": "$accepted"}})
+    for accepted in 0, 1, 300:
+        document["vars"] = {"accepted": accepted}
+        model = n.build_model(document)
+        limits = {model.nodes.addresses[row]: limit for row, limit in _plan(model).allowas_in.items()}
+        assert limits == dict.fromkeys(routers, 0) | {"E1": accepted, "E2": accepted}
+    for wrong in -1, 1.5, "all", True:
+        document["vars"] = {"accepted": wrong}
+        with pytest.raises(n.Refused, match="allowas_in"):
+            n.build_model(document)
+
+
 def test_one_as_in_two_places_is_two_meshes() -> None:
     document = _document(BACKBONE)
     # With E1 outside the AS, and E2 reached only through it, AS 65000 falls apart.
@@ -463,6 +479,17 @@ _REFUSED: dict[str, tuple[str, dict[str, str], str, str, str]] = {
         "ebgp_export: own needs routing: bgp. It has no effect on 'leaf[65001]' and 2 more",
         "rules/Index(position=0)/set/ebgp_export",
     ),
+    "own-as-accepted-without-bgp": (
+        FABRIC,
+        {
+            "spine: {count: 2, asn: 64512}": "spine: {count: 2, allowas_in: 3}",
+            "routing: bgp": "routing: shortest_paths",
+            "    drain: {soft: {as_path_prepend: 1}}\n": "",
+        },
+        "rule-refused",
+        "allowas_in: 3 is not read by shortest_paths. It has no effect on 'spine[1]' and 1 more",
+        "network/nodes/spine/allowas_in",
+    ),
     "own-export-without-asn": (
         FABRIC,
         {"asn: 64512": "ebgp_export: own"},
@@ -494,21 +521,24 @@ _REFUSED: dict[str, tuple[str, dict[str, str], str, str, str]] = {
 }
 
 
-def test_an_export_policy_stands_if_one_router_that_it_is_written_for_runs_bgp() -> None:
+@pytest.mark.parametrize(("field", "value", "usual"), [("ebgp_export", "own", "all"), ("allowas_in", 1, 0)])
+def test_a_policy_stands_if_one_router_that_it_is_written_for_runs_bgp(
+    field: str, value: object, usual: object
+) -> None:
     edge = ("nodes:\n    leaf", "nodes:\n    host: {}\n    leaf")
     link = ("links:\n", "links:\n    out: {ends: [host, 'leaf[65001]'], capacity: 9}\n")
     domain = ("    nodes: '**'\n    decision", "    nodes: [leaf, spine]\n    decision")
     document = _document(FABRIC, edge, link, domain)
     # The host is outside the domain. One rule for all nodes is no mistake.
-    document["rules"].append({"nodes": "**", "set": {"ebgp_export": "own"}})
+    document["rules"].append({"nodes": "**", "set": {field: value}})
     model = n.build_model(document)
-    column = model.nodes.column("ebgp_export")
-    assert all(column.value_at(row) == "own" for row in range(len(model.nodes)))
+    column = model.nodes.column(field)
+    assert all(column.value_at(row) == value for row in range(len(model.nodes)))
     document["rules"][-1]["nodes"] = "host"
     with pytest.raises(n.Refused, match="has no effect on 'host' [(]"):
         n.build_model(document)
     # The default says nothing that BGP would have to carry out, so a study can switch both together.
-    document["rules"][-1]["set"]["ebgp_export"] = "all"
+    document["rules"][-1]["set"][field] = usual
     n.build_model(document)
 
 

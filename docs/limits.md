@@ -122,6 +122,10 @@ group is needed.
   and plane 2. If the sites of the real network do not carry such traffic, write `ebgp_export: own` on them
   ([part 8](language.md#what-an-as-announces)), and the traffic is lost. Without it, if S-T and T-S both take such a way
   through full planes with meshes, a static question has [no result](language.md#settled-bgp) for the case.
+- **One BGP policy for all neighbours.** `ebgp_export` and `allowas_in` hold for all neighbours of a node. An AS that
+  tells its providers of its customers, but not of each other, cannot be written, nor can a node that accepts its own AS
+  number from one neighbour only. A link between two nodes of one AS number is always inside the AS
+  ([part 8](language.md#what-an-as-accepts)).
 - **Equal BGP paths and names.** The odd unit of a demand goes to the path whose next router comes first by address
   ([settled BGP](language.md#settled-bgp)), so a new name can change a loss by one unit for each demand and split. Use a
   `resolution` that is small against the rates.
