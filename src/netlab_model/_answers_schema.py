@@ -1392,7 +1392,7 @@ def _time(
         if request is not None and planned is not None:
             from ._placement import check_time_request_runs
 
-            check_time_request_runs(request, planned, checked_runs, quantum, here)
+            check_time_request_runs(request, planned, checked_runs, Fraction(quantum), here)
     else:
         read_time_study(runs, records, here)
     drawn = "count" in study["runs"][0]["case"]
