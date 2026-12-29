@@ -171,6 +171,7 @@ def test_a_value_by_direction_restated_in_another_spelling_agrees(place: str, fi
     document = _document(place)
     if field == "capacity":
         del _wire(document)["capacity"]
+    rooted = ("A/r", "B/r") if place == "top" else ("S/r", "S/t")
     digests: set[str] = set()
     for near, far in ends:
         document["rules"] = [{"links": link, "set": {field: {a: 2, b: 3}}} for a, b in (ends[0], (near, far))]
@@ -178,7 +179,7 @@ def test_a_value_by_direction_restated_in_another_spelling_agrees(place: str, fi
         digests.add(view_digest(model))
         # The table keeps the first statement as it was written.
         assert model.links.column(field).value_at(0) == dict(zip(ends[0], (2, 3), strict=True))
-        assert model.links.effective(field).value.value_at(0) == dict(zip(ends[-1], (2, 3), strict=True))
+        assert model.links.effective(field).value.value_at(0) == dict(zip(rooted, (2, 3), strict=True))
         for spelled, _ in ends:
             name = f"{field}.{spelled}"
             assert (
@@ -290,9 +291,9 @@ def test_an_address_outside_the_wire_is_refused_as_it_is_written() -> None:
 
 
 def _two_pods() -> dict[str, Any]:
-    pods = {
-        name: {"nodes": {"r": {}, "t": {}}, "links": {"w": {"ends": ["r", "t"], "capacity": 1}}}
-        for name in "AS"
+    wire: dict[str, Any] = {"ends": ["r", "t"], "capacity": 1}
+    pods: dict[str, Any] = {
+        name: {"nodes": {"r": {}, "t": {}}, "links": {"w": deepcopy(wire)}} for name in ("A", "S")
     }
     return {"components": {"O": {}}, "network": {"nodes": pods}}
 
