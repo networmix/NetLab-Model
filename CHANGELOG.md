@@ -8,12 +8,9 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Changed
 
-- **Python availability limits**: `TimeRequest.limits` contains
-  `AvailabilityLimit` records. Read `max_unavailable` for the allowed number
-  and `counts` for the sources included in that limit.
-
-- **Several tails in one demand of a mesh**: the language says how a mesh divides a demand with `mode: combine` over its
-  tails: least metric first, equal shares at one metric, and capacity only as a limit. See [Several tails in one
+- **Several tails in one demand of a mesh**: **BREAKING** the language now says how a mesh divides a demand with
+  `mode: combine`: over the tails of least metric first, in equal shares at one metric, with capacity only as a limit.
+  NetGraph 0.29.0 began with the tail that had the most room, so ask such questions again. See [Several tails in one
   demand](docs/language.md#several-tails-in-one-demand).
 
 - **Demands in separate networks**: **BREAKING** a question is refused if its demands lie in networks that no link
@@ -26,7 +23,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
   keep the loads of a `max_scale` answer only where they limit the scale, and `check=False` if you give the
   final document to `build_answers` yourself.
 
-- Unknown fields and sections suggest the closest declared name and point to the source location.
+- **Misspelt names**: a refusal of an unknown field or section suggests the closest declared name and points to the place in the source.
 
 - **Model files**: **BREAKING** the forms on the left are refused. Write the new ones:
 
@@ -54,7 +51,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
     read the network, when its answer was ready, and when its first and last new
     network events occurred.
   - A tunnel in the events of a time run has `lsps`, the numbers of the LSPs that take its path, in place of `weight`.
-  - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel.
+  - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel. `TunnelPlan` in Python has changed in the same way.
 - **`centralized_te` meshes**: **BREAKING** the controller lays the LSPs of all pairs of a head and a tail in one priority in rounds, on one common remainder of the links. An LSP whose share fits on no path is laid with less. Before, the LSPs of all heads of a demand had one common size, and pairs and meshes did not see each other. With `count: {up_to: N}`, each pair gets its own count. See [how a controller lays LSPs](docs/language.md#how-a-controller-lays-lsps).
 - **Capacity between priorities**: **BREAKING** a `centralized_te` mesh is laid on what the plans of older meshes leave, and no longer on what their traffic leaves.
 - **Loss on a full link in time questions**: each pair of a `pairwise` demand now
@@ -68,6 +65,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - **Gates with random draws**: **BREAKING** a gate question with `iterations` can draw other failures for the same `seed`, and so admit other work. Before, a gate with the `seed` of the time question knew the failures of the run in advance.
 - **Limits in Python**: **BREAKING** `Request.max_loss` and `Request.delay_bounds` hold `DemandBound` records, which replace `DelayBound`. Each has its `limit`, the `positions` of its demands in the request, and `key`, its place in the list from 0, or `None` for a single number. `Violation.key` replaces `Violation.demands`, and `DelayWithin.key` is such a place too.
 - **Probability of a failure in Python**: **BREAKING** `model.failures.column("probability")` is a `ValueColumn`, like `any`, and `model.failures.value("probability", row)` reads one value.
+- **New fields of records in Python**: **BREAKING** a program that builds these records itself has to give `Fullest` its `ties`, `BoundTable` its `captured_at`, and `BgpPlan` its `part`, `own_only`, `allowas_in` and `forwarding`.
 - **`RoutingDomain`**: **BREAKING** it takes the row of its domain first, as in `RoutingDomain(row=model.domains.row("net"), nodes=(0, 1), transit=True)`.
 - **Causes of a case in Python**: **BREAKING** `Cases.causes` and `Cases.traces` hold what the removed `cause_rows` and `trace_rows` held, the effect with the kind and row of the element. `cause_labels(model, causes)` gives the pairs of names that `causes` held. `Cases` requires `cause_weights` after `causes`, where `chances` was, so pass `chances` by name. For a single healthy case, write `cause_weights=((((), 1),),)`.
 - **Checked builds**: `build_session()` no longer builds every 32nd model a second time. Set `NETLAB_CHECK_EVERY_BUILD=1` to check every build, as our own tests do.
@@ -80,7 +78,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
   - Build a task as `TimedTask(identity=identity, rank=rank, duration=duration, phases=phases)`. `phases` replaces `drain` and `actions`, `rank` now comes before `duration`, and holds `None` where an element does not state a field.
   - `TimedPlan` has `gate_policies` and no `limits`, and its windows are `Window` records.
   - `TimeCaseResolver.resolve` takes tasks and drained groups in pairs with the position of their phase, and no `mitigations`. `EffectiveTimeCase` has `reactions` in place of `mitigations`, and its `tasks` are such pairs too. `TimeCaseResolver.mitigation_time` is gone.
-  - `TimeRequest` requires `health`, `groups` and `limits`, and `gate_reason` the instant `at` of each check. An answer to a question with maintenance needs `tasks`, and one with health policies needs `health`.
+  - `TimeRequest` requires `health`, `groups` and `limits`. Each `AvailabilityLimit` in `limits` has the allowed number in `max_unavailable`, and `counts` says what uses it up. `gate_reason` requires the instant `at` of each check. An answer to a question with maintenance needs `tasks`, and one with health policies needs `health`.
 - **Tasks of a static state**: **BREAKING** if the phases of a plan have different effects, a task in `PlanState.tasks`, in `Violation.state` and in the `state` of an answers file ends with its effect. Unpack it as `plan, kind, target, *effect = task`.
 - **Equal order of work**: tasks with an equal or missing `order` are no longer refused before the run. The run ends as `disputed` if they compete.
 
@@ -93,20 +91,20 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - **Drains by a longer AS path below a mesh**: a question with a `centralized_te` mesh can use `as_path_prepend`, static and in time.
 - **Fullest direction of every case**: an answers file states for each case of a placement the direction with the greatest share of its capacity in use, also without `max_utilization`, and how many others have the same share (`ties`). `study.fullest(case)` reads it, and `Fullest` requires `ties`. It tells how near a design without loss is to its limit, without the loads of all links. With `model=`, `read_answers` checks it against the capacities of the case, and against the loads if the file has them.
 - **Loads above the capacity**: with `model=`, `read_answers` and `build_answers` refuse an answer with a load above the capacity that its case leaves the direction. They compare every load of a placement, a scale with its probes, a replay and a maximum flow, wherever the file keeps it, also if it keeps the flows of only some rows. The loads of a `loss_over_time` answer are not compared.
-- `read_fraction` and `fraction_text` read and write exact fractions of any
+- **Exact numbers as text**: `read_fraction` and `fraction_text` read and write exact fractions of any
   digit count. `display_number` shows up to 12 significant digits and marks
   rounding with `about`.
 
-- `Model.warnings` reports when a question's demands exceed a node's sending
+- **Warnings about quantities**: `Model.warnings` reports when a question's demands exceed a node's sending
   capacity and when component power exceeds its stated maximum.
 
-- Read model field descriptions and question applicability from the language schema with `fields`.
-- `Model.places_at` reads several source places together. `Model.named_value_places`
+- **The fields of the language**: `fields` gives the description of each field and the questions that it applies to.
+- **Places in the source**: `Model.places_at` reads several places together, and `Model.named_value_places`
   gives the written uses and declarations of named values.
-- `references` also reads written names and families from a YAML draft, with
+- **References**: `references` finds where a model names another record, with source places. It also reads written names and families from a YAML draft, with
   token spans and diagnostics for the parts it could not read.
 
-- Inspect effective model changes and locate model references with their source places. `model_facts` gives the values that `changes` compares, and `changes` accepts them in place of models, so comparing one model with many reads it once.
+- **What an edit changes**: `changes` lists the values in which two built models differ. It also takes the result of `model_facts` in place of a model, so comparing one model with many reads it once.
 
 - **Plan of each pair**: `PairPlan` says how much the LSPs from a head to a tail were laid for, how much they are planned with, and how many are up.
 - **Units on an LSP**: `lsp_units` gives the units that each LSP takes.
@@ -130,7 +128,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Fixed
 
-- Publishing and checking answers for thousands of demands is faster. Exact address lookups use an index built by the table on its first lookup.
+- **Answers with thousands of demands** are written and checked faster.
 - **Models with rules** build faster. One rule made the build order every reference in the model, also those that no rule can touch, and
   on a network of 1,367 links that took 0.5 s of 1.3 s. References that depend on nothing computed now stay out of that work, and one
   rule adds 0.12 s. Rules act in the same order, and refusals, their places and the built model are the same.
