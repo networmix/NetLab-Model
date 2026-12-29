@@ -63,9 +63,12 @@ demands and one leaf per demand.
 ```
 
 The first leaf is excused by the case, so its offer is zero even though the
-delivery reading has a request of five units. Where delivery records an
-offer it equals that request. Admission may leave the delivery offer null.
-The two delivery totals come from case zero. The outer `values` array of
+delivery reading has a request of five units. In an unfolded case,
+`case["rows"][i]["offered_units"]` is the offer left after excusing traffic.
+For a row with a delivery result, its nested `row["result"]["offered_units"]`
+equals that result's request when the offer was recorded. Admission may
+leave that nested offer null.
+The two demand delivery totals come from case zero. The outer `values` array of
 `case.selected_loads` has one item, the array of scope readings. Unfolding
 leaves omitted zero directions out of those readings.
 

@@ -1205,7 +1205,8 @@ A row of a placement has three counts that can differ. `reference_request_units`
 `offered_units` what is left of it after the case excused traffic, and `requested_units` what the row sends
 once a failure has dropped traffic. The losses of a case can therefore be less than its
 `reference_shortfall_units`. A row whose sources or destinations are all down offers nothing and is left out
-of the totals.
+of the totals. See the [placement format](placement-answers.md) for how the
+row's offer and the offer inside its delivery result are stored.
 
 Limits are written with the answer, so its verdict can be checked without the model:
 
