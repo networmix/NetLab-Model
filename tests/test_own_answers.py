@@ -225,3 +225,15 @@ def test_the_text_of_a_random_model_gives_the_same_model(seed: int) -> None:
     again = n.build_model(n.read_document(text.encode(), name="record"))
     assert again == model and n.view_digest(again) == n.view_digest(model)
     assert n.write_model(again, compact=True) == text
+
+
+def test_a_mistake_in_the_choice_of_loads_is_refused(model: n.Model, monkeypatch: pytest.MonkeyPatch) -> None:
+    keep = _answers._keep_worst_loads  # pyright: ignore[reportPrivateUsage]
+
+    def wrong(answer: Document) -> None:
+        keep(answer)
+        _cases(answer)[0]["scopes"][0]["loads"]["ab"]["A"] = 99
+
+    monkeypatch.setattr(_answers, "_keep_worst_loads", wrong)
+    with pytest.raises(ValueError):
+        netgraph_document(model, "most", worst_loads=True, loads=True)
