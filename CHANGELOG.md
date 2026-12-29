@@ -133,7 +133,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
   the ends `r` and `/S/r`, and a rule can also write `S/r`, as anywhere else in rules. The table shows the shortest
   spelling, `A/core` or `r`, also where a rule wrote `/A/core`. Reads such as `metric./S/r` and `via./f` work the same
   way, and two maps of `capacity`, `metric` or `delay` agree when they give the same ends the same values. Two spellings
-  of one end in one map are one key, and if their values differ, the refusal names both places.
+  of one end in one map are one key, and if their values differ, the refusal names both places. A program that edits a
+  link's record can ask `model.links.end_rows(row, "/S/r")` which end a written key names, instead of comparing texts.
 - **Failure domain for one wire**. A member written as `links: {link: ab, from: a, to: b}` now joins the domain.
   When the domain fails, both directions of that wire go down. Rebuild affected prepared models from source and rerun
   their studies, since earlier answers could have omitted the failure case.
