@@ -281,11 +281,13 @@ class EndNames:
         for code in np.unique(column.codes[rows]).tolist():  # pyright: ignore[reportUnknownMemberType]
             if code < 0 or not isinstance(held := column.pool[code], Mapping):
                 continue
+            held_keys = {key: address for key in held if (address := _parts(key)) is not None}
             for names, selected in self._names(keys, rows[column.codes[rows] == code], rooted=True):
                 clashes.update(dict.fromkeys(self._clashes(name, statement, value, names, selected)))
                 wanted = _renamed_value(value, names)
-                for spelled, part in self.by_name(held, selected):
-                    if spelled == wanted:
+                for held_names, part in self._names(held_keys, selected, rooted=True):
+                    # A held map that gives one end two values is not equal to any other.
+                    if _renamed_value(held, held_names) == wanted and _consistent(held, held_names):
                         same |= np.isin(rows, part)  # pyright: ignore[reportUnknownMemberType]
         if clashes:
             raise Refused(tuple(clashes))
@@ -315,6 +317,11 @@ class EndNames:
                     (children[prior].place, children[key].place),
                     (label,),
                 )
+
+
+def _consistent(value: Mapping[str, RecordValue], names: Mapping[str, str]) -> bool:
+    joined = cast(Mapping[str, RecordValue], _renamed_value(value, names))
+    return all(joined[names.get(key, key)] == child for key, child in value.items())
 
 
 def _addresses(statement: Entry) -> dict[str, AddressParts]:
