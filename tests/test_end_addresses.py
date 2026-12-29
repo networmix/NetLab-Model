@@ -343,7 +343,7 @@ def test_a_path_that_expand_writes_can_name_the_ends_of_wires_in_several_nodes()
 
 
 def test_an_end_from_the_record_comes_before_one_from_the_root() -> None:
-    pod = {
+    pod: dict[str, Any] = {
         "nodes": {"r": {}, "S": {"nodes": {"r": {}}}},
         "links": {"w": {"ends": ["S/r", "r"], "capacity": 1}},
     }
