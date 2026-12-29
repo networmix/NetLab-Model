@@ -148,11 +148,12 @@ def test_projecting_several_cases_reads_the_demand_names_once(monkeypatch: pytes
     document = n.project_answers(model, [answer], versions=VERSIONS)
     (study,) = document["answers"][0]["result"]["studies"]
     assert len(study["cases"]) == 5
-    assert reads == 1
+    # Once to write the document and once to compare its limits with the question.
+    assert reads == 2
     assert request.demand_names == ("gold",)
     assert study["registry"]["demands"] == ["gold"]
     assert request.for_case(0, 1).demand_names == request.demand_names
-    assert reads == 2
+    assert reads == 3
 
 
 @pytest.mark.parametrize("offer", [8, 12])

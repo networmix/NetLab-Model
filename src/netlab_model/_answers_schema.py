@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from array import array
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -17,9 +18,10 @@ from math import ceil, gcd
 from os import PathLike
 from pathlib import Path
 from types import TracebackType
-from typing import Any, TypeAlias, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast
 
 import numpy as np
+from numpy.typing import NDArray
 
 from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSearch
 from ._delay_bounds import delay_counts, late_share
@@ -43,6 +45,9 @@ from ._time_results import (
     task_course,
 )
 from ._values import form_key
+
+if TYPE_CHECKING:
+    from ._placement import Request
 
 Object: TypeAlias = dict[str, Any]
 PathKey: TypeAlias = tuple[str | int, ...]
@@ -1674,6 +1679,18 @@ class _PlacementCounts:
     scopes: list[dict[str, int]]
 
 
+def _unit_array(column: Sequence[int | None]) -> NDArray[Any]:
+    """The counts of a column, as int64 if no sum of them can overflow, and otherwise as Python objects."""
+    try:
+        units = np.frombuffer(array("q", cast(Sequence[int], column)), dtype=np.int64)
+    except (TypeError, OverflowError):
+        return np.asarray(column, dtype=object)
+    limit = 2**61 // max(len(units), 1)
+    if len(units) and not -limit < units.min() <= units.max() < limit:
+        return np.asarray(column, dtype=object)
+    return units
+
+
 class _PlacementColumns:
     """Validate whole measurements without allocating a mapping for each pair."""
 
@@ -1684,7 +1701,9 @@ class _PlacementColumns:
         self.demands = np.asarray([positions[row["demand"]] for row in leaves], dtype=np.intp)
         self.scopes = np.asarray(registry["scope_of"], dtype=np.intp)
         self.scope_count: int = len(registry["scopes"])
-        self.reference = None if resolved is None else [ceil(resolved[name] / q) for name in names]
+        self.reference = (
+            None if resolved is None else _unit_array([ceil(resolved[name] / q) for name in names])
+        )
         self.ends = tuple((row["sources"], row["destinations"]) for row in leaves)
         self.endpoints = frozenset(node for sides in self.ends for side in sides for node in side)
 
@@ -1695,16 +1714,15 @@ class _PlacementColumns:
             or rows.column("by_tunnel", delivery=True) is not None
         ):
             return None
-        # A document can carry integers outside int64. Use exact arithmetic for all counts.
         fields = ("requested_units", "admitted_units", "delivered_units", *_DROPS)
-        readings = [np.asarray(rows.column(field, delivery=True), dtype=object) for field in fields]
+        readings = [_unit_array(rows.column(field, delivery=True)) for field in fields]
         missing = np.asarray(None, dtype=object)
         if any(np.equal(units, missing).any() for units in readings):
             return None
         requested, admitted, delivered, unadmitted, source, edge = readings
-        delivery_offer = np.asarray(rows.column("offered_units", delivery=True), dtype=object)
-        reference = np.asarray(rows.column("reference_request_units"), dtype=object)
-        offered = np.asarray(rows.column("offered_units"), dtype=object)
+        delivery_offer = _unit_array(rows.column("offered_units", delivery=True))
+        reference = _unit_array(rows.column("reference_request_units"))
+        offered = _unit_array(rows.column("offered_units"))
         excused = None
         if down:
             excused = np.asarray(
@@ -1720,36 +1738,35 @@ class _PlacementColumns:
             and (admitted == delivered + source + edge).all()
             and (np.equal(delivery_offer, missing) | (delivery_offer == requested)).all()
             and (requested <= reference).all()
-            and (reference - delivered == rows.column("reference_shortfall_units")).all()
+            and (reference - delivered == _unit_array(rows.column("reference_shortfall_units"))).all()
             and (offered == expected_offer).all()
         ):
             return None
-        counts = {field: np.asarray(demands.column(field), dtype=object) for field in _SCOPE_COUNTS}
+        counts = {field: _unit_array(demands.column(field)) for field in _SCOPE_COUNTS}
         for field, column in (("offered_units", offered), ("delivered_units", delivered)):
-            grouped = np.zeros(len(demands), dtype=object)
+            grouped = np.zeros(len(demands), dtype=column.dtype)
             np.add.at(grouped, self.demands, column)  # pyright: ignore[reportUnknownMemberType]
             if not (grouped == counts[field]).all():
                 return None
-        demand_excused = demands.column("excused_units")
+        demand_excused = _unit_array(demands.column("excused_units"))
         if excused is not None:
-            excused_by_demand = np.zeros(len(demands), dtype=object)
+            excused_by_demand = np.zeros(len(demands), dtype=reference.dtype)
             np.add.at(excused_by_demand, self.demands[excused], reference[excused])  # pyright: ignore[reportUnknownMemberType]
             if not (excused_by_demand == demand_excused).all():
                 return None
-        elif any(demand_excused):
+        elif demand_excused.any():
             return None
         demand_offer = counts["offered_units"]
         if not (
             demand_offer
             == counts["delivered_units"] + counts["lost_capacity_units"] + counts["lost_path_units"]
         ).all() or (
-            self.reference is not None
-            and not (demand_offer + demands.column("excused_units") == self.reference).all()
+            self.reference is not None and not (demand_offer + demand_excused == self.reference).all()
         ):
             return None
         grouped_scopes: list[dict[str, int]] = [{} for _ in range(self.scope_count)]
         for field, counts_for_field in counts.items():
-            scope_values = np.zeros(self.scope_count, dtype=object)
+            scope_values = np.zeros(self.scope_count, dtype=counts_for_field.dtype)
             np.add.at(scope_values, self.scopes, counts_for_field)  # pyright: ignore[reportUnknownMemberType]
             for scope, units in zip(grouped_scopes, scope_values.tolist(), strict=True):
                 scope[field] = cast(int, units)
@@ -2729,6 +2746,15 @@ def build_answers(document: Mapping[str, object], *, model: Model | None = None)
     must be those of the model.
     """
     data = cast(Object, _plain(document))
+    check_answers(data, model)
+    return data
+
+
+def check_answers(data: Object, model: Model | None, requests: Sequence[Request] | None = None) -> None:
+    """Refuse a document whose form is wrong, or whose readings disagree with each other or the `model`.
+
+    `requests` are those that its answers were made for, in the same order, if they are at hand.
+    """
     version = answers_version()
     if data.get("schema", version) != version:
         raise Invalid(
@@ -2770,8 +2796,7 @@ def build_answers(document: Mapping[str, object], *, model: Model | None = None)
     if model is not None:
         from ._answers_model import check_model
 
-        check_model(model, {**data, "answers": viewed})
-    return data
+        check_model(model, {**data, "answers": viewed}, requests)
 
 
 def read_answers(path: str | PathLike[str], *, model: Model | None = None) -> Object:

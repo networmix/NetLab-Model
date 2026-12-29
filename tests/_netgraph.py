@@ -20,11 +20,14 @@ def netgraph_replay(request: Request, q: int | Fraction | None = None) -> Result
     return run(request)
 
 
-def netgraph_document(model: Model, question: str, **outputs: bool) -> dict[str, Any]:
+def netgraph_document(
+    model: Model, question: str, *, worst_loads: bool = False, **outputs: bool
+) -> dict[str, Any]:
     """The answers document of one question, as `ngraph run` publishes it."""
     ngraph = pytest.importorskip("ngraph")
     run = cast(Callable[..., Result[Any]], pytest.importorskip("ngraph.frontend").run)
     request = ask(model, question)
     result = run(request, outputs=ngraph.Outputs(**outputs), workers=1, evidence=True)
     versions = {"ngraph": "fixture", "netgraph-core": "fixture"}
-    return project_answers(model, [attach(model, request, result)], versions=versions)
+    answers = [attach(model, request, result)]
+    return project_answers(model, answers, versions=versions, worst_loads=worst_loads)

@@ -21,6 +21,10 @@ A model can now say how demand is uncertain or changes through the day, what aut
   nothing were lost. Write demands between sites that enter all planes, ask about each network in its own question, or
   write `max_excused`. See [Demands in separate networks](docs/language.md#demands-in-separate-networks).
 
+- **Writing answers**: `project_answers` checks the finished document once, also against the model and the
+  requests, where it checked the document alone and proved each scale a second time. Pass `worst_loads=True` to
+  keep the loads of a `max_scale` answer only where they limit the scale.
+
 - Unknown fields and sections suggest the closest declared name and point to the source location.
 
 - **Model files**: **BREAKING** the forms on the left are refused. Write the new ones:

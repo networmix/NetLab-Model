@@ -130,7 +130,7 @@ supplied.
 | `attach(model, request, result)` | the `Answer` made from a solver's result, after checking the two against each other |
 | `read_results(path, *, max_rows=10_000_000)`, `build_results(document, *, max_rows=10_000_000)` | the `Results` in a file or a map that holds `results`, `time_runs` or both: recorded forwarding for `ask` and time tables to read |
 | `forwarding_records(answer, names, *, producer=None)` | the forwarding tables of a replay answer as a document for `build_results`. `names` maps each (study index, case index) to the name of its table |
-| `project_answers(model, answers, *, versions=None)` | an [answers document](#answers-documents) with attached answers of one model, ready to write as JSON |
+| `project_answers(model, answers, *, versions=None, worst_loads=False)` | an [answers document](#answers-documents) with attached answers of one model, ready to write as JSON |
 | `unfold_case(answer, study, case)` | a detached placement case with its ordered demand and delivery rows |
 | `answer_view(answer)` | a read view of an already checked answer that reconstructs its placement rows on access |
 | `PlacementRows` | solver evidence held as delivery columns with a row interface |
@@ -1126,7 +1126,12 @@ other readings of the answer stay complete.
 object, and not on a base, as those of a gate are. Computed static answers also need the evidence that `run`
 keeps with `evidence=True`; a replay does not. `versions` names the versions of exactly the engines that
 answered: `ngraph` and `netgraph-core` for static answers, including replays, and `netlab-sim` for time
-answers. The version of NetLab-Model is added by the call.
+answers. The version of NetLab-Model is added by the call. With `worst_loads=True`, a `max_scale` answer keeps
+the loads of its healthy case and of the cases that limit its scale, and leaves out the others.
+
+The call checks the finished document once, against the model and the requests, by the same rules as
+`build_answers`. A mistake in an answer, such as units that do not add up or a missing case, is refused
+before the document is written.
 
 `read_answers` and `build_answers` read such a document from a file or from a program's own maps, without any
 engine. They refuse any other version by its name, and then the answers have to be computed again. The fields
@@ -1544,8 +1549,8 @@ search. Every multiple between the scale and that limit must have been probed wi
 same offers as such a probe above it, or lie at or above a probe that cannot be offered. A search without any
 limit proves nothing and is refused, as is one whose next probe failed. The bound itself is taken on trust.
 
-`project_answers` makes the same check. A document that is read back is checked as far as its own fields
-allow. Only a `max_scale` case can fail with the kind `search`, which says that the search could not finish.
+`project_answers` relies on that check. It checks the finished document, like one that is read back, as far
+as its own fields allow. Only a `max_scale` case can fail with the kind `search`, which says that the search could not finish.
 
 ### The state of a run
 

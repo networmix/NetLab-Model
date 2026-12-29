@@ -1,6 +1,6 @@
 """Compare a checked answers document with the model that its answers are for."""
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from fractions import Fraction
 from functools import cache
 from typing import Never, cast
@@ -40,10 +40,11 @@ from ._view import view_digest
 _Limits = dict[tuple[str, int | None], tuple[Fraction | int, frozenset[str] | None]]
 
 
-def check_model(model: Model, document: Object) -> None:
+def check_model(model: Model, document: Object, requests: Sequence[Request] | None = None) -> None:
     """Refuse a document of another network, or one with other limits or capacities than the model has.
 
-    A document alone shows only that its verdict follows from the limits and capacities it states.
+    A document alone shows only that its verdict follows from the limits and capacities it states. Give the
+    `requests` of its answers if they are at hand, to compare their studies and cases too.
     """
     if document["provenance"]["view_digest"] != view_digest(model):
         raise Invalid(("provenance", "view_digest"), "the answers are for another network than the model")
@@ -55,6 +56,9 @@ def check_model(model: Model, document: Object) -> None:
             raise Invalid((*here, "question"), f"the model has no question {answer['question']!r}")
         if limits.setting(answer["question"], "type") != answer["type"]:
             raise Invalid((*here, "type"), "the question of the model has another type")
+        request = None if requests is None else requests[i]
+        if request is not None:
+            _check_coordinates(answer["result"]["studies"], request, (*here, "result", "studies"))
         if answer["type"] == "loss_over_time":
             check_time_loads(model, answer, here)
             for j, study in enumerate(answer["result"]["studies"]):
@@ -77,17 +81,32 @@ def check_model(model: Model, document: Object) -> None:
         else:
             limits.check(answer, here)
             request = (
-                _check_placement_registry(model, answer, here)
+                _check_placement_registry(model, answer, here, request)
                 if answer["result"]["kind"] == "placement"
                 else None
             )
             _Capacities(model, amount(answer["q"])).check(answer["result"], (*here, "result"), request)
 
 
-def _check_placement_registry(model: Model, answer: Object, here: PathKey) -> Request | None:
+def _check_coordinates(studies: list[Object], request: Request, here: PathKey) -> None:
+    """Refuse an answer without exactly the studies, and the cases or runs, that its question asks for."""
+    if len(studies) != len(request.studies):
+        raise Invalid(here, f"the question asks for {len(request.studies)} studies")
+    for i, (study, planned) in enumerate(zip(studies, request.studies, strict=True)):
+        timed = request.type == "loss_over_time"
+        field = "runs" if timed else "cases"
+        size = len(planned.time_runs if timed else planned.cases.causes)
+        if len(study[field]) != size:
+            raise Invalid((*here, i, field), f"the question asks for {size} {field}")
+
+
+def _check_placement_registry(
+    model: Model, answer: Object, here: PathKey, request: Request | None
+) -> Request | None:
     question = answer["question"]
     try:
-        request = ask(model, question)
+        if request is None:
+            request = ask(model, question)
         expected = placement_registry(request)
     except MissingInput:
         # A document for one question need not contain the answer it took its scale from.

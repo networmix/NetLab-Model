@@ -36,7 +36,7 @@ from ._answers_schema import (
     answer_field,
     answers_version,
     any_order,
-    build_answers,
+    check_answers,
     check_gate_entry,
     check_time_answer,
     check_time_reason,
@@ -63,7 +63,6 @@ from ._placement import (
     Study,
     Violation,
     bind_size_limit,
-    check_scale,
     check_time_input,
     check_time_producers,
     gate_coordinates,
@@ -1039,11 +1038,6 @@ class _Projector:
         )
         kind = "replay" if recorded else question_type
         studies = cast(tuple[Study, ...], answer.studies)
-        for i, study in enumerate(studies):
-            raw, planned = study._result, study._planned  # pyright: ignore[reportPrivateUsage]
-            check_scale(
-                request, planned, raw, answer.q, f"answers: study {i} ({raw.name!r}, state {raw.state})"
-            )
         selected = answer.selected_loads
         projected = [
             self.static_study(
@@ -2323,10 +2317,14 @@ def project_answers(
     answers: Iterable[Answer[Study | TimeStudy]],
     *,
     versions: Mapping[str, str] | None = None,
+    worst_loads: bool = False,
 ) -> Object:
-    """Return the answers document of attached answers of one model, checked as when it is read.
+    """Return the answers document of attached answers of one model.
 
-    `versions` has the version of each engine that answered.
+    `versions` has the version of each engine that answered. With `worst_loads`, a `max_scale` answer keeps
+    the loads of its healthy case and of the cases that limit its scale, and drops the others.
+
+    The finished document is checked as when it is read with the model, and against the requests.
     """
     versions = versions or {}
     if "netlab-model" in versions:
@@ -2334,23 +2332,56 @@ def project_answers(
     projector = _Projector(model)
     digest = view_digest(model)
     parts: list[Object] = []
+    requests: list[Request] = []
     for i, answer in enumerate(answers):
         request = _need(answer.request, "attached request")
         if request.model is not model or answer.view_digest != digest or request.question != answer.question:
             raise ValueError("answers: answer belongs to a different model or question")
-        parts.append(projector.answer(_unbased(request), answer, ("answers", i)))
-    return build_answers(
-        cast(
-            Object,
-            _encode(
-                {
-                    "schema": answers_version(),
-                    "provenance": {
-                        "view_digest": digest,
-                        "versions": {"netlab-model": __version__, **versions},
-                    },
-                    "answers": parts,
-                }
-            ),
-        )
+        requests.append(_unbased(request))
+        parts.append(projector.answer(requests[-1], answer, ("answers", i)))
+        if worst_loads and parts[-1]["result"]["kind"] == "max_scale":
+            _keep_worst_loads(parts[-1])
+    document = cast(
+        Object,
+        _encode(
+            {
+                "schema": answers_version(),
+                "provenance": {
+                    "view_digest": digest,
+                    "versions": {"netlab-model": __version__, **versions},
+                },
+                "answers": parts,
+            }
+        ),
     )
+    check_answers(document, model, requests)
+    return document
+
+
+def _keep_worst_loads(answer: Object) -> None:
+    """Drop the loads of the cases of a `max_scale` answer that do not limit its scale."""
+    retained = False
+    for study in answer["result"]["studies"]:
+        cases: list[Object] = study["cases"]
+        healthy = cases[0].get("scale")
+        keep: set[int] = set()
+        if healthy is not None:
+            judged = [
+                case
+                for case in cases[1:]
+                if case.get("chance", case.get("occurrences"))
+                and "scale" in case
+                and case.get("stop_reason") != "unbounded"
+            ]
+            keep = {0}
+            if all(case["scale"] is not None for case in judged):
+                worst = min((case["scale"] for case in judged), default=healthy)
+                if worst < healthy:
+                    keep.update(case["index"] for case in judged if case["scale"] == worst)
+        for case in cases:
+            if case["index"] not in keep:
+                case.pop("scopes", None)
+            elif case.get("scopes"):
+                retained = True
+    if not retained:
+        answer.pop("load_basis", None)

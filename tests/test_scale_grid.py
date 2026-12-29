@@ -706,19 +706,11 @@ def test_projection_runs_the_search_check_on_a_study_built_by_hand() -> None:
     answer = n.attach(model, request, result)
     assert n.project_answers(model, [answer], versions=VERSIONS)["answers"][0]["result"]["scale"] == 3
     (study,) = result.studies
-    for search, reason in (
-        (replace(honest, bound=1), "case 0: bound 1 is below its scale 3"),
-        (
-            replace(honest, bound=None),
-            "case 0: scale 5 was not shown not to fit, so the search with no bound",
-        ),
-    ):
-        raw = replace(study, evidence=(_best(search),))
-        hand = n.Study(
-            raw, request, Fraction(1), answer.view_digest, answer.document_digest, request.studies[0]
-        )
-        with pytest.raises(ValueError, match=re.escape(f"answers: study 0 (None, state 0) {reason}")):
-            n.project_answers(model, [replace(answer, studies=(hand,))], versions=VERSIONS)
+    # Only `attach` compares the search with the demands, so a document shows less.
+    raw = replace(study, evidence=(_best(replace(honest, bound=1)),))
+    hand = n.Study(raw, request, Fraction(1), answer.view_digest, answer.document_digest, request.studies[0])
+    with pytest.raises(ValueError, match="/cases/0/bound: bound 1 is below its scale 3"):
+        n.project_answers(model, [replace(answer, studies=(hand,))], versions=VERSIONS)
 
 
 def test_a_detached_document_keeps_the_relations_of_its_search() -> None:
