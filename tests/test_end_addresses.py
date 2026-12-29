@@ -332,3 +332,46 @@ def test_a_family_and_its_member_are_two_keys(values: tuple[int, int]) -> None:
     link = {"ends": ["leaf", "spine"], "capacity": 1, "metric": metric}
     issue = _refusal({"network": {"nodes": {"leaf": {"count": 1}, "spine": {}}, "links": {"up": link}}})
     assert issue.rule == "stated-twice" and len(issue.places) == 1
+
+
+def test_a_path_that_expand_writes_can_name_the_ends_of_wires_in_several_nodes() -> None:
+    document = _two_pods()
+    rule = {"links": "**/w", "set": {"hardware./$k/r.component": "O"}}
+    document["rules"] = [{**rule, "expand": {"vars": [{"k": ["S", "A"]}]}}]
+    model = build_model(document)
+    assert [model.nodes.addresses[item.node] for item in installed_equipment(model)] == ["A/r", "S/r"]
+
+
+def test_an_end_from_the_record_comes_before_one_from_the_root() -> None:
+    pod = {
+        "nodes": {"r": {}, "S": {"nodes": {"r": {}}}},
+        "links": {"w": {"ends": ["S/r", "r"], "capacity": 1}},
+    }
+    document: dict[str, Any] = {"components": {"O": {}}, "network": {"nodes": {"S": pod}}}
+    for key, end in (("S/r", "S/S/r"), ("/S/r", "S/r"), ("r", "S/r")):
+        document["rules"] = [{"links": "S/w", "set": {f"hardware.{key}.component": "O"}}]
+        model = build_model(document)
+        assert [model.nodes.addresses[item.node] for item in installed_equipment(model)] == [end]
+        assert model.links.column(f"hardware.{key}.component").decode([0]) == ["O"]
+
+
+@pytest.mark.parametrize("kind", ["domains", "failures"])
+@pytest.mark.parametrize("read", _SPELLINGS["top"])
+@pytest.mark.parametrize("writer", ["record", "map", "path"])
+@pytest.mark.parametrize("end", _SPELLINGS["top"])
+def test_a_selection_finds_an_end_in_every_spelling(kind: str, read: str, writer: str, end: str) -> None:
+    selection = {"links": "**", "match": {f"hardware.{read}.component": "O"}}
+    document = _stating("top", writer, end) | {kind: {"it": {"links": selection}}}
+    assert build_model(document).links.addresses[:] == ("w",)
+    document[kind]["it"]["links"]["match"] = {f"hardware.{read}.component": "P"}
+    assert _refusal(document).rule == "selection-finds-nothing"
+
+
+@pytest.mark.parametrize("read", _SPELLINGS["top"])
+@pytest.mark.parametrize("end", _SPELLINGS["top"])
+def test_a_missing_component_is_refused_before_a_condition_reads_it(read: str, end: str) -> None:
+    document = _stating("top", "record", end, value={"component": "Missing"})
+    document["rules"] = [
+        {"links": "w", "match": {f"hardware.{read}.component": "O"}, "set": {"attrs.found": True}}
+    ]
+    assert _refusal(document).rule == "name-does-not-resolve"

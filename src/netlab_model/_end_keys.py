@@ -196,20 +196,16 @@ class EndNames:
         spellings = self._texts(address, rows, rooted=True)
         return {_with_step(path, found[0], text): selected for text, selected in spellings.items()}
 
-    def statements(self, path: str, statement: Entry, rows: Ints) -> Iterator[tuple[str, Entry, Ints]]:
-        """Yield a statement of a rule as the tables hold it, with the rows for each spelling.
+    def statements(self, path: str, statement: Entry, rows: Ints) -> Iterator[tuple[Entry, Ints]]:
+        """Yield a map that a rule states as the tables hold it, with the rows for each spelling.
 
         Two keys that are one address agree like two statements of one value.
         """
-        if (
-            isinstance(statement.value, dict)
-            and _key_scope(value_position(field("links", path), statement)) == "holder"
-        ):
-            for names, selected in self._names(_addresses(statement), rows, rooted=True):
-                yield path, renamed_entry(statement, names), selected
+        if _key_scope(value_position(field("links", path), statement)) != "holder":
+            yield statement, rows
             return
-        for spelling, selected in self.paths(path, rows).items():
-            yield spelling, statement, selected
+        for names, selected in self._names(_addresses(statement), rows, rooted=True):
+            yield renamed_entry(statement, names), selected
 
     def _names(
         self, keys: Mapping[str, AddressParts], rows: Ints, *, rooted: bool

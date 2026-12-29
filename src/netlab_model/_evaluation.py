@@ -609,14 +609,14 @@ class Evaluation:
             # A map by direction stays as it is written, and `assign` compares it by its ends.
             if (
                 ends is None
+                or not isinstance(edit.statement.value, dict)
                 or field_steps(edit.path)[0] in DIRECTIONAL_FIELDS
-                or not ("." in edit.path or isinstance(edit.statement.value, dict))
             ):
                 yield edit
                 continue
             try:
-                for path, statement, rows in ends.statements(edit.path, edit.statement, edit.rows):
-                    yield replace(edit, path=path, statement=statement, rows=rows)
+                for statement, rows in ends.statements(edit.path, edit.statement, edit.rows):
+                    yield replace(edit, statement=statement, rows=rows)
             except Refused as error:
                 self.refusals.extend(error.refusals)
 
