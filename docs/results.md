@@ -1350,6 +1350,7 @@ front end, and `model_cost(model)` gives the costs. `resolved_network(model)` re
 | --- | --- |
 | `token`, `model`, `question`, `type`, `solver` | the identity of the work |
 | `network`, `demands`, `flows` | the network, the demands, and the ends of a `max_flow` |
+| `demand_names` | a tuple of model demand addresses in the order of `demands.rows` |
 | `studies`, `states` | the studies with their cases, and the plan states that they refer to |
 | `forwarding_models`, `scope_keys` | the forwarding of each domain and mesh that carries demands, and the name of each as a scope, in the same order. `Study.scopes` sorts them differently: domains before meshes, each by address |
 | `forwarding` | where the forwarding comes from: `None` if each case computes it, a `ForwardingModel` for the optimizing controller of a capacity question, an `InstalledBefore` for `forwarding.from`, or a recorded table |
