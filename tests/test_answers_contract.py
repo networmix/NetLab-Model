@@ -594,7 +594,8 @@ def test_detached_local_rosters_weights_occurrences_and_digests_are_checked() ->
     for row in answer(bad)["result"]["studies"][0]["cases"]:
         for field, column in row["readings"].items():
             if field.startswith(("leaf.", "delivery.")) and isinstance(column, dict) and "values" in column:
-                column["values"].append(column["values"][0])
+                values = cast(list[Any], column["values"])
+                values.append(values[0])
     with pytest.raises(ValueError, match="duplicate delivery leaf"):
         n.build_answers(bad)
     bad = deepcopy(valid)

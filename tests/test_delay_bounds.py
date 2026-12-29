@@ -36,11 +36,20 @@ def snapshot(
     rates = tuple(int(rate) for rate in request.demands.rate.values())
     columns = [leaf.demand for leaf in request.leaves]
     assert len(set(columns)) == len(rates) == len(columns)
+
+    def row(offer: int, delivered: int, excused: int) -> n.RowEvidence:
+        reference = offer + excused
+        return replace(
+            placement_row(offer, delivered),
+            reference_request_units=reference,
+            reference_shortfall_units=reference - delivered,
+        )
+
     evidence = tuple(
         None
         if failed and i in failed
         else n.CaseEvidence(
-            tuple(placement_row(offers[j], sent[j]) for j in columns),
+            tuple(row(offers[j], sent[j], int(e[i, j])) for j in columns),
             totals(sum(offers), sum(sent)),
             n.OutputUnavailable("scope"),
         )
@@ -656,24 +665,29 @@ def test_delay_groups_and_answers_do_not_read_rule_order() -> None:
 
 def test_held_delay_document_needs_judged_counts_and_the_whole_scalar_roster() -> None:
     doc = simple(max_delay=10, delay_percentile=95)
-    doc["demands"]["e"] = {"source": "a", "destination": "b", "rate": 20}
-    doc["questions"]["q"]["demands"] = "**"
+    doc["network"]["nodes"]["c"] = {}
+    doc["network"]["links"]["ac"] = {"ends": ["a", "c"], "delay": 10, "capacity": 20}
+    doc["demands"]["e"] = {"source": "a", "destination": "c", "rate": 20}
+    doc["failures"] = {"drop-e": {"nodes": "c"}}
+    doc["questions"]["q"].update(demands="**", failures=["drop-e"])
     model = n.build_model(doc)
     request = n.ask(model, "q")
-    supplied = snapshot(request, [(100, 0)], [(100, 0)], ((100,),), excused=[(0, 20)])
-    answer = n.attach(model, request, supplied)
-    saved = n.project_answers(model, [answer], versions=VERSIONS)
+    offered = [(100, 20), (100, 0)]
+    result = snapshot(request, offered, offered, ((120,), (100,)), excused=[(0, 0), (0, 20)])
+    saved = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
     assert saved["answers"][0]["verdict"] == "held"
     assert n.build_answers(saved) == saved
+    case = n.unfold_case(saved["answers"][0], 0, 1)
+    assert case["demands"][1]["excused_units"] == 20
 
     missing = deepcopy(saved)
-    case = missing["answers"][0]["result"]["studies"][0]["cases"][0]
+    case = missing["answers"][0]["result"]["studies"][0]["cases"][1]
     case["readings"]["case.delay_within"] = {"unavailable": "not_recorded"}
     with pytest.raises(ValueError, match="delay bound needs a reading for each judged case"):
         n.build_answers(missing)
 
     refused = deepcopy(saved)
-    case = refused["answers"][0]["result"]["studies"][0]["cases"][0]
+    case = refused["answers"][0]["result"]["studies"][0]["cases"][1]
     case["readings"]["case.delay_within"] = {
         "values": [[{"kind": "ambiguous", "demand": 0, "message": "both counts fit"}]]
     }

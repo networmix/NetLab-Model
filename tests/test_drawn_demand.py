@@ -296,7 +296,8 @@ def test_a_loss_ratio_counts_the_selected_demands_together() -> None:
 
 def test_excused_traffic_has_its_own_limit(tmp_path: Path) -> None:
     limits = [{"demands": UPPER, "limit": 50}, {"demands": "m/bulk", "limit": 0}]
-    model = n.build_model(by_class(max_excused=limits, max_loss=0))
+    doc = by_class(max_excused=limits, max_loss=0)
+    model = n.build_model(doc)
     request = n.ask(model, "q")
     assert request.max_excused == (n.DemandBound(0, 50, (0, 1)), n.DemandBound(1, 0, (2,)))
     # An end of gold is down: its 40 are excused, nothing is lost, and 40 is within 50.
@@ -306,11 +307,21 @@ def test_excused_traffic_has_its_own_limit(tmp_path: Path) -> None:
     idle = snapshot(request, [(0, 0, 0)], [(0, 0, 0)], None, excused=[(40, 60, 25)])
     answer = n.attach(model, request, idle)
     assert verdict(answer) == [(0, "max_excused", 0, 100, 50), (0, "max_excused", 1, 25, 0)]
-    document = n.project_answers(model, [answer], versions=VERSIONS)
+    # In a published case, every excused demand has a down endpoint.
+    doc["failures"]["down"] = {"nodes": "b"}
+    doc["questions"]["q"]["failures"] = ["down"]
+    model = n.build_model(doc)
+    request = n.ask(model, "q")
+    offered = [(40, 60, 25), (0, 0, 0)]
+    result = snapshot(request, offered, offered, None, excused=[(0, 0, 0), (40, 60, 25)])
+    document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     assert n.read_answers(path) == document
-    document["answers"][0]["violations"][0]["value"] = 99
+    violations = document["answers"][0]["violations"]
+    excused = [row for row in violations if row["bound"] == "max_excused"]
+    assert [(row["key"], row["value"]) for row in excused] == [(0, 100), (1, 25)]
+    excused[0]["value"] = 99
     with pytest.raises(ValueError, match="loss violations disagree with the measured losses"):
         n.build_answers(document)
     # One number covers all the demands together.

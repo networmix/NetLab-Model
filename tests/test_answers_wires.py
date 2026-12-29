@@ -162,7 +162,7 @@ def test_diagonal_cost_and_ordinary_availability_follow_the_output_contract() ->
     with pytest.raises(ValueError, match="total_cost"):
         project(request, with_first(supplied, rows=(ordinary, evidence)))
 
-    _, request, supplied = static()
+    _, request, supplied = static(0)
     raw = supplied.studies[0]
 
     def project_options(options: n.CaseOutputs) -> dict[str, Any]:
@@ -203,5 +203,6 @@ def test_diagonal_cost_and_ordinary_availability_follow_the_output_contract() ->
     ):
         with pytest.raises(ValueError, match=r"/readings/leaf\.cost_distribution/values/0/"):
             project_options(n.CaseOutputs(5, cost_distribution={0: (n.OutputRow(0, 0, distribution),)}))
+    assert valid["result"]["delivered_units"] == 0
     assert valid["result"]["by_source"] == []
     assert valid["edge_reservations"] == {"links": {"A-B": {"A": 0, "B": 0}}}
