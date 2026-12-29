@@ -47,6 +47,11 @@ class BgpPlan:
 
     domain: int
     asn: Mapping[int, int]
+    part: Mapping[int, int]
+    """The connected part of its AS that a router is in, named by the first router of the part.
+
+    An AS can have several parts, which only other ASes join. Each has iBGP sessions, an IGP and LSPs of
+    its own."""
     own_only: frozenset[int]
     """The routers that announce only the addresses of their own AS over eBGP."""
     sessions: BgpSessions
@@ -217,6 +222,7 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
     return BgpPlan(
         domain,
         MappingProxyType(asn),
+        MappingProxyType({row: members[0] for members in meshes.values() for row in members}),
         frozenset(row for row in routers if nodes.value("ebgp_export", row) == "own"),
         _sessions(network, external, meshes),
         tuple(internal),

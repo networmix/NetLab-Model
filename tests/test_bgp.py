@@ -205,6 +205,20 @@ def test_one_as_in_two_places_is_two_meshes() -> None:
     }
 
 
+def test_the_plan_tells_the_parts_of_one_as_apart() -> None:
+    model = n.build_model(_document(BACKBONE))
+    assert {
+        model.nodes.addresses[row]: model.nodes.addresses[at] for row, at in _plan(model).part.items()
+    } == {
+        **dict.fromkeys(("E1", "E2", "P1", "P2", "R"), "E1"),
+        "X": "X",
+    }
+    # The spines share an AS and no link.
+    model = n.build_model(_document(FABRIC))
+    plan = _plan(model)
+    assert dict(plan.part) == {row: row for row in plan.asn} and len(set(plan.asn.values())) == 4
+
+
 def test_an_edited_variable_changes_the_sessions() -> None:
     model = n.build_model(
         _document(
