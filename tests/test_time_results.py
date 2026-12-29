@@ -24,7 +24,8 @@ def answer_document(
 ) -> dict[str, Any]:
     # The cut interrupts one of two equal routes of a demand of 10 until FIB installation.
     s = time_unit == "s"
-    horizon, install, lost = (0.1, 0.05, 0.25) if s else (100, 50, 250)
+    horizon, install = (0.1, 0.05) if s else (100, 50)
+    lost = n.fraction_text(5 * Fraction(install)) if s else 250
     horizon = horizon if written_horizon is None else written_horizon
     leaf = {"demand": "d", "expansion": 0}
     period = [0, horizon]
@@ -90,10 +91,10 @@ def answer_document(
 
 
 @pytest.mark.parametrize(
-    ("unit", "horizon", "install", "lost"), [("s", 0.1, 0.05, 0.25), ("ms", 100, 50, 250)]
+    ("unit", "horizon", "install", "lost"), [("s", 0.1, 0.05, 5 * Fraction(0.05)), ("ms", 100, 50, 250)]
 )
 def test_diamond_time_tables_read_back(
-    unit: str, horizon: float, install: float, lost: float, tmp_path: Path
+    unit: str, horizon: float, install: float, lost: Fraction | int, tmp_path: Path
 ) -> None:
     document = answer_document(unit)
     path = tmp_path / "answer.yaml"

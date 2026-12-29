@@ -125,7 +125,7 @@ def test_typed_time_result_attaches_on_the_ordinary_result_boundary(tmp_path: Pa
     rows = e1_rows(request)
     answer = n.attach(model, request, n.Result(request.token, Fraction(1), (n.TimeStudy(rows),)))
     (attached,) = answer.studies
-    assert attached.value("lost", 1) == Fraction(1, 4)
+    assert attached.value("lost", 1) == 5 * Fraction(0.05)
     assert attached.value("downtime", 1) == (0.05,)
     assert attached.value("peak", 1) == Fraction(10, 11)
     assert attached.value("stable_from", 1) == 0.05
@@ -175,7 +175,9 @@ def test_typed_time_result_attaches_on_the_ordinary_result_boundary(tmp_path: Pa
         drawn, sampled, n.Result(sampled.token, Fraction(1), (n.TimeStudy((control, first, second)),))
     ).studies[0]
     assert reading.value("lost", 0, control=True) == 0
-    assert reading.value("lost", 1, occurrence=0) == reading.value("lost", 1, occurrence=1) == Fraction(1, 4)
+    assert (
+        reading.value("lost", 1, occurrence=0) == reading.value("lost", 1, occurrence=1) == 5 * Fraction(0.05)
+    )
     with pytest.raises(n.Refused, match="give its occurrence"):
         reading.value("lost", 1)
     wrong_task = replace(second, context={**second.context, "task": ("y", "links", "B-D")})

@@ -7,8 +7,10 @@ import re
 from array import array
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache
@@ -42,12 +44,13 @@ from ._time_results import (
     field_values,
     group_intervals,
     maintenance_finish,
+    read_time_rows,
     task_course,
 )
 from ._values import form_key
 
 if TYPE_CHECKING:
-    from ._placement import Request
+    from ._placement import Request, RequestStudy
 
 Object: TypeAlias = dict[str, Any]
 PathKey: TypeAlias = tuple[str | int, ...]
@@ -202,12 +205,30 @@ def _row_field(name: str) -> Check:
     return _checker(_schema()["$defs"]["PlacementRow"]["properties"][name])
 
 
+_capture_checks: ContextVar[dict[tuple[str, int], Members] | None] = ContextVar(
+    "capture_checks", default=None
+)
+
+
 def _reference(name: str) -> Check:
     if name in {"TimeReason", "TimeEvent"}:
         return _by_kind(name)
 
     def follow(value: object) -> Members:
         return _definition(name)(value)
+
+    if name in {"CaptureForwardingRows", "CaptureOffers"}:
+
+        def capture(value: object) -> Members:
+            checks = _capture_checks.get()
+            if checks is None:
+                return follow(value)
+            key = name, id(value)
+            if key not in checks:
+                checks[key] = follow(value)
+            return checks[key]
+
+        return capture
 
     def fraction(value: object) -> Members:
         members = _definition(name)(value)
@@ -786,8 +807,14 @@ def check_time_reason(value: object, path: PathKey = ("reason",)) -> None:
 
 def read_time_study(runs: object, records: object, here: PathKey) -> Results:
     """Read shared time invariants, placing diagnostics under the public study fields."""
-    try:
+    with _study_site(here):
         return build_results({"time_runs": runs, "results": records})
+
+
+@contextmanager
+def _study_site(here: PathKey) -> Generator[None]:
+    try:
+        yield
     except Refused as error:
         if isinstance(issue := error.__cause__, Invalid):
             (place,) = error.refusals[0].places
@@ -1250,6 +1277,9 @@ def _time(
     campaigns: _Campaigns,
     *,
     attached: bool,
+    captures_bound: bool,
+    request: Request | None,
+    planned: RequestStudy | None,
 ) -> tuple[str, object, object]:
     drawn_scales = {scale["address"] for scale in answer["result"].get("drawn_scales", ())}
     records: Object = study["records"]
@@ -1356,7 +1386,15 @@ def _time(
         raise Invalid((*here, "runs"), "a time study needs runs of one model, study and task")
     if used != records.keys():
         raise Invalid((*here, "records"), "snapshot records must be referenced by this study")
-    read_time_study(runs, records, here)
+    if captures_bound:
+        with _study_site(here):
+            checked_runs = read_time_rows(runs, records, "<results#1>")
+        if request is not None and planned is not None:
+            from ._placement import check_time_request_runs
+
+            check_time_request_runs(request, planned, checked_runs, quantum, here)
+    else:
+        read_time_study(runs, records, here)
     drawn = "count" in study["runs"][0]["case"]
     if ("seed" in study) != drawn:
         raise Invalid(
@@ -1559,20 +1597,42 @@ def _run_factors(factors: Object, addresses: set[str], context: Object, at: Path
 
 
 def _time_answer(
-    answer: Object, digest: str, here: PathKey, document_digest: str | None, *, attached: bool = False
+    answer: Object,
+    digest: str,
+    here: PathKey,
+    document_digest: str | None,
+    *,
+    attached: bool = False,
+    captures_bound: bool = False,
+    request: Request | None = None,
 ) -> str | None:
     studies: set[tuple[object, object]] = set()
     metadata: dict[str, object] = {}
     _distinct_scales(answer["result"].get("drawn_scales", []), (*here, "result"))
     campaigns = _Campaigns(answer["result"], (*here, "result"))
-    for j, study in enumerate(answer["result"]["studies"]):
-        path = (*here, "result", "studies", j)
-        doc, name, task = _time(study, answer, digest, path, metadata, campaigns, attached=attached)
+    path = (*here, "result", "studies")
+    rows = answer["result"]["studies"]
+    if request is not None and len(rows) != len(request.studies):
+        raise Invalid(path, f"the question asks for {len(request.studies)} studies")
+    for j, study in enumerate(rows):
+        point = (*path, j)
+        doc, name, task = _time(
+            study,
+            answer,
+            digest,
+            point,
+            metadata,
+            campaigns,
+            attached=attached,
+            captures_bound=captures_bound,
+            request=request,
+            planned=None if request is None else request.studies[j],
+        )
         if (name, task) in studies:
-            raise Invalid(path, "duplicate time study and task")
+            raise Invalid(point, "duplicate time study and task")
         studies.add((name, task))
         if document_digest is not None and doc != document_digest:
-            raise Invalid(path, "time studies belong to different model documents")
+            raise Invalid(point, "time studies belong to different model documents")
         document_digest = doc
     return document_digest
 
@@ -2763,10 +2823,17 @@ def build_answers(document: Mapping[str, object], *, model: Model | None = None)
     return data
 
 
-def check_answers(data: Object, model: Model | None, requests: Sequence[Request] | None = None) -> None:
+def check_answers(
+    data: Object,
+    model: Model | None,
+    requests: Sequence[Request] | None = None,
+    *,
+    captures_bound: bool = False,
+) -> None:
     """Refuse a document whose form is wrong, or whose readings disagree with each other or the `model`.
 
     `requests` are those that its answers were made for, in the same order, if they are at hand.
+    `captures_bound` permits freshly projected snapshots to use the table parts already bound to the model.
     """
     version = answers_version()
     if data.get("schema", version) != version:
@@ -2777,7 +2844,11 @@ def check_answers(data: Object, model: Model | None, requests: Sequence[Request]
         )
     from ._placement_document import answer_view
 
-    _document_check()(data)
+    checks = _capture_checks.set({} if captures_bound else None)
+    try:
+        _document_check()(data)
+    finally:
+        _capture_checks.reset(checks)
     viewed: list[Object] = []
     digest: str = data["provenance"]["view_digest"]
     needed = {"netlab-model"}
@@ -2798,7 +2869,10 @@ def check_answers(data: Object, model: Model | None, requests: Sequence[Request]
         viewed.append(answer)
         result = answer["result"]
         if solver == "netlab-sim":
-            document_digest = _time_answer(answer, digest, here, document_digest)
+            request = None if requests is None or not captures_bound else requests[i]
+            document_digest = _time_answer(
+                answer, digest, here, document_digest, captures_bound=captures_bound, request=request
+            )
         else:
             report = answer["units_report"]
             if "q" in report and amount(report["q"]) != amount(answer["q"]):

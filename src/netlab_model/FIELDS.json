@@ -5820,6 +5820,10 @@
             "producer": {
               "use": "Text",
               "absent": "no producer stated"
+            },
+            "captured_at": {
+              "use": "TimeAmount",
+              "absent": "no capture offset stated"
             }
           },
           "absent": "no model named"

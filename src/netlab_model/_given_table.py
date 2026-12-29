@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
+from fractions import Fraction
+from json import dumps
 from types import MappingProxyType
 from typing import Literal, cast
 
 from ._columns import FlagColumn, Ints, NumericColumn, ReferenceColumn, ValueColumn
 from ._consequences import CaseRows, CauseRow, Consequences
-from ._grammar import address_parts
+from ._grammar import address_order, address_parts
+from ._integer_text import read_fraction
 from ._link_directions import DirectedFailure, DirectedLink, SelectedDirections
 from ._maintenance import ActionTargets
-from ._model import Model, Results
+from ._model import Model, Results, build_results
 from ._projections import placed_entry
 from ._records import (
     Entry,
     Index,
+    Number,
     Place,
     RecordValue,
     Refusal,
@@ -59,6 +63,7 @@ class BoundTable:
     name: str
     digest: str
     producer: str | None
+    captured_at: Fraction | None
     capture: Capture
     keys: tuple[TableKey, ...]
     offers: RecordValue | None
@@ -288,17 +293,19 @@ def _items(entry: Entry) -> tuple[Entry, ...]:
     return cast(tuple[Entry, ...], entry.value)
 
 
-def _parts(record: _NamedResult) -> dict[str, Entry]:
-    parts: dict[str, Entry] = {}
+def _parts(record: _NamedResult, shared: Mapping[str, Entry]) -> dict[str, Entry]:
+    parts = dict(shared)
     issues: list[Refusal] = []
     for name in ("model", "forwarding", "case", "offers"):
+        if name in shared:
+            continue
         if (part := record.entry(name)) is not None:
             parts[name] = part
         elif name == "model":
             issues.append(Refusal("presence", "Write model: {digest: ...}", (record.mark,)))
         elif name == "forwarding":
             issues.append(Refusal("presence", "Write forwarding as a list of rows", (record.mark,)))
-    if "forwarding" in parts:
+    if "forwarding" in parts and "forwarding" not in shared:
         _rows_parts(parts["forwarding"], issues)
     _check(issues)
     return parts
@@ -847,12 +854,17 @@ class CaptureTargets:
 class TableBindings:
     """Bind snapshots to one model, sharing its digest and case indices."""
 
-    def __init__(self, model: Model, results: Sequence[Results] = ()) -> None:
+    def __init__(
+        self, model: Model, results: Sequence[Results] = (), *, share_forwarding: bool = False
+    ) -> None:
         self.model = model
         self.results = results
         self._digest: str | None = None
         self._names = _Names(model)
         self._targets = CaptureTargets(self._names)
+        self._forwarding: (
+            dict[int, tuple[tuple[TableKey, ...], Mapping[tuple[int, int, int], Place]]] | None
+        ) = {} if share_forwarding else None
 
     def _capture(self, entry: Entry | None) -> Capture:
         if entry is None:
@@ -943,10 +955,10 @@ class TableBindings:
             )
         return Capture(down, soft, hard)
 
-    def read(self, operand: Entry) -> TableSnapshot:
+    def read(self, operand: Entry, *, shared: Mapping[str, Entry] | None = None) -> TableSnapshot:
         record = _result(self.model, cast(str, operand.value), operand.place, self.results)
         with _read(record):
-            parts = _parts(record)
+            parts = _parts(record, shared or {})
             provenance = _body(parts["model"])
             if self._digest is None:
                 self._digest = view_digest(self.model)
@@ -960,25 +972,100 @@ class TableBindings:
                 )
             return TableSnapshot(record, parts, self._capture(parts.get("case")))
 
-    def bind(self, snapshot: TableSnapshot) -> BoundTable:
+    def bind(self, snapshot: TableSnapshot, *, offer_value: RecordValue | None = None) -> BoundTable:
         record, parts = snapshot.record, snapshot.parts
         forwarding = parts["forwarding"]
-        with _read(record):
-            plan = _keys(self._names, self._names.resolve(forwarding))
-            keys = _routing_keys(self._names, plan)
-        producer = _body(parts["model"]).get("producer")
+        previous = None if self._forwarding is None else self._forwarding.get(id(forwarding))
+        if previous is None:
+            with _read(record):
+                plan = _keys(self._names, self._names.resolve(forwarding))
+                keys = _routing_keys(self._names, plan)
+            places = MappingProxyType({key: owners[0].row.place for key, owners in plan.owners.items()})
+            if self._forwarding is not None:
+                self._forwarding[id(forwarding)] = keys, places
+        else:
+            keys, places = previous
+        provenance = _body(parts["model"])
+        producer = provenance.get("producer")
+        instant = provenance.get("captured_at")
         offers = parts.get("offers")
+        if offer_value is None and offers is not None:
+            offer_value = owned_value(plain_value(offers))
         assert self._digest is not None
         return BoundTable(
             record.owner.results.addresses[record.row],
             self._digest,
             None if producer is None else cast(str, producer.value),
+            None if instant is None else read_fraction(cast(Number, instant.value)),
             snapshot.capture,
             keys,
-            None if offers is None else owned_value(plain_value(offers)),
+            offer_value,
             forwarding,
             parts.get("case"),
             offers,
-            MappingProxyType({key: owners[0].row.place for key, owners in plan.owners.items()}),
+            places,
             record.mark,
         )
+
+
+def bind_time_captures(
+    model: Model, records: Mapping[str, RecordValue], names: Iterable[str], place: Place
+) -> Iterator[tuple[BoundTable, Mapping[str, RecordValue]]]:
+    """Normalize and bind equal forwarding lists and offers once per study."""
+    # The per-snapshot model and case are still read at their own addresses.
+    unique: dict[tuple[str, str], str] = {}
+    components: dict[str, dict[str, str]] = {}
+    reduced: dict[str, dict[str, RecordValue]] = {}
+    for name, value in records.items():
+        if not isinstance(value, Mapping):
+            raise refuse("invalid-result", f"Write forwarding table {name!r} as a record", place)
+        body = reduced[name] = dict(value)
+        parts = components[name] = {}
+        for field in ("forwarding", "offers"):
+            if field not in body:
+                continue
+            try:
+                content = dumps(body[field], sort_keys=True, separators=(",", ":"), allow_nan=False)
+            except (TypeError, ValueError, RecursionError):
+                # The results reader accepts additional record value types and reports their places.
+                representative = name
+            else:
+                representative = unique.setdefault((field, content), name)
+            parts[field] = representative
+            if representative != name:
+                del body[field]
+
+    checked = build_results({"results": reduced})
+    bindings = TableBindings(model, (checked,), share_forwarding=True)
+    parsed: dict[tuple[str, str], Entry] = {}
+    owned: dict[int, RecordValue] = {}
+    for name in sorted(names, key=address_order):
+        if name not in components:
+            raise refuse("invalid-result", f"No recorded forwarding table {name!r}", place)
+        shared: dict[str, Entry] = {}
+        for field, representative in components[name].items():
+            key = field, representative
+            if (part := parsed.get(key)) is None:
+                record = _result(model, representative, place, (checked,))
+                part = record.entry(field)
+                if part is None:
+                    raise refuse(
+                        "invalid-result", f"Recorded forwarding table {representative!r} lacks {field}", place
+                    )
+                if field == "forwarding":
+                    issues: list[Refusal] = []
+                    _rows_parts(part, issues)
+                    _check(issues)
+                parsed[key] = part
+            shared[field] = part
+        snapshot = bindings.read(Entry(name, place), shared=shared)
+        saved: dict[str, RecordValue] = {}
+        for field, entry in snapshot.parts.items():
+            if field in shared:
+                identity = id(entry)
+                if identity not in owned:
+                    owned[identity] = owned_value(plain_value(entry))
+                saved[field] = owned[identity]
+            else:
+                saved[field] = owned_value(plain_value(entry))
+        yield bindings.bind(snapshot, offer_value=saved.get("offers")), MappingProxyType(saved)

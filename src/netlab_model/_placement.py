@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import operator
 from bisect import bisect_left
-from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -82,7 +81,7 @@ from ._forwarding_walk import (
     prepare_walks,
     verify_offers,
 )
-from ._given_table import BoundTable, CaptureTargets, TableBindings, table_operand
+from ._given_table import BoundTable, CaptureTargets, TableBindings, bind_time_captures, table_operand
 from ._grammar import address_order
 from ._holding import with_amounts
 from ._installed import WidestPools, installed_plans
@@ -184,7 +183,15 @@ from ._time import (
 from ._time_cases import EffectiveTimeCase, KeyedCases, TimeCaseResolver, TimedRun, time_cases
 from ._time_facts import fact_place, required_fact
 from ._time_recovery import RecoveryTopology
-from ._time_results import MaintenanceFinish, TimeRunResult, TimeStudy, leaf_key, maintenance_finish
+from ._time_results import (
+    MaintenanceFinish,
+    TimeRunResult,
+    TimeStudy,
+    capture_names,
+    leaf_key,
+    maintenance_finish,
+    own_time_run,
+)
 from ._traffic import EndLabels, group_label_reader
 from ._value_faults import ValueFault, ValueSource, run_value_faults
 from ._view import view_digest
@@ -3981,6 +3988,8 @@ def bind_time_runs(
     here: PathKey,
     view: str,
     document: str,
+    *,
+    check_topology: bool = True,
 ) -> tuple[TimeRunResult, ...]:
     """Match the runs of a time result with those of the request, and check what each states about itself."""
     assert request.time is not None
@@ -4000,7 +4009,7 @@ def bind_time_runs(
     leaves = {(demand_names[leaf.demand], leaf.expansion) for leaf in request.leaves}
     recovery_topology = (
         RecoveryTopology(request.model, connected_parts(request.network))
-        if any(run.recovery is not None for run in runs)
+        if check_topology and any(run.recovery is not None for run in runs)
         else None
     )
     for i, run in enumerate(runs):
@@ -4043,8 +4052,7 @@ def bind_time_runs(
             if any(leaf_key(row) not in leaves for row in run.delivery or ()):
                 with answer_field((*point, "delivery")):
                     raise ValueError("Time run leaf rows do not match the request")
-        if run.recovery is not None:
-            assert recovery_topology is not None
+        if run.recovery is not None and recovery_topology is not None:
 
             def bad_recovery(message: str, *path: str | Index) -> Never:
                 place = Place(
@@ -4089,9 +4097,18 @@ def check_time_input(
         for run, supplied in zip(checked.time_runs, study.runs, strict=True)
     )
     runs = bind_time_runs(request, planned, runs, here, view, document)
-    for i, run in enumerate(runs):
-        with answer_field((*here, "runs", i, "events")):
-            _check_notices(request, run)
+    check_time_request_runs(request, planned, runs, q, here)
+    return checked, runs
+
+
+def check_time_request_runs(
+    request: Request,
+    planned: RequestStudy,
+    runs: tuple[TimeRunResult, ...],
+    q: Fraction,
+    here: PathKey,
+) -> None:
+    """Compare the recorded offers and demand changes with the request."""
     if request.demands.profiles is not None:
         study_index = next(i for i, study in enumerate(request.studies) if study is planned)
         for i, run in enumerate(runs):
@@ -4108,27 +4125,6 @@ def check_time_input(
                     _check_run_offers(request, factors, run, q)
             with answer_field((*here, "runs", i, "events")):
                 _check_demand_events(None, run)
-    return checked, runs
-
-
-def _check_notices(request: Request, run: TimeRunResult) -> None:
-    """Compare the outage notices of a run with those that the question announces while the run lasts."""
-    assert request.time is not None
-    missing: Counter[tuple[object, ...]] = Counter(
-        (at, failure, effect, start, end)
-        for at, (effect, (failure, _, _)), start, end in request.time.notices(run.covered[1])
-    )
-    for event in run.events:
-        if event["kind"] == "outage_notice":
-            if not isinstance(cause := event.get("cause"), Mapping):
-                raise ValueError("an outage_notice needs its cause")
-            at, failure = event["instant"], cause.get("failure")
-            key = at, failure, cause.get("effect"), event.get("start"), event.get("end")
-            if not missing[key]:
-                raise ValueError(f"unexpected outage_notice of {failure!r} at {at}")
-            missing[key] -= 1
-    for at, failure, *_ in missing.elements():
-        raise ValueError(f"missing outage_notice of {failure!r} at {at}")
 
 
 def _check_demand_events(timeline: DemandTimeline | None, run: TimeRunResult) -> None:
@@ -4274,6 +4270,8 @@ def _attach_time(
     model: Model,
     request: Request,
     result: Result[TimeStudy],
+    *,
+    checked_input: bool = True,
 ) -> Answer[TimeStudy]:
     # The projector consumes attached answers and owns their document boundary.
     from ._answers import check_attached_time
@@ -4287,37 +4285,68 @@ def _attach_time(
     attached: list[TimeStudy] = []
     for i, (supplied, planned) in enumerate(zip(result.studies, request.studies, strict=True)):
         here: PathKey = ("answers", 0, "result", "studies", i)
-        checked, runs = check_time_input(request, planned, supplied, result.q, here, view, document)
-        (verified,) = checked.time_studies
-        records = verified.records
-        reasons: dict[str, str] = {}
-        bound_records: dict[str, BoundTable] = {}
-        if records:
+        place = Place("<time capture>")
+        if checked_input:
+            checked, runs = check_time_input(request, planned, supplied, result.q, here, view, document)
+            (verified,) = checked.time_studies
             bindings = TableBindings(model, (checked,))
-            place = Place("<time capture>")
-            for name in records:
-                snapshot = bindings.bind(bindings.read(Entry(name, place)))
-                offers = snapshot.offer_entry()
-                assert offers is not None  # The time result reader required source offers.
+            tables = (
+                (bindings.bind(bindings.read(Entry(name, place))), cast(Mapping[str, RecordValue], row))
+                for name, row in verified.records.items()
+            )
+        else:
+            runs = bind_time_runs(
+                request,
+                planned,
+                tuple(map(own_time_run, supplied.runs)),
+                here,
+                view,
+                document,
+                check_topology=False,
+            )
+            with answer_field((*here, "scopes")):
+                check_roster(request.network, supplied.scopes)
+            for j, run in enumerate(runs):
+                with answer_field((*here, "runs", j, "loads")):
+                    check_series_types(run.loads)
+            tables = bind_time_captures(model, supplied.records, capture_names(runs), place)
+        reasons: dict[str, str] = {}
+        records: dict[str, RecordValue] = {}
+        bound_records: dict[str, BoundTable] = {}
+        checked_offers: dict[int, Entry] = {}
+        for snapshot, row in tables:
+            name = snapshot.name
+            if not checked_input and snapshot.captured_at is None:
+                raise refuse("invalid-result", f"Recorded forwarding table {name!r} lacks its capture offset")
+            offers = snapshot.offer_entry()
+            if offers is None:
+                raise refuse("invalid-result", f"Recorded forwarding table {name!r} lacks its source offers")
+            if id(offers) not in checked_offers:
                 quantum, _, _ = verify_offers(request, offers)
                 if quantum != result.q:
                     raise ValueError("Timed forwarding capture quantum does not match the result quantum")
-                # Binding failures reject the result. A table that cannot be walked only makes this capture
-                # unavailable.
-                try:
-                    prepare_walks(
-                        request, snapshot, (), place, place, snapshot.capture.down, snapshot.capture.hard
-                    )
-                except Refused as error:
-                    reasons[name] = "\n".join(issue.message for issue in error.refusals)
-                else:
-                    bound_records[name] = snapshot
+                checked_offers[id(offers)] = offers
+            # Binding failures reject the result. A table that cannot be walked only makes this capture
+            # unavailable.
+            try:
+                prepare_walks(
+                    request, snapshot, (), place, place, snapshot.capture.down, snapshot.capture.hard
+                )
+            except Refused as error:
+                reasons[name] = "\n".join(issue.message for issue in error.refusals)
+            else:
+                bound_records[name] = snapshot
+                records[name] = row
         if reasons:
             runs = tuple(_unavailable_captures(run, reasons) for run in runs)
-            records = MappingProxyType({name: row for name, row in records.items() if name not in reasons})
         runs = tuple(_with_campaigns(request, run, (*here, "runs", j)) for j, run in enumerate(runs))
         attached.append(
-            TimeStudy(runs, records, bound_records=MappingProxyType(bound_records), scopes=supplied.scopes)
+            TimeStudy(
+                runs,
+                MappingProxyType(records),
+                bound_records=MappingProxyType(bound_records),
+                scopes=supplied.scopes,
+            )
         )
     answer = Answer(
         request.question,
@@ -4332,8 +4361,19 @@ def _attach_time(
         load_size_limit=result.load_size_limit,
     )
     answer = replace(answer, load_size_limit=bind_size_limit(answer))
-    check_attached_time(model, request, answer, view)
+    if checked_input:
+        check_attached_time(model, request, answer, view)
     return answer
+
+
+def attach_sim_result(model: Model, request: Request, result: Result[TimeStudy]) -> Answer[TimeStudy]:
+    """Attach the in-process Sim result on NetLab's own solve path."""
+    if request.model is not model or result.token is not request.token or request.solver != "netlab-sim":
+        raise ValueError("time result belongs to another request")
+    if result.selected_loads is not None:
+        raise ValueError("selected loads require a computed placement")
+    _request_q(request, _exact_q(result.q))
+    return _attach_time(model, request, result, checked_input=False)
 
 
 @overload

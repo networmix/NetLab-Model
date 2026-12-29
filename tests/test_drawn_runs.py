@@ -79,9 +79,9 @@ def result(request: n.Request, **changes: Any) -> n.Result[n.TimeStudy]:
                         "interval": [0, 100],
                         "leaf": {"demand": name, "expansion": 0},
                         "offered": ceil(amount),
-                        "delivered": ceil(amount),
+                        "delivered": ceil(amount) - lost[name] // 100,
                         "excused": 0,
-                        "loss": {},
+                        "loss": {"down": lost[name] // 100} if lost[name] else {},
                     }
                     for name, amount in zip(names, request.run_amounts(i, k), strict=True)
                 ],

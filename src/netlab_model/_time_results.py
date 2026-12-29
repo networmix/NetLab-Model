@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Literal, Never, SupportsIndex, cast
 
@@ -564,6 +564,28 @@ def leaf_key(row: Row) -> tuple[str, int]:
     return cast(str, leaf["demand"]), cast(int, leaf["expansion"])
 
 
+def with_convergence_reason(run: TimeRunResult) -> TimeRunResult:
+    if run.convergence.get("stable_from") is not None or "reason" in run.convergence:
+        return run
+    reason = run.run.get("reason", run.run["status"])
+    return replace(run, convergence=cast(Row, owned_value({**run.convergence, "reason": reason})))
+
+
+def own_time_run(run: TimeRunResult) -> TimeRunResult:
+    """Own the record fields and sequence of immutable load series of an in-process run."""
+    return with_convergence_reason(
+        replace(
+            run,
+            loads=None if run.loads is None else tuple(run.loads),
+            **{
+                part.name: owned_value(getattr(run, part.name))
+                for part in fields(run)
+                if part.name != "loads"
+            },
+        )
+    )
+
+
 def time_studies(runs: tuple[TimeRunResult, ...], records: Row) -> tuple[TimeStudy, ...]:
     groups: dict[object, list[TimeRunResult]] = {}
     for run in runs:
@@ -582,17 +604,24 @@ def time_studies(runs: tuple[TimeRunResult, ...], records: Row) -> tuple[TimeStu
     return tuple(studies)
 
 
-def capture_records(snapshots: Table, runs: tuple[TimeRunResult, ...]) -> Row:
-    """Keep the resolved forwarding records actually named by the time runs."""
-    names = {
+def capture_names(runs: Iterable[TimeRunResult]) -> set[str]:
+    return {
         cast(str, capture["table"]).removeprefix("/")
         for run in runs
         for capture in run.tables_at or ()
         if "table" in capture
     }
+
+
+def capture_records(snapshots: Table, runs: tuple[TimeRunResult, ...]) -> Row:
+    """Keep the resolved forwarding records actually named by the time runs."""
+    names = capture_names(runs)
     records: dict[str, RecordValue] = {}
     for name in sorted(names, key=address_order):
-        row = snapshots.addresses.index(name)
+        try:
+            row = snapshots.addresses.index(name)
+        except ValueError:
+            raise refuse("invalid-result", f"No recorded forwarding table {name!r}") from None
         records[name] = {
             field: value
             for field in ("model", "case", "forwarding", "offers")
@@ -662,7 +691,74 @@ def _same_direction(one: Row, other: RecordValue) -> bool:
     )
 
 
-def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Table) -> TimeRunResult:
+def _check_delivery(
+    delivery: tuple[Row, ...],
+    intervals: Mapping[object, list[Period]],
+    result: TimeRunResult,
+    bad: Callable[..., Never],
+) -> None:
+    """Check that delivery covers every leaf and gives the recorded loss and downtime."""
+    covered = result.covered
+    loss = {value_key(row["leaf"]): (i, row) for i, row in enumerate(result.loss) if row["period"] == covered}
+    missing = loss.keys() - intervals.keys()
+    if missing:
+        bad("Delivery is missing for a leaf with recorded loss", "delivery")
+    for periods in intervals.values():
+        reached = covered[0]
+        for start, end in sorted(periods):
+            if start != reached:
+                bad(
+                    "Overlapping delivery intervals for one leaf"
+                    if start < reached
+                    else "Delivery intervals for one leaf must cover the run without gaps",
+                    "delivery",
+                )
+            reached = end
+        if reached != covered[1]:
+            bad("Delivery intervals for one leaf must cover the run without gaps", "delivery")
+
+    volumes: dict[object, Exact] = dict.fromkeys(intervals, 0)
+    shortages: dict[object, list[Period]] = {}
+    for i, row in enumerate(delivery):
+        offered, delivered = cast(Exact, row["offered"]), cast(Exact, row["delivered"])
+        if delivered > offered:
+            bad("Delivered rate exceeds the offered rate", "delivery", Index(i), "delivered")
+        leaf = cast(Row, row["leaf"])
+        demand = value_key(leaf["demand"])
+        delta = offered - delivered
+        dropped = cast(Mapping[str, Exact], row["loss"])
+        if sum(dropped.values()) != delta:
+            bad(
+                "Delivery loss must account for the difference between offered and delivered",
+                "delivery",
+                Index(i),
+                "loss",
+            )
+        if delta:
+            start, end = cast(Period, row["interval"])
+            volumes[value_key(leaf)] += delta * (end - start)
+            shortages.setdefault(demand, []).append((start, end))
+    for leaf, (i, row) in loss.items():
+        if volumes[leaf] != row["volume"]:
+            bad(
+                "Lost volume must equal the volume lost in the delivery intervals", "loss", Index(i), "volume"
+            )
+    for i, row in enumerate(result.downtime):
+        if row["period"] != covered:
+            continue
+        duration: Exact = 0
+        reached = covered[0]
+        for start, end in sorted(shortages.get(value_key(row["demand"]), ())):
+            if end > reached:
+                duration += end - max(start, reached)
+                reached = end
+        if duration != row["duration"]:
+            bad("Downtime must equal the time with undelivered traffic", "downtime", Index(i), "duration")
+
+
+def _check_run(
+    result: TimeRunResult, site: Callable[..., Place], snapshots: Table | Mapping[str, RecordValue]
+) -> TimeRunResult:
     from ._answers_schema import Invalid, check_recorded_event
 
     def bad(message: str, *path: str | Index) -> Never:
@@ -730,10 +826,8 @@ def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Tab
             bad(f"Record one covered-period {name} row for each identified key", name)
     if not demands_with_shortage <= demands_with_loss:
         bad("A demand with positive downtime needs covered-period loss evidence", "loss")
-    for intervals in delivered.values():
-        intervals.sort()
-        if any(end > start for (_, end), (start, _) in zip(intervals, intervals[1:])):
-            bad("Overlapping delivery intervals for one leaf", "delivery")
+    if result.delivery is not None:
+        _check_delivery(result.delivery, delivered, result, bad)
 
     if (peak := result.peak) is not None:
         if not 0 <= cast(Exact, peak["start"]) < covered[1]:
@@ -775,11 +869,8 @@ def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Tab
     ):
         bad("Last FIB update must be inside coverage", "convergence", "last_fib_update")
 
-    stop_reason = result.run.get("reason", result.run["status"])
-    if stable is None and "reason" not in result.convergence:
-        result = replace(
-            result, convergence=cast(Row, owned_value({**result.convergence, "reason": stop_reason}))
-        )
+    stop_reason = result.run.get("reason", status)
+    result = with_convergence_reason(result)
 
     previous: tuple[Exact, int] | None = None
     subjects: set[object] = set()
@@ -879,15 +970,21 @@ def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Tab
             )
         if name is None:
             continue
-        try:
-            position = snapshots.addresses.index(name.removeprefix("/"))
-        except ValueError:
-            raise refuse(
-                "invalid-result",
-                f"No recorded forwarding table {name!r}",
-                site("tables_at", Index(i), "table"),
-            ) from None
-        capture = cast(Row | None, written_field(snapshots, position, "model"))
+        key = name.removeprefix("/")
+        if isinstance(snapshots, Table):
+            try:
+                position = snapshots.addresses.index(key)
+            except ValueError:
+                bad(f"No recorded forwarding table {name!r}", "tables_at", Index(i), "table")
+            snapshot = {
+                field: written_field(snapshots, position, field)
+                for field in ("model", "forwarding", "offers")
+            }
+        else:
+            if key not in snapshots:
+                bad(f"No recorded forwarding table {name!r}", "tables_at", Index(i), "table")
+            snapshot = cast(Row, snapshots[key])
+        capture = cast(Row | None, snapshot.get("model"))
         if capture is None or capture.get("digest") != cast(Row, result.context["model"])["digest"]:
             bad(
                 "The recorded forwarding table belongs to a different model or lacks its digest",
@@ -895,9 +992,12 @@ def _check_run(result: TimeRunResult, site: Callable[..., Place], snapshots: Tab
                 Index(i),
                 "table",
             )
-        if written_field(snapshots, position, "forwarding") is None:
+        instant = capture.get("captured_at")
+        if instant is not None and read_fraction(cast(Number, instant)) != captured[i]:
+            bad("The recorded table was captured at another offset", "tables_at", Index(i), "table")
+        if snapshot.get("forwarding") is None:
             bad("The recorded table has no forwarding rows", "tables_at", Index(i), "table")
-        offers = cast(Row | None, written_field(snapshots, position, "offers"))
+        offers = cast(Row | None, snapshot.get("offers"))
         if offers is None:
             bad(
                 "A timed forwarding table needs a capture quantum and source offers",
@@ -932,7 +1032,9 @@ def diagnostic_null(place: Place) -> bool:
     )
 
 
-def read_time_rows(written: object, snapshots: Table, source: str) -> tuple[TimeRunResult, ...]:
+def read_time_rows(
+    written: object, snapshots: Table | Mapping[str, RecordValue], source: str
+) -> tuple[TimeRunResult, ...]:
     """Read the `time_runs` of a results document, from plain data or an entry."""
     place = Place(source, key_path=("time_runs",))
     runs = read_rows("results", "time_runs", named_type("TimeRunResults"), written, source, diagnostic_null)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 from functools import cached_property
 from typing import Any, Literal, NotRequired, TypeAlias, TypedDict, TypeVar, cast
@@ -46,7 +46,7 @@ from ._campaigns import campaign_outcomes, stated_fields
 from ._columns import Absent
 from ._consequences import CaseRows, Consequences, Picked
 from ._delay_bounds import DelayWithin
-from ._given_table import BoundTable
+from ._given_table import BoundTable, TableKey
 from ._grammar import address_order
 from ._integer_text import decimal_text, exact_number, read_fraction
 from ._link_directions import DirectedFailure, LinkDirections
@@ -2047,9 +2047,9 @@ def _time_study(
     def capture_link(link: Object) -> Object:
         return {"links": link["link"], **{key: part for key, part in link.items() if key != "link"}}
 
-    def record(snapshot: BoundTable) -> Object:
+    def forwarding(keys: tuple[TableKey, ...]) -> list[Object]:
         rows: list[Object] = []
-        for key in snapshot.keys:
+        for key in keys:
             row: Object = {
                 "node": projector.node(key.node),
                 "domain": projector.names("domains", (key.domain,))[0],
@@ -2065,11 +2065,31 @@ def _time_study(
             else:
                 row["action"] = key.action
             rows.append(row)
-        offers = _object(snapshot.offers)
-        offers["q"] = read_fraction(offers["q"])
-        model = {"digest": snapshot.digest}
+        return rows
+
+    written_rows: dict[int, _EncodedCapturePart] = {}
+    written_offers: dict[int, _EncodedCapturePart] = {}
+
+    def record(snapshot: BoundTable) -> Object:
+        rows_id = id(snapshot.keys)
+        offers_id = id(snapshot.offers)
+        rows: object = written_rows.get(rows_id)
+        offers: object = written_offers.get(offers_id)
+        if rows is None:
+            rows = forwarding(snapshot.keys)
+            if bound:
+                written_rows[rows_id] = rows = _EncodedCapturePart(_encode(rows))
+        if offers is None:
+            values = _object(snapshot.offers)
+            values["q"] = read_fraction(values["q"])
+            offers = values
+            if bound:
+                written_offers[offers_id] = offers = _EncodedCapturePart(_encode(offers))
+        model: Object = {"digest": snapshot.digest}
         if snapshot.producer is not None:
             model["producer"] = snapshot.producer
+        if snapshot.captured_at is not None:
+            model["captured_at"] = snapshot.captured_at
         condition = snapshot.capture
         down = condition.down
         circuits: dict[int, dict[str, int]] = {}
@@ -2265,7 +2285,14 @@ def _ratio_text(value: Fraction | int) -> str:
     return f"{decimal_text(value.numerator)}/{decimal_text(value.denominator)}"
 
 
+@dataclass(frozen=True, slots=True)
+class _EncodedCapturePart:
+    value: object
+
+
 def _encode(value: object) -> object:
+    if isinstance(value, _EncodedCapturePart):
+        return value.value
     if isinstance(value, Fraction):
         return _rational(value)
     if isinstance(value, Mapping):
@@ -2329,6 +2356,25 @@ def project_answers(
     `check=False` it is not: a caller that still works on the document gives its final form to
     `build_answers`, with the model.
     """
+    return _project_answers(
+        model, answers, versions=versions, bound_time=False, check=check, worst_loads=worst_loads
+    )
+
+
+def project_sim_answer(model: Model, answer: Answer[TimeStudy], *, versions: Mapping[str, str]) -> Object:
+    """Project a freshly attached time answer for the caller to check."""
+    return _project_answers(model, (answer,), versions=versions, bound_time=True, check=False)
+
+
+def _project_answers(
+    model: Model,
+    answers: Iterable[Answer[Study | TimeStudy]],
+    *,
+    versions: Mapping[str, str] | None,
+    bound_time: bool,
+    check: bool,
+    worst_loads: bool = False,
+) -> Object:
     versions = versions or {}
     if "netlab-model" in versions:
         raise ValueError("answers: the module supplies its own version identity")
@@ -2341,7 +2387,7 @@ def project_answers(
         if request.model is not model or answer.view_digest != digest or request.question != answer.question:
             raise ValueError("answers: answer belongs to a different model or question")
         requests.append(_unbased(request))
-        parts.append(projector.answer(requests[-1], answer, ("answers", i)))
+        parts.append(projector.answer(requests[-1], answer, ("answers", i), bound_time=bound_time))
         if worst_loads and parts[-1]["result"]["kind"] == "max_scale":
             _keep_worst_loads(parts[-1])
     document = cast(
@@ -2358,7 +2404,7 @@ def project_answers(
         ),
     )
     if check:
-        check_answers(document, model, requests)
+        check_answers(document, model, requests, captures_bound=bound_time)
     return document
 
 

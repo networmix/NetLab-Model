@@ -2858,16 +2858,21 @@
         }
       ]
     },
+    "CaptureForwardingRows": {"type": "array", "items": {"$ref": "#/$defs/CaptureForwarding"}},
     "RecordedTable": {
       "type": "object",
       "properties": {
         "model": {
           "type": "object",
-          "properties": {"digest": {"$ref": "#/$defs/Digest"}, "producer": {"type": "string"}},
+          "properties": {
+            "digest": {"$ref": "#/$defs/Digest"},
+            "producer": {"type": "string"},
+            "captured_at": {"$ref": "#/$defs/NonnegativeAmount"}
+          },
           "required": ["digest"],
           "additionalProperties": false
         },
-        "forwarding": {"type": "array", "items": {"$ref": "#/$defs/CaptureForwarding"}},
+        "forwarding": {"$ref": "#/$defs/CaptureForwardingRows"},
         "offers": {"$ref": "#/$defs/CaptureOffers"},
         "case": {"$ref": "#/$defs/CaptureCondition"}
       },
