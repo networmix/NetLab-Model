@@ -959,7 +959,7 @@ def test_computed_placement_refuses_unaccounted_loss_by_leaf_and_demand() -> Non
         attach(replace(wrong_leaf, lost_capacity=zero))
     with pytest.raises(ValueError, match=r"case 1 leaf 0 loses 1 but its causes count 0"):
         attach(wrong_leaf)
-    with pytest.raises(ValueError, match=r"case 1 demand 0 loses 1 but its causes count 0"):
+    with pytest.raises(ValueError, match="leaf lost_capacity does not sum to demand position 0"):
         attach(replace(valid, lost_capacity=zero))
 
 

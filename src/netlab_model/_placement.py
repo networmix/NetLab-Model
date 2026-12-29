@@ -3467,7 +3467,6 @@ def _check_loss_balance(
     amounts: Mapping[str, _Counts],
     failed: NDArray[np.bool_],
     label: str,
-    axis: Literal["leaf", "demand"],
     injected: Literal["offered", "admitted"],
 ) -> None:
     lost = np.subtract(amounts[injected], amounts["delivered"], dtype=object)
@@ -3476,8 +3475,7 @@ def _check_loss_balance(
     if mismatch.any():
         case, pos = np.unravel_index(int(mismatch.argmax()), mismatch.shape)
         raise ValueError(
-            f"{label} case {case} {axis} {pos} loses {lost[case, pos]} "
-            f"but its causes count {causes[case, pos]}"
+            f"{label} case {case} leaf {pos} loses {lost[case, pos]} but its causes count {causes[case, pos]}"
         )
 
 
@@ -3886,8 +3884,8 @@ def _attach_leaves(request: Request, study: ResultStudy, label: str) -> ResultSt
                 raise ValueError(f"{label} delivery totals disagree with attached demand quantities")
     # In a replay, unadmitted traffic never starts on the recorded forwarding.
     injected = "offered" if replayed is None else "admitted"
-    _check_loss_balance(amounts, failed, label, "leaf", injected)
-    _check_loss_balance(demand_amounts, failed, label, "demand", injected)
+    # The demands are the sums of these leaves, which the loop below compares.
+    _check_loss_balance(amounts, failed, label, injected)
     for name, counts in amounts.items():
         demand = demand_amounts[name]
         for pos, columns in enumerate(positions):
