@@ -1615,6 +1615,9 @@ def _placed_rows(rows: Sequence[Object], down: frozenset[str], path: PathKey) ->
         at, result = (*path, i), row["result"]
         _delivery_counts(result, (*at, "result"))
         requested, reference = result.get("requested_units"), row["reference_request_units"]
+        delivery_offer = result["offered_units"]
+        if delivery_offer is not None and delivery_offer != requested:
+            raise Invalid((*at, "result", "offered_units"), "the delivery offer must equal the sent request")
         if requested is not None and requested > reference:
             raise Invalid(
                 (*at, "result", "requested_units"), f"a row that asked {reference} units sends more"
@@ -1709,6 +1712,26 @@ def _placed_case(
     for i, (scope, sums) in enumerate(zip(scopes, counts.scopes, strict=True)):
         _same_counts(scope, sums, (*path, "scopes", i), "the demands of the scope")
     _placed_loads(case, q, path)
+    if "selected_loads" in case and isinstance(case["selected_loads"], list):
+        from ._placement_document import PlacementRowView
+
+        rows = case["rows"]
+        if isinstance(rows, PlacementRowView) and rows.keeps("edge_flows"):
+            names: list[str] = registry["demands"]
+            positions: list[int] = registry["scope_of"]
+            scope_of = dict(zip(names, positions, strict=True))
+            groups: list[list[Object]] = [[] for _ in scopes]
+            for row in rows:
+                groups[scope_of[row["demand"]]].append(row)
+            selected = cast(list[Object], case["selected_loads"])
+            for i, (reading, members) in enumerate(zip(selected, groups, strict=True)):
+                loaded = KeptLoads(_loaded(reading["loads"], q), True)
+                expected = _kept_flows(members)
+                if expected is not None and loaded.contradicts(expected):
+                    raise Invalid(
+                        (*path, "selected_loads", i, "loads"),
+                        "selected loads disagree with the flows of the scope",
+                    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2134,6 +2157,8 @@ def _utilization_break(
 
 
 def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
+    from ._placement_document import check_placement_registry
+
     coordinates: dict[object, tuple[int, Object]] = {}
     seen_studies: set[object] = set()
     scales: list[tuple[str | None, Fraction | None]] = []
@@ -2158,6 +2183,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     fill_breaks: list[tuple[object, ...]] = []
     loss_breaks: list[tuple[object, ...]] = []
     delay_breaks: list[tuple[object, object, Fraction, Fraction]] = []
+    first_registry = None
     for i, study in enumerate(result["studies"]):
         location = (*here, "result", "studies", i)
         identity = _freeze(study["state"]), study["name"]
@@ -2167,6 +2193,10 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         if result["kind"] == "placement":
             names = [entry["demand"] for entry in result["accounting"]]
             registry = study["registry"]
+            if first_registry is None:
+                first_registry = registry
+            else:
+                check_placement_registry(registry, first_registry, (*location, "registry"), "the first study")
             if registry["demands"] != names:
                 raise Invalid((*location, "registry", "demands"), "registry differs from the ordered demands")
             _leaf_rows(registry["leaves"], roster, (*location, "registry", "leaves"))
@@ -2541,6 +2571,10 @@ def _selected_loads(case: Object, kind: str, path: PathKey) -> None:
         scopes = [(row["scope"]["kind"], row["scope"]["address"]) for row in case["scopes"]]
         if names != scopes or any("loads" in row for row in case["scopes"]):
             raise Invalid(path, "selected loads must correspond to the placement's scopes")
+        if kind == "placement":
+            for i, (reading, scope) in enumerate(zip(readings, case["scopes"], strict=True)):
+                if reading["loads"] and scope["offered_units"] == 0:
+                    raise Invalid((*path, i, "loads"), "a scope with no offered units carries no load")
 
 
 def _cause_weights(case: Object, mass: Fraction, path: PathKey) -> None:

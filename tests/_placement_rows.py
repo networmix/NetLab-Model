@@ -22,6 +22,11 @@ def with_rows(document: dict[str, Any], cases: list[dict[str, Any]]) -> dict[str
     study["cases"] = deepcopy(cases)
     if result["kind"] != "placement":
         return document
+    selected = [case["index"] for case in cases if isinstance(case.get("selected_loads"), list)]
+    if selected:
+        study["selected_cases"] = selected
+    else:
+        study.pop("selected_cases", None)
     control = None
     for case in study["cases"]:
         pack_case(case, study["registry"], control, None)

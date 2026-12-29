@@ -17,7 +17,10 @@ from ._answers_schema import (
     _placed,  # pyright: ignore[reportPrivateUsage]
     _pool_row,  # pyright: ignore[reportPrivateUsage]
     _schema,  # pyright: ignore[reportPrivateUsage]
+    amount,
 )
+from ._grammar import address_order
+from ._placement import Request
 
 _LEAF_KEYS = ("demand", "expansion", "sources", "destinations")
 _NOT_RECORDED = {"unavailable": "not_recorded"}
@@ -42,12 +45,44 @@ def _readings() -> dict[str, tuple[Object, bool]]:
             for name, body in shape["properties"].items()
             if name not in exclude
         )
-    fields["case.selected_loads"] = ({"$ref": "#/$defs/SelectedLoads"}, False)
+    fields["case.selected_loads"] = ({"$ref": "#/$defs/PlacementSelectedLoads"}, False)
     return fields
 
 
-def placement_registry(demands: Sequence[str], leaves: Sequence[Object]) -> Object:
-    return {"demands": list(demands), "leaves": list(leaves)}
+def placement_registry(request: Request) -> Object:
+    demands = request.model.demands.address(request.demands.rows)
+    scopes = sorted(request.scope_keys, key=lambda key: (key[0], address_order(key[1])))
+    positions = {key: i for i, key in enumerate(scopes)}
+    nodes = request.model.nodes.addresses
+    return {
+        "demands": list(demands),
+        "leaves": [
+            {
+                "demand": demands[leaf.demand],
+                "expansion": leaf.expansion,
+                "sources": [nodes[row] for row in leaf.source],
+                "destinations": [nodes[row] for row in leaf.destination],
+            }
+            for leaf in request.leaves
+        ],
+        "scopes": [{"kind": kind, "address": address} for kind, address in scopes],
+        "scope_of": [positions[request.scope_keys[i]] for i in request.demands.forwarding],
+    }
+
+
+def check_placement_registry(stated: Object, expected: Object, path: PathKey, origin: str) -> None:
+    for field in ("demands", "leaves", "scopes", "scope_of"):
+        actual, wanted = stated[field], expected[field]
+        if actual == wanted:
+            continue
+        at = (*path, field)
+        if len(actual) == len(wanted):
+            position = next(i for i, (a, b) in enumerate(zip(actual, wanted, strict=True)) if a != b)
+            at = (*at, position)
+            if field == "leaves":
+                key = next(key for key in _LEAF_KEYS if actual[position][key] != wanted[position][key])
+                at = (*at, key)
+        raise Invalid(at, f"placement registry {field} disagrees with {origin}")
 
 
 def _columns(case: Object, registry: Object, packed: Object | None) -> Object:
@@ -104,6 +139,29 @@ def _value_check(name: str) -> Check:
     return _checker(_readings()[name][0])
 
 
+def _sparse_loads(scopes: list[Object], path: PathKey) -> None:
+    for i, scope in enumerate(scopes):
+        size = 0
+        at = (*path, i)
+        links: dict[str, Object | list[Object]] = scope["loads"]
+        for link, loads in links.items():
+            wire = (*at, "loads", link)
+            if not loads:
+                raise Invalid(wire, "omit a link with no nonzero direction")
+            directions = (
+                [((row["from"], row["to"]), row["value"]) for row in loads]
+                if isinstance(loads, list)
+                else list(loads.items())
+            )
+            if len({direction for direction, _ in directions}) != len(directions):
+                raise Invalid(wire, "sparse load directions must be distinct")
+            if any(amount(value) == 0 for _, value in directions):
+                raise Invalid(wire, "omit explicit zero loads from sparse readings")
+            size += len(directions)
+        if size != scope["nonzero_directions"]:
+            raise Invalid((*at, "nonzero_directions"), f"sparse loads give {size} nonzero directions")
+
+
 def _resolve(case: Object, registry: Object, control: Object | None, path: PathKey, *, check: bool) -> Object:
     readings = case["readings"]
     if check and (missing := _readings().keys() - readings.keys()):
@@ -143,6 +201,8 @@ def _resolve(case: Object, registry: Object, control: Object | None, path: PathK
                 if not required and group != "case" and item == _NOT_RECORDED:
                     continue
                 _placed(_value_check(name), item, (*path, name, "values", position))
+            if name == "case.selected_loads":
+                _sparse_loads(values[0], (*path, name, "values", 0))
         result[name] = values
     return result
 
@@ -182,6 +242,7 @@ class PlacementRowView(Sequence[Object]):
             self._delivery.get(name) is control._delivery.get(name)
             for name in (
                 "requested_units",
+                "offered_units",
                 "admitted_units",
                 "delivered_units",
                 "unadmitted_units",
@@ -222,11 +283,20 @@ def _cases(study: Object, path: PathKey, *, check: bool) -> Iterator[Object]:
     demands = [{"demand": name} for name in registry["demands"]]
     leaves = registry["leaves"]
     control = None
+    selected = study.get("selected_cases", [])
+    if check and (selected != sorted(set(selected)) or (selected and selected[-1] >= len(study["cases"]))):
+        raise Invalid((*path, "selected_cases"), "selected cases must be distinct case indices in order")
+    coverage = frozenset(selected)
     for i, case in enumerate(study["cases"]):
         at = (*path, "cases", i)
         if check and "selected_loads" in case:
             raise Invalid((*at, "selected_loads"), "write loads in readings.case.selected_loads")
         columns = _resolve(case, registry, control, (*at, "readings"), check=check)
+        if check and ("case.selected_loads" in columns) != (i in coverage):
+            raise Invalid(
+                (*at, "readings", "case.selected_loads"),
+                "selected loads disagree with the listed selected_cases",
+            )
         if i == 0:
             control = columns
         dense = {name: value for name, value in case.items() if name != "readings"}

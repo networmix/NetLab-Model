@@ -919,6 +919,19 @@
         }
       ]
     },
+    "PlacementSelectedLoads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scope": {"$ref": "#/$defs/Scope"},
+          "nonzero_directions": {"type": "integer", "minimum": 0},
+          "loads": {"$ref": "#/$defs/Loads"}
+        },
+        "required": ["scope", "nonzero_directions", "loads"],
+        "additionalProperties": false
+      }
+    },
     "CaseBase": {
       "type": "object",
       "properties": {
@@ -1060,6 +1073,7 @@
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "exact"},
             "registry": {"$ref": "#/$defs/PlacementRegistry"},
+            "selected_cases": {"type": "array", "items": {"type": "integer", "minimum": 0}},
             "cases": {
               "type": "array",
               "items": {
@@ -1078,6 +1092,7 @@
             "drained": {"$ref": "#/$defs/Drained"},
             "kind": {"const": "drawn"},
             "registry": {"$ref": "#/$defs/PlacementRegistry"},
+            "selected_cases": {"type": "array", "items": {"type": "integer", "minimum": 0}},
             "cases": {
               "type": "array",
               "items": {

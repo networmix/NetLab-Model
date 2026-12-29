@@ -23,8 +23,17 @@ from ._loads import LoadDirection, every_direction
 from ._maintenance import ActionTargets
 from ._model import Model
 from ._open_capacities import FullestReader, UnitCounts
-from ._placement import Fullest, connected_parts, question_limits, resolved_network
-from ._records import Index, Number
+from ._placement import (
+    Fullest,
+    Request,
+    ask,
+    connected_parts,
+    placement_coordinates,
+    question_limits,
+    resolved_network,
+)
+from ._placement_document import check_placement_registry, placement_registry
+from ._records import Index, MissingInput, Number, Refused
 from ._time_recovery import RecoveryTopology
 from ._view import view_digest
 
@@ -67,7 +76,29 @@ def check_model(model: Model, document: Object) -> None:
                 limits.check_gate(check, at)
         else:
             limits.check(answer, here)
-            _Capacities(model, amount(answer["q"])).check(answer["result"], (*here, "result"))
+            request = (
+                _check_placement_registry(model, answer, here)
+                if answer["result"]["kind"] == "placement"
+                else None
+            )
+            _Capacities(model, amount(answer["q"])).check(answer["result"], (*here, "result"), request)
+
+
+def _check_placement_registry(model: Model, answer: Object, here: PathKey) -> Request | None:
+    question = answer["question"]
+    try:
+        request = ask(model, question)
+        expected = placement_registry(request)
+    except MissingInput:
+        # A document for one question need not contain the answer it took its scale from.
+        request = None
+        expected = placement_registry(placement_coordinates(model, question))
+    except Refused as error:
+        raise Invalid((*here, "question"), f"the model refuses its placement question: {error}") from None
+    for i, study in enumerate(answer["result"]["studies"]):
+        at = (*here, "result", "studies", i, "registry")
+        check_placement_registry(study["registry"], expected, at, f"model question {question!r}")
+    return request
 
 
 def check_time_loads(model: Model, answer: Object, here: PathKey) -> None:
@@ -228,8 +259,22 @@ class _Capacities:
             loads[self.reader.places[self.edge(direction, path)]] = units
         return loads
 
-    def check(self, result: Object, path: PathKey) -> None:
+    def check(self, result: Object, path: PathKey, request: Request | None = None) -> None:
         """Compare every load that the answer keeps, and the fullest directions, with the capacities."""
+        metrics = None
+        if (
+            request is not None
+            and len(request.leaves) == 1
+            and request.forwarding is None
+            and len(request.forwarding_models) == 1
+            and request.forwarding_models[0].routing == "shortest_paths"
+        ):
+            network = request.network
+            metrics = {
+                (int(link), int(sender)): model_number(metric)
+                for ends, costs in ((network.a, network.metric.from_a), (network.b, network.metric.from_b))
+                for link, sender, metric in zip(network.link_rows, ends, costs.values(), strict=True)
+            }
         for i, study in enumerate(result["studies"]):
             drained = self.targets(study["drained"]["hard"])
             for j, case in enumerate(study["cases"]):
@@ -243,6 +288,34 @@ class _Capacities:
                 units = self.reader.left(self.case(case), drained)
                 for place, (load, _) in kept.items():
                     self.reader.check_loads(load, units, str(Invalid(place, "the case")))
+                loads, whole = kept.get(at, (None, True))
+                if (
+                    metrics is not None
+                    and loads is not None
+                    and whole
+                    and not any(study["drained"]["soft"].values())
+                    and case["totals"]["feasible"]
+                    and "rows" in case
+                    and case["rows"].keeps("cost_distribution")
+                ):
+                    row = case["rows"][0]
+                    cost = row.get("cost_distribution")
+                    if (
+                        row["pool"] is None
+                        and cost is not None
+                        and cost.get("cost_domain") == "physical_network"
+                    ):
+                        stated_cost = sum(
+                            bin["physical_path_cost"] * bin["delivered_units"] for bin in cost["bins"]
+                        )
+                        measured_cost = sum(
+                            metrics[wire] * loads[place] for wire, place in self.reader.places.items()
+                        )
+                        if stated_cost != measured_cost:
+                            raise Invalid(
+                                (*at, "rows", 0, "cost_distribution"),
+                                "path cost disagrees with the measured flows",
+                            )
                 if "fullest" not in case:
                     continue
                 fullest: Object | None = case["fullest"]
@@ -250,6 +323,5 @@ class _Capacities:
                 if fullest is not None:
                     edge = self.edge(direction_key(fullest), (*at, "fullest"))
                     stated = Fullest(edge, fullest["load_units"], fullest["capacity_units"], fullest["ties"])
-                loads, whole = kept.get(at, (None, True))
                 label = str(Invalid((*at, "fullest"), "the case"))
                 self.reader.check(stated, loads, units, label, whole=whole)
