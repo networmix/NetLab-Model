@@ -1695,7 +1695,7 @@ class _PlacementCounts:
 def _unit_array(column: Sequence[int | None]) -> NDArray[Any]:
     """The counts of a column, as int64 if no sum of them can overflow, and otherwise as Python objects."""
     try:
-        units = np.frombuffer(array("q", cast(Sequence[int], column)), dtype=np.int64)
+        units = np.asarray(array("q", cast(Sequence[int], column)), dtype=np.int64)
     except (TypeError, OverflowError):
         return np.asarray(column, dtype=object)
     limit = 2**61 // max(len(units), 1)
