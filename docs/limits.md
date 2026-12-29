@@ -131,6 +131,13 @@ group is needed.
   `resolution` that is small against the rates.
 - **Loads at a node that drops.** In a static question a direction to or from a node with `effect: drop` has no capacity
   and shows no load, and what was sent into it counts as `lost_path`. A time question shows the load up to the node.
+- **Tails of a mesh that share links.** The [plan for each tail](language.md#several-tails-in-one-demand) is made as if
+  it had the shared links alone, also if a tail lies on the way to another one or if two demands share a link. More can
+  then be planned over a link than it carries, and an LSP can end up on a drained link that another plan would avoid.
+  With `admission: controlled` an LSP over the full link also holds up the admission of traffic to other tails with free
+  ways, so the delivery can fall well below what the network carries. That the capacity of a distant link does not
+  matter is said of the division between the tails. It can still change how whole LSPs are laid, and with them the
+  delivery.
 - **Pooled demands with a searched scale.** A `combine` branch with several leaves at an end and `admission: none`
   cannot take its `scale` from a `max_scale` question (`not-implemented`). Write a number or use controlled admission.
 - **Pooled ends of `max_flow`.** They must not overlap (`missing-rule`). Use `mode: pairwise`, or groups without a

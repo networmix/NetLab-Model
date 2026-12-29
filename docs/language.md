@@ -1642,8 +1642,8 @@ reached, and is lost.
 Suppose head A has a link of 100 and metric 1 to M and one of metric 1000 to Z. Of 80, all go to M. Of 150, M gets 100
 and Z 50. If both links have metric 1, each tail gets 40 of 80, whatever the tails are called.
 
-The room to each tail is counted on its own. If the ways to two tails share a link, or two such demands do, more can
-be sent there than it carries. This division is the plan of the LSPs. With `admission: controlled` each unit is then
+The room to each tail is counted as if it had shared links alone, which can cost [much of the
+delivery](limits.md#routing-and-demands). This division is the plan of the LSPs. With `admission: controlled` each unit is then
 admitted on the cheapest way still open (part 9), and a tie there goes to the first tail by address.
 
 ### Priorities
