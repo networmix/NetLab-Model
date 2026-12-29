@@ -1475,7 +1475,8 @@ until their paths are too long.
 #### Settled BGP
 
 A static question computes the routes of each failure case and maintenance state anew, and gives the state in which a
-time question about the same change comes to rest. No timer is needed. A session over a failed link is gone, and
+time question about the same change comes to rest, but for [one case](limits.md#routing-and-demands) of links with
+capacity in one direction only. No timer is needed. A session over a failed link is gone, and
 traffic goes to the exits that remain. A `drop` failure is not visible to BGP, so the routes stay.
 
 Each router deals out the whole units of a demand over its equal paths in turn, in the address order of the next

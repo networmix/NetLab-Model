@@ -126,6 +126,11 @@ group is needed.
   tells its providers of its customers, but not of each other, cannot be written, nor can a node that accepts its own AS
   number from one neighbour only. A link between two nodes of one AS number is always inside the AS
   ([part 8](language.md#what-an-as-accepts)).
+- **An iBGP session with a path one way only.** With `igp: shortest_paths`, links inside an AS can have capacity in one
+  direction only, and a failure can then leave two nodes of the AS a path from one to the other but none back. A static
+  question counts their session as gone. In a time question it stays open, and the node that still has a path goes on
+  using the routes that it heard before, so the two can give different answers for such a case. They agree if the links
+  inside an AS have capacity in both directions.
 - **Equal BGP paths and names.** The odd unit of a demand goes to the path whose next router comes first by address
   ([settled BGP](language.md#settled-bgp)), so a new name can change a loss by one unit for each demand and split. Use a
   `resolution` that is small against the rates.
