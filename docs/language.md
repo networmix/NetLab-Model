@@ -1366,8 +1366,9 @@ to rest in different states after different outages, even if nothing is down any
 one of them. The case has no result (`failed`), and the message names the meshes and the AS. The other cases keep
 theirs. A question whose limit needs the case gets no verdict, `max_scale` gives no scale, and a work whose gate asks for
 it does not start. Ask a time question for one order of events. A static question still answers if no link on that way
-can lose traffic, whichever paths the LSPs take. For the links of an AS it takes all that enters its LSPs to be on each of
-them, so a case can be left open although one outcome is possible.
+can lose traffic, whichever paths the LSPs take. For each direction of a link of an AS it counts all LSPs that could use
+it on some path without a loop, as if all did at once. A case can therefore be left open although one outcome is
+possible. Two opposite demands of 60 over one link of 100 do have a result, because each fills its own direction.
 
 A case also has no result if the losses on full links do not settle.
 
