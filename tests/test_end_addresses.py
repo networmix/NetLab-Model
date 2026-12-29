@@ -419,3 +419,18 @@ def test_the_name_of_a_family_from_the_root_is_the_same_end_in_each_member(field
         for issue in refused.value.refusals:
             assert issue.rule == "stated-twice"
             assert {site.key_path[-1] for site in issue.places} == set(keys)
+
+
+@pytest.mark.parametrize("field", ["capacity", "metric", "delay"])
+def test_a_rule_does_not_agree_with_a_record_that_contradicts_itself(field: str) -> None:
+    document = _document("nested")
+    document["rules"] = [{"links": "S/w", "set": {field: {"/S/r": 2, "t": 3}}}]
+    _wire(document).pop("capacity" if field == "capacity" else "", None)
+    issues: set[tuple[object, ...]] = set()
+    for keys in (("r", "/S/r"), ("/S/r", "r")):
+        for values in ((2, 99), (99, 2)):
+            _wire(document)[field] = dict(zip(keys, values, strict=True)) | {"t": 3}
+            issue = _refusal(document)
+            issues.add((issue.rule, *issue.places))
+    ((rule, *places),) = issues
+    assert rule == "stated-twice" and len(places) == 2
