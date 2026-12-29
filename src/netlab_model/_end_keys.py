@@ -258,19 +258,19 @@ class EndNames:
         ((names, _),) = self._names(keys, np.asarray([row], dtype=np.int64), rooted=rooted)
         return names.get(left, left) == names.get(right, right)
 
-    def named(self, key: Entry, row: int) -> list[int]:
-        """The node rows of the ends of one wire that an address names."""
-        rows = np.asarray([row], dtype=np.int64)
-        address = address_parts(key, "end of a link")
-        if "$" in address_text(address):
-            message = f"Fill in the variables of {key.value!r} first"
-            raise Refused((Refusal("unbound-variable", message, (key.place,)),))
-        ((spelling, _),) = self.spelled(address, rows, rooted=True)
-        absolute, steps = spelling
+    def recorded(self, address: AddressParts, row: int) -> str:
+        """The spelling in which the tables hold an address that the record of this wire writes."""
+        ((spelling, _),) = self.spelled(address, np.asarray([row], dtype=np.int64), rooted=False)
+        return address_text(spelling)
+
+    def named(self, address: AddressParts, row: int) -> list[int]:
+        """The node rows of the ends of one wire that an address in its record names."""
+        absolute, steps = address
         if not absolute and (holder := int(self.holders[row])) >= 0:
             steps = (*address_parts(Entry(self.nodes[holder], _ARGUMENT), "holder")[1], *steps)
+        address = True, steps
         try:
-            found = self.nodes.match(steps, replace(key, key_address=None, address=(True, steps)))
+            found = self.nodes.match(steps, Entry(address_text(address), _ARGUMENT, address))
         except Refused as error:
             if any(issue.rule != "name-does-not-resolve" for issue in error.refusals):
                 raise

@@ -525,16 +525,23 @@ class LinkTable(Table):
         return reference
 
     def end_rows(self, row: int, key: str) -> NDArray[np.int64]:
-        """Return the node rows of the ends of one link that a written address names.
+        """Return the node rows of the ends of one link that an address in its record names.
 
-        The address is read like a key of the link's `hardware`: from the node that holds the link, or
-        from the root if it starts with `/` or no end agrees otherwise. No row means that it is not an end.
+        The address is read as the model reads the record: from the node that holds the link, or from the root
+        if it starts with `/`. No row means that it is not an end of this link.
         """
         (row,) = row_positions((row,), len(self), "end_rows")
-        bound = self._bound_hardware_keys.get(row, {}).get(key, key)
         ends = self._end_names
         assert ends is not None
-        return immutable(ends.named(Entry(bound, Place("<argument>")), row), np.int64)
+        place = Place("<argument>")
+        address = address_parts(Entry(key, place), "end of a link")
+        if "$" in key:
+            # The build filled in the variables of the keys of hardware, which it holds in one spelling.
+            filled = self._bound_hardware_keys.get(row, {}).get(ends.recorded(address, row))
+            if filled is None:
+                raise refuse("unbound-variable", f"Fill in the variables of {key!r} first", place)
+            address = address_parts(Entry(filled, place), "end of a link")
+        return immutable(ends.named(address, row), np.int64)
 
     def link_rows(self, triples: Iterable[tuple[str, str, str]]) -> NDArray[np.int64]:
         """Return the rows of links given as (address, end, end), with the ends in either order."""

@@ -243,13 +243,16 @@ plain data from `model_document` and pass it to `build_model`.
 | `links.circuit_carriers(row)` | the carriers of a link with a `via` map |
 
 A program that edits the plain data of a link meets its ends as they were written, and one end has several spellings.
-`links.end_rows(row, key)` tells which end is meant, so there is no need to compare the texts. It reads the address like
-a key of the link's `hardware`: from the node whose record holds the link, also when the link is written inside another
-link, and from the root if the address starts with `/` or no end agrees otherwise. For a link `f` of the node `S` with
-`ends: [r, t]`, the keys `r`, `/S/r` and `S/r` all give the row of `S/r`, and so does the text `r` in `ends` itself. The
-answer is empty if the address is not an end of this link, and has two rows if it names both, as `'*'` does here. A
-variable such as `$k` has a value only in a key that the link's `hardware` has; in any other address, fill it in first,
-or the read is refused.
+`links.end_rows(row, key)` tells which end is meant, so there is no need to compare the texts. It reads a key of
+`hardware`, `capacity`, `metric` or `delay` as the model reads it in the record: from the node that holds the link, also
+when the link is written inside another link, and from the root only if the address starts with `/`. For a link `f` of
+the node `S` with `ends: [r, t]`, the keys `r` and `/S/r` both give the row of `S/r`, and so does the text `r` in `ends`
+itself. A rule may also write `S/r`; ask for that as `/S/r`.
+
+The answer is about one link. It is empty if the address is not an end of this link, even if it is one of another link
+that the same record makes, and it has two rows if the address names both ends, as `'*'` does here. A variable of
+`expand`, such as `$k`, is known only in a key that the record's `hardware` has, in any spelling. In any other address,
+and for a name from `vars`, fill in the variable first, or the read is refused.
 
 `value`, `column`, `effective` and `relation` refuse a name that the table cannot have. `get_column`,
 `get_effective` and `get_relation` return `None` instead. They look up only what is stored under exactly that

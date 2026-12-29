@@ -450,21 +450,22 @@ def test_a_written_address_is_asked_for_the_end_that_it_names() -> None:
     wires: dict[str, Any] = {"bundle": held, "f": {"ends": ["L", "X/L"], "capacity": 1}}
     site = {"nodes": leaves | {"X": {"nodes": leaves}}, "links": wires}
     model = build_model({"network": {"nodes": {"X": site, "L": {}}}})
-    # The record of the link comes first, so `X/L` is the node inside the holder and not the holder's own `L`.
-    assert _named(model, "X/f", ("L", "/X/L", "X/L", "/X/X/L", "X/X/L", "**")) == [
+    # The record starts at its holder, so `X/L` is the node inside the holder and not the holder's own `L`.
+    assert _named(model, "X/f", ("L", "/X/L", "X/L", "/X/X/L", "**")) == [
         {
             "L": ["X/L"],
             "/X/L": ["X/L"],
             "X/L": ["X/X/L"],
             "/X/X/L": ["X/X/L"],
-            "X/X/L": ["X/X/L"],
             "**": ["X/L", "X/X/L"],
         }
     ]
-    assert _named(model, "X/f", ("/L", "S", "nope")) == [{"/L": [], "S": [], "nope": []}]
+    assert _named(model, "X/f", ("/L", "S", "X/X/L", "nope")) == [
+        {"/L": [], "S": [], "X/X/L": [], "nope": []}
+    ]
     # A link inside a link is read from the node that holds both.
     assert _named(model, "X/bundle/f", ("L", "/X/L", "X/L", "S")) == [
-        {"L": ["X/L"], "/X/L": ["X/L"], "X/L": ["X/L"], "S": ["X/S"]}
+        {"L": ["X/L"], "/X/L": ["X/L"], "X/L": [], "S": ["X/S"]}
     ]
 
 
@@ -485,9 +486,7 @@ def test_each_link_of_a_record_has_its_own_end_for_a_written_address(tmp_path: P
 
 
 def test_an_end_is_asked_with_an_address_and_a_row() -> None:
-    assert _named(build_model(_document("nested")), "S/w", ("S/r", "*")) == [
-        {"S/r": ["S/r"], "*": ["S/r", "S/t"]}
-    ]
+    assert _named(build_model(_document("nested")), "S/w", ("S/r", "*")) == [{"S/r": [], "*": ["S/r", "S/t"]}]
     links = build_model(_document()).links
     for key, rule in (("a b", "type"), ("", "type"), ("A/r[$k]", "unbound-variable")):
         with pytest.raises(Refused) as refused:
@@ -495,3 +494,42 @@ def test_an_end_is_asked_with_an_address_and_a_row() -> None:
         assert [issue.rule for issue in refused.value.refusals] == [rule]
     with pytest.raises(ValueError, match="end_rows: position 0 holds row 1; the table has 1 rows"):
         links.end_rows(1, "A/r")
+
+
+@pytest.mark.parametrize("held", [False, True])
+@pytest.mark.parametrize("field", ["hardware", "capacity", "metric", "delay"])
+@pytest.mark.parametrize("rooted", [False, True])
+def test_a_variable_is_known_in_a_key_of_hardware_however_it_is_written(
+    held: bool, field: str, rooted: bool, tmp_path: Path
+) -> None:
+    root = "/X/" if held else "/"
+    keys = [f"{root}{end}" if rooted else end for end in ("a[$k]", "b[$k]")]
+    optics = {keys[0]: {"component": "O"}}
+    wire: dict[str, Any] = {"expand": {"vars": [{"k": [1, 2]}]}, "ends": ["a[$k]", "b[$k]"], "capacity": 1}
+    wire[field] = optics if field == "hardware" else dict(zip(keys, (2, 3), strict=True))
+    site = {"nodes": {"a": {"count": 2}, "b": {"count": 2}}, "links": {"w": wire}}
+    network = {"nodes": {"X": site}} if held else site
+    built = build_model({"components": {"O": {}}, "network": network})
+    save_model(built, tmp_path / "model.stored")
+    prefix = root[1:]
+    for model in (built, load_model(tmp_path / "model.stored")):
+        for member in (1, 2):
+            for key in ("a[$k]", f"{root}a[$k]"):
+                if field == "hardware":
+                    assert _named(model, f"{prefix}w[{member}]", (key,)) == [{key: [f"{prefix}a[{member}]"]}]
+                    continue
+                with pytest.raises(Refused, match="Fill in the variables"):
+                    _named(model, f"{prefix}w[{member}]", (key,))
+
+
+@pytest.mark.parametrize("field", ["hardware", "capacity", "metric", "delay"])
+def test_a_key_of_a_record_names_an_end_only_on_the_links_where_the_model_uses_it(field: str) -> None:
+    wire: dict[str, Any] = {"expand": {"vars": [{"k": [1, 2]}]}, "ends": ["L[1]", "X/L[$k]"], "capacity": 1}
+    amounts = {"L[1]": 2, "X/L[1]": 3, "X/L[2]": 4}
+    wire[field] = {"X/L[1]": {"component": "O"}} if field == "hardware" else amounts
+    nodes: dict[str, Any] = {"L": {"count": 2}, "X": {"nodes": {"L": {"count": 2}}}}
+    site = {"nodes": nodes, "links": {"w": wire}}
+    model = build_model({"components": {"O": {}}, "network": {"nodes": {"X": site}}})
+    # The second link ends at `X/L[1]` as seen from the root, which is another node than the key names.
+    assert _named(model, "X/w[1]", ("X/L[1]",)) == [{"X/L[1]": ["X/X/L[1]"]}]
+    assert _named(model, "X/w[2]", ("X/L[1]", "/X/L[1]")) == [{"X/L[1]": [], "/X/L[1]": ["X/L[1]"]}]
