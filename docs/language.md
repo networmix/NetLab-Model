@@ -1286,8 +1286,9 @@ link. The sessions follow from the AS numbers:
 
 - A link between two AS numbers has one eBGP session between its ports.
 - A link inside an AS belongs to the IGP, for which the domain needs `forwarding.igp`. Without it, the link is refused.
-- The nodes of an AS that such links connect form a full mesh of iBGP sessions between loopbacks. Parts of an AS without
-  an IGP link between them are separate meshes.
+- The nodes of an AS that have an IGP path to each other form a full mesh of iBGP sessions between loopbacks. Parts of an
+  AS without such paths between them are separate meshes. A link with capacity 0 does not join two parts, since the IGP
+  does not use it.
 
 Every node announces its own address. A failure closes sessions but does not change which sessions the network has.
 
@@ -1474,7 +1475,8 @@ until their paths are too long.
 #### Settled BGP
 
 A static question computes the routes of each failure case and maintenance state anew, and gives the state in which a
-time question about the same change comes to rest. No timer is needed. A session over a failed link is gone, and
+time question about the same change comes to rest, but for [one case](limits.md#routing-and-demands) of links with
+capacity in one direction only. No timer is needed. A session over a failed link is gone, and
 traffic goes to the exits that remain. A `drop` failure is not visible to BGP, so the routes stay.
 
 Each router deals out the whole units of a demand over its equal paths in turn, in the address order of the next
@@ -1636,8 +1638,8 @@ With `mode: combine`, a mesh divides what a head sends over the tails before it 
 come first, to whichever tail they lead. Tails with paths of one metric get equal shares, as a router gives equal shares
 to its next hops, and the units left over go to the first tails in address order. Capacity only limits how much a tail
 gets: when the paths of one metric are full, the next metric follows. While directions are drained with `last_resort`,
-the ways that avoid them come before the metric. What fits on no path is divided equally over the tails that can be
-reached, and is lost.
+the paths that avoid them come first, for as much as the LSPs to a tail can carry there, and then those that cross the
+fewest, each by metric. What fits on no path is divided equally over the tails that can be reached, and is lost.
 
 Suppose head A has a link of 100 and metric 1 to M and one of metric 1000 to Z. Of 80, all go to M. Of 150, M gets 100
 and Z 50. If both links have metric 1, each tail gets 40 of 80, whatever the tails are called.
@@ -1847,7 +1849,8 @@ ordered by the value of the group, numbers before text, and pairs by address, `x
 `resolution: 1`, two groups with the values 2 and 10 get 6 and 5 of 11 units. When a router splits traffic equally, the
 extra units go to the first next hops in address order, and on parallel links to the first links.
 
-Traffic without a path is lost. It is excused only if an end of the demand is itself down. With `pairwise`, a source or
+Traffic without a path is lost. It is excused only if an end of the demand is itself down
+([separate networks](#demands-in-separate-networks) have a rule of their own). With `pairwise`, a source or
 destination that is down excuses the share of its own pairs. An end that is drained, or that drops traffic (part 10), is
 not down, so its traffic counts as offered, and what does not arrive is lost.
 
@@ -2955,6 +2958,29 @@ cases.
 - If all next hops of a router have the weight 0, a coarse resolution can hide the traffic that would be lost there.
   Check the answer with `units.resolution: auto`.
 
+### Demands in separate networks
+
+Traffic does not move between networks that no link joins. If a router fails, a demand that ends there is excused, and a
+demand in another network carries no more than before. That is right for two separate sites, but not for the planes of a
+backbone that carry the same traffic: there the traffic of a failed plane would enter another one.
+
+A question is therefore refused (`invalid-question`) if its demands with traffic lie inside two or more such networks,
+and a failure or work of the question can take down or drain all sources or all destinations of one of them. A demand
+has traffic if its rate times all its scales can be above zero at a time that the question reads. What a failure set can
+pick decides and not what is drawn, so the outcome does not depend on `seed`. Failures of links and of routers on the
+way are answered.
+
+- If the networks carry the same traffic, write the sites as nodes with links into each plane, and one demand from site
+  to site. One routing domain with a mesh under `prefer_headroom` then stands for one controller over all planes. With
+  a controller for each plane, give each site and plane an AS ([settled BGP](#settled-bgp)).
+- If they are separate, ask about each in its own question. The largest scale of all is the smallest of the answers.
+- If a placement is to judge them together, write [`max_excused`](#12-bounds-and-the-verdict). Any such limit lets the
+  question through, also one for other demands, since its author knows of excused traffic. Only the demands that it names
+  are judged by it. The answer says what was excused of the others.
+
+A plane that loses its only path between two sites shows a loss in this form, although its routers are up. With an AS
+for each plane the site then sends the traffic into another plane.
+
 ### Scaled placements
 
 `scale: 1.25` on a placement asks for 25% more traffic. `scale: most` uses the factor of the `max_scale` question
@@ -3673,7 +3699,7 @@ read or a question is asked:
 | `ambiguous-ends` | a value or failure by direction on a holder whose ends do not tell the directions of a held link apart (part 5) | ends that do not overlap, or the held link and its sending end |
 | `read-error` | a file that cannot be read | a readable path |
 | `invalid-result` | a time result that repeats a key, omits a requested table or contradicts the interval that it covers | one reading for each key, for the covered intervals only |
-| `invalid-question`, `selection-kind` | `ask` for a group or for something that is no question; a question that refers to an unsuitable one; `select` without the key of a section | the address of one question; the section key |
+| `invalid-question`, `selection-kind` | `ask` for a group or for something that is no question; a question that refers to an unsuitable one; [demands in separate networks](#demands-in-separate-networks), an end of which can fail; `select` without the key of a section | the address of one question; one of the forms that the message names; the section key |
 | `engine-refused` | an input that the solver refuses | what the message of the solver asks for |
 | `does-not-verify`, `no-router`, `no-pair`, `no-local-hop`, `closure` | a recorded table: a model digest that differs; a row at a device where its domain has no router; a link without a routing pair; a member of a family without a link; a missing row or a loop; `duplicate-key`: two rows for one node, domain and destination | a table recorded on this model |
 

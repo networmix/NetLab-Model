@@ -249,6 +249,29 @@ def unique_pick(item: StudySet) -> tuple[Picked, ...] | None:
     return tuple(_chosen(item, selected, "down"))
 
 
+def least_picks(study: StudyPlan) -> Iterator[tuple[Picked, ...]]:
+    """What each mode with a chance always takes, alone and with each element that it can also pick.
+
+    Elements that only a larger pick takes together do not meet here.
+    """
+    for mode in study.modes:
+        if mode.weight == 0:
+            continue
+        always: list[Picked] = []
+        choices: list[Picked] = []
+        for item in mode.sets:
+            pick = item.pick
+            if _count(pick) == 1:
+                always.extend(_chosen(item, next(_outcomes(pick))[0], mode.effect))
+                continue
+            weights = pick.weights if pick.chances is None else pick.chances
+            possible = (i for i in range(len(pick.pool)) if weights is None or weights[i] > 0)
+            choices.extend(_chosen(item, possible, mode.effect))
+        yield tuple(always)
+        for choice in choices:
+            yield (*always, choice)
+
+
 def _product(
     pending: Sequence[StudySet], index: int, combined: list[Picked], chance: Fraction, effect: FailureEffect
 ) -> Iterator[tuple[list[Picked], Fraction]]:

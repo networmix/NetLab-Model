@@ -44,6 +44,7 @@ from ._answers_schema import read_answers as read_answers
 from ._availability import AvailabilityLimit as AvailabilityLimit
 from ._bgp import BgpPlan as BgpPlan
 from ._bgp import BgpSessions as BgpSessions
+from ._bgp import divided_systems as divided_systems
 from ._campaigns import CampaignStage as CampaignStage
 from ._campaigns import Rollback as Rollback
 from ._campaigns import TimedCampaign as TimedCampaign
@@ -445,6 +446,7 @@ __all__ = [
     "case_capacities",
     "cause_labels",
     "changes",
+    "divided_systems",
     "failure_policy",
     "failure_pool",
     "fields",
