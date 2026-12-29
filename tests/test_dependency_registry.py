@@ -12,11 +12,12 @@ import yaml
 from _composition_inputs import compose_records
 
 from netlab_model import Absent, Index, Place, Refused, build_model, read_model, write_model
+from netlab_model._dependencies import Dependencies
 from netlab_model._evaluation import assemble_tables
-from netlab_model._order import Access, Computation, Expansions, Order, PrefixBuckets
+from netlab_model._order import Access, Computation, Expansions, Order, PrefixBuckets, Reads
 from netlab_model._patterns import MemberIndices, Pattern, fixed_shape, overlaps
 from netlab_model._records import CountingForm, Entry, StepIndex
-from netlab_model._schema import COMPUTATIONS, mapping
+from netlab_model._schema import COMPUTATIONS, field_steps, mapping
 
 _INVENTORY: dict[str, object] = {"network": {"nodes": {"seed": {}, "target": {}}}}
 _RULES = {
@@ -617,3 +618,163 @@ def test_literal_demand_source_reads_priority_when_declared(monkeypatch: pytest.
         f"{rule} reads demands.relation:source from demands/d source",
         (("demands", "d", "source"), ("rules", Index(0))),
     )
+
+
+def _orders(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Dependencies, Order]]:
+    found: list[tuple[Dependencies, Order]] = []
+    order = Dependencies.order
+
+    def kept(dependencies: Dependencies, pending: Any = None) -> Order:
+        result = order(dependencies, pending)
+        found.append((dependencies, result))
+        return result
+
+    monkeypatch.setattr(Dependencies, "order", kept)
+    return found
+
+
+_TOUCHING = """
+blueprints:
+  Pod: {nodes: {leaf: {count: 2}, top: {}}, links: {up: {ends: [leaf, top], capacity: 4}}}
+physical:
+  A: {attrs.role: x, physical: {room: {}}}
+  B: {attrs.role: y}
+  s1: {ends: [A, B], length: 3}
+  s2: {ends: [{physical: '*', match: {attrs.role: x}}, B], length: 2}
+  route: {segments: [s1], physical: {port: {}, trace: {segments: [port]}}}
+network:
+  nodes:
+    pod: {count: 2, blueprint: Pod}
+    n: {location: A, attrs.role: x, nodes: {inner: {attrs.kind: edge}}}
+    m: {location: {physical: '*', match: {attrs.role: y}}}
+  links:
+    l: {ends: [n/inner, m], via: route/trace, attrs.tag: t, links: {w1: {capacity: 2}, w2: {capacity: 3}}}
+    k: {ends: [{nodes: '**', match: {attrs.kind: edge, location: A}}, m], capacity: 5}
+domains:
+  D: {nodes: 'pod/**', domains: E}
+  E: {links: {match: {via.attrs.mark: 1}}}
+  by: {expand: {vars: [{t: {links: '**', group_by: attrs.tag}}]}, links: {match: {attrs.tag: $t}}}
+demands: {d: {source: pod/leaf, destination: m, rate: 1, mode: pairwise}}
+failures: {f: {links: '**', any: 1}, g: {domains: D}}
+questions: {q: {type: placement, demands: {match: {source: pod}}}}
+rules:
+- {physical: route/trace, set: {attrs.mark: 1}}
+- {links: '**', match: {via.attrs.mark: 1, capacity: {'>': 1}}, set: {metric: 2}}
+- {physical: route, match: {length: {'>': 2}}, set: {attrs.long: 1}}
+"""
+
+
+def test_the_recipes_foresee_every_field_that_an_access_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A field missed here would let a literal relation run before a step that it depends on.
+    found = _orders(monkeypatch)
+    build_model(yaml.safe_load(_TOUCHING))
+    pairs: set[tuple[str, str, str, str]] = set()
+    for dependencies, _ in found:
+        expansions = dependencies.expansions
+        for access, index in expansions.index.items():
+            for read in expansions.flat(Reads(dependencies.document, shared={index})):
+                pairs.add((access.kind, access.field, read.kind, field_steps(read.field)[0]))
+        for kind, path, *written in pairs:
+            dependencies._written = frozenset({cast(tuple[str, str], tuple(written))})  # pyright: ignore[reportPrivateUsage]
+            dependencies._reaches.clear()  # pyright: ignore[reportPrivateUsage]
+            assert dependencies._reaches_written(kind, path, dependencies.document), (kind, path, written)  # pyright: ignore[reportPrivateUsage]
+    assert ("physical", "ends", "physical", "relation:segments") in pairs
+
+
+_UNCONDITIONAL = """
+physical: {p: {}}
+network:
+  nodes: {a: {location: {physical: '*', match: {attrs.ok: 1}}}, b: {}}
+  links: {w: {ends: [a, b], links: {x: {capacity: 4, ends: [a, b]}}}}
+domains: {D: {links: w/x, attrs.tag: 1}}
+rules:
+- {nodes: a, set: {attrs.tag: 1}}
+"""
+_CLOSED = """
+- physical: p
+  expand: {vars: [{t: {domains: D, match: {links: w/x}, group_by: attrs.tag}}]}
+  set: {attrs.ok: $t}
+"""
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        None,
+        ("selection", {"kind": "node", "field": "location", "over": "selected"}),
+        ("selection", {"kind": "node", "field": "relation", "over": "selected"}),
+        ("wires", {"kind": "node", "field": "location", "over": "ends"}),
+        ("wires", {"kind": "node", "field": "attrs.tag", "over": "ends"}),
+        ("held_by", {"kind": "link", "field": "attrs.tag", "over": "holders"}),
+    ],
+)
+@pytest.mark.parametrize("text", [_TOUCHING, _UNCONDITIONAL, _UNCONDITIONAL + _CLOSED])
+def test_a_new_registry_read_orders_the_literal_relations(
+    monkeypatch: pytest.MonkeyPatch, text: str, extra: tuple[str, dict[str, object]] | None
+) -> None:
+    # The recipes decide which reads can be left out, so nothing may change when none is left out.
+    if extra is not None:
+        name, row = extra
+        recipe = deepcopy(dict(mapping(COMPUTATIONS[name])))
+        cast(list[dict[str, object]], recipe["reads"]).append(row)
+        monkeypatch.setitem(cast(MutableMapping[str, object], COMPUTATIONS), name, recipe)
+    found = _orders(monkeypatch)
+
+    def outcome() -> tuple[object, ...]:
+        found.clear()
+        try:
+            result: object = write_model(build_model(yaml.safe_load(text)))
+        except Refused as error:
+            result = error.refusals
+        return result, [
+            (order.fixed, [step.selector for step in order.steps], order._depth)  # pyright: ignore[reportPrivateUsage]
+            for _, order in found
+        ]
+
+    foreseen = outcome()
+    monkeypatch.setattr(Dependencies, "_reaches_written", lambda *_: True)
+    assert foreseen == outcome()
+
+
+def test_a_selection_that_reads_a_location_closes_a_cycle(monkeypatch: pytest.MonkeyPatch) -> None:
+    document = _UNCONDITIONAL.replace("- {nodes: a, set: {attrs.tag: 1}}\n", "") + _CLOSED.lstrip()
+    recipe = deepcopy(dict(mapping(COMPUTATIONS["selection"])))
+    cast(list[dict[str, object]], recipe["reads"]).append(
+        {"kind": "node", "field": "location", "over": "selected"}
+    )
+    build_model(yaml.safe_load(document))
+    monkeypatch.setitem(cast(MutableMapping[str, object], COMPUTATIONS), "selection", recipe)
+    with pytest.raises(Refused) as refused:
+        build_model(yaml.safe_load(document))
+    (issue,) = refused.value.refusals
+    assert issue.rule == "cycle"
+    assert "domains/D links reads nodes.relation:location from network/nodes/a location" in issue.message
+    assert len(issue.places) == 4
+
+
+def test_a_rule_does_not_order_the_literal_relations_it_cannot_touch(monkeypatch: pytest.MonkeyPatch) -> None:
+    def document(size: int) -> dict[str, Any]:
+        cables = {
+            f"c{i}": {
+                "ends": ["A", "B"],
+                "length": 1,
+                "physical": {"port": {}, "end": {"ends": ["/A", "/B"]}},
+            }
+            for i in range(size)
+        }
+        nodes = {f"n{i}": {"location": "A"} for i in range(size)}
+        links = {f"l{i}": {"ends": [f"n{i}", "hub"], "capacity": 1, "via": f"c{i}/port"} for i in range(size)}
+        return {
+            "physical": {"A": {}, "B": {}, **cables},
+            "network": {"nodes": {"hub": {"location": "B"}, **nodes}, "links": links},
+            "rules": [{"nodes": "hub", "set": {"attrs.seen": True}}],
+        }
+
+    found = _orders(monkeypatch)
+    model = build_model(document(8))
+    build_model(document(32))
+    (small, first), (large, second) = found
+    assert len(small.expansions.own) == len(large.expansions.own)
+    assert [step.operation for step in first.steps] == [step.operation for step in second.steps] == ["rule"]
+    assert len(large.fixed.levels) > 32
+    assert model.nodes.column("attrs.seen").decode(model.nodes.rows(["hub"])) == [True]
