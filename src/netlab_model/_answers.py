@@ -557,7 +557,7 @@ class _Projector:
         outputs: Mapping[OutputPosition | None, Object],
     ) -> list[Object]:
         leaves = request.leaves if request.type == "placement" else demand_leaves(request.demand_trees)
-        demands = self.model.demands.address(request.demands.rows)
+        demands = request.demand_names
         if len(leaves) != len(rows):
             raise AnswerError("solver row evidence does not match the delivery leaves")
         if outputs.keys() - {None, *((leaf.demand, leaf.expansion) for leaf in leaves)}:
@@ -587,13 +587,12 @@ class _Projector:
         packed: Object | None = None,
     ) -> Object:
         result = study._result  # pyright: ignore[reportPrivateUsage]
-        names = self.model.demands.address(request.demands.rows)
         amounts = (
             None
             if packed is not None and evidence.scope_totals is not None
             else [
                 {f"{name}_units": int(getattr(result, name)[case, i]) for name in _RATE_FIELDS}
-                for i in range(len(names))
+                for i in range(len(request.demands.rows))
             ]
         )
         rows = _need(evidence.rows, "placement rows")
@@ -622,6 +621,7 @@ class _Projector:
         }
         if packed is None:
             assert amounts is not None
+            names = request.demand_names
             doc["demands"] = [{"demand": name, **values} for name, values in zip(names, amounts, strict=True)]
             doc["rows"] = self.leaf_rows(study, request, case, rows, outputs)
         state = outputs.get(None, {})
@@ -701,7 +701,7 @@ class _Projector:
         supplied = study._result  # pyright: ignore[reportPrivateUsage]
         replay = _need(supplied.replay, "replay delivery readings")[index]
         table = supplied.tables[index]
-        names = self.model.demands.address(request.demands.rows)
+        names = request.demand_names
 
         def quantities(position: int, values: Mapping[str, Sequence[int]], controlled: bool) -> Object:
             fields = ("offered", "delivered", "excused", "dropped")
@@ -1019,8 +1019,7 @@ class _Projector:
             result: Object = {"kind": question_type, "studies": rows}
             doc["result"] = result
             if request.demands.drawn_scales:
-                names = self.model.demands.address(request.demands.rows)
-                result["drawn_scales"] = _drawn_scales(request, names)
+                result["drawn_scales"] = _drawn_scales(request, request.demand_names)
             if request.time is not None and request.time.campaigns:
                 result.update(_stated_campaigns(request.time))
             if request.time is not None and request.time.finish_by is not None:
@@ -1053,7 +1052,7 @@ class _Projector:
             for i, study in enumerate(studies)
         ]
         result = {"kind": kind, "studies": projected}
-        names = self.model.demands.address(request.demands.rows)
+        names = request.demand_names
         if drawn := request.demands.drawn_scales:
             result["drawn_scales"] = _drawn_scales(request, names)
         if kind == "max_scale":

@@ -50,7 +50,7 @@ def _readings() -> dict[str, tuple[Object, bool]]:
 
 
 def placement_registry(request: Request) -> Object:
-    demands = request.model.demands.address(request.demands.rows)
+    demands = request.demand_names
     scopes = sorted(request.scope_keys, key=lambda key: (key[0], address_order(key[1])))
     positions = {key: i for i, key in enumerate(scopes)}
     nodes = request.model.nodes.addresses

@@ -35,6 +35,7 @@ def test_downtime_preserves_priority_order_at_read_and_checks_it_at_attach() -> 
     model = n.build_model(doc)
     request = n.ask(model, "q")
     assert model.demands.address(request.demands.rows) == ["z", "a"]
+    assert request.demand_names == ("z", "a")
     raw = answer_document("ms", written_precision="1/1000")["time_runs"][0]
     raw["context"] = {
         "model": {
