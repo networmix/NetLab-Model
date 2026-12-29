@@ -1583,7 +1583,9 @@ and `b` under each link row. Pass `case.failures.circuits` and `case.capacities`
 capacity of the network. `open_capacities(model, network, case, q, *, drained=None, capacities=())` gives what
 each link leaves to traffic, as a pair for each of `link_rows` in whole units of `q`. A direction that is
 down, hard drained or drops its traffic has zero, and an open one with less than a unit is refused.
-`max_utilization` is judged by these numbers.
+`max_utilization` is judged by these numbers. To read many cases, make one `OpenCapacities(model, network, q)`
+and call its `left(case, *, drained=None, capacities=())` for each. It prepares the installed capacities once,
+and a case reads again only the links that lost some circuits.
 
 Tasks, faults, groups, runs and time requests remember the model that they come from, because their rows mean
 nothing in another. The calls that read such rows, including `resolve`, `process_faults`, the timers and

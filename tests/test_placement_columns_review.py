@@ -55,6 +55,17 @@ def diamond_document() -> Document:
     return document
 
 
+def test_a_column_tells_whether_every_row_has_its_reading() -> None:
+    from netlab_model._placement_document import PlacementRowView
+
+    missing = {"unavailable": "not_recorded"}
+    columns: Document = {"leaf.whole": [1, 2], "leaf.part": [1, missing], "delivery.plan": [{}, {}]}
+    rows = PlacementRowView([{"demand": "a"}, {"demand": "b"}], columns, demands=False)
+    assert [rows.covers(name) for name in ("whole", "part", "plan")] == [True, False, None]
+    assert rows.covers("plan", delivery=True) is True
+    assert rows.names == ["a", "b"]
+
+
 @pytest.fixture
 def diamond(diamond_document: Document) -> n.Model:
     return n.build_model(diamond_document)

@@ -234,12 +234,22 @@ class PlacementRowView(Sequence[Object]):
             }
         )
 
+    @property
+    def names(self) -> list[str]:
+        """The demand of each row."""
+        return [row["demand"] for row in self._identities]
+
     def keeps(self, name: str) -> bool:
         return name in self._fields
 
     def column(self, name: str, *, delivery: bool = False) -> Any:
         columns = self._delivery if delivery else self._fields
         return None if columns is None else columns.get(name)
+
+    def covers(self, name: str, *, delivery: bool = False) -> bool | None:
+        """Whether every row has this reading, or None if no row has it."""
+        column = self.column(name, delivery=delivery)
+        return None if column is None else _NOT_RECORDED not in column
 
     def shares_counts(self, control: PlacementRowView) -> bool:
         if self._delivery is None or control._delivery is None:

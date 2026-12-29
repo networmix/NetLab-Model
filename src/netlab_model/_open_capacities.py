@@ -140,6 +140,39 @@ class _CaseCapacities:
         return units
 
 
+class OpenCapacities:
+    """The capacities that the cases of one network and quantum leave, as `open_capacities` gives them."""
+
+    def __init__(self, model: Model, network: RequestNetwork, q: Amount) -> None:
+        if q <= 0:
+            raise ValueError(f"q: a quantum must be positive, not {q}")
+        self._links = network.link_rows
+        self._model, self._q = model, Fraction(q)
+        self._capacities = _CaseCapacities(model, network, self._q)
+
+    def left(
+        self,
+        case: CaseRows,
+        *,
+        drained: ActionTargets | None = None,
+        capacities: Iterable[tuple[int, Amount]] = (),
+    ) -> tuple[tuple[Amount, Amount], ...]:
+        """Return the pair of capacities that one case leaves to each forwarding link."""
+        amounts = tuple(capacities)
+        rows = row_positions([row for row, _ in amounts], len(self._model.links), "capacities")
+        if unknown := sorted(set(rows) - set(map(int, self._links))) if rows else ():
+            raise ValueError(f"capacities: rows {unknown} are not forwarding links")
+        if len(set(rows)) != len(rows):
+            raise ValueError("capacities: give each link one capacity")
+        for _, amount in amounts:
+            if type(amount) not in (int, Fraction) or amount < 0:
+                raise ValueError(f"capacities: {amount!r} is no exact capacity of zero or more")
+        units: list[int] = self._capacities.left(case, drained or _NOTHING_DRAINED, amounts).tolist()
+        rates = {count: whole_amount(count * self._q) for count in set(units)}
+        sides = [rates[count] for count in units]
+        return tuple(zip(sides[::2], sides[1::2], strict=True))
+
+
 def open_capacities(
     model: Model,
     network: RequestNetwork,
@@ -157,24 +190,9 @@ def open_capacities(
     one of its ends, and where a hard drain, `drained`, does.
 
     `network` and `capacities` are those of `case_capacities`. An open direction with less than one unit is
-    refused.
+    refused. To read several cases, make one `OpenCapacities` and ask it for each.
     """
-    amounts = tuple(capacities)
-    rows = row_positions([row for row, _ in amounts], len(model.links), "capacities")
-    if unknown := sorted(set(rows) - set(map(int, network.link_rows))):
-        raise ValueError(f"capacities: rows {unknown} are not forwarding links")
-    if len(set(rows)) != len(rows):
-        raise ValueError("capacities: give each link one capacity")
-    for _, amount in amounts:
-        if type(amount) not in (int, Fraction) or amount < 0:
-            raise ValueError(f"capacities: {amount!r} is no exact capacity of zero or more")
-    if q <= 0:
-        raise ValueError(f"q: a quantum must be positive, not {q}")
-    units = (
-        _CaseCapacities(model, network, Fraction(q)).left(case, drained or _NOTHING_DRAINED, amounts).tolist()
-    )
-    sides = [whole_amount(count * Fraction(q)) for count in units]
-    return tuple(zip(sides[::2], sides[1::2], strict=True))
+    return OpenCapacities(model, network, q).left(case, drained=drained, capacities=capacities)
 
 
 class FullestReader:

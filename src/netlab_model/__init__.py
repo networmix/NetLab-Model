@@ -148,6 +148,7 @@ from ._model import select as select
 from ._model import write_model as write_model
 from ._neighbors import VersionMismatch as VersionMismatch
 from ._neighbors import version_mismatch as version_mismatch
+from ._open_capacities import OpenCapacities as OpenCapacities
 from ._open_capacities import case_capacities as case_capacities
 from ._open_capacities import open_capacities as open_capacities
 from ._placement import Answer as Answer
@@ -496,6 +497,7 @@ __all__ = [
     "QUESTION_LIMITS",
     "QuestionLimit",
     "MODEL_SECTIONS",
+    "OpenCapacities",
     "OutageForm",
     "ValueCase",
     "ValuePick",
