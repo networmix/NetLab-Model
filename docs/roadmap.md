@@ -83,6 +83,15 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   an inserted node renumbers the ends of an unchanged link. Worth doing when build time dominates after sharing
   unchanged steps and running independent designs in parallel; start with one operation whose inputs are passed
   explicitly, such as a capacity change.
+- **Read again only the sections that changed.** Each step of a recipe builds a whole model, although a step such as
+  `add` changes only `domains`, `failures` and `questions`. A build could keep the entries of the sections whose
+  declarations are equal to those of the build before it, in one `build_session`. Steps, refusals and their places
+  would stay as they are, and a preview, which needs a model after every step, would gain too. On a Clos with 3,566
+  wires the last `add` takes 2.4 s of processor time. Reading the unchanged sections, checking their form and writing
+  their canonical text are at most 1.5 s of it; the tables take 0.7 s and are built again. The four rows of the same
+  study spend 6.8 s in such builds, of 131 s for the whole worker. Rules, blueprints and variables can reach across
+  sections, so equal text of one section is not enough to keep its entry. Worth doing when previews or recipes with
+  many steps wait mostly for builds.
 - **A failure process event's cause.** A time event's bare `cause` string names the failure record for a run's
   initial failure (`"cause": "cut"`) but the element's own address for a failure process (`"cause": "ab"` on
   link `ab`). A reader tells them apart only by the event's kind and the question. Give a process event a form of
