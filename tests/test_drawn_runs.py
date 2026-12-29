@@ -225,9 +225,7 @@ def test_losses_add_up_by_any_field_of_the_demand() -> None:
     with pytest.raises(n.Refused, match="not one value"):
         answer.lost_by("attrs")
     with pytest.raises(ValueError, match="time answer"):
-        n.Answer("q", "Gb/s", Fraction(1), (), None, (), view_digest="", document_digest="").lost_by(
-            "priority"
-        )
+        n.Answer("q", "Gb/s", Fraction(1), (), None, (), view_digest="").lost_by("priority")
 
 
 def test_a_run_that_measured_nothing_has_no_losses_by_class() -> None:

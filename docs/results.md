@@ -495,7 +495,7 @@ value is also read elsewhere, and at the first change after `load_model`.
 | `scalar` | the [largest scale](#maximum-scale) of a `max_scale` question |
 | `q` | the quantum in which the solver counted traffic, in the rate unit |
 | `rate_unit`, `load_basis` | the unit of all rates, `Gb/s` unless the model states another, and `traffic`: loads are measured as the model's demand rates are, without packet headers |
-| `view_digest`, `document_digest` | the digest of the network and its domains, and that of the text from `write_model(model)`. Both are SHA-256 with the prefix `sha256:` |
+| `view_digest`, `document_digest` | the digest of the network and its domains, and that of the text from `write_model(model)`. Both are SHA-256 with the prefix `sha256:`. The first reading of `document_digest` writes the model, and is refused if it cannot be written |
 | `request`, `evidence` | the request, and what a static solver reports about the whole question, such as how it chose `q` |
 | `table`, `producer` | for a replay, the name of the recorded table if the question names one table for all cases, and the program that wrote the tables |
 | `load_size_limit` | for a time question, the [limit](#load-series) that its load series exceeded, or `None` |
@@ -515,7 +515,7 @@ Case numbers can be Python or NumPy integers, but not booleans.
 | `drained` | the `soft` and `hard` drains of the state, each with node rows, link rows and sending directions |
 | `cases` | the failures of all cases, see [below](#the-failures-of-a-case) |
 | `chances`, `occurrences` | for each case, its exact chance as a `Fraction` in an exact study, or how often it was drawn in a drawn one. The other is `None` |
-| `context(case)` | the `CaseContext` with the digests, question, state, study and case that a reading belongs to |
+| `context(case)` | the `CaseContext` with `view_digest`, question, state, study and case that a reading belongs to |
 | `failure(case)` | `None`, or the `ForwardingFailure(kind, message, in_source)` of a case without an answer. `in_source` is true if the forwarding already failed on the network without the failures of the case. It is computed there for `forwarding.from` and for failures that `drop` traffic |
 | `value(name, case, *, scope=None, as_float=False)` | a [quantity](#quantities-by-question-type) in the rate unit, with an amount for each demand or pair. With `scope`, the sum over the demands of that scope |
 | `value("scale", case)` | the largest scale of a `max_scale` case, a number without a unit, or `None` |
@@ -666,8 +666,9 @@ Each reading of a static answer has a key inside its case:
 | Scale | none | the scale factor or `None`, and in `search(case)` why the search stopped |
 | Violation | limit and its place in the list | the measured value and the limit |
 
-The `CaseContext` of a `Delivery`, `Load` or `Violation` names the model by both digests, then the question,
-plan state, study and case, so a row can be stored apart from its answer.
+The `CaseContext` of a `Delivery`, `Load` or `Violation` names the network by `view_digest`, then the question,
+plan state, study and case. To store a row apart from its answer, add the answer's `document_digest`, which
+also covers the demands and the questions.
 
 Two demands between the same ends keep separate leaves. The amounts of a demand are the sums over its leaves,
 and those of a scope the sums over the demands that it carries. The load of a placement on a direction is the

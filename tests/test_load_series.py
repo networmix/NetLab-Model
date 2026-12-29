@@ -267,7 +267,7 @@ def test_a_size_limit_of_another_model_document_is_not_projected() -> None:
     foreign = n.attach(other, asked, limited(asked, rows, context))
     assert foreign.view_digest == answer.view_digest and foreign.document_digest != answer.document_digest
     mixed = replace(foreign, request=request, studies=answer.studies)
-    with pytest.raises(ValueError, match="the answer belongs to another model document"):
+    with pytest.raises(ValueError, match="limit names neither this question nor one of its runs"):
         n.project_answers(model, [mixed], versions={"netlab-sim": "sim"})
 
 

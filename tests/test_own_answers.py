@@ -9,7 +9,7 @@ import pytest
 from _netgraph import netgraph_document
 
 import netlab_model as n
-from netlab_model import _answers
+from netlab_model import _answers, _model
 
 Document = dict[str, Any]
 
@@ -237,3 +237,13 @@ def test_a_mistake_in_the_choice_of_loads_is_refused(model: n.Model, monkeypatch
     monkeypatch.setattr(_answers, "_keep_worst_loads", wrong)
     with pytest.raises(ValueError):
         netgraph_document(model, "most", worst_loads=True, loads=True)
+
+
+def test_a_static_answer_is_written_without_the_text_of_its_model(
+    model: n.Model, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_: n.Model) -> str:
+        raise AssertionError("the model is written")
+
+    monkeypatch.setattr(_model, "write_model", refuse)
+    assert netgraph_document(model, "fit")["answers"]

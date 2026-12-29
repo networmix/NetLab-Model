@@ -729,7 +729,6 @@ class CaseContext:
     """The model, question, plan state, study and case that a reading belongs to."""
 
     view_digest: str
-    document_digest: str
     question: str
     state: tuple[StateTask, ...]
     study: str | None
@@ -770,14 +769,12 @@ class Study:
     _request: Request
     _q: Fraction
     _view_digest: str
-    _document_digest: str
     _planned: RequestStudy
 
     def context(self, case: SupportsIndex) -> CaseContext:
         """Return the coordinates of a case. A failed case has them too."""
         return CaseContext(
             self._view_digest,
-            self._document_digest,
             self._request.question,
             self.state,
             self.name,
@@ -1280,12 +1277,18 @@ class Answer(Generic[_StudyT]):
     producer: str | None = None
     table: str | None = None
     view_digest: str = dataclass_field(kw_only=True)
-    document_digest: str = dataclass_field(kw_only=True)
     load_basis: Literal["traffic"] = dataclass_field(init=False, default="traffic")
     request: Request | None = dataclass_field(default=None, kw_only=True, repr=False)
     evidence: StaticEvidence | None = dataclass_field(default=None, kw_only=True)
     load_size_limit: LoadSizeLimit | None = dataclass_field(default=None, kw_only=True)
     selected_loads: _SelectedLoads | None = dataclass_field(default=None, kw_only=True, repr=False)
+
+    @property
+    def document_digest(self) -> str:
+        """The digest of the text that `write_model` gives. The first reading writes the model."""
+        if self.request is None:
+            raise ValueError("document_digest reads an answer with its request")
+        return self.request.model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
 
     def lost_by(self, field: str) -> tuple[tuple[Mapping[RecordValue | None, Exact] | None, ...], ...]:
         """The volume that each class of demand lost over the coverage of each run of a time answer.
@@ -2032,7 +2035,6 @@ def ask(
     """
     asked = name
     try:
-        model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
         offered = (results,) if isinstance(results, Results) else tuple(results or ())
         if not isinstance(name, str):
             raise refuse("invalid-question", "Pass a question address as text to ask(model, name)")
@@ -4329,7 +4331,6 @@ def _attach_time(
         native=result.native,
         request=request,
         view_digest=view,
-        document_digest=document,
         load_size_limit=result.load_size_limit,
     )
     answer = replace(answer, load_size_limit=bind_size_limit(answer))
@@ -4627,9 +4628,8 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
                 request, study, i, fullest, f"result study {i} ({study.name!r}, state {study.state})"
             )
     view = view_digest(model)
-    document = model._answer_document_digest()  # pyright: ignore[reportPrivateUsage]
     readings = tuple(
-        Study(study, request, result.q, view, document, planned)
+        Study(study, request, result.q, view, planned)
         for study, planned in zip(attached, request.studies, strict=True)
     )
     result = replace(result, studies=tuple(attached))
@@ -4684,7 +4684,6 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
         evidence=result.evidence,
         selected_loads=selected,
         view_digest=view,
-        document_digest=document,
     )
 
 

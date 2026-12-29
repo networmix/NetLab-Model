@@ -1003,10 +1003,6 @@ class _Projector:
         }
         if question_type == "loss_over_time":
             check_time_producers(self.model, request)
-            if answer.document_digest != self.document_digest:
-                raise ValueError(
-                    f"question {answer.question!r}: the answer belongs to another model document"
-                )
             bind_size_limit(cast(Answer[TimeStudy], answer))
             here = (*here, "result", "studies")
             with answer_field(here):

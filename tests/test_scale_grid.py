@@ -708,7 +708,7 @@ def test_projection_runs_the_search_check_on_a_study_built_by_hand() -> None:
     (study,) = result.studies
     # Only `attach` compares the search with the demands, so a document shows less.
     raw = replace(study, evidence=(_best(replace(honest, bound=1)),))
-    hand = n.Study(raw, request, Fraction(1), answer.view_digest, answer.document_digest, request.studies[0])
+    hand = n.Study(raw, request, Fraction(1), answer.view_digest, request.studies[0])
     with pytest.raises(ValueError, match="/cases/0/bound: bound 1 is below its scale 3"):
         n.project_answers(model, [replace(answer, studies=(hand,))], versions=VERSIONS)
 

@@ -289,7 +289,7 @@ questions:
             (scope, "bt", "T", "B", 0),
         ]
         assert answer.verdict == "violated"
-        context = n.CaseContext(answer.view_digest, answer.document_digest, "fit", (), "cuts", 2)
+        context = n.CaseContext(answer.view_digest, "fit", (), "cuts", 2)
         assert reading.context(2) == context
         assert answer.violating == (
             n.Violation((), "cuts", 2, "max_loss", None, None, 8, 0, context=context),
@@ -660,7 +660,7 @@ questions:
         assert {key: got[key] for key in want} == want
 
 
-def test_unwritable_inputs_stop_before_serialization_and_writable_answers_share_one_digest(
+def test_unwritable_inputs_stop_before_serialization_and_only_a_reading_writes_the_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     doc = _read_replay_example()
@@ -685,9 +685,13 @@ def test_unwritable_inputs_stop_before_serialization_and_writable_answers_share_
         n.build_model(doc)
     assert not calls
     model = n.build_model(_read_replay_example())
+    answers: list[n.Answer[n.Study]] = []
     for name in ("controlled", "full-offer", "controlled"):
-        n.ask(model, name)
-    assert calls == [model]
+        request = n.ask(model, name)
+        answers.append(n.attach(model, request, result(request, [4])))
+        answers[-1].studies[0].delivery(0)
+    assert not calls
+    assert len({answer.document_digest for answer in answers}) == 1 and calls == [model]
 
 
 def test_replay_delivery_rows_show_admission_only_where_it_is_controlled() -> None:
