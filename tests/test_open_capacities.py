@@ -54,6 +54,20 @@ def test_live_circuits_keep_their_share_in_whole_units() -> None:
     assert opened(m, one_of_two, capacities=iter([(even, 100)]))["even"] == (50, 50)
 
 
+def test_one_reader_serves_many_cases() -> None:
+    m = model()
+    network, even = n.resolved_network(m), m.links.row("even")
+    reader = n.OpenCapacities(m, network, 1)
+    cut = n.CaseRows(links=(even,))
+    drained = n.ActionTargets(nodes=(m.nodes.row("c"),))
+    for case in (cut, n.CaseRows(), cut):
+        assert reader.left(case, drained=drained) == n.open_capacities(m, network, case, 1, drained=drained)
+    with pytest.raises(ValueError, match="one capacity"):
+        reader.left(cut, capacities=[(even, 1), (even, 2)])
+    with pytest.raises(ValueError, match="must be positive"):
+        n.OpenCapacities(m, network, 0)
+
+
 def test_what_is_down_dropped_or_drained_hard_is_closed() -> None:
     m = model()
     healthy = {"even": (41, 41), "sides": (41, 21), "other": (7, 7)}

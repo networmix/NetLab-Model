@@ -2072,11 +2072,10 @@ def _loss_breaks(
     case: Object, bounds: Sequence[Object], q: Fraction
 ) -> Iterator[tuple[str, int | None, Fraction, Fraction]]:
     """The loss bounds that this case breaks, in the order the answer lists them."""
-    rows = {row["demand"]: row for row in case["demands"]}
+    counts = _demand_units(case, "offered_units", "delivered_units", "excused_units")
     for bound in bounds:
         offered, delivered, excused = (
-            sum(rows[name][field] for name in bound["demands"])
-            for field in ("offered_units", "delivered_units", "excused_units")
+            sum(by_demand[name] for name in bound["demands"]) for by_demand in counts
         )
         value = (
             late_share(delivered, offered)
@@ -2134,10 +2133,28 @@ def _check_drawn(result: Object, roster: set[str], path: PathKey) -> None:
             )
 
 
+def _some_row_has(rows: Sequence[Object], name: str) -> bool:
+    from ._placement_document import PlacementRowView
+
+    if isinstance(rows, PlacementRowView):
+        return rows.keeps(name)
+    return any(name in row for row in rows)
+
+
+def _demand_units(case: Object, *fields: str) -> list[dict[str, int]]:
+    """The named counts of a case, each by demand."""
+    from ._placement_document import PlacementRowView
+
+    rows: Sequence[Object] = case["demands"]
+    if isinstance(rows, PlacementRowView):
+        return [dict(zip(rows.names, rows.column(field), strict=True)) for field in fields]
+    return [{row["demand"]: row[field] for row in rows} for field in fields]
+
+
 def _delay_bins(case: Object, path: PathKey, timed: bool) -> dict[str, list[tuple[Fraction, int]]] | None:
     field = "rows" if "rows" in case else "pairs"
     rows: list[Object] = case.get(field, [])
-    if not any("delay_distribution" in row for row in rows):
+    if not _some_row_has(rows, "delay_distribution"):
         return None
     if not timed:
         raise Invalid(path, "a delay distribution needs the placement time unit")
@@ -2176,7 +2193,7 @@ def _delay_breaks(
     if limit is None or len(entries) != len(groups):
         raise Invalid(at, "delay readings must match the bound groups")
     demand_rows: list[Object] = case["demands"]
-    demands = {row["demand"]: row for row in demand_rows}
+    demand_delivered, demand_offered = _demand_units(case, "delivered_units", "offered_units")
     breaks: list[tuple[object, Fraction]] = []
     for i, (entry, group) in enumerate(zip(entries, groups, strict=True)):
         here = (*at, i)
@@ -2196,8 +2213,11 @@ def _delay_breaks(
             raise Invalid((*here, "key"), "delay readings must be in bound group order")
         with answer_field(here):
             within, delivered, offered = delay_counts(entry["within"], entry["delivered"], entry["offered"])
-        for field, measured in (("delivered", delivered), ("offered", offered)):
-            if sum(demands[name][f"{field}_units"] for name in names) != measured:
+        for field, measured, units in (
+            ("delivered", delivered, demand_delivered),
+            ("offered", offered, demand_offered),
+        ):
+            if sum(units[name] for name in names) != measured:
                 raise Invalid((*here, field), f"delay {field} units disagree with the demands")
         if bins is not None and within != sum(
             units for name in names for delay, units in bins.get(name, ()) if delay <= amount(group["limit"])
