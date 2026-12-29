@@ -53,11 +53,10 @@ recipe in a `with build_session():` block. Inside it, `write_model(model, compac
 of each section and serializes again only those that changed since the previous call. It still returns the
 whole document, the same as outside a session.
 
-A session also checks the library itself. Every 32nd build made inside sessions is assembled a second time
-from the same inputs, without running the program's own step again, and the two outcomes are compared: tables,
-places, written text, digests and refusals. The count runs on through all sessions of a process, so short
-recipes are checked too. Set the environment variable `NETLAB_CHECK_EVERY_BUILD=1` to check every build in a
-session, for example in continuous integration; each build then takes at least twice the work.
+A session can also check the library itself, for example in continuous integration. With the environment
+variable `NETLAB_CHECK_EVERY_BUILD=1`, each build in a session is assembled a second time from the same inputs,
+without running the program's own step again, and the two outcomes are compared: tables, places, written text,
+digests and refusals. Each build then takes at least twice the work.
 
 A difference raises `BuildMismatch`, whose message names what differed. It means a fault in NetLab-Model, and
 results of the run should not be used. `BuildMismatch` derives from `BaseException`, so a runner that catches

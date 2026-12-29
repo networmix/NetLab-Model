@@ -1,6 +1,5 @@
-"""One step, two model assemblies on the sampled builds."""
+"""One step, two model assemblies where the builds are checked."""
 
-from itertools import count
 from typing import Any, cast
 
 import numpy as np
@@ -10,10 +9,9 @@ import netlab_model as n
 from netlab_model import _model, _session  # pyright: ignore[reportPrivateUsage]
 
 
-def test_short_recipes_share_sampling_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_only_the_strict_way_builds_a_model_twice(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CI", "true")
     monkeypatch.delenv("NETLAB_CHECK_EVERY_BUILD", raising=False)
-    monkeypatch.setattr(_session, "_builds", count(1))
     calls = 0
     original = _model._load_entries  # pyright: ignore[reportPrivateUsage]
 
@@ -23,20 +21,19 @@ def test_short_recipes_share_sampling_interval(monkeypatch: pytest.MonkeyPatch) 
         return original(*args)
 
     monkeypatch.setattr(_model, "_load_entries", record)
-    for i in range(1, 34):
-        if i == 16:
-            monkeypatch.setenv("NETLAB_CHECK_EVERY_BUILD", "0")
-        with n.build_session():
-            n.build_model({})
-        assert calls == i + i // 32
+    with n.build_session():
+        n.build_model({})
+        monkeypatch.setenv("NETLAB_CHECK_EVERY_BUILD", "0")
+        n.build_model({})
+    assert calls == 2
     monkeypatch.setenv("NETLAB_CHECK_EVERY_BUILD", "1")
     n.build_model({})
-    assert calls == 35
+    assert calls == 3
     with n.build_session():
         with n.build_session():
             n.build_model({})
         n.build_model({})
-    assert calls == 39
+    assert calls == 7
 
 
 def test_discrepancy_aborts_even_if_job_errors_are_handled(monkeypatch: pytest.MonkeyPatch) -> None:

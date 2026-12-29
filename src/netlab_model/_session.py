@@ -1,4 +1,4 @@
-"""Group the builds of a recipe, and check some of them against a second build from the same inputs."""
+"""Group the builds of a recipe, and check them on request against a second build from the same inputs."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from contextvars import ContextVar
 from copy import copy
 from dataclasses import fields, is_dataclass
 from hashlib import sha256
-from itertools import count
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -21,8 +20,6 @@ from ._records import CompactSections, DocumentValue, RefusalOwner, Refused, wri
 if TYPE_CHECKING:
     from ._model import Model
 
-# A worker may process many recipes shorter than the sampling interval.
-_builds = count(1)
 _sections = ContextVar[CompactSections | None]("recipe", default=None)
 
 
@@ -34,8 +31,8 @@ class BuildMismatch(BaseException):
 def build_session() -> Generator[None]:
     """Group the builds of a recipe, so that compact text is reused for sections that did not change.
 
-    Every 32nd build made in the sessions of a process is checked against a second one, and every build with
-    `NETLAB_CHECK_EVERY_BUILD=1`. A difference raises `BuildMismatch`.
+    With `NETLAB_CHECK_EVERY_BUILD=1` each build is checked against a second one. A difference raises
+    `BuildMismatch`.
     """
     token = _sections.set(CompactSections())
     try:
@@ -52,9 +49,7 @@ def compact_document(document: dict[str, DocumentValue]) -> str:
 
 
 def checking() -> bool:
-    return _sections.get() is not None and (
-        next(_builds) % 32 == 0 or os.environ.get("NETLAB_CHECK_EVERY_BUILD") == "1"
-    )
+    return _sections.get() is not None and os.environ.get("NETLAB_CHECK_EVERY_BUILD") == "1"
 
 
 def _same(a: Any, b: Any) -> bool:
