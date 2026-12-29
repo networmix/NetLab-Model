@@ -28,7 +28,8 @@ available until its row says so.
 - An implemented row may leave the table once a release has shipped it and no row needs it; the repository's changelog
   or its dated history reports keep it.
 - Status words live only on this page. Designs state requirements; the changelog or the dated history reports say what
-  shipped. When this page and a design disagree on order or needs, this page wins; on behaviour, the design wins.
+  shipped.
+  When this page and a design disagree on order or needs, this page wins; on behaviour, the design wins.
 - The page records product facts, not how the work is run: an effort's plans, reviews and CI results stay in its own
   records.
 - An item moves from Deferred to Planned on the maintainer's decision, and gets its ID then.
@@ -70,6 +71,13 @@ available until its row says so.
 
 Not scheduled. One entry per item: what it is, and why it is not scheduled or what would make it worth doing.
 
+- **Look up plain link column names directly.** On 61 maximum-scale cases, `LinkTable._spelled` appeared
+  in about 8% of command CPU samples, an upper bound for eliminating all spelling work. In
+  `src/netlab_model/_tables.py`, try calling `Table.column` directly for a plain string without a dot before
+  allocating row numbers for every link. A trial took 10.73, 10.62 and 10.75 seconds with the change only
+  in the middle run. The roughly 1% difference needs repeated measurement before adoption. Keep directed
+  fields, end aliases, column values and refusals for unknown names identical.
+
 - **Check offers in detached time answers against the source model.** A view digest identifies the view of
   the network, so models that differ only in a demand's rate can have the same digest. `build_answers(model=…)`
   checks a delivery table internally but does not bind it to the request's offers. Share the request binding
@@ -83,6 +91,12 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   an inserted node renumbers the ends of an unchanged link. Worth doing when build time dominates after sharing
   unchanged steps and running independent designs in parallel; start with one operation whose inputs are passed
   explicitly, such as a capacity change.
+  In a 20-row interconnect recipe, builds took 133 of 330 elapsed seconds with one row at a time.
+  Across the command, 155 calls to `_load_entries` in `src/netlab_model/_model.py` took 22% of CPU,
+  an upper bound that includes necessary work and reads outside the recipe. For a final `add` of domains,
+  failures and questions, try retaining unchanged network tables after checking dependencies on variables,
+  units, rules, blueprints and address order. Compare tables, source locations, canonical text and the
+  first refusal with a full build, including edits that renumber a referenced row.
 - **Read again only the sections that changed.** Each step of a recipe builds a whole model, although a step such as
   `add` changes only `domains`, `failures` and `questions`. A build could keep the entries of the sections whose
   declarations are equal to those of the build before it, in one `build_session`. Steps, refusals and their places
