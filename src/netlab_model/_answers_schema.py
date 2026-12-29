@@ -1704,6 +1704,7 @@ class _PlacementColumns:
         delivery_offer = np.asarray(rows.column("offered_units", delivery=True), dtype=object)
         reference = np.asarray(rows.column("reference_request_units"), dtype=object)
         offered = np.asarray(rows.column("offered_units"), dtype=object)
+        excused = None
         if down:
             excused = np.asarray(
                 [flow_excused(sources, destinations, down) for sources, destinations in self.ends],
@@ -1728,6 +1729,14 @@ class _PlacementColumns:
             np.add.at(grouped, self.demands, column)  # pyright: ignore[reportUnknownMemberType]
             if not (grouped == counts[field]).all():
                 return None
+        demand_excused = demands.column("excused_units")
+        if excused is not None:
+            excused_by_demand = np.zeros(len(demands), dtype=object)
+            np.add.at(excused_by_demand, self.demands[excused], reference[excused])  # pyright: ignore[reportUnknownMemberType]
+            if not (excused_by_demand == demand_excused).all():
+                return None
+        elif any(demand_excused):
+            return None
         demand_offer = counts["offered_units"]
         if not (
             demand_offer
