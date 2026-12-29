@@ -1638,8 +1638,8 @@ With `mode: combine`, a mesh divides what a head sends over the tails before it 
 come first, to whichever tail they lead. Tails with paths of one metric get equal shares, as a router gives equal shares
 to its next hops, and the units left over go to the first tails in address order. Capacity only limits how much a tail
 gets: when the paths of one metric are full, the next metric follows. While directions are drained with `last_resort`,
-the paths that avoid them come first, for as much as the LSPs to a tail can carry there, and then those that cross the
-fewest, each by metric. What fits on no path is divided equally over the tails that can be reached, and is lost.
+the ways that avoid them come before the metric ([with few LSPs](limits.md#routing-and-demands) not always as far as
+possible). What fits on no path is divided equally over the tails that can be reached, and is lost.
 
 Suppose head A has a link of 100 and metric 1 to M and one of metric 1000 to Z. Of 80, all go to M. Of 150, M gets 100
 and Z 50. If both links have metric 1, each tail gets 40 of 80, whatever the tails are called.

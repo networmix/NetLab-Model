@@ -153,6 +153,9 @@ group is needed.
   into a violation in a placement.
 - **A limit for other demands.** Any `max_excused` lets a question about separate networks through, also if it names none
   of the demands that lose an end. Their excused traffic is shown and not judged. Name `'**'` to judge all.
+- **Drained links and few LSPs.** If a demand of a `centralized_te` mesh has several tails and the LSPs to a tail are too
+  few to use all its ways around directions drained with `last_resort`, more traffic than necessary can cross a drained
+  direction, or take a dearer drained path. A higher `count` can avoid it.
 - **Pooled demands with a searched scale.** A `combine` branch with several leaves at an end and `admission: none`
   cannot take its `scale` from a `max_scale` question (`not-implemented`). Write a number or use controlled admission.
 - **Pooled ends of `max_flow`.** They must not overlap (`missing-rule`). Use `mode: pairwise`, or groups without a
