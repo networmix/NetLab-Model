@@ -127,6 +127,13 @@ group is needed.
   `resolution` that is small against the rates.
 - **Loads at a node that drops.** In a static question a direction to or from a node with `effect: drop` has no capacity
   and shows no load, and what was sent into it counts as `lost_path`. A time question shows the load up to the node.
+- **Planes joined by a link.** Demands inside each plane of a backbone are refused if [no link joins the
+  planes](language.md#demands-in-separate-networks) and an end can fail. With a single link between them they are one
+  network: the question is answered, no traffic changes planes, and that of a failed plane counts as excused.
+- **Failures of an end that are not foreseen.** The same refusal looks at what a failure set always takes, with each
+  element that it can also pick. It does not see an end that only several picks take down together, such as both power
+  feeds of a router, or one that a health policy or a gate drains during a run. Write `max_excused: 0` to catch the
+  first.
 - **Pooled demands with a searched scale.** A `combine` branch with several leaves at an end and `admission: none`
   cannot take its `scale` from a `max_scale` question (`not-implemented`). Write a number or use controlled admission.
 - **Pooled ends of `max_flow`.** They must not overlap (`missing-rule`). Use `mode: pairwise`, or groups without a

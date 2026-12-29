@@ -12,6 +12,11 @@ A model can now say how demand is uncertain or changes through the day, what aut
   `AvailabilityLimit` records. Read `max_unavailable` for the allowed number
   and `counts` for the sources included in that limit.
 
+- **Demands in separate networks**: **BREAKING** a question is refused if its demands lie in networks that no link
+  joins, such as the planes of a backbone, and a failure or work can take out an end of one. The answer read as if
+  nothing were lost. Write demands between sites that enter all planes, ask about each network in its own question, or
+  write `max_excused`. See [Demands in separate networks](docs/language.md#demands-in-separate-networks).
+
 - Unknown fields and sections suggest the closest declared name and point to the source location.
 
 - **Model files**: **BREAKING** the forms on the left are refused. Write the new ones:
