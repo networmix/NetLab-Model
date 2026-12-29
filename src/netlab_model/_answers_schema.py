@@ -1679,7 +1679,12 @@ def _placement_counts(
     rows: list[Object] = list(case["rows"])
     _placed_rows(rows, frozenset(case["down"]["nodes"]), (*path, "rows"))
     by_demand: defaultdict[str, list[Object]] = defaultdict(list)
-    for row in rows:
+    for i, row in enumerate(rows):
+        delivery = row["result"]
+        if delivery.get("by_source") == [] and delivery["delivered_units"]:
+            raise Invalid(
+                (*path, "rows", i, "result", "by_source"), "an empty source account cannot deliver units"
+            )
         by_demand[row["demand"]].append(row)
     grouped = [dict.fromkeys(_SCOPE_COUNTS, 0) for _ in registry["scopes"]]
     scope_of = cast(list[int], registry["scope_of"])
@@ -1689,6 +1694,7 @@ def _placement_counts(
         sums = {
             "offered_units": sum(row["offered_units"] for row in leaves),
             "delivered_units": sum(row["result"]["delivered_units"] for row in leaves),
+            "excused_units": sum(row["reference_request_units"] - row["offered_units"] for row in leaves),
         }
         _same_counts(demand, sums, at, "the leaves")
         _sum(demand, at, *_SCOPE_COUNTS)

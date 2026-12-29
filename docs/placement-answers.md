@@ -77,7 +77,8 @@ reading. Replay, capacity, scale and time answers have their separate shapes.
 With the model and complete flows, the reader checks the total cost of a
 single unpooled, lossless shortest-path leaf on the original metrics.
 For other cases it checks bin order and delivered mass. The solver-to-writer
-tests compare control references with dense measurements.
+tests compare control references with dense measurements. The reader checks
+consistency from the record and model without recalculating the placement.
 
 Use the public reader to validate the input and unfold a case into ordinary
 Python dictionaries and lists. Pass one element of `document["answers"]`

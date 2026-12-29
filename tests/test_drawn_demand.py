@@ -433,6 +433,11 @@ def test_the_document_keeps_every_draw_of_the_demand() -> None:
     bad["answers"][0]["result"]["studies"][0]["cases"][0]["demand_factors"]["m"] = 2
     with pytest.raises(ValueError, match="case 0 has the mean demand"):
         n.build_answers(bad)
+    bad = deepcopy(document)
+    reads = bad["answers"][0]["result"]["studies"][0]["cases"][0]["readings"]
+    reads["demand.excused_units"]["values"][0] += 1
+    with pytest.raises(ValueError, match="excused units disagree with the leaves"):
+        n.build_answers(bad)
 
 
 def drawn_answer() -> tuple[n.Request, dict[str, Any]]:

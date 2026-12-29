@@ -201,6 +201,13 @@ def _resolve(case: Object, registry: Object, control: Object | None, path: PathK
                 if not required and group != "case" and item == _NOT_RECORDED:
                     continue
                 _placed(_value_check(name), item, (*path, name, "values", position))
+            if name == "delivery.plan":
+                for position, plan in enumerate(values):
+                    if plan.get("total_planned_bandwidth_units") and not plan["pairs"]:
+                        raise Invalid(
+                            (*path, name, "values", position, "pairs"),
+                            "a plan with positive planned bandwidth needs a pair",
+                        )
             if name == "case.selected_loads":
                 _sparse_loads(values[0], (*path, name, "values", 0))
         result[name] = values

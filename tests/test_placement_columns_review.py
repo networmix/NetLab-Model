@@ -15,7 +15,7 @@ Document = dict[str, Any]
 
 
 @pytest.fixture
-def diamond() -> n.Model:
+def diamond_document() -> Document:
     document: Document = {
         "units": {"resolution": 1},
         "network": {
@@ -52,7 +52,12 @@ def diamond() -> n.Model:
             "simple": {"type": "placement", "demands": "d", "failures": "cut"},
         },
     }
-    return n.build_model(document)
+    return document
+
+
+@pytest.fixture
+def diamond(diamond_document: Document) -> n.Model:
+    return n.build_model(diamond_document)
 
 
 def _placement(model: n.Model, *, full: bool = False) -> tuple[n.Request, n.Result[n.ResultStudy]]:
@@ -169,3 +174,25 @@ def test_delivery_offer_and_path_cost_are_checked_separately(diamond: n.Model) -
     studies(document)[0]["cases"][1]["readings"]["leaf.cost_distribution"] = "control"
     with pytest.raises(ValueError, match="path cost disagrees with the measured flows"):
         n.build_answers(document, model=diamond)
+
+
+def test_positive_planned_bandwidth_needs_a_pair(diamond_document: Document) -> None:
+    diamond_document["domains"]["net"]["meshes"]["red"]["demands"] = "d"
+    model = n.build_model(diamond_document)
+    document = netgraph_document(model, "simple", plan=True)
+    plan = studies(document)[0]["cases"][0]["readings"]["delivery.plan"]["values"][0]
+    assert plan["pairs"] and plan["total_planned_bandwidth_units"] > 0
+    plan["pairs"].clear()
+    with pytest.raises(ValueError, match="positive planned bandwidth needs a pair"):
+        n.build_answers(document)
+
+
+def test_a_positive_delivery_cannot_have_an_empty_source_account(diamond_document: Document) -> None:
+    diamond_document["demands"]["d"].update(source=["B", "C"], mode="combine")
+    model = n.build_model(diamond_document)
+    document = netgraph_document(model, "simple", by_source=True)
+    flow = studies(document)[0]["cases"][0]["readings"]["delivery.by_source"]["values"][0]
+    assert sum(entry["delivered_units"] for entry in flow) > 0
+    flow.clear()
+    with pytest.raises(ValueError, match="an empty source account cannot deliver units"):
+        n.build_answers(document)
