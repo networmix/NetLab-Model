@@ -578,7 +578,7 @@ class _Capacities:
                 raise Invalid(at, "is above the capacity")
             for place in places:
                 loads, whole = kept.get(place, (None, False))
-                if whole and (free != units - loads).any():
+                if whole and loads is not None and (free != units - loads).any():
                     raise Invalid(at, "disagrees with the capacity and the load")
 
     def check(self, result: Object, path: PathKey, request: Request) -> None:
