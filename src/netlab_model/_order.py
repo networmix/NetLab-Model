@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import chain
 from typing import Generic, TypeVar
@@ -310,24 +310,31 @@ def strong_components(
 
 
 class _Writers:
-    """Find the steps whose writes an access may read."""
+    """Find the steps whose writes an access may read.
+
+    The writes of a field are indexed when an access to that field is first looked up.
+    """
 
     def __init__(self, steps: Sequence[Computation], alias: PopulationAlias | None = None) -> None:
         self._alias = alias
         self._ranges: dict[tuple[str, FieldPath], PrefixBuckets[int]] = defaultdict(PrefixBuckets)
         self._descendants: dict[tuple[str, FieldPath], set[FieldPath]] = defaultdict(set)
         self._exact: dict[tuple[str, FieldPath, Pattern], list[tuple[Pattern, int]]] = defaultdict(list)
+        self._claims: dict[tuple[str, FieldPath], list[tuple[Access, FieldPath, int]]] = defaultdict(list)
         for writer, step in enumerate(steps):
             for claim in step.writes:
-                record = (claim.population, writer)
                 parts = claim.path
-                key = claim.kind, parts
-                shape = fixed_shape(claim.population)
-                self._ranges[key].add(claim.population, shape, record)
-                if shape is not None:
-                    self._exact[*key, claim.population].append(record)
-                for end in range(1, len(parts)):
-                    self._descendants[claim.kind, parts[:end]].add(parts)
+                self._claims[claim.kind, parts[:1]].append((claim, parts, writer))
+
+    def _index(self, claims: Iterable[tuple[Access, FieldPath, int]]) -> None:
+        for claim, parts, writer in claims:
+            record = (claim.population, writer)
+            shape = fixed_shape(claim.population)
+            self._ranges[claim.kind, parts].add(claim.population, shape, record)
+            if shape is not None:
+                self._exact[claim.kind, parts, claim.population].append(record)
+            for end in range(1, len(parts)):
+                self._descendants[claim.kind, parts[:end]].add(parts)
 
     def of(self, need: Access) -> Iterator[int]:
         """Yield each writer of what the access reads; a writer can come more than once."""
@@ -338,6 +345,7 @@ class _Writers:
             yield from self._matching(need.kind, need.path, alias)
 
     def _matching(self, kind: str, parts: FieldPath, query: Pattern) -> Iterator[int]:
+        self._index(self._claims.pop((kind, parts[:1]), ()))
         shape = fixed_shape(query)
         paths = self._descendants.get((kind, parts), set()) | {
             parts[:end] for end in range(1, len(parts) + 1)
@@ -363,7 +371,10 @@ class _Writers:
 
 
 class Order:
-    """Steps in levels: a step comes after every step whose writes it may read."""
+    """Steps in levels: a step comes after every step whose writes it may read.
+
+    `levels` gives the levels already known of steps that read nothing here.
+    """
 
     def __init__(
         self,
@@ -371,6 +382,7 @@ class Order:
         expansions: Expansions,
         literals: frozenset[int] = frozenset(),
         alias: PopulationAlias | None = None,
+        levels: Mapping[int, int] | None = None,
     ) -> None:
         self.steps = tuple(steps)
         self._expansions = expansions
@@ -407,6 +419,8 @@ class Order:
         # A step's depth is its level. The depth of an expansion or a shared access is the lowest level
         # of a step that reads it.
         depth = [0] * len(before)
+        for index, level in (levels or {}).items():
+            depth[index] = level
         # Propagate dependence on a rule, computed family or conditional
         # selection along the very edges used for cycle detection and order.
         dynamic = [i not in literals for i in range(count)] + [False] * (len(before) - count)
@@ -421,6 +435,7 @@ class Order:
             names: set[str] = set()
             reads_reference = False
             for vertex in component:
+                lowest = max(lowest, depth[vertex])
                 dependent |= dynamic[vertex]
                 if vertex < first:
                     own = self.steps[vertex].reads.own if vertex < count else expansions.own[vertex - count]

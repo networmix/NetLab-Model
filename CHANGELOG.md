@@ -115,6 +115,9 @@ A model can now say how demand is uncertain or changes through the day, what aut
 ### Fixed
 
 - Publishing and checking answers for thousands of demands is faster. Exact address lookups use an index built by the table on its first lookup.
+- **Models with rules** build faster. One rule made the build order every reference in the model, also those that no rule can touch, and
+  on a network of 1,367 links that took 0.5 s of 1.3 s. References that depend on nothing computed now stay out of that work, and one
+  rule adds 0.12 s. Rules act in the same order, and refusals, their places and the built model are the same.
 - **Failure domain for one wire**. A member written as `links: {link: ab, from: a, to: b}` now joins the domain.
   When the domain fails, both directions of that wire go down. Rebuild affected prepared models from source and rerun
   their studies, since earlier answers could have omitted the failure case.

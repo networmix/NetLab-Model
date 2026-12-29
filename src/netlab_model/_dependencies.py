@@ -18,6 +18,7 @@ from ._field_rules import (
     population_role,
     position_receiver,
     receiver,
+    require_receiver,
 )
 from ._flat import FlatRows
 from ._grammar import (
@@ -32,7 +33,7 @@ from ._grammar import (
     selection_with_options,
 )
 from ._members import MemberPartition, PendingFamily, ScopedOverlay
-from ._order import Access, Computation, Expansions, FieldPath, Order, PrefixBuckets, Reads
+from ._order import Access, Computation, Expansions, FieldPath, Order, PopulationAlias, PrefixBuckets, Reads
 from ._patterns import (
     MemberIndices,
     Pattern,
@@ -76,6 +77,7 @@ from ._statements import addresses, grouped_variables, selector, selector_kind, 
 _ALL: Pattern = (("**", None),)
 _MEMBERS = "members"
 _Need = tuple[str, str, Pattern]
+_ANYTHING = ("", "")
 
 
 def _relation_field(name: str) -> str:
@@ -375,20 +377,27 @@ def _fixed_names(pattern: Pattern) -> tuple[str, ...] | None:
 
 
 class _PopulationIndex(Generic[_Provider]):
-    """Find the statements that can concern a population without reading those of other names."""
+    """Find the statements that can concern a population without reading those of other names.
+
+    Most fields are never searched, so statements are indexed at the first search.
+    """
 
     def __init__(self) -> None:
+        self._added: list[tuple[Pattern, _Provider]] = []
         self._buckets = PrefixBuckets[_Provider]()
         self._exact: dict[Pattern, list[tuple[Pattern, _Provider]]] = defaultdict(list)
 
     def add(self, population: Pattern, provider: _Provider) -> None:
-        reference = population, provider
-        shape = fixed_shape(population)
-        self._buckets.add(population, shape, reference)
-        if shape is not None:
-            self._exact[pattern_key(population)].append(reference)
+        self._added.append((population, provider))
 
     def candidates(self, query: Pattern) -> Iterator[tuple[Pattern, _Provider]]:
+        for reference in self._added:
+            population = reference[0]
+            shape = fixed_shape(population)
+            self._buckets.add(population, shape, reference)
+            if shape is not None:
+                self._exact[pattern_key(population)].append(reference)
+        self._added.clear()
         shape = fixed_shape(query)
         if shape is not None:
             yield from self._exact.get(pattern_key(query), ())
@@ -572,6 +581,7 @@ class Dependencies:
         self.references: dict[tuple[str, str], _PopulationIndex[tuple[Entry, Pattern]]] = defaultdict(
             _PopulationIndex
         )
+        self.conditional_references: set[tuple[str, str]] = set()
         self.computed: dict[tuple[str, str], list[str]] = {}
         self.effective: dict[tuple[str, str], str] = {}
         self.held_records: dict[
@@ -597,6 +607,9 @@ class Dependencies:
             elif name not in {"wires", "members"}:
                 self.computed.setdefault(key, []).append(name)
         self._count_limits: dict[tuple[str, tuple[str, ...]], list[tuple[Pattern, int]]] | None = None
+        # Set while `_literal_levels` works: a need that cannot reach one of these fields is not followed.
+        self._written: frozenset[tuple[str, str]] | None = None
+        self._reaches: dict[tuple[str, str], bool] = {}
         self._index()
 
     @staticmethod
@@ -693,6 +706,8 @@ class Dependencies:
                     continue
                 holder = record.start(destination.target, destination.scope)
                 for statement in (value, *value.others):
+                    if conditional_selection(statement):
+                        self.conditional_references.add((record.kind, name))
                     for population in record.populations():
                         self.references[record.kind, name].add(population, (statement, holder))
         for rule in self.rules:
@@ -701,6 +716,8 @@ class Dependencies:
                     continue
                 if receiver(rule.kind, name) is None:
                     continue
+                if conditional_selection(value):
+                    self.conditional_references.add((rule.kind, name))
                 for pattern in self._patterns(rule.selection, rule.kind, ()):
                     for supplied in _literal_suppliers(value, rule.expansion):
                         self.references[rule.kind, name].add(pattern, (supplied, ()))
@@ -796,6 +813,8 @@ class Dependencies:
         while stack:
             reader, pending, slot = stack[-1]
             for kind, path, population in pending:
+                if self._written is not None and not self._reaches_written(kind, path, reader.statement):
+                    continue
                 access = Access(kind, path, population)
                 found = index.get(access)
                 if found is None:
@@ -813,6 +832,87 @@ class Dependencies:
                 if slot >= 0:
                     own[slot] = tuple(reader.own)
                     shared[slot] = tuple(reader.shared)
+
+    def _reaches_written(self, kind: str, path: str, statement: Entry) -> bool:
+        """Whether a computation that reads this field, in any population, can depend on a written field."""
+        assert self._written is not None
+        known = self._reaches.get((kind, path))
+        if known is None:
+            seen = {(kind, path)}
+            pending = [(kind, path)]
+            known = False
+            while pending and not known:
+                need = pending.pop()
+                known = need == _ANYTHING or (need[0], field_steps(need[1])[0]) in self._written
+                if not known:
+                    following = set(self._possible_reads(*need, statement)) - seen
+                    seen |= following
+                    pending.extend(following)
+            self._reaches[kind, path] = known
+        return known
+
+    def _possible_reads(self, kind: str, path: str, statement: Entry) -> Iterator[tuple[str, str]]:
+        """The fields that expanding an access can add, by the recipes alone.
+
+        This follows `_expand` without its populations and conditions, so it can name more fields but never
+        fewer. A path through a relation, an equipment field, a carrier and a conditional selection can lead
+        to any field.
+        """
+        resolved = condition_path(kind, path)
+        root = field_steps(path)[0]
+        if resolved.relations or root in equipment_fields(kind) or (kind, root) == ("links", "via"):
+            yield _ANYTHING
+            return
+        actual = resolved.steps[0]
+        recipes = [*self.computed.get(("any", actual), ()), *self.computed.get((kind_name(kind), actual), ())]
+        effective = self.effective.get((kind_name(kind), actual), self.effective.get(("any", actual)))
+        if field(kind, actual).get("held") or effective is not None:
+            recipes.append(effective or "held_field")
+        if kind_name(kind) == "link" and actual == _output("wires", statement):
+            recipes += ["held_by", "wires"]
+        for recipe in recipes:
+            for row in _registry(recipe, statement):
+                scope, name = row["over"], cast(str, row["field"])
+                if scope in {"itself", "holders", "held"}:
+                    targets = [kind]
+                elif scope in {"ends", "carriers"}:
+                    source = "ends" if scope == "ends" else "via"
+                    targets = [] if (found := receiver(kind, source)) is None else [found.target]
+                    if name == "selection" and (kind, source) in self.conditional_references:
+                        yield _ANYTHING
+                elif scope == "target":
+                    if equipment_fields(kind) and _applies(row, "components"):
+                        yield _ANYTHING
+                    sources = [source for holder, source in self.references if holder == kind]
+                    targets = [found.target for source in sources if (found := receiver(kind, source))]
+                    if name == "selection" and any(
+                        (kind, source) in self.conditional_references for source in sources
+                    ):
+                        yield _ANYTHING
+                else:
+                    # A record's own reads leave the rows that it selects to the step that selects them.
+                    continue
+                for target in targets:
+                    if not _applies(row, target):
+                        continue
+                    if name == "same":
+                        yield target, actual
+                    elif name == "relation":
+                        yield from (
+                            (target, _relation_field(relation)) for relation in relation_fields(target)
+                        )
+                    elif name == "selection":
+                        yield target, _MEMBERS
+                        if target == "links":
+                            yield target, "wires"
+                    elif name in {"group_by", "rest"}:
+                        yield _ANYTHING
+                    elif name == "holds" and not field(target, name):
+                        yield from ((child, _MEMBERS) for child in HOLDS.get(target, ()))
+                    else:
+                        yield target, name
+                        if _declares_relation(target, name):
+                            yield target, _relation_field(name)
 
     def _expand(self, reads: Reads, kind: str, path: str, population: Pattern) -> Iterator[_Need]:
         resolved = condition_path(kind, path)
@@ -1054,8 +1154,11 @@ class Dependencies:
                     reads.own.add(Access(kind, _relation_field(actual), pattern))
         else:
             path = rest if name == "rest" else cast(str, name)
+            relation = _declares_relation(kind, path)
+            if self._written is not None and not (relation or self._reaches_written(kind, path, value)):
+                return
             for pattern in self._patterns(value, kind, holder):
-                if _declares_relation(kind, path):
+                if relation:
                     reads.own.add(Access(kind, _relation_field(path), pattern))
                 yield kind, path, pattern
                 if kind == "links" and name == "wires" and pattern[-1:] != _ALL:
@@ -1076,7 +1179,6 @@ class Dependencies:
         *,
         draws: str = "",
     ) -> Iterator[_Need]:
-        patterns = tuple(self._patterns(selection, kind, holder))
         wrappers = tuple(_syntax(selection, kind))
         # A selection expression draws a population. Its consumer supplies any receiving row.
         for row in _registry("selection", selection, at_row=False):
@@ -1084,7 +1186,7 @@ class Dependencies:
                 continue
             if row.get("when") == "failure_draws":
                 if draws == "failure_domains":
-                    for pattern in patterns:
+                    for pattern in self._patterns(selection, kind, holder):
                         if any(name == "**" for name, _ in pattern):
                             yield kind, cast(str, row["field"]), pattern
             elif row["field"] == "match":
@@ -1139,6 +1241,66 @@ class Dependencies:
             reads.add(self._add(step, Action(action.declaration, action.rule, name)))
         return reads
 
+    def _read_relation(self, reads: Reads, record: Declaration, name: str) -> None:
+        """Add what the relation in this field of a declaration reads."""
+        kind = record.kind
+        body = fields(record.record, kind)
+        value, destination = body[name], require_receiver(kind, name)
+        scope = record.start(destination.target, destination.scope)
+        for statement in (value, *value.others):
+            selection = selection_with_options(statement, body, destination.target, field(kind, name))
+            for need in _registry("relation", value):
+                if need.get("when") == "leaves" and destination.population != "leaves":
+                    continue
+                if need["over"] == "itself" and _applies(need, kind):
+                    if need["field"] == "selection":
+                        self._follow(
+                            reads,
+                            self._select(
+                                reads, destination.target, selection, scope, draws=destination.population
+                            ),
+                        )
+                    else:
+                        path = name if need["field"] == "same" else cast(str, need["field"])
+                        self._read(reads, kind, path, record.population)
+                elif need["over"] == "selected" and _applies(need, destination.target):
+                    self._follow(
+                        reads, self._selection_read(reads, need, destination.target, selection, scope)
+                    )
+
+    def _literal_levels(
+        self, literals: Mapping[int, tuple[Declaration, str]], alias: PopulationAlias | None
+    ) -> dict[int, int]:
+        """Return the level of each literal relation that depends on nothing computed.
+
+        Such relations depend only on each other, so few of their reads matter: those that can reach a field
+        that some step writes. The other steps take part as one, which holds all that they write. A relation
+        that can follow one of them, or that reads equipment or a carrier, is left to the complete order.
+        """
+        if not literals:
+            return {}
+        others = Computation("", "", self.document, "")
+        for index, step in enumerate(self.steps):
+            if index not in literals:
+                others.writes |= step.writes
+        steps = [others]
+        for index in literals:
+            step = self.steps[index]
+            steps.append(replace(step, writes=step.writes))
+        self._written = frozenset(
+            (access.kind, field_steps(access.field)[0]) for step in steps for access in step.writes
+        )
+        self._reaches.clear()
+        complete, self.expansions = self.expansions, Expansions()
+        try:
+            for step, (record, name) in zip(steps[1:], literals.values(), strict=True):
+                self._read_relation(step.reads, record, name)
+            levels = Order(steps, self.expansions, frozenset(range(1, len(steps))), alias).fixed
+        finally:
+            self.expansions, self._written = complete, None
+        indexes = tuple(literals)
+        return {indexes[position - 1]: level for position, level in levels.items()}
+
     def order(self, pending_ends: set[tuple[tuple[str, ...], Place]] | None = None) -> Order:
         computed_families = {
             record.path
@@ -1167,7 +1329,7 @@ class Dependencies:
                     computed_nodes.add(declaration.population)
                 if owner != declaration.path:
                     computed_children[owner].append(declaration)
-        literals: set[int] = set()
+        literals: dict[int, tuple[Declaration, str]] = {}
         physical = fields(self.document, "document").get("physical")
         roots = fields(physical, "physical") if physical else {}
         for record in self.declared:
@@ -1223,40 +1385,19 @@ class Dependencies:
                 destination = receiver(kind, name)
                 if destination is None or not is_reference(value, name) or not _declares_relation(kind, name):
                     continue
-                literal = True
                 step = Computation("relation", kind, value, f"{record.label} {name}")
-                scope = record.start(destination.target, destination.scope)
-                for statement in (value, *value.others):
-                    selection = selection_with_options(statement, body, destination.target, field(kind, name))
-                    literal &= not conditional_selection(selection)
-                    for need in _registry("relation", value):
-                        if need.get("when") == "leaves" and destination.population != "leaves":
-                            continue
-                        if need["over"] == "itself" and _applies(need, kind):
-                            if need["field"] == "selection":
-                                self._follow(
-                                    step.reads,
-                                    self._select(
-                                        step.reads,
-                                        destination.target,
-                                        selection,
-                                        scope,
-                                        draws=destination.population,
-                                    ),
-                                )
-                            else:
-                                path = name if need["field"] == "same" else cast(str, need["field"])
-                                self._read(step.reads, kind, path, record.population)
-                        elif need["over"] == "selected" and _applies(need, destination.target):
-                            self._follow(
-                                step.reads,
-                                self._selection_read(step.reads, need, destination.target, selection, scope),
-                            )
                 for population in record.populations():
                     step.writes.add(Access(kind, _relation_field(name), population))
                 index = self._add(step, Action(declaration=record, relation=name))
-                if literal:
-                    literals.add(index)
+                if any(
+                    conditional_selection(
+                        selection_with_options(statement, body, destination.target, field(kind, name))
+                    )
+                    for statement in (value, *value.others)
+                ):
+                    self._read_relation(step.reads, record, name)
+                else:
+                    literals[index] = record, name
             if kind_name(kind) != "link":
                 continue
             recipe = _registry("wires", entry)
@@ -1275,6 +1416,11 @@ class Dependencies:
                 for end in cast(tuple[Entry, ...], written.value)
             )
             for operand, destination in operands:
+                already_pending = pending_ends is not None and (record.path, operand.place) in pending_ends
+                if not computed_nodes and not already_pending and not conditional_selection(operand):
+                    # Such an end depends on nothing computed, but the schema must still say how it is read.
+                    _recipe("selection", operand)
+                    continue
                 step = Computation("end", kind, operand, f"{record.label} end: {plain_value(operand)!r}")
                 if record.holder_kind == kind:
                     self._read(step.reads, kind, _output("wires", operand), record.holder)
@@ -1293,7 +1439,6 @@ class Dependencies:
                             self._follow(
                                 step.reads, self._local_reads(step.reads, "inside", kind, record.population)
                             )
-                already_pending = pending_ends is not None and (record.path, operand.place) in pending_ends
                 if (
                     not already_pending
                     and not conditional_selection(operand)
@@ -1359,9 +1504,12 @@ class Dependencies:
                                 step.reads, self._select(step.reads, destination.target, supplied, ())
                             )
             self._add(step, Action(rule=rule))
-        order = Order(
-            self.steps, self.expansions, frozenset(literals), self.fixed.alias if self.fixed.roots else None
-        )
+        alias = self.fixed.alias if self.fixed.roots else None
+        fixed = self._literal_levels(literals, alias)
+        for index, (record, name) in literals.items():
+            if index not in fixed:
+                self._read_relation(self.steps[index].reads, record, name)
+        order = Order(self.steps, self.expansions, frozenset(fixed), alias, fixed)
         for index, level in order.fixed.items():
             step = self.steps[index]
             self.fixed.add(step.kind, step.statement, level)
