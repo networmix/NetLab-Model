@@ -240,12 +240,14 @@ def mixed(random: Random) -> dict[str, Any]:
     }
 
 
-def test_every_static_state_is_the_state_of_a_run_with_the_same_work_and_failures() -> None:
+@pytest.mark.parametrize("part", range(3))
+def test_every_static_state_is_the_state_of_a_run_with_the_same_work_and_failures(part: int) -> None:
     """The work, one failure at a time on top of it and the same question asked by a gate agree."""
     random = Random(7)
+    networks = [mixed(random) for _ in range(30)]
     compared = 0
-    for _ in range(30):
-        model = n.build_model(mixed(random))
+    for document in networks[part::3]:
+        model = n.build_model(document)
         time, _ = work(model)
         resolver = n.TimeCaseResolver(model)
         tasks = {task.identity: task for plan in time.maintenance for task in plan.tasks}
@@ -272,7 +274,7 @@ def test_every_static_state_is_the_state_of_a_run_with_the_same_work_and_failure
                     assert cases.drop_links.targets_at(case).tolist() == list(failures.drop_links)
                     assert cases.circuits[case] == failures.circuits
                 compared += 1
-    assert compared > 500
+    assert compared > 1000
 
 
 def test_work_on_a_group_of_cables_is_the_work_on_each_of_them() -> None:
