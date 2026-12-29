@@ -16,44 +16,43 @@ Document = dict[str, Any]
 
 @pytest.fixture
 def diamond() -> n.Model:
-    return n.build_model(
-        {
-            "units": {"resolution": 1},
-            "network": {
-                "nodes": {node: {} for node in "ABCD"},
-                "links": {
-                    "ab": {"ends": ["A", "B"], "capacity": 11},
-                    "bd": {"ends": ["B", "D"], "capacity": 11},
-                    "ac": {"ends": ["A", "C"], "capacity": 11, "metric": 3},
-                    "cd": {"ends": ["C", "D"], "capacity": 11, "metric": 3},
-                    "spare": {"ends": ["A", "D"], "capacity": 11, "metric": 20},
+    document: Document = {
+        "units": {"resolution": 1},
+        "network": {
+            "nodes": {node: {} for node in "ABCD"},
+            "links": {
+                "ab": {"ends": ["A", "B"], "capacity": 11},
+                "bd": {"ends": ["B", "D"], "capacity": 11},
+                "ac": {"ends": ["A", "C"], "capacity": 11, "metric": 3},
+                "cd": {"ends": ["C", "D"], "capacity": 11, "metric": 3},
+                "spare": {"ends": ["A", "D"], "capacity": 11, "metric": 20},
+            },
+        },
+        "domains": {
+            "net": {
+                "nodes": "**",
+                "forwarding": {"routing": "shortest_paths", "admission": "none"},
+                "meshes": {
+                    "red": {
+                        "routing": "centralized_te",
+                        "demands": "zero",
+                        "count": 2,
+                        "admission": "none",
+                    }
                 },
-            },
-            "domains": {
-                "net": {
-                    "nodes": "**",
-                    "forwarding": {"routing": "shortest_paths", "admission": "none"},
-                    "meshes": {
-                        "red": {
-                            "routing": "centralized_te",
-                            "demands": "zero",
-                            "count": 2,
-                            "admission": "none",
-                        }
-                    },
-                }
-            },
-            "demands": {
-                "d": {"source": "A", "destination": "D", "rate": 10},
-                "zero": {"source": "A", "destination": "D", "rate": 0},
-            },
-            "failures": {"spare": {"links": "spare"}, "cut": {"links": "bd"}},
-            "questions": {
-                "q": {"type": "placement", "demands": "**", "failures": ["spare", "cut"]},
-                "simple": {"type": "placement", "demands": "d", "failures": "cut"},
-            },
-        }
-    )
+            }
+        },
+        "demands": {
+            "d": {"source": "A", "destination": "D", "rate": 10},
+            "zero": {"source": "A", "destination": "D", "rate": 0},
+        },
+        "failures": {"spare": {"links": "spare"}, "cut": {"links": "bd"}},
+        "questions": {
+            "q": {"type": "placement", "demands": "**", "failures": ["spare", "cut"]},
+            "simple": {"type": "placement", "demands": "d", "failures": "cut"},
+        },
+    }
+    return n.build_model(document)
 
 
 def _placement(model: n.Model, *, full: bool = False) -> tuple[n.Request, n.Result[n.ResultStudy]]:
