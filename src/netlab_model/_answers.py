@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
-from functools import cached_property
+from functools import cached_property, partial
 from typing import Any, Literal, NotRequired, TypeAlias, TypedDict, TypeVar, cast
 
 import numpy as np
@@ -68,6 +68,7 @@ from ._placement import (
     Violation,
     attach_sim_result,
     bind_size_limit,
+    bind_time_runs,
     check_time_input,
     check_time_producers,
     check_time_request_runs,
@@ -514,10 +515,9 @@ class _Projector:
                 result[key] = outputs[field]
         return doc
 
-    def study_facts(self, study: Study) -> Object:
+    def study_facts(self, request: Request, planned: RequestStudy) -> Object:
         """Write a static study's plan state and cases as the request planned them, without readings."""
-        sources = study.cases
-        planned = study._planned  # pyright: ignore[reportPrivateUsage]
+        sources = planned.cases
         cases: list[Object] = []
         for case in range(len(sources.causes)):
             info: Object = {
@@ -537,19 +537,17 @@ class _Projector:
                     draw, mode, first = trace
                     info["trace"] = {"draw": draw, "mode": mode, "causes": [self.cause(row) for row in first]}
             if planned.demand_factors:
-                info["demand_factors"] = _demand_factors(
-                    study._request,  # pyright: ignore[reportPrivateUsage]
-                    planned.demand_factors[case],
-                )
+                info["demand_factors"] = _demand_factors(request, planned.demand_factors[case])
             cases.append(info)
+        state = request.states[planned.state]
         doc: Object = {
-            "name": study.name,
-            "kind": study.kind,
-            "state": [_task(self, task) for task in study.state],
-            "drained": {name: self.targets(targets) for name, targets in study.drained.items()},
+            "name": planned.name,
+            "kind": planned.kind,
+            "state": [_task(self, task) for task in state.tasks],
+            "drained": {"soft": self.targets(state.soft), "hard": self.targets(state.exclude)},
             "cases": cases,
         }
-        if study.kind == "drawn":
+        if planned.kind == "drawn":
             doc.update(seed=planned.seed, iterations=planned.iterations)
         return doc
 
@@ -847,7 +845,7 @@ class _Projector:
         selected: Mapping[int, NDArray[np.int64]] | None = None,
     ) -> Object:
         raw = study._result  # pyright: ignore[reportPrivateUsage]
-        doc = self.study_facts(study)
+        doc = self.study_facts(request, study._planned)  # pyright: ignore[reportPrivateUsage]
         registry = None
         control = None
         native_control: Object = {}
@@ -1017,28 +1015,15 @@ class _Projector:
                         zip(cast(tuple[TimeStudy, ...], answer.studies), request.studies, strict=True)
                     )
                 ]
-            result: Object = {"kind": question_type, "studies": rows}
+            result: Object = {"kind": question_type, "studies": rows, **_result_facts(request)}
             doc["result"] = result
-            if request.demands.drawn_scales:
-                result["drawn_scales"] = _drawn_scales(request, request.demand_names)
-            if request.time is not None and request.time.campaigns:
-                result.update(_stated_campaigns(request.time))
-            if request.time is not None and request.time.finish_by is not None:
-                result["finish_by"] = request.time.finish_by
+            if "finish_by" in result:
                 for row, finish in zip(rows, answer.maintenance_finish(), strict=True):
                     row["finish"] = {"in_time": finish.in_time, "unfinished": finish.unfinished}
             return doc
         if answer.load_size_limit is not None:
             raise ValueError("only a time answer carries a load size limit")
-        forwarding = request.forwarding
-        recorded = (
-            isinstance(forwarding, BoundTable)
-            or isinstance(forwarding, InstalledBefore)
-            and forwarding.table is not None
-            or isinstance(forwarding, Mapping)
-            and "table" in forwarding
-        )
-        kind = "replay" if recorded else question_type
+        kind = _result_kind(request)
         studies = cast(tuple[Study, ...], answer.studies)
         selected = answer.selected_loads
         projected = [
@@ -1047,17 +1032,8 @@ class _Projector:
             )
             for i, study in enumerate(studies)
         ]
-        result = {"kind": kind, "studies": projected}
+        result = {"kind": kind, "studies": projected, **_result_facts(request)}
         names = request.demand_names
-        if drawn := request.demands.drawn_scales:
-            result["drawn_scales"] = _drawn_scales(request, names)
-        if kind == "max_scale":
-            if drawn:
-                result["demand"] = "mean"
-            if any(
-                policy.options.get("traffic_matrix") == "forecast" for policy in request.forwarding_models
-            ):
-                result["traffic_matrix"] = "measured"
         losses = [
             {
                 "bound": field,
@@ -1622,8 +1598,10 @@ def _bound_gate_reason(
     return record
 
 
-def _tunnel(projector: _Projector, raw: object) -> Object:
+def _tunnel(projector: _Projector, request: Request, raw: object) -> Object:
     record = _object(raw)
+    if ("mesh", record["mesh"]) not in request.scope_keys:
+        raise ValueError(f"the question has no mesh {record['mesh']!r}")
     for field in ("head", "tail"):
         record[field] = _element(projector, {"node": record[field]})["node"]
     record["links"] = [_element(projector, link) for link in _sequence(record["links"])]
@@ -1634,7 +1612,7 @@ def _event_element(projector: _Projector, request: Request, raw: object, here: P
     record = _object(raw)
     if "tunnel" in record:
         _members(record, {"tunnel"}, "element")
-        return {"tunnel": _tunnel(projector, record["tunnel"])}
+        return {"tunnel": _tunnel(projector, request, record["tunnel"])}
     if "campaign" in record:
         _members(record, {"campaign"}, "element")
         assert request.time is not None
@@ -1669,12 +1647,29 @@ def _time_event(
         if field in event:
             at = (*here, field)
             with answer_field(at):
-                event[field] = [_tunnel(projector, item) for item in _sequence(event[field])]
+                event[field] = [_tunnel(projector, request, item) for item in _sequence(event[field])]
     if kind == "tunnel_down" and "cause" in event:
         with answer_field((*here, "cause")):
             event["cause"] = _element(projector, event["cause"])
         return event
     group = event.get("element", {}).get("group")
+    if "breaches" in event and group is not None:
+        assert request.time is not None
+        limits = {
+            (bound.name, bound.index, bound.limit)
+            for row in request.time.groups
+            if value_key(cast(RecordValue, row.identity)) == value_key(cast(RecordValue, group))
+            for bound in row.bounds
+        }
+        breaches = [_object(row) for row in event["breaches"]]
+        broken = [(row["bound"], row["index"], row["limit"]) for row in breaches]
+        if (
+            len(set(broken)) != len(broken)
+            or not limits.issuperset(broken)
+            or any(row["value"] >= row["limit"] for row in breaches)
+        ):
+            with answer_field((*here, "breaches")):
+                raise ValueError("each breach is of another limit of the health policy, and below it")
     for prefix, name, owner in (("task_", "task", task), ("health_", "group", group)):
         if not isinstance(kind, str) or not kind.startswith(prefix):
             continue
@@ -1749,6 +1744,85 @@ def _drawn_scales(request: Request, names: Sequence[str]) -> list[Object]:
         }
         for index, scale in enumerate(request.demands.drawn_scales)
     ]
+
+
+def _result_kind(request: Request) -> str:
+    forwarding = request.forwarding
+    recorded = (
+        isinstance(forwarding, BoundTable)
+        or isinstance(forwarding, InstalledBefore)
+        and forwarding.table is not None
+        or isinstance(forwarding, Mapping)
+        and "table" in forwarding
+    )
+    return "replay" if recorded else request.type
+
+
+def _result_facts(request: Request) -> Object:
+    """Write what a result repeats from its question, besides its limits, scale and studies."""
+    facts: Object = {}
+    if drawn := request.demands.drawn_scales:
+        facts["drawn_scales"] = _drawn_scales(request, request.demand_names)
+    if (time := request.time) is not None:
+        if time.campaigns:
+            facts.update(_stated_campaigns(time))
+        if time.finish_by is not None:
+            facts["finish_by"] = time.finish_by
+    elif _result_kind(request) == "max_scale":
+        if drawn:
+            facts["demand"] = "mean"
+        if any(policy.options.get("traffic_matrix") == "forecast" for policy in request.forwarding_models):
+            facts["traffic_matrix"] = "measured"
+    return facts
+
+
+def _time_facts(projector: _Projector, request: Request, planned: RequestStudy) -> Object:
+    """Write the cases, draws and factors of a time study as the request planned them."""
+    runs = [_time_case(projector, timed) for timed in planned.time_runs]
+    facts: Object = {"runs": [{"case": case} for case in runs]}
+    for row, factors in zip(facts["runs"], planned.demand_factors):
+        row["demand_factors"] = _demand_factors(request, factors)
+    if planned.kind == "drawn":
+        facts.update(seed=planned.seed, iterations=planned.iterations)
+    return facts
+
+
+def planned_answer(request: Request) -> Object:
+    """Write what a question fixes in its answer, whatever a solver measures."""
+    projector = _Projector(request.model)
+    study_facts = projector.study_facts if request.time is None else partial(_time_facts, projector)
+    return cast(
+        Object,
+        _encode(
+            {
+                "solver": request.solver,
+                "rate_unit": request.network.units.rate,
+                "result": {
+                    "kind": _result_kind(request),
+                    **_result_facts(request),
+                    "studies": [study_facts(request, planned) for planned in request.studies],
+                },
+            }
+        ),
+    )
+
+
+def check_written_runs(
+    request: Request, planned: RequestStudy, runs: tuple[TimeRunResult, ...], stated: Object, here: PathKey
+) -> None:
+    """Write the `runs` that were read from a time study again for its request, and compare the two.
+
+    So each name, time and setting in them is one that the request has. A run does not read its load series.
+    """
+    projector = _Projector(request.model)
+    bound = bind_time_runs(request, planned, runs, here, projector.view_digest, projector.document_digest)
+    facts = _time_facts(projector, request, planned)["runs"]
+    for i, (run, fact, given) in enumerate(zip(bound, facts, stated["runs"], strict=True)):
+        at = (*here, "runs", i)
+        written = _encode({**_time_run(projector, request, run, fact["case"], at), **fact})
+        for field in dict.fromkeys((*cast(Object, written), *given)):
+            if field != "loads" and cast(Object, written).get(field) != given.get(field):
+                raise Invalid((*at, field), f"differs from what question {request.question!r} gives")
 
 
 def _time_case(projector: _Projector, timed: TimedRun) -> Object:
@@ -2136,17 +2210,16 @@ def _time_study(
     ] != [(timed.case, timed.occurrence, timed.control) for timed in planned.time_runs]:
         with answer_field((*here, "runs")):
             raise ValueError("time runs must follow the request's planned runs")
+    planned_facts = _time_facts(projector, request, planned)
+    planned_runs = planned_facts.pop("runs")
     projected: Object = {
         "runs": [
-            _time_run(projector, request, run, _time_case(projector, timed), (*here, "runs", i))
-            for i, (run, timed) in enumerate(zip(runs, planned.time_runs, strict=True))
+            {**_time_run(projector, request, run, facts["case"], (*here, "runs", i)), **facts}
+            for i, (run, facts) in enumerate(zip(runs, planned_runs, strict=True))
         ],
         "records": records,
+        **planned_facts,
     }
-    for row, factors in zip(projected["runs"], planned.demand_factors):
-        row["demand_factors"] = _demand_factors(request, factors)
-    if planned.kind == "drawn":
-        projected.update(seed=planned.seed, iterations=planned.iterations)
     if study.scopes is not None:
         projected["load_basis"] = study.load_basis
         projected["scopes"] = [roster.record() for roster in study.scopes]
@@ -2333,7 +2406,8 @@ def project_study(study: Study) -> Object:
     if not isinstance(study, Study):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise ValueError("answers: project_study takes a static study; a time study's cases are in its runs")
     request = _unbased(study._request)  # pyright: ignore[reportPrivateUsage]
-    return cast(Object, _encode(_Projector(request.model).study_facts(study)))
+    planned = study._planned  # pyright: ignore[reportPrivateUsage]
+    return cast(Object, _encode(_Projector(request.model).study_facts(request, planned)))
 
 
 def project_placement_case(answer: Answer[Study], study: int, case: int) -> Object:

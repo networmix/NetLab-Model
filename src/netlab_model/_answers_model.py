@@ -1,9 +1,10 @@
 """Compare a checked answers document with the model that its answers are for."""
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from fractions import Fraction
 from functools import cache
-from typing import Never, cast
+from operator import add
+from typing import cast
 
 import numpy as np
 
@@ -13,128 +14,414 @@ from ._answers_schema import (
     Object,
     PathKey,
     amount,
+    answer_field,
     check_fullest_loads,
     direction_key,
     kept_loads,
 )
 from ._consequences import CaseRows
-from ._integer_text import model_number
+from ._given_table import BoundTable
+from ._integer_text import exact_number, model_number
 from ._loads import LoadDirection, every_direction
 from ._maintenance import ActionTargets
 from ._model import Model
 from ._open_capacities import FullestReader, UnitCounts
 from ._placement import (
     Fullest,
+    InstalledBefore,
     Request,
     ask,
-    connected_parts,
-    placement_coordinates,
+    ask_stated,
+    capacity_pairs,
+    case_down,
     question_limits,
     resolved_network,
+    scale_demands,
 )
-from ._placement_document import check_placement_registry, placement_registry
-from ._records import Index, MissingInput, Number, Refused
-from ._time_recovery import RecoveryTopology
+from ._placement_document import PlacementRowView, check_placement_registry, placement_registry
+from ._records import Number
+from ._replay import DemandUnplaced, demand_leaves, offer_units
+from ._scale_proof import CaseDemand
 from ._view import view_digest
 
 _Limits = dict[tuple[str, int | None], tuple[Fraction | int, frozenset[str] | None]]
 
 
-def check_model(model: Model, document: Object, requests: Sequence[Request] | None = None) -> None:
-    """Refuse a document of another network, or one with other limits or capacities than the model has.
+# What the question of an answer fixes, and so what the answer has in common with `planned_answer`.
+_ANSWER_FACTS = ("solver", "rate_unit")
+_RESULT_FACTS = (
+    "kind",
+    "drawn_scales",
+    "demand",
+    "traffic_matrix",
+    "campaigns",
+    "fields",
+    "finish_by",
+)
+_STUDY_FACTS = ("name", "kind", "state", "drained", "seed", "iterations")
+_CASE_FACTS = (
+    "index",
+    "down",
+    "drop",
+    "circuits",
+    "causes",
+    "chance",
+    "cause_weights",
+    "occurrences",
+    "trace",
+)
+_RUN_FACTS = ("case", "demand_factors")
 
-    A document alone shows only that its verdict follows from the limits and capacities it states. Give the
-    `requests` of its answers if they are at hand, to compare their studies and cases too.
+
+def answer_requests(model: Model, document: Object, requests: Sequence[Request] | None) -> list[Request]:
+    """Ask each question of a document of this model again, or take the `requests` of its answers.
+
+    A question can take its scale from an answer that the document lacks. The scale that the document states
+    is then used.
     """
     if document["provenance"]["view_digest"] != view_digest(model):
         raise Invalid(("provenance", "view_digest"), "the answers are for another network than the model")
-    limits = _Written(model)
-    topology: RecoveryTopology | None = None
+    asked: list[Request] = []
     for i, answer in enumerate(document["answers"]):
         here: PathKey = ("answers", i)
-        if answer["question"] not in model.questions.addresses:
-            raise Invalid((*here, "question"), f"the model has no question {answer['question']!r}")
-        if limits.setting(answer["question"], "type") != answer["type"]:
+        question = answer["question"]
+        if question not in model.questions.addresses:
+            raise Invalid((*here, "question"), f"the model has no question {question!r}")
+        if model.questions.value("type", model.questions.row(question)) != answer["type"]:
             raise Invalid((*here, "type"), "the question of the model has another type")
-        request = None if requests is None else requests[i]
-        if request is not None:
-            _check_coordinates(answer["result"]["studies"], request, (*here, "result", "studies"))
+        if requests is not None:
+            asked.append(requests[i])
+            continue
+        with answer_field((*here, "question")):
+            if answer["type"] == "loss_over_time":
+                asked.append(ask(model, question))
+            else:
+                scale = answer["result"].get("scale")
+                stated = None if scale is None else amount(scale)
+                asked.append(ask_stated(model, question, stated, Fraction(amount(answer["q"]))))
+    return asked
+
+
+def check_model(model: Model, document: Object, requests: Sequence[Request]) -> None:
+    """Compare a document with the `requests` of its answers, and with the limits and capacities of the model.
+
+    A document alone shows only that its verdict follows from the limits and capacities it states.
+    """
+    limits = _Written(model)
+    for i, (answer, request) in enumerate(zip(document["answers"], requests, strict=True)):
+        here: PathKey = ("answers", i)
+        _check_facts(answer, request, here)
         if answer["type"] == "loss_over_time":
             check_time_loads(model, answer, here)
-            for j, study in enumerate(answer["result"]["studies"]):
-                for k, run in enumerate(study["runs"]):
-                    if "recovery" not in run:
-                        continue
-                    if topology is None:
-                        topology = RecoveryTopology(model, connected_parts(resolved_network(model)))
-
-                    def bad_recovery(message: str, *path: str | Index) -> Never:
-                        point = (*here, "result", "studies", j, "runs", k)
-                        raise Invalid(
-                            (*point, *(part.position if isinstance(part, Index) else part for part in path)),
-                            message,
-                        )
-
-                    topology.check(run["recovery"], run["events"], bad_recovery)
-            for at, check in _gate_checks(answer["result"], (*here, "result")):
-                limits.check_gate(check, at)
         else:
             limits.check(answer, here)
-            request = (
-                _check_placement_registry(model, answer, here, request)
-                if answer["result"]["kind"] == "placement"
-                else None
-            )
+            _check_rows(answer["result"], request, (*here, "result"))
+            _check_offers(answer, request, (*here, "result"))
+            _Directions(request, answer["result"]["kind"]).check(answer["result"], (*here, "result"))
+            report = answer["units_report"]
+            if "precision" in report and amount(report["precision"]) != exact_number(
+                request.network.units.precision
+            ):
+                raise Invalid((*here, "units_report", "precision"), "the model asks for another precision")
             _Capacities(model, amount(answer["q"])).check(answer["result"], (*here, "result"), request)
 
 
-def _check_coordinates(studies: list[Object], request: Request, here: PathKey) -> None:
-    """Refuse an answer without exactly the studies, and the cases or runs, that its question asks for."""
-    if len(studies) != len(request.studies):
-        raise Invalid(here, f"the question asks for {len(request.studies)} studies")
-    for i, (study, planned) in enumerate(zip(studies, request.studies, strict=True)):
-        timed = request.type == "loss_over_time"
-        field = "runs" if timed else "cases"
-        size = len(planned.time_runs if timed else planned.cases.causes)
-        if len(study[field]) != size:
-            raise Invalid((*here, i, field), f"the question asks for {size} {field}")
+def _check_facts(answer: Object, request: Request, here: PathKey) -> None:
+    """Compare the studies, cases, causes, draws and scales of an answer with those its question asks for."""
+    from ._answers import planned_answer
+
+    asked = f"question {request.question!r}"
+
+    def compare(stated: Object, planned: Object, fields: Iterable[str], path: PathKey) -> None:
+        for field in fields:
+            if stated.get(field) != (wanted := planned.get(field)):
+                given = f"must be {wanted!r}" if isinstance(wanted, str | int) else "differs"
+                raise Invalid((*path, field), f"{given}, by {asked}")
+
+    def count(stated: Sequence[object], planned: Sequence[object], path: PathKey) -> None:
+        if len(stated) != len(planned):
+            raise Invalid(path, f"{asked} asks for {len(planned)} {path[-1]}")
+
+    planned = planned_answer(request)
+    result, expected = answer["result"], planned["result"]
+    compare(answer, planned, _ANSWER_FACTS, here)
+    at: PathKey = (*here, "result")
+    compare(result, expected, _RESULT_FACTS, at)
+    if "scale" in result and result["kind"] == "placement" and amount(result["scale"]) != request.scale:
+        raise Invalid((*at, "scale"), f"must be {request.scale}, by {asked}")
+    if result.get("time_unit", unit := request.network.units.time) != unit:
+        raise Invalid((*at, "time_unit"), f"must be {unit!r}, by {asked}")
+    count(result["studies"], expected["studies"], (*at, "studies"))
+    forwarding = request.forwarding
+    table_at_hand = not (isinstance(forwarding, Mapping) and isinstance(forwarding["table"], str))
+    timed = request.time is not None
+    rows, fields = ("runs", _RUN_FACTS) if timed else ("cases", (*_CASE_FACTS, "demand_factors"))
+    for i, (study, wanted) in enumerate(zip(result["studies"], expected["studies"], strict=True)):
+        place = (*at, "studies", i)
+        # Without failures of its own, a replay takes the elements that are down or drained from its table.
+        known = table_at_hand or wanted.get("name") is not None
+        compare(
+            study,
+            wanted if known else {**wanted, "drained": study["drained"]},
+            ("seed", "iterations") if timed else _STUDY_FACTS,
+            place,
+        )
+        count(study[rows], wanted[rows], (*place, rows))
+        for j, (row, case) in enumerate(zip(study[rows], wanted[rows], strict=True)):
+            if not known:
+                case = {**case, **{field: row[field] for field in ("down", "drop", "circuits")}}
+            compare(row, case, fields, (*place, rows, j))
 
 
-def _check_placement_registry(
-    model: Model, answer: Object, here: PathKey, request: Request | None
-) -> Request | None:
-    question = answer["question"]
-    try:
-        if request is None:
-            request = ask(model, question)
-        expected = placement_registry(request)
-    except MissingInput:
-        # A document for one question need not contain the answer it took its scale from.
-        request = None
-        expected = placement_registry(placement_coordinates(model, question))
-    except Refused as error:
-        raise Invalid((*here, "question"), f"the model refuses its placement question: {error}") from None
-    for i, study in enumerate(answer["result"]["studies"]):
-        at = (*here, "result", "studies", i, "registry")
-        check_placement_registry(study["registry"], expected, at, f"model question {question!r}")
-    return request
+def _check_rows(result: Object, request: Request, here: PathKey) -> None:
+    """Compare the demands and the ends of each row, and the forwarding scopes, with the question."""
+    nodes = request.model.nodes.addresses
+    names = request.demand_names
+    if "accounting" in result and [row["demand"] for row in result["accounting"]] != list(names):
+        raise Invalid((*here, "accounting"), f"question {request.question!r} asks for other demands")
+    expected = placement_registry(request)
+    if result["kind"] == "placement":
+        for i, study in enumerate(result["studies"]):
+            at = (*here, "studies", i, "registry")
+            check_placement_registry(study["registry"], expected, at, f"model question {request.question!r}")
+        return
+    ends = (
+        [(None, None, *pair) for pair in capacity_pairs(request)]
+        if result["kind"] == "max_flow"
+        else [
+            (
+                names[leaf.demand],
+                None if result["kind"] == "replay" else leaf.expansion,
+                tuple(nodes[i] for i in leaf.source),
+                tuple(nodes[i] for i in leaf.destination),
+            )
+            for leaf in demand_leaves(request.demand_trees)
+        ]
+    )
+
+    def check(rows: Sequence[Object], path: PathKey) -> None:
+        if len(rows) != len(ends):
+            raise Invalid(path, f"question {request.question!r} asks for {len(ends)} pairs")
+        for k, (row, end) in enumerate(zip(rows, ends, strict=True)):
+            stated = (
+                row.get("demand"),
+                row.get("expansion"),
+                tuple(row["sources"]),
+                tuple(row["destinations"]),
+            )
+            if stated != end:
+                raise Invalid((*path, k), f"question {request.question!r} asks for another pair here")
+
+    for i, study in enumerate(result["studies"]):
+        for j, case in enumerate(study["cases"]):
+            at = (*here, "studies", i, "cases", j)
+            for field in ("rows", "pairs"):
+                if field in case:
+                    check(case[field], (*at, field))
+            for k, probe in enumerate(case.get("probe_rows", ())):
+                check(probe["rows"], (*at, "probe_rows", k, "rows"))
+            if "scopes" in case and [row["scope"] for row in case["scopes"]] != expected["scopes"]:
+                raise Invalid((*at, "scopes"), f"question {request.question!r} has other forwarding scopes")
+
+
+def _check_offers(answer: Object, request: Request, here: PathKey) -> None:
+    """Compare what the demands ask in each case, or at each probe of a scale, with their rates."""
+    result, q = answer["result"], Fraction(amount(answer["q"]))
+    asked = f"question {request.question!r}"
+    if result["kind"] == "max_scale":
+        resolution = request.scale_resolution
+        assert resolution is not None
+        demands = scale_demands(request)
+        for i, (study, planned) in enumerate(zip(result["studies"], request.studies, strict=True)):
+            for j, case in enumerate(study["cases"]):
+                probes = case.get("history", ())
+                demand = CaseDemand(resolution, request.scale_up_to, q, demands, case_down(planned, j))
+                for k, probe in enumerate(probes):
+                    if probe.get("totals") is None:
+                        continue
+                    units = demand.asked(amount(probe["scale"]))
+                    if probe["totals"]["reference_request_units"] != units:
+                        at = (
+                            *here,
+                            "studies",
+                            i,
+                            "cases",
+                            j,
+                            "history",
+                            k,
+                            "totals",
+                            "reference_request_units",
+                        )
+                        raise Invalid(at, f"must be {units}, by {asked}")
+    elif result["kind"] in ("placement", "replay"):
+        fixed = not request.demands.drawn_scales and request.demands.profiles is None
+        wanted: list[int] | None = None
+        for i, study in enumerate(result["studies"]):
+            for j, case in enumerate(study["cases"]):
+                if "failed" in case:
+                    continue
+                if wanted is None or not fixed:
+                    wanted = [
+                        0 if isinstance(tree, DemandUnplaced) else offer_units(rate, q)
+                        for rate, tree in zip(request.case_amounts(i, j), request.demand_trees, strict=True)
+                    ]
+                rows = cast(Sequence[Object], case["demands"])
+                offered, excused = (
+                    rows.column(name) if isinstance(rows, PlacementRowView) else [row[name] for row in rows]
+                    for name in ("offered_units", "excused_units")
+                )
+                given = [*map(add, offered, excused)]
+                if given != wanted:
+                    raise Invalid(
+                        (*here, "studies", i, "cases", j), f"{asked} asks for other amounts of its demands"
+                    )
+
+
+class _Directions:
+    """The links that forward in a question, with their directions, as its readings name them."""
+
+    def __init__(self, request: Request, result_kind: str) -> None:
+        from ._answers import _encode  # pyright: ignore[reportPrivateUsage]
+
+        network = request.network
+        names = request.model.links
+        self.nodes = request.model.nodes.addresses
+        self.links: list[Object] = []
+        self.ends: dict[str, set[tuple[str, str | None]]] = {}
+        self.capacities: dict[Direction, int | Fraction] = {}
+        self.forwarding = request.forwarding
+        for i, (link, a, b) in enumerate(zip(network.link_rows, network.a, network.b, strict=True)):
+            self.links.append(cast(Object, _encode(names.reference(int(link)))))
+            for sender, capacity in ((a, network.capacity.from_a), (b, network.capacity.from_b)):
+                direction = direction_key(cast(Object, names.reference(int(link), int(sender))))
+                name, start, end = direction
+                self.ends.setdefault(name, set()).add((start, end))
+                if result_kind == "replay":
+                    self.capacities[direction] = model_number(capacity.value_at(i))
+        # The senders of each link whose name no other link has.
+        self.senders = {
+            name: {start for start, _ in sides}
+            for name, sides in self.ends.items()
+            if all(end is None for _, end in sides)
+        }
+
+    def check(self, result: Object, path: PathKey) -> None:
+        """Refuse a reading of a direction or a source that the question does not have.
+
+        An answer that lists its links has each of them in every reading by link.
+        """
+        whole = "links" in result
+        if whole and result["links"] != self.links:
+            raise Invalid((*path, "links"), "the links are not those of the model")
+        for i, study in enumerate(result["studies"]):
+            for j, case in enumerate(study["cases"]):
+                at = (*path, "studies", i, "cases", j)
+                self._maps(case, whole, at)
+                if "table" in case:
+                    self._table(case, at)
+                for k, wire in enumerate(case.get("most_loaded_wires", ())):
+                    if amount(wire["configured"]) != self.capacities.get(direction_key(wire)):
+                        raise Invalid(
+                            (*at, "most_loaded_wires", k, "configured"), "the model gives another capacity"
+                        )
+                for k, scope in enumerate(case.get("scopes", ())):
+                    self._maps(scope, whole, (*at, "scopes", k))
+                for field in ("rows", "pairs"):
+                    if field in case:
+                        self._rows(case[field], whole, (*at, field))
+                for k, probe in enumerate(case.get("probe_rows", ())):
+                    self._rows(probe["rows"], whole, (*at, "probe_rows", k, "rows"))
+
+    def _table(self, case: Object, path: PathKey) -> None:
+        """Compare the recorded table that a case replays with that of the question."""
+        given = self.forwarding
+        if isinstance(given, InstalledBefore):
+            given = given.table
+        same = True
+        if isinstance(given, BoundTable):
+            check = case["digest_check"]
+            stated = case["table"], check["recorded_view"], check.get("producer")
+            same = stated == (given.name, given.digest, given.producer)
+        elif isinstance(given, Mapping):
+            tables: object = given["table"]
+            same = case["table"] in ((tables,) if isinstance(tables, str) else cast(Sequence[str], tables))
+        if not same:
+            raise Invalid((*path, "table"), "the question replays another table")
+
+    def _maps(self, holder: Object, whole: bool, path: PathKey, nested: frozenset[str] = frozenset()) -> None:
+        for field in ("edge_flows", "edge_reservations", "residual", "loads"):
+            reading = cast(Object, holder.get(field) or {})
+            if not reading or isinstance(reading.get("unavailable"), str):
+                continue
+            links = cast(Object, reading["links"] if field in nested else reading)
+            if whole and links.keys() != self.ends.keys():
+                raise Invalid((*path, field), "the links are not those of the answer")
+            for name, stated in links.items():
+                if isinstance(stated, dict):
+                    same = cast(Object, stated).keys() == self.senders.get(name)
+                else:
+                    sides = [(row["from"], row["to"]) for row in cast(list[Object], stated)]
+                    known = self.ends.get(name, ())
+                    same = len(sides) == len(known) and set(sides) == known
+                if not same:
+                    raise Invalid((*path, field, name), "the directions are not those of the model")
+
+    def _rows(self, rows: Sequence[Object], whole: bool, path: PathKey) -> None:
+        if isinstance(rows, PlacementRowView) and not rows.keeps_names():
+            return
+        for i, row in enumerate(rows):
+            at = (*path, i)
+            self._maps(row, whole, at, frozenset({"edge_flows", "edge_reservations"}))
+            result: Object = row.get("result", {})
+            sources = _listed(result, "by_source")
+            if sources and [one["source"].get("node") for one in sources] != row["sources"]:
+                raise Invalid((*at, "result", "by_source"), "the sources are not those of the pair")
+            if any(one["head"]["node"] not in self.nodes for one in _listed(result, "by_tunnel")):
+                raise Invalid((*at, "result", "by_tunnel"), "the model has no node with the name of a head")
+            named = [
+                (field, edge)
+                for field in ("min_cut", "saturated_boundary_edges")
+                for edge in _listed(row, field)
+            ]
+            named += [
+                (field, one["edge"])
+                for field in ("edge_drops", "call_edge_drops")
+                for one in _listed(result, field)
+            ]
+            for field, edge in named:
+                if "link" in edge and direction_key(edge)[1:] not in self.ends.get(edge["link"], ()):
+                    raise Invalid((*at, field), f"link {edge['link']!r} has no such direction")
+
+
+def _listed(holder: Object, field: str) -> list[Object]:
+    """The entries of a reading, or none if it is unavailable or was not asked for."""
+    value: object = holder.get(field)
+    return cast(list[Object], value) if isinstance(value, list) else []
 
 
 def check_time_loads(model: Model, answer: Object, here: PathKey) -> None:
-    """Compare the fullest directions of each run with its load series, if these have every direction."""
+    """Compare the load series of a time answer with the links and nodes of the model.
+
+    The fullest directions of a run follow from its series if these have every direction.
+    """
+    every = every_direction(model)
     for i, study in enumerate(answer["result"]["studies"]):
+        at = (*here, "result", "studies", i)
         for k, roster in enumerate(cast(list[Object], study.get("scopes") or [])):
-            if not any("fullest" in run for run in study["runs"]):
-                continue
             listed = frozenset(
                 LoadDirection(one["link"], one["from"], one["to"]) for one in roster["directions"]
             )
-            if listed != every_direction(model):
-                continue
+            if not listed <= every:
+                raise Invalid((*at, "scopes", k, "directions"), "a direction is not one of the model")
             for j, run in enumerate(study["runs"]):
-                if "fullest" in run:
-                    at = (*here, "result", "studies", i, "runs", j, "fullest")
-                    check_fullest_loads(run["fullest"], run["loads"][k], roster, at, whole=True)
+                for loss in run["loads"][k].get("loss") or ():
+                    if "at" in loss and loss["at"] not in model.nodes.addresses:
+                        raise Invalid(
+                            (*at, "runs", j, "loads", k, "loss"), f"the model has no node {loss['at']!r}"
+                        )
+                if listed == every and "fullest" in run:
+                    point = (*at, "runs", j, "fullest")
+                    check_fullest_loads(run["fullest"], run["loads"][k], roster, point, whole=True)
 
 
 class _Written:
@@ -182,34 +469,6 @@ class _Written:
                 raise Invalid((*at, field), f"{item} is not the one that question {question!r} has")
         if "delay_percentile" in result and amount(result["delay_percentile"]) != self.percentile(question):
             raise Invalid((*at, "delay_percentile"), f"question {question!r} has another percentile")
-
-    def check_gate(self, check: Object, path: PathKey) -> None:
-        """Compare the limits that a gate found broken with those of the question it asked."""
-        question = check["question"]
-        if question not in self.model.questions.addresses:
-            raise Invalid((*path, "question"), f"the model has no question {question!r}")
-        for i, broken in enumerate(check.get("violations", ())):
-            bound = broken["bound"]
-            limit, _ = self.limits(question).get((bound, broken.get("key")), (None, None))
-            if limit is not None and bound == "max_delay":
-                # A broken delay limit compares the late share of the traffic with the share that may be late.
-                limit = 1 - self.percentile(question) / 100
-            if limit != amount(broken["limit"]):
-                raise Invalid((*path, "violations", i, "limit"), f"question {question!r} has another {bound}")
-
-
-def _gate_checks(result: Object, path: PathKey) -> Iterator[tuple[PathKey, Object]]:
-    """The answers of gate questions that the runs of a time answer quote."""
-    for i, study in enumerate(result["studies"]):
-        for j, run in enumerate(study["runs"]):
-            at = (*path, "studies", i, "runs", j)
-            entries = [((*at, "run"), run["run"])]
-            entries += [((*at, "events", k), event) for k, event in enumerate(run["events"])]
-            for place, entry in entries:
-                reason: object = entry.get("reason")
-                if isinstance(reason, dict) and (gate := cast(Object, reason)).get("kind") == "gate":
-                    for k, check in enumerate(gate["checks"]):
-                        yield (*place, "reason", "checks", k), check
 
 
 class _Capacities:
@@ -278,12 +537,11 @@ class _Capacities:
             loads[self.reader.places[self.edge(direction, path)]] = units
         return loads
 
-    def check(self, result: Object, path: PathKey, request: Request | None = None) -> None:
+    def check(self, result: Object, path: PathKey, request: Request) -> None:
         """Compare every load that the answer keeps, and the fullest directions, with the capacities."""
         metrics = None
         if (
-            request is not None
-            and len(request.leaves) == 1
+            len(request.leaves) == 1
             and request.forwarding is None
             and len(request.forwarding_models) == 1
             and request.forwarding_models[0].routing == "shortest_paths"

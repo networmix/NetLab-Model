@@ -57,7 +57,7 @@ NETWORK: dict[str, Any] = {
         },
         "zone": {"links": ["D-X"], "failure": {}},
     },
-    "demands": {"d": {"source": "A", "destination": "D", "rate": 6}},
+    "demands": {"d": {"source": "A", "destination": "D", "rate": 0}},
 }
 FAILURES: dict[str, Any] = {
     "node-down": {"nodes": "B"},

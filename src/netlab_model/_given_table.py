@@ -955,6 +955,12 @@ class TableBindings:
             )
         return Capture(down, soft, hard)
 
+    def has(self, operand: Entry) -> bool:
+        """Whether the model or its results have the table that a question names."""
+        owners = (self.model, *(document._model for document in self.results))  # pyright: ignore[reportPrivateUsage]
+        name = Entry(operand.value, operand.place)
+        return any(_selection({"results": owner.results}, "results", name) for owner in owners)
+
     def read(self, operand: Entry, *, shared: Mapping[str, Entry] | None = None) -> TableSnapshot:
         record = _result(self.model, cast(str, operand.value), operand.place, self.results)
         with _read(record):

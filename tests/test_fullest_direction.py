@@ -1,5 +1,6 @@
 """Check the direction that a utilization limit judges against the loads and capacities of its case."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from fractions import Fraction
 from typing import Any
@@ -111,6 +112,30 @@ def test_a_replay_that_names_only_its_greatest_loads_is_compared_with_the_capaci
     if message is None:
         n.build_answers(answers, model=model)
         return
+    with pytest.raises(ValueError, match=message):
+        n.build_answers(answers, model=model)
+
+
+REPLAY_MISTAKES: dict[str, tuple[Callable[[dict[str, Any]], object], str]] = {
+    "table": (lambda case: case.update(table="other"), "table: the question replays another table"),
+    "producer": (lambda case: case["digest_check"].update(producer="other"), "replays another table"),
+    "capacity": (lambda case: case["most_loaded_wires"][0].update(configured=21), "gives another capacity"),
+}
+
+
+@pytest.mark.parametrize(("change", "message"), REPLAY_MISTAKES.values(), ids=REPLAY_MISTAKES)
+def test_a_replay_states_the_table_and_the_capacities_of_the_model(
+    change: Callable[[dict[str, Any]], object], message: str
+) -> None:
+    document = _circuits()
+    _snapshot(document)
+    _seal(document)
+    model = n.build_model(document)
+    request = n.ask(model, "replay")
+    answer = n.attach(model, request, netgraph_replay(request))
+    answers = n.project_answers(model, [answer], versions={"ngraph": "fixture", "netgraph-core": "fixture"})
+    assert n.build_answers(answers, model=model) == answers
+    change(answers["answers"][0]["result"]["studies"][0]["cases"][0])
     with pytest.raises(ValueError, match=message):
         n.build_answers(answers, model=model)
 

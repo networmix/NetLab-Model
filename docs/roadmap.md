@@ -78,10 +78,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   in the middle run. The roughly 1% difference needs repeated measurement before adoption. Keep directed
   fields, end aliases, column values and refusals for unknown names identical.
 
-- **Check offers in detached time answers against the source model.** A view digest identifies the view of
-  the network, so models that differ only in a demand's rate can have the same digest. `build_answers(model=…)`
-  checks a delivery table internally but does not bind it to the request's offers. Share the request binding
-  for constant offers, drawn scales and profiles when detached evidence must attest those offers.
 - **One refusal for the same fault in a family.** A large family of demands can report the same fault once for every
   member, which takes memory even when its tables fit the build limit. Report an identical fault once for the family, at
   its source place, and keep the faults that belong to single members apart.
@@ -128,7 +124,7 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   Swapping loss and utilization witnesses for the same case changes their display order, not the values or verdict.
 
 - **Answers put together from parts of others.** `build_answers` compares the counts of a document with each other and,
-  given the model, its limits and capacities with the network. A document assembled on purpose from parts of true
+  given the model, all that a question fixes with the model. A document assembled on purpose from parts of true
   answers, with its sums written again, can still pass. Only a new computation tells it apart. Where that matters,
   have NetLab compute the answer again. Worth doing when answers come from a party that is not trusted.
 - **One writer of values inside a map.** In `_facts.py`, `assign` and `assign_many` each write a field below a map

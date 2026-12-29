@@ -241,6 +241,16 @@ def test_attachment_refuses_a_record_that_the_request_or_its_events_deny(
         attach(request, row)
 
 
+@pytest.mark.parametrize("change", [{"limit": 3}, {"value": 2}, {"index": 1}])
+def test_a_document_states_the_limits_that_the_health_policy_has(change: dict[str, int]) -> None:
+    request = works()
+    document = export(request, record(request))
+    n.build_answers(document, model=request.model)
+    run_of(document)["events"][1]["breaches"][0].update(change)
+    with pytest.raises(ValueError, match="events/1/breaches: .*limit of the health policy"):
+        n.build_answers(document, model=request.model)
+
+
 def disputed(request: n.Request) -> dict[str, Any]:
     row = record(request)
     reason = {"kind": "order", "instant": 0, "members": [FIRST, SECOND]}

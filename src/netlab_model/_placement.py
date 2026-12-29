@@ -1958,7 +1958,10 @@ def question_order(model: Model, names: Iterable[str] = ()) -> tuple[str, ...]:
 
 
 def _question_scale(
-    model: Model, row: int, answers: Mapping[str, Answer[Study | TimeStudy]] | None
+    model: Model,
+    row: int,
+    answers: Mapping[str, Answer[Study | TimeStudy]] | None,
+    stated: tuple[Exact | None, Fraction] | None = None,
 ) -> tuple[Exact, tuple[str, ...], Fraction | None]:
     questions = model.questions
     raw = written_field(questions, row, "scale")
@@ -1966,6 +1969,8 @@ def _question_scale(
     if dependency is None:
         return (model_number(raw) if isinstance(raw, int | float | Fraction) else 1), (), None
     name = questions.addresses[dependency]
+    if stated is not None and stated[0] is not None:
+        return stated[0], (name,), stated[1]
     if answers is None or name not in answers:
         raise MissingInput((name,))
     prior = answers[name]
@@ -2061,28 +2066,13 @@ def ask(
         raise reported from error
 
 
-def placement_coordinates(model: Model, question: str) -> Request:
-    """Resolve the authored placement roster without a prerequisite result."""
-    row = _question_row(model, question)
-    demand_rows = model.questions.relation("demands").targets_at(row)
-    demands, _ = _demands(model, demand_rows)
-    models: tuple[ForwardingModel, ...] = ()
-    if len(demands.rows):
-        models, indices = DemandForwardings(model).resolve(demands.rows, demands.source)
-        demands = replace(demands, forwarding=indices)
-    return Request(
-        object(),
-        model,
-        question,
-        "placement",
-        "netgraph",
-        resolved_network(model),
-        (),
-        demands,
-        models,
-        None,
-        (),
-    )
+def ask_stated(model: Model, question: str, scale: Exact | None, q: Fraction) -> Request:
+    """Build the request of a static question from an answer that states its `scale` and quantum `q`.
+
+    Neither the answer that the question takes its scale from nor a table that the model lacks need be at
+    hand. The request plans the studies and cases. It has no `replays`, so a table cannot be replayed on it.
+    """
+    return _question_request(model, _question_row(model, question), None, (), stated=(scale, q))
 
 
 def _open_r_adjacencies(network: RequestNetwork, study: RequestStudy) -> RequestStudy:
@@ -2511,6 +2501,7 @@ def _question_request(
     base: EffectiveTimeCase | None = None,
     runtime_at: Number | None = None,
     before: bool = False,
+    stated: tuple[Exact | None, Fraction] | None = None,
 ) -> Request:
     table = model.questions
     question = table.addresses[row]
@@ -2577,7 +2568,7 @@ def _question_request(
         )
     demand_rows = demand_relation.targets_at(row)
     written_forwarding = written("forwarding")
-    scale, scale_from, scale_q = _question_scale(model, row, answers)
+    scale, scale_from, scale_q = _question_scale(model, row, answers, stated)
     scale_question = scale_from[0] if scale_from else None
     raw_utilization = written("max_utilization")
     max_utilization = None if raw_utilization is None else model_number(cast(Number, raw_utilization))
@@ -2592,7 +2583,7 @@ def _question_request(
     if isinstance(written_forwarding, Mapping) and "table" in written_forwarding:
         operand = table_operand(model, row)
         bindings = TableBindings(model, results)
-        if isinstance(operand.value, str):
+        if isinstance(operand.value, str) and (stated is None or bindings.has(operand)):
             bound = bindings.bind(bindings.read(operand))
             table_case = bound.capture.down
         domain = cast(Mapping[str, RecordValue] | None, written_forwarding.get("domain"))
@@ -2654,7 +2645,7 @@ def _question_request(
 
     if (producer := _dependency(table, row, "forwarding")) is not None:
         producer_name = table.addresses[producer]
-        producer_scale, producer_scale_from, _ = _question_scale(model, producer, answers)
+        producer_scale, producer_scale_from, _ = _question_scale(model, producer, answers, stated)
         at = model.place(int(table.column("forwarding").place[row]))
         forwarding_place = reference_place(table, row, "forwarding", at)
         if producer_scale != scale:
@@ -2701,10 +2692,14 @@ def _question_request(
                     "invalid-question", "Use one table for the producing placement", operand_from.place
                 )
             producer_bindings = TableBindings(model, results)
-            snapshot = producer_bindings.read(operand_from)
-            captured = producer_bindings.bind(snapshot)
+            if stated is None or producer_bindings.has(operand_from):
+                captured = producer_bindings.bind(producer_bindings.read(operand_from))
             ingress_domain = cast(Mapping[str, RecordValue] | None, prior_forwarding.get("domain"))
-        forwarding = InstalledBefore(producer_name, models, captured, ingress_domain)
+        forwarding = (
+            prior_forwarding
+            if isinstance(prior_forwarding, Mapping) and captured is None
+            else InstalledBefore(producer_name, models, captured, ingress_domain)
+        )
 
     computes = forwarding is None or isinstance(forwarding, InstalledBefore) and forwarding.table is None
     policies = models if computes else ()
@@ -2888,6 +2883,8 @@ def _question_request(
         check_pair_ranges(request)
         if scale_question is not None and any(policy.admission == "none" for policy in models):
             _check_pooled_scale(request, row, scale_question)
+    if stated is not None:
+        return request
     if operand is not None:
         assert bindings is not None
         # An ingress is refused at the question's forwarding, and a missing row at its table.
@@ -3226,6 +3223,16 @@ def _scale_grid(model: Model, row: int, place: Place) -> tuple[Exact, Exact | No
     return resolution, up_to
 
 
+def scale_demands(request: Request) -> list[tuple[Exact, DemandTree, frozenset[int]]]:
+    """The offer of each demand at a factor of one, its flows, and the nodes at their ends."""
+    return [(demand_amount(request, i), tree, tree_ends(tree)) for i, tree in enumerate(request.demand_trees)]
+
+
+def case_down(planned: RequestStudy, case: int) -> frozenset[int]:
+    """The nodes that a case takes down."""
+    return frozenset(map(int, planned.cases.nodes.targets_at(case)))
+
+
 def check_scale(request: Request, planned: RequestStudy, study: ResultStudy, q: Fraction, label: str) -> None:
     """Refuse factors off the question's grid and any case whose search does not prove its factor."""
     if request.type != "max_scale":
@@ -3236,17 +3243,13 @@ def check_scale(request: Request, planned: RequestStudy, study: ResultStudy, q: 
     assert resolution is not None
     if study.scale is None or len(study.scale) != len(study.status):
         raise ValueError(f"{label}: max_scale must give one factor per case")
-    demands = [
-        (demand_amount(request, i), tree, tree_ends(tree)) for i, tree in enumerate(request.demand_trees)
-    ]
+    demands = scale_demands(request)
     for case, factor in enumerate(study.scale):
         if study.status[case] != "ok":
             if factor is not None:
                 raise ValueError(f"{label} case {case} has no answer but gives scale {factor!r}")
             continue
-        demand = CaseDemand(
-            resolution, up_to, q, demands, frozenset(map(int, planned.cases.nodes.targets_at(case)))
-        )
+        demand = CaseDemand(resolution, up_to, q, demands, case_down(planned, case))
         if factor is not None:
             exact = factor
             if (
@@ -4520,22 +4523,24 @@ def attach(
     return _attach_static(model, request, cast(Result[ResultStudy], result))
 
 
-def _attach_capacity(request: Request, study: ResultStudy, label: str) -> ResultStudy:
+def capacity_pairs(request: Request) -> tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]:
+    """The addresses of the sources and destinations of each pair that a `max_flow` question asks for."""
     flow = request.flows
     assert flow is not None
     nodes = request.model.nodes
-    if flow.pairs is None:
-        sources, destinations = tuple(nodes.address(flow.source)), tuple(nodes.address(flow.destination))
-        pairs = (
-            ((sources, destinations),)
-            if flow.mode == "combine"
-            else tuple(((s,), (d,)) for s, d in product(sources, destinations))
-        )
-    else:
-        pairs = tuple(
+    if flow.pairs is not None:
+        return tuple(
             (tuple(nodes.address(sources)), tuple(nodes.address(destinations)))
             for sources, destinations in flow.pairs
         )
+    sources, destinations = tuple(nodes.address(flow.source)), tuple(nodes.address(flow.destination))
+    if flow.mode == "combine":
+        return ((sources, destinations),)
+    return tuple(((s,), (d,)) for s, d in product(sources, destinations))
+
+
+def _attach_capacity(request: Request, study: ResultStudy, label: str) -> ResultStudy:
+    pairs = capacity_pairs(request)
     if study.pairs != pairs:
         raise ValueError(f"{label} capacity pairs do not match the request")
     shape = len(study.status), len(pairs)

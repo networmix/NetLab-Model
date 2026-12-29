@@ -141,6 +141,9 @@ def test_ny_chi_summary_and_ordinary_document(tmp_path: Path) -> None:
     view = row["result"]
     assert view["delay_bounds"] == [{"key": 0, "limit": 10, "demands": ["ny-chi"]}]
     assert view["time_unit"] == "ms" and view["delay_percentile"] == 95
+    with pytest.raises(ValueError, match="time_unit: must be 'ms'"):
+        other = {**row, "result": {**view, "time_unit": "s"}}
+        n.build_answers({**doc, "answers": [other]}, model=model)
     case = n.unfold_case(row, 0, 5)
     assert case["delay_within"] == [{"key": 0, "within": 40, "delivered": 80, "offered": 80}]
     assert case["rows"][0]["delay_distribution"] == {

@@ -1362,8 +1362,6 @@ def _time(
             raise Invalid((*at, "loads"), "a run has load series exactly when its study has their scopes")
         for j, (series, roster) in enumerate(zip(row.pop("loads", ()), scopes or (), strict=True)):
             _load_series(series, roster, meta["covered"], quantum, (*at, "loads", j))
-            if "fullest" in row:
-                check_fullest_loads(row["fullest"], series, roster, (*at, "fullest"))
         case: Object = row.pop("case")
         _run_factors(row.pop("demand_factors", {}), drawn_scales, context, at)
         weights.append(_case_weight(case, context, at, "count" in study["runs"][0]["case"]))
@@ -1447,12 +1445,17 @@ def _time(
         checked_runs = read_time_study(runs, records, here).time_runs
     for i, original in enumerate(study["runs"]):
         _check_capture_states(original["case"], original, records, (*here, "runs", i))
+        if "fullest" in original:
+            for series, roster in zip(original.get("loads", ()), scopes or (), strict=True):
+                check_fullest_loads(original["fullest"], series, roster, (*here, "runs", i, "fullest"))
     if request is not None and planned is not None:
         if len(checked_runs) != len(planned.time_runs):
             raise Invalid((*here, "runs"), f"the question asks for {len(planned.time_runs)} runs")
+        from ._answers import check_written_runs
         from ._placement import check_time_request_runs
 
         check_time_request_runs(request, planned, checked_runs, Fraction(quantum), here, records)
+        check_written_runs(request, planned, checked_runs, study, here)
     drawn = "count" in study["runs"][0]["case"]
     if ("seed" in study) != drawn:
         raise Invalid(
@@ -1711,7 +1714,7 @@ def _sum(row: Object, path: PathKey, whole: str, *parts: str) -> None:
 
 def _same_counts(stated: Object, derived: Mapping[str, int], path: PathKey, what: str) -> None:
     for field, units in derived.items():
-        if stated[field] != units:
+        if stated.get(field) != units:
             name = field.removesuffix("_units").replace("_", " ")
             raise Invalid((*path, field), f"{name} units disagree with {what}, which give {units}")
 
@@ -2873,8 +2876,8 @@ def answers_version() -> str:
 def build_answers(document: Mapping[str, object], *, model: Model | None = None) -> Object:
     """Check a program's own answers document and return a copy. Exact numbers keep their written form.
 
-    With the `model` that the answers are for, their limits and the capacities of their fullest directions
-    must be those of the model.
+    With the `model` that the answers are for, all that its questions fix must be the same in the answers: the
+    studies and cases, the ends of rows and pairs, names, units, scales, limits and capacities.
     """
     data = cast(Object, _plain(document))
     check_answers(data, model)
@@ -2907,6 +2910,11 @@ def check_answers(
         _document_check()(data)
     finally:
         _capture_checks.reset(checks)
+    asked = None
+    if model is not None:
+        from ._answers_model import answer_requests
+
+        asked = answer_requests(model, data, requests)
     viewed: list[Object] = []
     digest: str = data["provenance"]["view_digest"]
     needed = {"netlab-model"}
@@ -2927,14 +2935,13 @@ def check_answers(
         viewed.append(answer)
         result = answer["result"]
         if solver == "netlab-sim":
-            request = None if requests is None else requests[i]
-            if request is None and model is not None:
-                from ._placement import ask
-
-                with answer_field((*here, "question")):
-                    request = ask(model, answer["question"])
             document_digest = _time_answer(
-                answer, digest, here, document_digest, captures_bound=captures_bound, request=request
+                answer,
+                digest,
+                here,
+                document_digest,
+                captures_bound=captures_bound,
+                request=None if asked is None else asked[i],
             )
         else:
             report = answer["units_report"]
@@ -2943,10 +2950,10 @@ def check_answers(
             _static(answer, result, digest, here)
     if needed != data["provenance"]["versions"].keys():
         raise Invalid(("provenance", "versions"), f"expected exactly {', '.join(sorted(needed))}")
-    if model is not None:
+    if model is not None and asked is not None:
         from ._answers_model import check_model
 
-        check_model(model, {**data, "answers": viewed}, requests)
+        check_model(model, {**data, "answers": viewed}, asked)
 
 
 def check_prepared_time_answer(request: Request, document: Object) -> None:

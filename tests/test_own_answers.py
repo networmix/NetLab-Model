@@ -1,12 +1,16 @@
 """A finished answer is checked once, and a mistake that a reader would not see is refused."""
 
+import re
 from collections.abc import Callable
 from copy import deepcopy
+from fractions import Fraction
 from random import Random
 from typing import Any, cast
 
 import pytest
 from _netgraph import netgraph_document
+from test_answers_boundary import _gated_request  # pyright: ignore[reportPrivateUsage]
+from test_timed_capture import attach_time, healthy_result
 
 import netlab_model as n
 from netlab_model import (
@@ -250,3 +254,146 @@ def test_a_static_answer_is_written_without_the_text_of_its_model(
 
     monkeypatch.setattr(_model, "write_model", refuse)
     assert netgraph_document(model, "fit")["answers"]
+
+
+@pytest.fixture(scope="module")
+def asked() -> n.Model:
+    """Several links with one name, drawn failures, and questions of each static type."""
+    document: Document = {
+        "units": {"resolution": 1},
+        "network": {
+            "nodes": {"A": {}, "D": {}, "S": {"count": 2}},
+            "links": {
+                "in": {"ends": ["A", "S"], "capacity": 10},
+                "out": {"ends": ["S", "D"], "capacity": 10},
+            },
+        },
+        "domains": {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths", "admission": "none"}}},
+        "demands": {
+            "gold": {"source": "A", "destination": "D", "rate": 8},
+            "silver": {"source": "D", "destination": "A", "rate": 4},
+        },
+        "failures": {
+            "cut": {"links": "in", "any": 1},
+            "often": {"links": "out", "probability": 0.5},
+        },
+        "questions": {
+            "fit": {"type": "placement", "demands": "**", "failures": "cut"},
+            "drawn": {"type": "placement", "demands": "**", "failures": "often", "iterations": 8, "seed": 7},
+            "most": {"type": "max_scale", "demands": "**", "failures": "cut", "resolution": 0.25},
+            "at_most": {"type": "placement", "demands": "**", "scale": "most"},
+            "flow": {
+                "type": "max_flow",
+                "source": ["A", "S[1]"],
+                "destination": "D",
+                "mode": "pairwise",
+                "failures": "cut",
+            },
+        },
+    }
+    return n.build_model(document)
+
+
+def _other_end(answer: Document) -> None:
+    for case in _cases(answer):
+        case["pairs"][0]["sources"] = ["S[2]"]
+
+
+def _swapped_pairs(answer: Document) -> None:
+    for case in _cases(answer):
+        case["pairs"].reverse()
+
+
+def _other_direction(answer: Document) -> None:
+    for row in _cases(answer)[0]["scopes"][0]["loads"]["in"]:
+        row["to"] = "S[1]"
+
+
+QUESTION_MISTAKES: dict[str, tuple[str, Change, str]] = {
+    "no source": ("flow", lambda a: _cases(a)[0]["pairs"][0].update(sources=[]), "pairs"),
+    "another source": ("flow", _other_end, "pairs/0: question 'flow' asks for another pair"),
+    "pairs in another order": ("flow", _swapped_pairs, "pairs/0: question 'flow' asks for another pair"),
+    "name of a study": ("most", lambda a: a["result"]["studies"][-1].update(name="cux"), "/name"),
+    "failure of a cause": (
+        "fit",
+        lambda a: _cases(a)[1]["causes"][0].update(failure="cux"),
+        "cases/1/causes",
+    ),
+    "seed": ("drawn", lambda a: a["result"]["studies"][-1].update(seed=8), "seed: must be 7"),
+    "scale": ("fit", lambda a: a["result"].update(scale=2), "scale: must be 1"),
+    "rate unit": ("fit", lambda a: a.update(rate_unit="Mb/s"), "rate_unit: must be 'Gb/s'"),
+    "end of a direction": ("fit", _other_direction, "loads/in: the directions are not those of the model"),
+}
+
+
+@pytest.mark.parametrize(("question", "change", "message"), QUESTION_MISTAKES.values(), ids=QUESTION_MISTAKES)
+def test_an_answer_to_another_question_is_refused(
+    asked: n.Model, monkeypatch: pytest.MonkeyPatch, question: str, change: Change, message: str
+) -> None:
+    outputs = {"edge_flows" if question == "flow" else "loads": True}
+    document = netgraph_document(asked, question, **outputs)
+    change(document["answers"][0])
+    with pytest.raises(ValueError, match=re.escape(message)):
+        n.build_answers(document, model=asked)
+    planted(monkeypatch, change)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        netgraph_document(asked, question, **outputs)
+
+
+@pytest.mark.parametrize("question", ["fit", "drawn", "most"])
+def test_an_answer_for_another_rate_is_refused(asked: n.Model, question: str) -> None:
+    document = netgraph_document(asked, question)
+    text = n.write_model(asked).replace("rate: 8", "rate: 7")
+    other = n.build_model(n.read_document(text.encode(), name="other"))
+    assert n.view_digest(other) == n.view_digest(asked)
+    with pytest.raises(ValueError, match=f"question {question!r}"):
+        n.build_answers(document, model=other)
+
+
+@pytest.mark.parametrize("question", ["fit", "drawn", "most", "flow"])
+def test_an_answer_that_lists_links_of_one_name_is_read_with_its_model(asked: n.Model, question: str) -> None:
+    document = netgraph_document(asked, question, edge_flows=True)
+    assert n.build_answers(document, model=asked) == document
+
+
+def test_a_scale_from_an_answer_that_is_not_at_hand_is_the_stated_one(asked: n.Model) -> None:
+    pytest.importorskip("ngraph")
+    run = cast(Callable[..., n.Result[Any]], pytest.importorskip("ngraph.frontend").run)
+    question = n.ask(asked, "most")
+    most = n.attach(asked, question, run(question, workers=1, evidence=True))
+    request = n.ask(asked, "at_most", answers={"most": most})
+    versions = {"ngraph": "fixture", "netgraph-core": "fixture"}
+    document = n.project_answers(
+        asked, [n.attach(asked, request, run(request, workers=1, evidence=True))], versions=versions
+    )
+    assert document["answers"][0]["result"]["scale"] != 1
+    assert n.build_answers(document, model=asked) == document
+    document["answers"][0]["result"]["studies"][0]["name"] = "cut"
+    with pytest.raises(ValueError, match="name"):
+        n.build_answers(document, model=asked)
+
+
+TIME_MISTAKES: dict[str, tuple[Change, str]] = {
+    "task": (lambda run: run["context"].update(task=["upgrade", "nodes", "B"]), "context/task"),
+    "quiet time": (lambda run: run["run"].update(quiet_time="1/100"), "quiet_time"),
+    "link of a change": (
+        lambda run: run["events"][0]["change"]["down"].update(links=[{"link": "B-X"}]),
+        "events/0/change",
+    ),
+    "failure of a cause": (
+        lambda run: run["events"][0]["cause"]["cause"].update(failure="cux"),
+        "events/0",
+    ),
+}
+
+
+@pytest.mark.parametrize(("change", "field"), TIME_MISTAKES.values(), ids=TIME_MISTAKES)
+def test_a_time_run_of_another_question_is_refused(change: Change, field: str) -> None:
+    request = _gated_request()
+    study = attach_time(request, healthy_result(request))
+    answer = n.attach(request.model, request, n.Result(request.token, Fraction(1), (study,)))
+    document = n.project_answers(request.model, [answer], versions={"netlab-sim": "fixture"})
+    assert n.build_answers(document, model=request.model) == document
+    change(document["answers"][0]["result"]["studies"][0]["runs"][0])
+    with pytest.raises(ValueError, match=field):
+        n.build_answers(document, model=request.model)

@@ -224,6 +224,21 @@ def _resolve(case: Object, registry: Object, control: Object | None, path: PathK
     return result
 
 
+_NAMING = frozenset(
+    {
+        "edge_flows",
+        "edge_reservations",
+        "residual",
+        "min_cut",
+        "saturated_boundary_edges",
+        "edge_drops",
+        "call_edge_drops",
+        "by_source",
+        "by_tunnel",
+    }
+)
+
+
 class PlacementRowView(Sequence[Object]):
     """Reconstruct only the requested row in the study registry."""
 
@@ -260,6 +275,10 @@ class PlacementRowView(Sequence[Object]):
         """Whether every row has this reading, or None if no row has it."""
         column = self.column(name, delivery=delivery)
         return None if column is None else _NOT_RECORDED not in column
+
+    def keeps_names(self) -> bool:
+        """Whether a row has a reading that names links or sources."""
+        return bool(_NAMING & {*self._fields, *(self._delivery or ())})
 
     def shares_counts(self, control: PlacementRowView) -> bool:
         if self._delivery is None or control._delivery is None:
