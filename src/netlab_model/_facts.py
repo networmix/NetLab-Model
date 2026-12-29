@@ -848,7 +848,7 @@ def assign(
         and (ends := table._end_names) is not None  # pyright: ignore[reportPrivateUsage]
     ):
         # The same map in another spelling of the ends only adds its place.
-        changed = rows[~ends.agreeing(cast(ValueColumn, column), raw, rows)]
+        changed = rows[~ends.agreeing(cast(ValueColumn, column), path, statement, raw, rows)]
     merge_map = (
         isinstance(column, ValueColumn)
         and _composes(position, equipment, statement)

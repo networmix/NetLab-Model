@@ -20,7 +20,7 @@ from ._addressing import Addresses
 from ._columns import Ints, State, ValueColumn, value_column
 from ._grammar import AddressParts, address_parts, address_text, value_position
 from ._patterns import overlaps
-from ._records import Entry, Place, RecordValue, Refused, StepIndex, compose
+from ._records import Entry, Place, RecordValue, Refusal, Refused, StepIndex, compose
 from ._schema import Cells, child_field, expand, field, field_steps, mapping
 
 _ARGUMENT = Place("<argument>")
@@ -100,17 +100,6 @@ def written_key(key: str, child: Entry) -> str:
     written = child.place.key_path[-1] if child.place.key_path else None
     same = isinstance(written, str) and "$" not in written and last_name(written) == last_name(key)
     return cast(str, written) if same and _parts(cast(str, written)) is not None else key
-
-
-def rooted_readings(key: str, holder: str, *, rooted: bool) -> frozenset[str]:
-    """The addresses from the root, without the slash, that a key can stand for on a wire of this holder.
-
-    A key of a rule, which is `rooted`, is an address from the root or one from the wire's record.
-    """
-    if key.startswith("/") or not holder:
-        return frozenset({key.removeprefix("/")})
-    local = f"{holder}/{key}"
-    return frozenset({key, local}) if rooted else frozenset({local})
 
 
 def may_be_one_end(left: str, right: str) -> bool:
@@ -263,6 +252,12 @@ class EndNames:
         for names, selected in self._names(keys, rows, rooted=True):
             yield _renamed_value(value, names), selected
 
+    def are_one(self, left: str, right: str, row: int, *, rooted: bool) -> bool:
+        """Whether two keys of a map of this wire are spellings of one address."""
+        keys = {key: address for key in (left, right) if (address := _parts(key)) is not None}
+        ((names, _),) = self._names(keys, np.asarray([row], dtype=np.int64), rooted=rooted)
+        return names.get(left, left) == names.get(right, right)
+
     def values(self, column: ValueColumn, rows: Ints) -> ValueColumn:
         """Return the maps of a column that holds its keys as they were written, with one spelling of each."""
         values: list[RecordValue | None] = [None] * len(column.codes)
@@ -274,18 +269,52 @@ class EndNames:
         return value_column(values, column.place)
 
     def agreeing(
-        self, column: ValueColumn, value: Mapping[str, RecordValue], rows: Ints
+        self, column: ValueColumn, name: str, statement: Entry, value: Mapping[str, RecordValue], rows: Ints
     ) -> NDArray[np.bool_]:
-        """Which of the rows already hold this map, in whatever spelling of its keys."""
+        """Which of the rows already hold this map, in whatever spelling of its keys.
+
+        A map that gives one end two values agrees with nothing and is refused.
+        """
+        keys = {key: address for key in value if (address := _parts(key)) is not None}
+        clashes: dict[Refusal, None] = {}
         same = np.zeros(len(rows), dtype=np.bool_)
         for code in np.unique(column.codes[rows]).tolist():  # pyright: ignore[reportUnknownMemberType]
             if code < 0 or not isinstance(held := column.pool[code], Mapping):
                 continue
-            for wanted, selected in self.by_name(value, rows[column.codes[rows] == code]):
+            for names, selected in self._names(keys, rows[column.codes[rows] == code], rooted=True):
+                clashes.update(dict.fromkeys(self._clashes(name, statement, value, names, selected)))
+                wanted = _renamed_value(value, names)
                 for spelled, part in self.by_name(held, selected):
                     if spelled == wanted:
                         same |= np.isin(rows, part)  # pyright: ignore[reportUnknownMemberType]
+        if clashes:
+            raise Refused(tuple(clashes))
         return same
+
+    def _clashes(
+        self,
+        name: str,
+        statement: Entry,
+        value: Mapping[str, RecordValue],
+        names: Mapping[str, str],
+        rows: Ints,
+    ) -> Iterator[Refusal]:
+        """Refuse the keys of one map that are one end and have different values."""
+        written: dict[str, str] = {}
+        children = cast(dict[str, Entry], statement.value)
+        for key, end in names.items():
+            prior = written.setdefault(end, key)
+            if value[prior] == value[key]:
+                continue
+            for holder in np.unique(self.holders[rows]).tolist():  # pyright: ignore[reportUnknownMemberType]
+                inside = holder >= 0 and not end.startswith("/")
+                label = f"{self.nodes[holder]}/{end}" if inside else end.removeprefix("/")
+                yield Refusal(
+                    "stated-twice",
+                    f"Write just one {name} for sending end {label!r}",
+                    (children[prior].place, children[key].place),
+                    (label,),
+                )
 
 
 def _addresses(statement: Entry) -> dict[str, AddressParts]:

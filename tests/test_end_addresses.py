@@ -375,3 +375,47 @@ def test_a_missing_component_is_refused_before_a_condition_reads_it(read: str, e
         {"links": "w", "match": {f"hardware.{read}.component": "O"}, "set": {"attrs.found": True}}
     ]
     assert _refusal(document).rule == "name-does-not-resolve"
+
+
+@pytest.mark.parametrize("field", ["capacity", "metric", "delay"])
+@pytest.mark.parametrize("holder", ["record", "rule"])
+@pytest.mark.parametrize(
+    "keys", [("/S/r", "r"), ("r", "/S/r"), ("S/r", "/S/r"), ("/S/r", "S/r"), ("r", "S/r")]
+)
+@pytest.mark.parametrize("values", [(99, 2), (2, 99)])
+def test_a_map_that_contradicts_itself_does_not_agree_with_another(
+    field: str, holder: str, keys: tuple[str, str], values: tuple[int, int]
+) -> None:
+    document = _document("nested")
+    if field == "capacity":
+        del _wire(document)["capacity"]
+    held = {"r": 2, "t": 3}
+    if holder == "record":
+        _wire(document)[field] = held
+    else:
+        document["rules"] = [{"links": "S/w", "set": {field: held}}]
+    rules = document.setdefault("rules", [])
+    contradicting = dict(zip(keys, values, strict=True)) | {"t": 3}
+    rules.append({"links": "S/w", "set": {field: contradicting}})
+    issue = _refusal(document)
+    assert (issue.rule, issue.elements) == ("stated-twice", ("S/r",))
+    assert field in issue.message
+    assert {site.key_path[-1] for site in issue.places} == set(keys)
+    assert all(site.key_path[:2] == ("rules", Index(len(rules) - 1)) for site in issue.places)
+
+
+@pytest.mark.parametrize("field", ["capacity", "metric", "delay"])
+def test_the_name_of_a_family_from_the_root_is_the_same_end_in_each_member(field: str) -> None:
+    wire: dict[str, Any] = {"ends": ["r", "t"], "capacity": 1}
+    pod = {"count": 2, "nodes": {"r": {}, "t": {}}, "links": {"w": wire}}
+    document: dict[str, Any] = {"network": {"nodes": {"S": pod}}}
+    for keys in (("r", "/S/r"), ("/S/r", "r")):
+        wire[field] = dict.fromkeys(keys, 2) | {"t": 3}
+        effective = build_model(document).links.effective(field).value
+        assert effective.decode([0, 1]) == [{f"S[{i}]/r": 2, f"S[{i}]/t": 3} for i in (1, 2)]
+        wire[field] = dict(zip(keys, (2, 99), strict=True)) | {"t": 3}
+        with pytest.raises(Refused) as refused:
+            build_model(document)
+        for issue in refused.value.refusals:
+            assert issue.rule == "stated-twice"
+            assert {site.key_path[-1] for site in issue.places} == set(keys)
