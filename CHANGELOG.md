@@ -12,6 +12,15 @@ A model can now say how demand is uncertain or changes through the day, what aut
   `AvailabilityLimit` records. Read `max_unavailable` for the allowed number
   and `counts` for the sources included in that limit.
 
+- **Several tails in one demand of a mesh**: the language says how a mesh divides a demand with `mode: combine` over its
+  tails: least metric first, equal shares at one metric, and capacity only as a limit. See [Several tails in one
+  demand](docs/language.md#several-tails-in-one-demand).
+
+- **Demands in separate networks**: **BREAKING** a question is refused if its demands lie in networks that no link
+  joins, such as the planes of a backbone, and a failure or work can take out an end of one. The answer read as if
+  nothing were lost. Write demands between sites that enter all planes, ask about each network in its own question, or
+  write `max_excused`. See [Demands in separate networks](docs/language.md#demands-in-separate-networks).
+
 - Unknown fields and sections suggest the closest declared name and point to the source location.
 
 - **Model files**: **BREAKING** the forms on the left are refused. Write the new ones:
@@ -71,7 +80,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 ### Added
 
 - **What an AS announces**: `ebgp_export: own` on a node announces over eBGP only routes with an empty AS path, which lead to the addresses of its own AS, so that a site joined to several backbone planes does not carry traffic between them. Without it a node announces the route that it selected for every address, as before. A model is refused if nodes have `own` and none of them is in a domain with `routing: bgp`. `BgpPlan.own_only` holds these nodes. See [what an AS announces](docs/language.md#what-an-as-announces).
-- **One AS number in several places**: `allowas_in: 1` on a node accepts routes whose AS path has the number of its own AS once, so that sites which share an AS number reach each other over the backbone planes between them. Without it a node refuses such routes, as before. The limit counts every occurrence, also those that a drain adds, over eBGP and iBGP. A model is refused if nodes have a limit above 0 and none of them is in a domain with `routing: bgp`. `BgpPlan.allowas_in` has the limit of each node. See [what an AS accepts](docs/language.md#what-an-as-accepts).
+- **One AS number in several places**: `allowas_in: 1` on a node accepts routes whose AS path has the number of its own AS once, so that sites which share an AS number reach each other over the backbone planes between them. Without it a node refuses such routes, as before. The limit counts every occurrence, also those that a drain adds, over eBGP and iBGP. A model is refused if nodes have a limit above 0 and none of them is in a domain with `routing: bgp`. `BgpPlan.allowas_in` has the limit of each node, and `divided_systems(model)` names the AS numbers of several parts. See [what an AS accepts](docs/language.md#what-an-as-accepts).
 - **BGP in placement and scale questions**: `placement` and `max_scale` on a domain with `routing: bgp` are answered with the routes on which the network settles after each failure and in each maintenance state, with or without `centralized_te` meshes, and so are gates. They need NetGraph 0.30 and no timers. Without meshes, 0.4.1 refused them. `Request.bgp` holds the sessions for static questions too, `BgpPlan.forwarding` the policy of the domain, and `BgpPlan.part` tells the parts of an AS apart that no link of the AS joins. A case whose outcome can depend on earlier failures gets no result, and a work whose gate needs it does not start. See [settled BGP](docs/language.md#settled-bgp) for what is still refused, and [limits](docs/limits.md#routing-and-demands) for traffic that crosses an AS on its way.
 - **Demand names of a request**: `Request.demand_names` holds the addresses of the demands in the order of the request. An answer takes them from there for all its cases.
 - **Drains by a longer AS path below a mesh**: a question with a `centralized_te` mesh can use `as_path_prepend`, static and in time.

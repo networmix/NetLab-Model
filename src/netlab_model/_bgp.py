@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -15,6 +16,7 @@ from ._integer_text import model_number
 from ._layout import concat
 from ._link_directions import LinkDirections
 from ._members import IntArray
+from ._order import strong_components
 from ._question_reading import written_field
 from ._records import Number, Place, RecordValue, Refusal, Refused, refuse
 from ._routing import drain_domains, routing_mask
@@ -48,10 +50,10 @@ class BgpPlan:
     domain: int
     asn: Mapping[int, int]
     part: Mapping[int, int]
-    """The connected part of its AS that a router is in, named by the first router of the part.
+    """The part of its AS that a router is in, named by the first router of the part.
 
-    An AS can have several parts, which only other ASes join. Each has iBGP sessions, an IGP and LSPs of
-    its own."""
+    The routers of a part have an IGP path to each other. An AS can have several parts. Each has iBGP
+    sessions and LSPs of its own."""
     own_only: frozenset[int]
     """The routers that announce only routes with an empty AS path over eBGP."""
     allowas_in: Mapping[int, int]
@@ -178,6 +180,57 @@ def check_bgp_pairs(request: Request, question_place: Place) -> None:
             )
 
 
+def _parts(asn: Mapping[int, int], network: RequestNetwork, igp: object) -> list[list[int]]:
+    """Group the routers of each AS that have an IGP path to each other with nothing failed.
+
+    A direction without capacity is left out of routing. An adjacency of Open/R needs both directions.
+    """
+    routers = sorted(asn)
+    index = {row: i for i, row in enumerate(routers)}
+    ahead: list[list[int]] = [[] for _ in routers]
+    behind: list[list[int]] = [[] for _ in routers]
+    capacity = network.capacity
+    for a, b, there, back in zip(
+        network.a.tolist(),
+        network.b.tolist(),
+        capacity.from_a.values(),
+        capacity.from_b.values(),
+        strict=True,
+    ):
+        if a not in index or b not in index or asn[a] != asn[b]:
+            continue
+        if igp == "open_r" and not (there and back):
+            continue
+        for sender, receiver, able in ((index[a], index[b], there), (index[b], index[a], back)):
+            if able:
+                ahead[sender].append(receiver)
+                behind[receiver].append(sender)
+    return sorted(sorted(routers[i] for i in part) for part in strong_components(ahead, behind))
+
+
+def divided_systems(model: Model) -> frozenset[int]:
+    """The AS numbers that several parts of the network have, between which the IGP has no path both ways.
+
+    This reads the network with nothing failed and the IGP of its routing domains, without a question. A node
+    without `asn` is in no part.
+    """
+    from ._placement import resolved_network
+
+    column = model.nodes.get_column("asn")
+    if column is None:
+        return frozenset()
+    network = resolved_network(model)
+    stated = column.state == State.STATED
+    asn = {row: cast(int, column.value_at(row)) for row in map(int, network.leaves) if stated[row]}
+    domains = model.domains
+    policies = (
+        written_field(domains, row, "forwarding") for row in map(int, routing_mask(domains).nonzero()[0])
+    )
+    open_r = any(isinstance(policy, Mapping) and policy.get("igp") == "open_r" for policy in policies)
+    parts = Counter(asn[members[0]] for members in _parts(asn, network, "open_r" if open_r else None))
+    return frozenset(number for number, count in parts.items() if count > 1)
+
+
 def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, timed: bool) -> BgpPlan:
     assert policy.domain is not None
     nodes, links, domain = model.nodes, model.links, policy.domain
@@ -186,13 +239,6 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
     routers = sorted(map(int, network.leaves))
     igp = "igp" in policy.options
     asn = {row: cast(int, required_fact(model, nodes, row, "asn")) for row in routers}
-    group = {row: row for row in routers}
-
-    def root(row: int) -> int:
-        while group[row] != row:
-            group[row] = row = group[group[row]]
-        return row
-
     external: list[int] = []
     internal: list[int] = []
     for i, (link, a, b) in enumerate(
@@ -212,10 +258,7 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
                 elements=(wire, name),
             )
         internal.append(link)
-        group[root(a)] = root(b)
-    meshes: dict[int, list[int]] = {}
-    for row in routers:
-        meshes.setdefault(root(row), []).append(row)
+    meshes = _parts(asn, network, policy.options.get("igp"))
     _admit_sessions(model, len(external), meshes, name, routing)
 
     def timer(field: str) -> Number:
@@ -224,7 +267,7 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
     return BgpPlan(
         domain,
         MappingProxyType(asn),
-        MappingProxyType({row: members[0] for members in meshes.values() for row in members}),
+        MappingProxyType({row: members[0] for members in meshes for row in members}),
         frozenset(row for row in routers if nodes.value("ebgp_export", row) == "own"),
         MappingProxyType({row: cast(int, nodes.value("allowas_in", row) or 0) for row in routers}),
         _sessions(network, external, meshes),
@@ -237,10 +280,10 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
 
 
 def _admit_sessions(
-    model: Model, external: int, meshes: Mapping[int, list[int]], name: str, place: Place
+    model: Model, external: int, meshes: Sequence[list[int]], name: str, place: Place
 ) -> None:
     """A full mesh grows as the square of its routers: check the count before the sessions are made."""
-    count = external + sum(len(members) * (len(members) - 1) // 2 for members in meshes.values())
+    count = external + sum(len(members) * (len(members) - 1) // 2 for members in meshes)
     limit = row_limit.set(model._max_rows)  # pyright: ignore[reportPrivateUsage]
     try:
         admit(count, f"BGP sessions of {name!r}", place, elements=(name,))
@@ -250,10 +293,10 @@ def _admit_sessions(
         row_limit.reset(limit)
 
 
-def _sessions(network: RequestNetwork, external: list[int], meshes: Mapping[int, list[int]]) -> BgpSessions:
+def _sessions(network: RequestNetwork, external: list[int], meshes: Sequence[list[int]]) -> BgpSessions:
     left: list[IntArray] = [network.a[external]]
     right: list[IntArray] = [network.b[external]]
-    for members in meshes.values():
+    for members in meshes:
         if len(members) < 2:
             continue
         rows = np.asarray(members, dtype=np.int64)

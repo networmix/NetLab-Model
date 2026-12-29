@@ -129,6 +129,7 @@ from ._replay import (
     demand_amount,
     demand_end_rows,
     demand_leaves,
+    flow_excused,
     offer_units,
     prepare_demand_trees,
     prepare_pairs,
@@ -165,6 +166,7 @@ from ._studies import (
     draw_cases,
     draw_cases_apart,
     exact_cases,
+    least_picks,
     plans,
 )
 from ._table_studies import case_rows, study_tables
@@ -2386,6 +2388,108 @@ def question_limits(model: Model, question: str) -> tuple[QuestionLimit, ...]:
     return tuple(found)
 
 
+def _check_separate_networks(request: Request, planned: Sequence[StudyPlan], place: Place) -> None:
+    """Refuse demands in networks that no link joins if a failure or work can take out an end of one.
+
+    The traffic of that end is then excused, or a drain leaves it in place, which reads as if nothing were
+    lost where the networks are planes that carry the same traffic. Whoever writes `max_excused`, for any
+    demand, knows of excused traffic. What a set can pick decides, so the outcome depends on no draw.
+    """
+    model, timing = request.model, request.time
+    if request.max_excused is not None or request.base is not None:
+        return
+    if not planned and timing is None and all(state == BASE for state in request.states):
+        return
+    part = connected_parts(request.network)
+    if len(set(part.values())) < 2:
+        return
+    offering = _offering(request)
+    # A flow of several leaves can move between the networks that hold them.
+    # Only one inside a network counts.
+    inside = [
+        leaf
+        for leaf in demand_leaves(request.demand_trees)
+        if leaf.demand in offering
+        and len({part.get(node) for node in (*leaf.source, *leaf.destination)}) == 1
+    ]
+    networks = {part.get(leaf.source[0]) for leaf in inside}
+    if len(networks) < 2:
+        return
+    ends = {node for leaf in inside for node in (*leaf.source, *leaf.destination)}
+    for cause, verb, nodes in _taken_out(model, request.states, timing, planned):
+        if ends.isdisjoint(nodes):
+            continue
+        for leaf in inside:
+            if not flow_excused(leaf.source, leaf.destination, nodes):
+                continue
+            node = model.nodes.addresses[min(nodes.intersection((*leaf.source, *leaf.destination)))]
+            demand = model.demands.addresses[int(request.demands.rows[leaf.demand])]
+            advice = {
+                "placement": ", or write max_excused to judge them together",
+                "max_scale": " and take the smaller scale",
+            }.get(request.type, "")
+            raise refuse(
+                "invalid-question",
+                f"Question {request.question!r} has demands in {len(networks)} networks that no link joins, "
+                f"and {cause} can {verb} {node}, an end of demand {demand!r}. "
+                "No traffic moves from one network to another. If they carry the same traffic, as backbone "
+                "planes do, write demands between sites that enter all of them. "
+                f"If they are separate, ask about each in its own question{advice}",
+                place,
+                elements=(request.question, demand, node),
+            )
+
+
+def _offering(request: Request) -> set[int]:
+    """The demands that can offer traffic, all scales included. A drawn factor is always positive."""
+    possible = {i for i in range(len(request.demands.rows)) if demand_amount(request, i)}
+    profiles = request.demands.profiles
+    if request.time is None or profiles is None or not profiles.means:
+        return possible
+    # What is zero for certain must not keep the loop reading to the horizon.
+    silent = {j for j, (_, series) in enumerate(profiles.means) if not any(series.values)}
+    possible = {i for i in possible if silent.isdisjoint(profiles.means_by[i])}
+    timeline = request.demand_timeline(0, 0, mean=True)
+    at: Exact | None = 0
+    offering: set[int] = set()
+    while at is not None and offering != possible:
+        offering.update(i for i, amount in enumerate(timeline.amounts(at)) if amount)
+        at = timeline.next_change(at)
+    return offering
+
+
+def _taken_out(
+    model: Model, states: Sequence[PlanState], timing: TimeRequest | None, planned: Sequence[StudyPlan]
+) -> Iterator[tuple[str, str, set[int]]]:
+    """Each failure and work that a question can meet, what it does, and the nodes it does that to."""
+    consequences = Consequences(model)
+
+    def down(picks: Iterable[Picked], expand_groups: bool = False) -> set[int]:
+        return consequences.effects(picks, expand_groups)[0].nodes
+
+    for state in states:
+        plans = " and ".join(dict.fromkeys(f"maintenance {task[0]!r}" for task in state.tasks))
+        yield plans, "drain", {*state.exclude.nodes, *state.soft.nodes}
+        yield plans, "take down", down(state.down)
+    for study in planned:
+        for picks in least_picks(study):
+            yield f"failures {study.name!r}", "take down", down(picks, study.expand_groups)
+    if timing is None:
+        return
+    for fault in timing.outages:
+        yield "an outage", "take down", down(fault.causes, fault.expand_groups)
+    for source in timing.value_sources:
+        for pick in source.causes():
+            yield f"outage {source.name!r}", "take down", down((pick,), source.expand_groups)
+    for process in timing.processes:
+        cause = ("down", ("random_failures", process.kind, process.row))
+        yield "random_failures", "take down", down((cause,))
+    for plan in timing.maintenance:
+        for task in plan.tasks:
+            if task.cause is not None and task.phases:
+                yield f"maintenance {plan.name!r}", "take out", down((("down", task.cause),))
+
+
 def _question_request(
     model: Model,
     row: int,
@@ -2762,6 +2866,7 @@ def _question_request(
         at=instant,
         before=before,
     )
+    _check_separate_networks(request, planned, question_place)
     if bgp is not None and timing is None:
         check_bgp_pairs(request, question_place)
     if any(policy.routing == "pinned" and "edge_weights" in policy.options for policy in policies):

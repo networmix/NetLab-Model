@@ -126,11 +126,36 @@ group is needed.
   tells its providers of its customers, but not of each other, cannot be written, nor can a node that accepts its own AS
   number from one neighbour only. A link between two nodes of one AS number is always inside the AS
   ([part 8](language.md#what-an-as-accepts)).
+- **An iBGP session with a path one way only.** With `igp: shortest_paths`, links inside an AS can have capacity in one
+  direction only, and a failure can then leave two nodes of the AS a path from one to the other but none back. A static
+  question counts their session as gone. In a time question it stays open, and the node that still has a path goes on
+  using the routes that it heard before, so the two can give different answers for such a case. They agree if the links
+  inside an AS have capacity in both directions.
 - **Equal BGP paths and names.** The odd unit of a demand goes to the path whose next router comes first by address
   ([settled BGP](language.md#settled-bgp)), so a new name can change a loss by one unit for each demand and split. Use a
   `resolution` that is small against the rates.
 - **Loads at a node that drops.** In a static question a direction to or from a node with `effect: drop` has no capacity
   and shows no load, and what was sent into it counts as `lost_path`. A time question shows the load up to the node.
+- **Tails of a mesh that share links.** The [plan for each tail](language.md#several-tails-in-one-demand) is made as if
+  it had the shared links alone, also if a tail lies on the way to another one or if two demands share a link. More can
+  then be planned over a link than it carries, and an LSP can end up on a drained link that another plan would avoid.
+  With `admission: controlled` an LSP over the full link also holds up the admission of traffic to other tails with free
+  ways, so the delivery can fall well below what the network carries. That the capacity of a distant link does not
+  matter is said of the division between the tails. It can still change how whole LSPs are laid, and with them the
+  delivery.
+- **Planes joined by a link.** Demands inside each plane of a backbone are refused if [no link joins the
+  planes](language.md#demands-in-separate-networks) and an end can fail. With a single link between them they are one
+  network: the question is answered, no traffic changes planes, and that of a failed plane counts as excused.
+- **Failures of an end that are not foreseen.** The same refusal looks at each work, each outage and each failure set on
+  its own, and in a set at what it always takes with each element that it can also pick. It does not see an end that goes
+  down only when several of these coincide, such as both power feeds of a router, one by a failure and one by work, or
+  one that a health policy or a gate drains during a run. The answer shows the excused amount. `max_excused: 0` turns it
+  into a violation in a placement.
+- **A limit for other demands.** Any `max_excused` lets a question about separate networks through, also if it names none
+  of the demands that lose an end. Their excused traffic is shown and not judged. Name `'**'` to judge all.
+- **Drained links and few LSPs.** If a demand of a `centralized_te` mesh has several tails and the LSPs to a tail are too
+  few to use all its ways around directions drained with `last_resort`, more traffic than necessary can cross a drained
+  direction, or take a dearer drained path. A higher `count` can avoid it.
 - **Pooled demands with a searched scale.** A `combine` branch with several leaves at an end and `admission: none`
   cannot take its `scale` from a `max_scale` question (`not-implemented`). Write a number or use controlled admission.
 - **Pooled ends of `max_flow`.** They must not overlap (`missing-rule`). Use `mode: pairwise`, or groups without a
