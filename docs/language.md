@@ -1394,6 +1394,11 @@ The policy belongs to the node with the session. If two nodes of an AS have sess
 them has `own`, the neighbour can still send transit traffic through the other. The language has no policy for a single
 neighbour or address.
 
+`own` is refused (`rule-refused`) where no node that it is written for is in a domain with `routing: bgp`, because it
+would do nothing. One such node is enough, so a rule can cover nodes outside the domain too. A node whose neighbours are
+all in its own AS can also have it, as can one that loses its sessions in a failure. `all` is accepted everywhere. A
+study that compares BGP with another routing therefore puts both values in variables that change together.
+
 #### Settled BGP
 
 A static question computes the routes of each failure case and maintenance state anew, and gives the state in which a
@@ -3561,7 +3566,7 @@ read or a question is asked:
 | `held-by-two`, `end-outside-holder` | a held link inside two links of its holder, or outside all; a held node at a place outside that of its holder | a held link inside one link; a place inside that of the holder |
 | `end-outside-carrier`, `broken-chain` | a link whose nodes do not stand at the ends of its carrier; segments with a gap, a branch or a ring | a carrier between the places of both nodes; segments that join up |
 | `not-settable` | a rule that sets a defining or derived field, or a field of a recorded result | the field in the record |
-| `rule-refused` | a field that this record cannot have, such as the `capacity` of a holder; an `exclude` that names an end of its demand; a written route through an excluded element | the form that the message names |
+| `rule-refused` | a field that this record cannot have, such as the `capacity` of a holder; an `exclude` that names an end of its demand; a written route through an excluded element; `ebgp_export: own` where no node runs BGP | the form that the message names |
 | `cycle` | rules, domains or blueprints that depend on each other in a circle | a value in the record in place of one of the rules, or another structure |
 | `unbound-variable`, `binding-not-allowed`, `binding-conflict`, `placeholder`, `invalid-binding` | a variable read where nothing binds it; a bound number used as a stored value; one variable bound twice; a variable building a name | bind it in a key or an `expand`, or define it in `vars`; write the value |
 | `invalid-index`, `index-arity`, `invalid-expand`, `duplicate-member`, `count-beside-product` | a counting form whose size does not divide the count; the wrong number of indices; an `expand` with columns that do not pair; two members with one address; `count` beside a product of several columns | a form that fits the family |
