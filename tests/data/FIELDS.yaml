@@ -870,6 +870,7 @@ kinds:
       detection_time: {use: Timer, absent: refused when detection is needed}
       fib_update_time: {use: Timer, absent: refused when its table changes}
       asn: {con: Scalar, type: integer, range: {min: 1, max: 4294967295}, absent: refused when the node routes by bgp}
+      ebgp_export: {con: Scalar, type: enum, allowed: [all, own], default: all}
       local_repair: {use: Flag, absent: "not stated; required where it changes local delivery"}
       switchover: {use: Flag, absent: "not stated; required where it changes mesh delivery"}
       location: {use: Reference, target: physical, population: place, takes: one, scope: root, effect: itself, empty: refused, unit: member, held: true, absent: "stands in no place", read_as: resolved, column: {form: effective, name: location}}

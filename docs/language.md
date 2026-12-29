@@ -440,6 +440,7 @@ Fields of a node (`network.nodes`; holds `nodes` and `links`):
 | `requires` | `{min_up: [{physical: ..., limit: n}]}` | the node needs nothing | how many physical elements, such as power feeds, must be up for the node to be up ([part 6](#what-a-node-requires)) |
 | `hardware` | `{component: C, count: n, default_optic: O}` | none | on a leaf only: the node's platform, and the optic for the ends of its links where a link names none (part 13) |
 | `asn` | whole number from 1 to 4294967295 | refused where the node routes by `bgp` | the node's AS number (part 8) |
+| `ebgp_export` | `all` or `own` | `all` | what a node announces to other AS under `bgp`: every best route, or only the addresses of its own AS ([part 8](#what-an-as-announces)) |
 | `local_repair`, `switchover` | flag | refused where an answer depends on it | how the node reacts to a failure before routing does (below) |
 
 Its timers and its failure process are described with [time questions](#time-facts). The derived columns are `is_leaf`
@@ -1338,11 +1339,66 @@ The model of BGP is simplified in these points, where a real network can differ:
 
 | Here | In a real network |
 | --- | --- |
-| eBGP accepts and announces every route, so any AS carries traffic between its neighbours | without a written policy, RFC 8212 lets nothing through |
+| eBGP accepts every route and, without `ebgp_export: own`, announces every route, so any AS carries traffic between its neighbours | without a written policy, RFC 8212 lets nothing through |
 | announcements have no minimum interval (MRAI 0) | an interval slows the second and later changes |
 | an AS has a full iBGP mesh over one IGP, and a node one address | there are route reflectors, or planes with an IGP each |
 | among equal paths, a router announces the one without a drain inside the AS, then the one whose AS numbers are lower from left to right, then the first in node order; it still forwards over all of them | routers compare BGP identifiers |
 | a session comes up in one crossing of its path | several messages are exchanged |
+
+#### What an AS announces
+
+`ebgp_export` on a node is its export policy for all its eBGP sessions. With `all`, the default, it announces its best
+route to every address, so its AS carries traffic between its neighbours. With `own` it announces only the addresses of
+its own AS, which are the routes with an empty AS path. Routers are often given this policy as a filter on the AS path
+`^$`. An AS whose nodes all have it is a multihomed AS that carries no transit traffic (RFC 1772). iBGP announces the
+same routes in both cases, so the nodes of the AS still reach everything that it learned.
+
+One rule gives the policy to all sites of a network, and a [variable](#3-variables-and-names) in it lets a study compare
+both:
+
+```yaml
+# site-export.yaml
+vars: {site_export: own}
+network:
+  nodes:
+    site: {expand: {vars: [{as: [65101, 65102, 65103]}]}, asn: $as}
+    plane: {expand: {vars: [{as: [65001, 65002]}]}, asn: $as}
+  links:
+    enter: {ends: [site, plane], capacity: 100}
+rules:
+  - {nodes: site, set: {ebgp_export: $site_export}}
+domains:
+  wan: {nodes: '**', forwarding: {routing: bgp, admission: none}}
+demands:
+  web: {source: 'site[65101]', destination: 'site[65102]', rate: 80}
+questions:
+  now: {type: placement, demands: web}
+```
+
+```python
+import netlab_model as n
+
+model = n.read_model("site-export.yaml")
+plan = n.ask(model, "now").bgp
+print(sorted(model.nodes.addresses[row] for row in plan.own_only))
+```
+
+```text
+['site[65101]', 'site[65102]', 'site[65103]']
+```
+
+If plane 65001 loses its link to site 65102, and plane 65002 its link to site 65101, the traffic is lost with `own`. With
+`all` it goes through plane 65001, site 65103 and plane 65002.
+
+The policy belongs to the node with the session. If two nodes of an AS have sessions to the same neighbour and one of
+them has `own`, the neighbour can still send transit traffic through the other. The language has no policy for a single
+neighbour or address.
+
+A model in which nodes have `own`, but none of them is in a domain with `routing: bgp`, is refused (`rule-refused`),
+because the policy would do nothing. One such node is enough for the whole model, so a rule can cover nodes outside the
+domain too, and `own` on a node outside it is then not noticed. A node whose neighbours are all in its own AS can also
+have `own`, as can one that loses its sessions in a failure. `all` is accepted everywhere. A study that compares BGP
+with another routing therefore puts both values in variables that change together.
 
 #### Settled BGP
 
@@ -1358,7 +1414,8 @@ for it, one unit more or less is lost. A smaller `resolution` makes the unit sma
 With [meshes](#meshes) the controller of each AS reads what reaches each entrance for each exit, after the losses on the
 way there, and lays its LSPs for that. What one AS loses changes what the next one reads. If the traffic of a priority
 crosses the AS in one order, each AS comes to rest after those before it, and only one outcome is possible. Backbone
-planes between sites are such a case, as long as no site carries traffic from one plane to another.
+planes between sites are such a case, as long as no site carries traffic from one plane to another. With
+[`ebgp_export: own`](#what-an-as-announces) on the sites none does, whatever fails.
 
 If one demand crosses AS 10 and then AS 20, and another of the same priority AS 20 and then AS 10, the loss of each AS
 can change what the LSPs of the other have to carry, and back. The same network, with the same failures, can then come
@@ -3510,7 +3567,7 @@ read or a question is asked:
 | `held-by-two`, `end-outside-holder` | a held link inside two links of its holder, or outside all; a held node at a place outside that of its holder | a held link inside one link; a place inside that of the holder |
 | `end-outside-carrier`, `broken-chain` | a link whose nodes do not stand at the ends of its carrier; segments with a gap, a branch or a ring | a carrier between the places of both nodes; segments that join up |
 | `not-settable` | a rule that sets a defining or derived field, or a field of a recorded result | the field in the record |
-| `rule-refused` | a field that this record cannot have, such as the `capacity` of a holder; an `exclude` that names an end of its demand; a written route through an excluded element | the form that the message names |
+| `rule-refused` | a field that this record cannot have, such as the `capacity` of a holder; an `exclude` that names an end of its demand; a written route through an excluded element; `ebgp_export: own` if no node that has it runs BGP | the form that the message names |
 | `cycle` | rules, domains or blueprints that depend on each other in a circle | a value in the record in place of one of the rules, or another structure |
 | `unbound-variable`, `binding-not-allowed`, `binding-conflict`, `placeholder`, `invalid-binding` | a variable read where nothing binds it; a bound number used as a stored value; one variable bound twice; a variable building a name | bind it in a key or an `expand`, or define it in `vars`; write the value |
 | `invalid-index`, `index-arity`, `invalid-expand`, `duplicate-member`, `count-beside-product` | a counting form whose size does not divide the count; the wrong number of indices; an `expand` with columns that do not pair; two members with one address; `count` beside a product of several columns | a form that fits the family |
