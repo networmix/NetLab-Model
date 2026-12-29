@@ -1698,9 +1698,10 @@ class _PlacementColumns:
         # A document can carry integers outside int64. Use exact arithmetic for all counts.
         fields = ("requested_units", "admitted_units", "delivered_units", *_DROPS)
         readings = [np.asarray(rows.column(field, delivery=True), dtype=object) for field in fields]
-        if any(np.any(units == None) for units in readings):  # noqa: E711
+        if any(np.equal(units, None).any() for units in readings):
             return None
         requested, admitted, delivered, unadmitted, source, edge = readings
+        delivery_offer = np.asarray(rows.column("offered_units", delivery=True), dtype=object)
         reference = np.asarray(rows.column("reference_request_units"), dtype=object)
         offered = np.asarray(rows.column("offered_units"), dtype=object)
         if down:
@@ -1708,36 +1709,38 @@ class _PlacementColumns:
                 [flow_excused(sources, destinations, down) for sources, destinations in self.ends],
                 dtype=bool,
             )
-            expected_offer = np.where(excused, 0, reference)
+            expected_offer = reference.copy()
+            expected_offer[excused] = 0
         else:
             expected_offer = reference
         if not (
-            np.array_equal(requested, admitted + unadmitted)
-            and np.array_equal(admitted, delivered + source + edge)
-            and np.all(requested <= reference)
-            and np.array_equal(reference - delivered, rows.column("reference_shortfall_units"))
-            and np.array_equal(offered, expected_offer)
+            (requested == admitted + unadmitted).all()
+            and (admitted == delivered + source + edge).all()
+            and (np.equal(delivery_offer, None) | (delivery_offer == requested)).all()
+            and (requested <= reference).all()
+            and (reference - delivered == rows.column("reference_shortfall_units")).all()
+            and (offered == expected_offer).all()
         ):
             return None
         counts = {field: np.asarray(demands.column(field), dtype=object) for field in _SCOPE_COUNTS}
         for field, column in (("offered_units", offered), ("delivered_units", delivered)):
             grouped = np.zeros(len(demands), dtype=object)
-            np.add.at(grouped, self.demands, column)
-            if not np.array_equal(grouped, counts[field]):
+            np.add.at(grouped, self.demands, column)  # pyright: ignore[reportUnknownMemberType]
+            if not (grouped == counts[field]).all():
                 return None
         demand_offer = counts["offered_units"]
-        if not np.array_equal(
-            demand_offer,
-            counts["delivered_units"] + counts["lost_capacity_units"] + counts["lost_path_units"],
-        ) or (
+        if not (
+            demand_offer
+            == counts["delivered_units"] + counts["lost_capacity_units"] + counts["lost_path_units"]
+        ).all() or (
             self.reference is not None
-            and not np.array_equal(demand_offer + demands.column("excused_units"), self.reference)
+            and not (demand_offer + demands.column("excused_units") == self.reference).all()
         ):
             return None
         grouped_scopes: list[dict[str, int]] = [{} for _ in range(self.scope_count)]
         for field, counts_for_field in counts.items():
             scope_values = np.zeros(self.scope_count, dtype=object)
-            np.add.at(scope_values, self.scopes, counts_for_field)
+            np.add.at(scope_values, self.scopes, counts_for_field)  # pyright: ignore[reportUnknownMemberType]
             for scope, units in zip(grouped_scopes, scope_values.tolist(), strict=True):
                 scope[field] = cast(int, units)
         kept = offered != 0
