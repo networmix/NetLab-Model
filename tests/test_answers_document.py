@@ -16,6 +16,7 @@ from test_time_results import answer_document
 from test_timed_capture import diamond, healthy_result
 
 import netlab_model as n
+from netlab_model._columns import RowsLike
 
 VERSIONS = {"ngraph": "test-netgraph", "netgraph-core": "test-core"}
 LINKS = ("A-B", "A-C", "B-D", "C-D")
@@ -129,6 +130,29 @@ def static(
         ),
     )
     return model, request, n.Result(request.token, q, (study,), object(), evidence=units(q))
+
+
+def test_projecting_several_cases_reads_the_demand_names_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, request, result = static()
+    answer = n.attach(model, request, result)
+    address = n.Table.address
+    reads = 0
+
+    def count_reads(table: n.Table, rows: RowsLike) -> list[str]:
+        nonlocal reads
+        if table is model.demands:
+            reads += 1
+        return address(table, rows)
+
+    monkeypatch.setattr(n.Table, "address", count_reads)
+    document = n.project_answers(model, [answer], versions=VERSIONS)
+    (study,) = document["answers"][0]["result"]["studies"]
+    assert len(study["cases"]) == 5
+    assert reads == 1
+    assert request.demand_names == ("gold",)
+    assert study["registry"]["demands"] == ["gold"]
+    assert request.for_case(0, 1).demand_names == request.demand_names
+    assert reads == 2
 
 
 @pytest.mark.parametrize("offer", [8, 12])

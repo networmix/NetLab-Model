@@ -422,6 +422,11 @@ class Request:
     before: bool = False
 
     @cached_property
+    def demand_names(self) -> tuple[str, ...]:
+        """The model addresses of the demands, in request order."""
+        return tuple(self.model.demands.address(self.demands.rows))
+
+    @cached_property
     def demand_trees(self) -> tuple[DemandTree, ...]:
         """How each of ``demands.rows`` is split into flows before any failure."""
         return prepare_demand_trees(self)
@@ -3984,7 +3989,7 @@ def bind_time_runs(
         "precision": request.network.units.precision,
         "controller": None if request.controller is None else request.controller.record(),
     }
-    demand_names = tuple(request.model.demands.address(request.demands.rows))
+    demand_names = request.demand_names
     leaves = {(demand_names[leaf.demand], leaf.expansion) for leaf in request.leaves}
     recovery_topology = (
         RecoveryTopology(request.model, connected_parts(request.network))
@@ -4166,7 +4171,7 @@ def _check_profile_offers(
     request: Request, timeline: DemandTimeline, run: TimeRunResult, q: Fraction
 ) -> None:
     """Check the recorded offers against every offer of the trajectory within their interval."""
-    positions = {address: i for i, address in enumerate(request.model.demands.address(request.demands.rows))}
+    positions = {address: i for i, address in enumerate(request.demand_names)}
     amounts: dict[Exact, tuple[Exact, ...]] = {}
     for name, start, end, offered in _run_offers(run):
         i, at = positions[name], start
@@ -4193,7 +4198,7 @@ def _check_run_offers(request: Request, factors: tuple[Exact, ...], run: TimeRun
         name: Fraction(0)
         if isinstance(request.demand_trees[i], DemandUnplaced)
         else q * offer_units(demand_amount(request, i, factors), q)
-        for i, name in enumerate(request.model.demands.address(request.demands.rows))
+        for i, name in enumerate(request.demand_names)
     }
     for name, _, _, offered in _run_offers(run):
         if offered != expected[name]:

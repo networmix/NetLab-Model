@@ -1350,6 +1350,7 @@ front end, and `model_cost(model)` gives the costs. `resolved_network(model)` re
 | --- | --- |
 | `token`, `model`, `question`, `type`, `solver` | the identity of the work |
 | `network`, `demands`, `flows` | the network, the demands, and the ends of a `max_flow` |
+| `demand_names` | a tuple of model demand addresses in the order of `demands.rows` |
 | `studies`, `states` | the studies with their cases, and the plan states that they refer to |
 | `forwarding_models`, `scope_keys` | the forwarding of each domain and mesh that carries demands, and the name of each as a scope, in the same order. `Study.scopes` sorts them differently: domains before meshes, each by address |
 | `forwarding` | where the forwarding comes from: `None` if each case computes it, a `ForwardingModel` for the optimizing controller of a capacity question, an `InstalledBefore` for `forwarding.from`, or a recorded table |
@@ -1443,7 +1444,7 @@ direction, and `request.time.open_r_timers(model, domain)` gives the written tim
 
 | Record | Holds |
 | --- | --- |
-| `BgpPlan` | what runs under `bgp` with nothing failed: the `domain`, the `asn` of each node row, the `sessions`, the `igp_links` inside an AS, the `drain_asn`, a private AS number that no node has, for the paths that a drained router sends inside its AS, the `forwarding` of the domain, and `decision_delay` and `spf_delay`. Both times are `None` in a static question, and `spf_delay` also without an IGP |
+| `BgpPlan` | what runs under `bgp` with nothing failed: the `domain`, the `asn` of each node row, the `part`, which names the connected part of its AS that each node row is in by the first row there, the nodes with `ebgp_export: own` as `own_only`, the `allowas_in` of each node row, the `sessions`, the `igp_links` inside an AS, the `drain_asn`, a private AS number that no node has, for the paths that a drained router sends inside its AS, the `forwarding` of the domain, and `decision_delay` and `spf_delay`. Both times are `None` in a static question, and `spf_delay` also without an IGP |
 | `BgpSessions` | arrays with a position for each session, eBGP first: the `link` row, and the node rows `a` and `b`. An iBGP session runs between two loopbacks and has the link -1, with `a` < `b` |
 | `TunnelController` | the `domain`, its own `forwarding`, which `bgp` also uses, and the times `period` between two reads, `delay` from a read to the new tunnels, and `phase` from zero to the first read. `mode` says how the question chose the phase: `worst`, a whole period and the default, `mean`, half a period, or `given`, a number. A run writes `record()` as `run.controller` |
 | `TopologyEdge`, `TunnelOffer`, `Tunnel` | what a simulator and a placer of tunnels exchange at each read: a direction that the controller knows, with `link`, `from_`, `metric` and `capacity`, and in `loads` the traffic beside the meshes that it carries, as pairs of a priority and a rate; the `rate` that a `head` sends into a `mesh` toward a `tail`, where zero still asks for tunnels; and a path for these three, with its `links` in order from the head and in `lsps` the numbers of the LSPs that take it. `lsp_units(first, units, lsps)` says how many units each LSP takes ([sharing](language.md#how-demands-share-the-lsps)) |

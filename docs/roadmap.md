@@ -151,11 +151,12 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   behind each next hop. `allocation: weighted` reads only the router's own links or a written vector, so the user
   computes and lists an entry for every router and link ([weight vectors](language.md#8-domains-and-routing)). The
   language needs a named recipe and NetGraph and NetLab-Sim need the same reading of it.
-- **BGP policy in the language.** A user wants to announce an aggregate, use AS paths of different length together,
-  withdraw a route when too few of its next hops are alive, or keep an AS from
-  [carrying traffic between its neighbours](limits.md#routing-and-demands). No field states any of these: every route
-  is accepted and announced ([BGP defaults](language.md#8-domains-and-routing)). Start with one rule that a study needs
-  and that NetLab-Sim and NetGraph can carry out.
+- **More BGP policy in the language.** A user wants to announce an aggregate, use AS paths of different length together,
+  withdraw a route when too few of its next hops are alive, or treat one neighbour differently from another. No field
+  states any of these: [`ebgp_export`](language.md#what-an-as-announces) and
+  [`allowas_in`](language.md#what-an-as-accepts) hold for all sessions of a node. An AS that announces its customers to
+  its providers needs routes that remember where they were learned, and a node that accepts its own AS number from one
+  neighbour only needs a limit at one end of a session. Start with one rule that a study needs and that NetLab-Sim and NetGraph can carry out.
 - **Route reflectors.** A user wants iBGP as built in a large AS. Model derives a full mesh of sessions in each AS and
   has no field for a reflector or its clients (`_admit_sessions` in `_bgp.py` limits the mesh). Worth doing together
   with route reflection in NetLab-Sim.

@@ -931,7 +931,7 @@ def _assemble(
     )
     if issues := mesh_selection_refusals(model):
         raise Refused(ordered_refusals(issues, names))
-    from ._bgp import drain_refusals
+    from ._bgp import drain_refusals, policy_refusals
     from ._campaigns import campaign_refusals
     from ._health import health_refusals
     from ._requires import requires_refusals
@@ -945,6 +945,7 @@ def _assemble(
         *campaign_refusals(model),
         *time_model_refusals(model),
         *drain_refusals(model),
+        *policy_refusals(model),
     ]:
         # A campaign or a plan that reads a broken health policy meets the same refusal again.
         raise Refused(ordered_refusals(list(dict.fromkeys(issues)), names))
