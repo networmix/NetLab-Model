@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -268,3 +269,29 @@ def test_what_only_several_things_take_down_together_is_not_seen() -> None:
     document["maintenance"] = work({"effect": "down"}, physical="feed[2]")
     document["questions"]["q"]["maintenance"] = {"w": {"any": 1}}
     assert answers(document)
+
+
+def test_a_demand_that_is_zero_for_certain_does_not_read_the_whole_horizon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    facts = {"detection_time": 1, "fib_update_time": 1, "local_repair": False, "switchover": False}
+    rules = [{"nodes": "**", "set": facts}, {"links": "**", "set": {"delay": 1}}]
+    document = planes(ROUTER, question={"type": "loss_over_time", "horizon": 10**9}, rules=rules)
+    fast = {"values": [1, 2], "every": 1, "period": 2}
+    demand = {"source": "plane[2]/A", "destination": "plane[2]/B", "rate": 80, "priority": 0}
+    document["demands"] = {
+        "d1": {"source": "plane[1]/A", "destination": "plane[1]/B", "rate": 80, "priority": 0, "scale": fast},
+        "d2": {**demand, "scale": 0},
+        "d3": {**demand, "scale": {"values": [0, 0], "every": 1, "period": 2}},
+        "d4": {**demand, "rate": 0},
+    }
+    read: list[object] = []
+    amounts = n.DemandTimeline.amounts
+
+    def counted(self: n.DemandTimeline, at: n.Number) -> tuple[int | Fraction, ...]:
+        read.append(at)
+        return amounts(self, at)
+
+    monkeypatch.setattr(n.DemandTimeline, "amounts", counted)
+    assert answers(document)
+    assert read == [0]

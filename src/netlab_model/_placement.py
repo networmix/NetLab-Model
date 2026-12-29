@@ -2440,12 +2440,17 @@ def _check_separate_networks(request: Request, planned: Sequence[StudyPlan], pla
 
 def _offering(request: Request) -> set[int]:
     """The demands that can offer traffic, all scales included. A drawn factor is always positive."""
-    if request.time is None:
-        return {i for i in range(len(request.demands.rows)) if demand_amount(request, i)}
+    possible = {i for i in range(len(request.demands.rows)) if demand_amount(request, i)}
+    profiles = request.demands.profiles
+    if request.time is None or profiles is None or not profiles.means:
+        return possible
+    # What is zero for certain must not keep the loop reading to the horizon.
+    silent = {j for j, (_, series) in enumerate(profiles.means) if not any(series.values)}
+    possible = {i for i in possible if silent.isdisjoint(profiles.means_by[i])}
     timeline = request.demand_timeline(0, 0, mean=True)
     at: Exact | None = 0
     offering: set[int] = set()
-    while at is not None and len(offering) < len(request.demands.rows):
+    while at is not None and offering != possible:
         offering.update(i for i, amount in enumerate(timeline.amounts(at)) if amount)
         at = timeline.next_change(at)
     return offering
