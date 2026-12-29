@@ -12,6 +12,10 @@ A model can now say how demand is uncertain or changes through the day, what aut
   `AvailabilityLimit` records. Read `max_unavailable` for the allowed number
   and `counts` for the sources included in that limit.
 
+- **Several tails in one demand of a mesh**: the language says how a mesh divides a demand with `mode: combine` over its
+  tails: least metric first, equal shares at one metric, and capacity only as a limit. See [Several tails in one
+  demand](docs/language.md#several-tails-in-one-demand).
+
 - Unknown fields and sections suggest the closest declared name and point to the source location.
 
 - **Model files**: **BREAKING** the forms on the left are refused. Write the new ones:

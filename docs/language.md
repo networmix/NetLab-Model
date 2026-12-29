@@ -1630,6 +1630,22 @@ using an LSP, the others close up in the order of their numbers and the units ar
 For example, two demands of one unit each share two LSPs. The first takes LSP 0 and the second LSP 1. If the head stops
 using LSP 0, both take LSP 1.
 
+#### Several tails in one demand
+
+With `mode: combine`, a mesh divides what a head sends over the tails before it lays the LSPs. The paths of least metric
+come first, to whichever tail they lead. Tails with paths of one metric get equal shares, as a router gives equal shares
+to its next hops, and the units left over go to the first tails in address order. Capacity only limits how much a tail
+gets: when the paths of one metric are full, the next metric follows. While directions are drained with `last_resort`,
+the ways that avoid them come before the metric. What fits on no path is divided equally over the tails that can be
+reached, and is lost.
+
+Suppose head A has a link of 100 and metric 1 to M and one of metric 1000 to Z. Of 80, all go to M. Of 150, M gets 100
+and Z 50. If both links have metric 1, each tail gets 40 of 80, whatever the tails are called.
+
+The room to each tail is counted on its own. If the ways to two tails share a link, or two such demands do, more can
+be sent there than it carries. This division is the plan of the LSPs. With `admission: controlled` each unit is then
+admitted on the cheapest way still open (part 9), and a tie there goes to the first tail by address.
+
 ### Priorities
 
 Demands are placed in the order of their priority, lower numbers first, each priority on what the earlier ones have
