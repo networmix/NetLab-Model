@@ -395,7 +395,7 @@ def test_capture_checks_model_offers_and_stop_reason() -> None:
     row["run"]["requested_tables"] = [0]
     row["tables_at"] = [{"instant": 0, "table": "recorded"}]
     recorded: dict[str, Any] = {
-        "model": {"digest": row["context"]["model"]["digest"]},
+        "model": {"digest": row["context"]["model"]["digest"], "captured_at": 0},
         "forwarding": [{"node": "A", "domain": "net", "destination": "D", "next_hops": [{"link": "A-C"}]}],
     }
     doc["results"] = {"recorded": recorded}

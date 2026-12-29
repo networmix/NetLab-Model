@@ -125,13 +125,13 @@ def test_typed_time_result_attaches_on_the_ordinary_result_boundary(tmp_path: Pa
     rows = e1_rows(request)
     answer = n.attach(model, request, n.Result(request.token, Fraction(1), (n.TimeStudy(rows),)))
     (attached,) = answer.studies
-    assert attached.value("lost", 1) == 5 * Fraction(0.05)
-    assert attached.value("downtime", 1) == (0.05,)
+    assert attached.value("lost", 1) == Fraction(1, 4)
+    assert attached.value("downtime", 1) == (Fraction(1, 20),)
     assert attached.value("peak", 1) == Fraction(10, 11)
-    assert attached.value("stable_from", 1) == 0.05
+    assert attached.value("stable_from", 1) == Fraction(1, 20)
     assert attached.runs[1].peak == {
         "utilization": Fraction(10, 11),
-        "start": 0.05,
+        "start": Fraction(1, 20),
         "directions": ({"link": "A-C", "from": "A"}, {"link": "C-D", "from": "C"}),
     }
     path = tmp_path / "answer.yaml"
@@ -146,7 +146,8 @@ def test_typed_time_result_attaches_on_the_ordinary_result_boundary(tmp_path: Pa
     )
     captures: dict[str, n.RecordValue] = {
         "after": {
-            "model": {"digest": n.view_digest(model)},
+            "model": {"digest": n.view_digest(model), "producer": "fixture", "captured_at": 0.06},
+            "case": {"down": [{"links": "B-D"}]},
             "forwarding": [
                 {"node": "A", "domain": "net", "destination": "D", "next_hops": [{"link": "A-C"}]},
                 {"node": "C", "domain": "net", "destination": "D", "next_hops": [{"link": "C-D"}]},
@@ -175,9 +176,7 @@ def test_typed_time_result_attaches_on_the_ordinary_result_boundary(tmp_path: Pa
         drawn, sampled, n.Result(sampled.token, Fraction(1), (n.TimeStudy((control, first, second)),))
     ).studies[0]
     assert reading.value("lost", 0, control=True) == 0
-    assert (
-        reading.value("lost", 1, occurrence=0) == reading.value("lost", 1, occurrence=1) == 5 * Fraction(0.05)
-    )
+    assert reading.value("lost", 1, occurrence=0) == reading.value("lost", 1, occurrence=1) == Fraction(1, 4)
     with pytest.raises(n.Refused, match="give its occurrence"):
         reading.value("lost", 1)
     wrong_task = replace(second, context={**second.context, "task": ("y", "links", "B-D")})

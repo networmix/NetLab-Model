@@ -301,7 +301,6 @@ def _time() -> tuple[n.Model, n.Answer[n.TimeStudy]]:
         }
 
     common = {
-        "model": {"digest": n.view_digest(model)},
         "case": {"down": [{"links": "B-D"}]},
         "offers": {
             "q": "1",
@@ -315,6 +314,12 @@ def _time() -> tuple[n.Model, n.Answer[n.TimeStudy]]:
         "after": {**common, "forwarding": [forward("A", "A-C"), c, d]},
         "incomplete": {**common, "forwarding": [forward("A", "A-C")]},
     }
+    for name, instant in (("before", 0), ("after", 60), ("incomplete", 70)):
+        records[name]["model"] = {
+            "digest": n.view_digest(model),
+            "producer": "fixture",
+            "captured_at": instant,
+        }
     return model, n.attach(
         model,
         request,

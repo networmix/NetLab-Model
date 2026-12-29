@@ -105,7 +105,7 @@ def test_a_detached_shortage_without_delivery_still_requires_loss_evidence() -> 
     doc = answer_document("s")
     row = doc["time_runs"][0]
     del row["delivery"]
-    assert n.build_results(doc).time_studies[0].value("lost", 1) == Fraction(1, 4)
+    assert n.build_results(doc).time_studies[0].value("lost", 1) == 5 * Fraction(0.05)
     row["loss"].clear()
     with pytest.raises(n.Refused, match="positive downtime needs covered-period loss evidence"):
         n.build_results(doc)
@@ -120,7 +120,7 @@ def test_timed_capture_offers_must_pass_the_same_keys_as_replay() -> None:
     raw["run"]["requested_tables"] = [0.06]
     raw["tables_at"] = [{"instant": 0.06, "table": "after"}]
     capture: dict[str, Any] = {
-        "model": {"digest": n.view_digest(request.model)},
+        "model": {"digest": n.view_digest(request.model), "producer": "fixture", "captured_at": 0.06},
         "case": {"down": [{"links": "B-D"}]},
         "forwarding": [
             {"node": "A", "domain": "net", "destination": "D", "next_hops": [{"link": "A-C"}]},
@@ -279,6 +279,7 @@ def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> 
     assert n.read_results(path).time_studies == (attached,)
 
     # A float states its binary value, not the decimal printed by repr().
+    del row["delivery"]
     row["loss"] = [{"leaf": leaf, "period": [0, 1], "volume": 0.1}]
     assert attach_time(request, row).value("lost", 0) == Fraction.from_float(0.1)
     assert attach_time(request, row).value("lost", 0) != Fraction(1, 10)
@@ -346,8 +347,18 @@ def two_demand_capture(
             for name, offered, lost in (("a", 3, 0), ("b", 5, loss))
         ],
     )
+    if circuit_cut:
+        row["events"] = [
+            {
+                "instant": 0,
+                "position": 1,
+                "kind": "failed",
+                "element": {"link": "ab"},
+                "change": {"circuits": [{"link": "ab", "carrier": "P", "down": 1}]},
+            }
+        ]
     capture = {
-        "model": {"digest": n.view_digest(model)},
+        "model": {"digest": n.view_digest(model), "producer": "fixture", "captured_at": 0},
         "case": capture_case,
         "forwarding": [
             {"node": "A", "domain": "net", "destination": "B", "next_hops": [hop]},
@@ -398,7 +409,7 @@ def test_timed_capture_refusal_keeps_other_instants_and_reads_back() -> None:
         {"instant": 0, "table": "cap"},
         {"instant": "1/4", "table": "/incomplete"},
         {"instant": "1/2", "reason": "budget_exceeded"},
-        {"instant": "3/4", "table": "incomplete"},
+        {"instant": "3/4", "table": "incomplete-later"},
     ]
     incomplete = {**capture, "forwarding": capture["forwarding"][:1]}
     with pytest.raises(n.Refused) as refused:
@@ -408,7 +419,15 @@ def test_timed_capture_refusal_keeps_other_instants_and_reads_back() -> None:
     reason = "Missing row at ('B', 'net', 'B'), reached by a A → B, b A → B. Write a row for this key"
     assert issue.message == reason
 
-    attached = attach_time(request, row, records={"cap": capture, "incomplete": incomplete})
+    attached = attach_time(
+        request,
+        row,
+        records={
+            "cap": capture,
+            "incomplete": {**incomplete, "model": {**capture["model"], "captured_at": "1/4"}},
+            "incomplete-later": {**incomplete, "model": {**capture["model"], "captured_at": "3/4"}},
+        },
+    )
     (run,) = attached.runs
     assert run.tables_at == (
         {"instant": 0, "table": "cap"},
@@ -475,7 +494,7 @@ def test_pooled_offer_replay_refusal_keeps_time_measurements_after_identity_chec
         "rows": [{**leaf, "sources": [{"node": "A", "units": 2}, {"node": "C", "units": 2}]}],
     }
     capture = {
-        "model": {"digest": n.view_digest(model)},
+        "model": {"digest": n.view_digest(model), "producer": "fixture", "captured_at": 0},
         "forwarding": [
             {"node": "A", "domain": "net", "destination": "B", "next_hops": [{"link": "ab"}]},
             {"node": "B", "domain": "net", "destination": "B", "action": "receive"},
@@ -588,7 +607,7 @@ def test_fixed_decimal_resolution_agrees_through_time_attachment_and_replay(tmp_
     raw["tables_at"] = [{"instant": 0, "table": "cap"}]
     captures: dict[str, n.RecordValue] = {
         "cap": {
-            "model": {"digest": n.view_digest(model)},
+            "model": {"digest": n.view_digest(model), "producer": "fixture", "captured_at": 0},
             "forwarding": [
                 {"node": "A", "domain": "net", "destination": "B", "next_hops": [{"link": "ab"}]},
                 {"node": "B", "domain": "net", "destination": "B", "action": "receive"},

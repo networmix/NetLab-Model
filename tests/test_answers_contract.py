@@ -303,6 +303,16 @@ def test_refused_gate_exports_its_failed_case(name: str | None) -> None:
 def test_replayable_capture_with_list_selection_exports_its_bound_direction() -> None:
     request, row, snapshot = two_demand_capture(8)
     snapshot["case"] = {"down": [{"links": ["ab"], "from": "B"}]}
+    direction = {"link": "ab", "from": "B"}
+    row["events"] = [
+        {
+            "instant": 0,
+            "position": 1,
+            "kind": "failed",
+            "element": direction,
+            "change": {"down": {"edges": [direction]}},
+        }
+    ]
     row["tables_at"] = [{"instant": 0, "table": "cap"}]
     row["run"]["requested_tables"] = [0]
     assert replay_time_capture(request, {"cap": snapshot}) == [[3, 5]]
@@ -313,6 +323,15 @@ def test_replayable_capture_with_list_selection_exports_its_bound_direction() ->
 
     expanded, row, snapshot = two_demand_capture(8, expanded=True)
     snapshot["case"] = {"down": [{"nodes": "C"}]}
+    row["events"] = [
+        {
+            "instant": 0,
+            "position": 1,
+            "kind": "failed",
+            "element": {"node": "C"},
+            "change": {"down": {"nodes": ["C"], "links": [{"link": "ab", "ends": ["A", "C"]}]}},
+        }
+    ]
     row["tables_at"] = [{"instant": 0, "table": "cap"}]
     row["run"]["requested_tables"] = [0]
     assert replay_time_capture(expanded, {"cap": snapshot}) == [[3, 5]]

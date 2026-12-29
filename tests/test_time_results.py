@@ -25,6 +25,8 @@ def answer_document(
     # The cut interrupts one of two equal routes of a demand of 10 until FIB installation.
     s = time_unit == "s"
     horizon, install = (0.1, 0.05) if s else (100, 50)
+    if s and written_horizon is not None:
+        install = "1/20"
     lost = n.fraction_text(5 * Fraction(install)) if s else 250
     horizon = horizon if written_horizon is None else written_horizon
     leaf = {"demand": "d", "expansion": 0}
@@ -280,6 +282,9 @@ def test_capture_names_an_existing_recorded_forwarding_table() -> None:
             ],
         },
     }
+    with pytest.raises(n.Refused, match="lacks its capture offset"):
+        n.build_results(doc)
+    doc["results"]["start"]["model"]["captured_at"] = 0
     result = n.build_results(doc)
     assert result.time_runs[0].tables_at == ({"instant": 0, "table": "start"},)
     assert tuple(result.results.addresses) == ("start",)

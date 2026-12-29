@@ -714,7 +714,7 @@ def test_recorded_quanta_keep_their_own_identity_through_attachment(
 
     def record(q: int | float) -> dict[str, Any]:
         return {
-            "model": {"digest": n.view_digest(request.model)},
+            "model": {"digest": n.view_digest(request.model), "producer": "fixture", "captured_at": 0},
             "case": {"down": [{"links": "B-D"}]},
             "forwarding": [
                 {"node": "A", "domain": "net", "destination": "D", "next_hops": [{"link": "A-C"}]},

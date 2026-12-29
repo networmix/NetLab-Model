@@ -2866,10 +2866,10 @@
           "type": "object",
           "properties": {
             "digest": {"$ref": "#/$defs/Digest"},
-            "producer": {"type": "string"},
+            "producer": {"type": "string", "minLength": 1},
             "captured_at": {"$ref": "#/$defs/NonnegativeAmount"}
           },
-          "required": ["digest"],
+          "required": ["digest", "producer", "captured_at"],
           "additionalProperties": false
         },
         "forwarding": {"$ref": "#/$defs/CaptureForwardingRows"},

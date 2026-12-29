@@ -1268,6 +1268,56 @@ def _exact_rows(value: object, key: str = "") -> object:
     return value
 
 
+def _check_capture_states(case: Object, run: Object, records: Object, here: PathKey) -> None:
+    """Follow effective failure changes through each recorded capture offset."""
+    captures = [(i, row) for i, row in enumerate(run.get("tables_at", ())) if row["status"] == "recorded"]
+    if not captures:
+        return
+    down, drop, circuits = case["down"], case["drop"], case["circuits"]
+    events = iter(event for event in run["events"] if "change" in event)
+    event = next(events, None)
+    for i, capture in sorted(captures, key=lambda item: amount(item[1]["instant"])):
+        instant = amount(capture["instant"])
+        while event is not None and amount(event["instant"]) <= instant:
+            change = event["change"]
+            down = change.get("down", down)
+            drop = change.get("drop", drop)
+            circuits = change.get("circuits", circuits)
+            event = next(events, None)
+        snapshot = records[capture["table"]].get("case", {})
+        expected_nodes = set(down["nodes"])
+        expected_links = {_freeze(link) for link in (*down["links"], *down["edges"])}
+        nodes: set[str] = set()
+        links: set[object] = set()
+        for target in snapshot.get("down", ()):
+            if isinstance(target, str):
+                if target in expected_nodes:
+                    nodes.add(target)
+                else:
+                    links.add(_freeze({"link": target}))
+            elif "nodes" in target:
+                nodes.add(target["nodes"])
+            else:
+                links.add(
+                    _freeze({"link": target["links"], **{k: v for k, v in target.items() if k != "links"}})
+                )
+        lost_circuits = {(_freeze(row["link"]), row["carrier"], row["down"]) for row in circuits}
+        recorded = {
+            (_freeze({"link": row["link"]} if isinstance(row["link"], str) else row["link"]), carrier, count)
+            for row in snapshot.get("circuits", ())
+            for carrier, count in row["carriers"].items()
+        }
+        if (
+            nodes != expected_nodes
+            or links != expected_links
+            or recorded != lost_circuits
+            or any(drop.values())
+        ):
+            raise Invalid(
+                (*here, "tables_at", i, "table"), "capture failures differ from the run at this offset"
+            )
+
+
 def _time(
     study: Object,
     answer: Object,
@@ -1389,12 +1439,16 @@ def _time(
     if captures_bound:
         with _study_site(here):
             checked_runs = read_time_rows(runs, records, "<results#1>")
-        if request is not None and planned is not None:
-            from ._placement import check_time_request_runs
-
-            check_time_request_runs(request, planned, checked_runs, Fraction(quantum), here)
     else:
-        read_time_study(runs, records, here)
+        checked_runs = read_time_study(runs, records, here).time_runs
+    for i, original in enumerate(study["runs"]):
+        _check_capture_states(original["case"], original, records, (*here, "runs", i))
+    if request is not None and planned is not None:
+        if len(checked_runs) != len(planned.time_runs):
+            raise Invalid((*here, "runs"), f"the question asks for {len(planned.time_runs)} runs")
+        from ._placement import check_time_request_runs
+
+        check_time_request_runs(request, planned, checked_runs, Fraction(quantum), here, records)
     drawn = "count" in study["runs"][0]["case"]
     if ("seed" in study) != drawn:
         raise Invalid(
@@ -2869,7 +2923,12 @@ def check_answers(
         viewed.append(answer)
         result = answer["result"]
         if solver == "netlab-sim":
-            request = None if requests is None or not captures_bound else requests[i]
+            request = requests[i] if requests is not None and captures_bound else None
+            if requests is None and model is not None:
+                from ._placement import ask
+
+                with answer_field((*here, "question")):
+                    request = ask(model, answer["question"])
             document_digest = _time_answer(
                 answer, digest, here, document_digest, captures_bound=captures_bound, request=request
             )

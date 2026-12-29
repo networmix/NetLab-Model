@@ -29,7 +29,7 @@ from ._answer_evidence import (
     StaticEvidence,
     UnitsReport,
 )
-from ._answers_schema import PathKey, answer_field, read_time_study
+from ._answers_schema import Invalid, Object, PathKey, answer_field, read_time_study
 from ._bgp import (
     BgpPlan,
     bgp_plan,
@@ -4107,24 +4107,102 @@ def check_time_request_runs(
     runs: tuple[TimeRunResult, ...],
     q: Fraction,
     here: PathKey,
+    records: Object | None = None,
 ) -> None:
-    """Compare the recorded offers and demand changes with the request."""
-    if request.demands.profiles is not None:
-        study_index = next(i for i, study in enumerate(request.studies) if study is planned)
-        for i, run in enumerate(runs):
-            with answer_field((*here, "runs", i, "delivery")):
-                timeline = request.demand_timeline(study_index, i)
-                _check_profile_offers(request, timeline, run, q)
-            with answer_field((*here, "runs", i, "events")):
-                _check_demand_events(timeline, run)
-    else:
-        for i, run in enumerate(runs):
-            if run.delivery:
-                factors = planned.demand_factors[i] if planned.demand_factors else ()
-                with answer_field((*here, "runs", i, "delivery")):
+    """Compare rates, loss bounds, snapshots and demand changes with the request."""
+    study_index = next(i for i, study in enumerate(request.studies) if study is planned)
+    profiled = request.demands.profiles is not None
+    offers: _TimeOffers | None = None
+    for i, run in enumerate(runs):
+        path = (*here, "runs", i)
+        timeline = request.demand_timeline(study_index, i) if profiled else None
+        if run.delivery:
+            with answer_field((*path, "delivery")):
+                if timeline is not None:
+                    _check_profile_offers(request, timeline, run, q)
+                else:
+                    factors = planned.demand_factors[i] if planned.demand_factors else ()
                     _check_run_offers(request, factors, run, q)
-            with answer_field((*here, "runs", i, "events")):
-                _check_demand_events(None, run)
+        with answer_field((*path, "events")):
+            _check_demand_events(timeline, run)
+        if records is None or (run.delivery is not None or not run.loss) and not run.tables_at:
+            continue
+        if offers is None:
+            offers = _TimeOffers(request, q)
+        amounts = request.run_amounts(study_index, i) if timeline is None else ()
+        if run.delivery is None:
+            for j, loss in enumerate(run.loss):
+                start, end = cast(tuple[Exact, Exact], loss["period"])
+                at, maximum = start, 0
+                key = leaf_key(loss)
+                while at < end:
+                    rates = offers.at(amounts if timeline is None else timeline.amounts(at))[1]
+                    until = end if timeline is None else min(end, timeline.next_change(at) or end)
+                    maximum += rates.get(key, 0) * (until - at)
+                    at = until
+                if cast(Exact, loss["volume"]) > q * maximum:
+                    raise Invalid(
+                        (*path, "loss", j, "volume"), "loss exceeds the integral of the leaf's offer"
+                    )
+        for j, capture in enumerate(run.tables_at or ()):
+            if "table" not in capture:
+                continue
+            name = cast(str, capture["table"]).removeprefix("/")
+            at = cast(Exact, capture["instant"])
+            sources, _ = offers.at(amounts if timeline is None else timeline.amounts(at))
+            offers.check_capture(records[name]["offers"], sources, (*path, "tables_at", j, "table"))
+
+
+_SourceUnits = dict[tuple[str, int, str], int]
+_LeafUnits = dict[tuple[str, int], int]
+
+
+class _TimeOffers:
+    """Reuse a study's identical matrices and shared snapshot offers."""
+
+    def __init__(self, request: Request, q: Fraction) -> None:
+        pairs = self.pairs = request.pairs
+        demands, nodes = request.model.demands.addresses, request.model.nodes.addresses
+        self.keys = tuple(
+            (demands[int(pairs.demand[pos])], pairs.expansion[pos], nodes[int(pairs.source[pos])])
+            for pos in pairs.leaf_order
+        )
+        self.q = q
+        self.expected: dict[tuple[Exact, ...], tuple[_SourceUnits, _LeafUnits]] = {}
+        self.written: dict[int, _SourceUnits] = {}
+        self.checked: set[tuple[int, int]] = set()
+
+    def at(self, amounts: tuple[Exact, ...]) -> tuple[_SourceUnits, _LeafUnits]:
+        if amounts not in self.expected:
+            counts = self.pairs.split(tuple(offer_units(amount, self.q) for amount in amounts))
+            sources: _SourceUnits = {}
+            leaves: _LeafUnits = {}
+            for key, position in zip(self.keys, self.pairs.leaf_order, strict=True):
+                units = int(counts[position])
+                leaf = key[0], key[1]
+                sources[key] = sources.get(key, 0) + units
+                leaves[leaf] = leaves.get(leaf, 0) + units
+            self.expected[amounts] = sources, leaves
+        return self.expected[amounts]
+
+    def check_capture(self, written: Object, expected: _SourceUnits, here: PathKey) -> None:
+        key = id(written), id(expected)
+        if key in self.checked:
+            return
+        if id(written) not in self.written:
+            sources: _SourceUnits = {}
+            for row in written["rows"]:
+                for source in row["sources"]:
+                    one = row["demand"].removeprefix("/"), row["expansion"], source["node"].removeprefix("/")
+                    if one in sources:
+                        raise Invalid(here, "capture lists the same source of a demand expansion twice")
+                    sources[one] = source["units"]
+            self.written[id(written)] = sources
+        if self.written[id(written)] != expected:
+            raise Invalid(
+                here, "the capture's offered units by source differ from the request at this offset"
+            )
+        self.checked.add(key)
 
 
 def _check_demand_events(timeline: DemandTimeline | None, run: TimeRunResult) -> None:
@@ -4316,8 +4394,6 @@ def _attach_time(
         checked_offers: dict[int, Entry] = {}
         for snapshot, row in tables:
             name = snapshot.name
-            if not checked_input and snapshot.captured_at is None:
-                raise refuse("invalid-result", f"Recorded forwarding table {name!r} lacks its capture offset")
             offers = snapshot.offer_entry()
             if offers is None:
                 raise refuse("invalid-result", f"Recorded forwarding table {name!r} lacks its source offers")

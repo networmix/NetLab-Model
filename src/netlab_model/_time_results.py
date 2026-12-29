@@ -605,12 +605,17 @@ def time_studies(runs: tuple[TimeRunResult, ...], records: Row) -> tuple[TimeStu
 
 
 def capture_names(runs: Iterable[TimeRunResult]) -> set[str]:
-    return {
-        cast(str, capture["table"]).removeprefix("/")
-        for run in runs
-        for capture in run.tables_at or ()
-        if "table" in capture
-    }
+    from ._answers_schema import Invalid
+
+    names: set[str] = set()
+    for i, run in enumerate(runs):
+        for j, capture in enumerate(run.tables_at or ()):
+            if "table" in capture:
+                name = capture["table"]
+                if not isinstance(name, str):
+                    raise Invalid(("runs", i, "tables_at", j, "table"), "must be text")
+                names.add(name.removeprefix("/"))
+    return names
 
 
 def capture_records(snapshots: Table, runs: tuple[TimeRunResult, ...]) -> Row:
@@ -699,9 +704,7 @@ def _check_delivery(
 ) -> None:
     """Check that delivery covers every leaf and gives the recorded loss and downtime."""
     covered = result.covered
-    loss = {value_key(row["leaf"]): (i, row) for i, row in enumerate(result.loss) if row["period"] == covered}
-    missing = loss.keys() - intervals.keys()
-    if missing:
+    if any(value_key(row["leaf"]) not in intervals for row in result.loss):
         bad("Delivery is missing for a leaf with recorded loss", "delivery")
     for periods in intervals.values():
         reached = covered[0]
@@ -718,6 +721,7 @@ def _check_delivery(
             bad("Delivery intervals for one leaf must cover the run without gaps", "delivery")
 
     volumes: dict[object, Exact] = dict.fromkeys(intervals, 0)
+    deficits: dict[object, list[tuple[Exact, Exact, Exact]]] = {}
     shortages: dict[object, list[Period]] = {}
     for i, row in enumerate(delivery):
         offered, delivered = cast(Exact, row["offered"]), cast(Exact, row["delivered"])
@@ -736,22 +740,35 @@ def _check_delivery(
             )
         if delta:
             start, end = cast(Period, row["interval"])
-            volumes[value_key(leaf)] += delta * (end - start)
+            key = value_key(leaf)
+            volumes[key] += delta * (end - start)
+            deficits.setdefault(key, []).append((start, end, delta))
             shortages.setdefault(demand, []).append((start, end))
-    for leaf, (i, row) in loss.items():
-        if volumes[leaf] != row["volume"]:
+    for i, row in enumerate(result.loss):
+        leaf = value_key(row["leaf"])
+        start, end = cast(Period, row["period"])
+        volume = (
+            volumes[leaf]
+            if (start, end) == covered
+            else sum(delta * max(0, min(end, b) - max(start, a)) for a, b, delta in deficits.get(leaf, ()))
+        )
+        if volume != row["volume"]:
             bad(
                 "Lost volume must equal the volume lost in the delivery intervals", "loss", Index(i), "volume"
             )
+    for shortage in shortages.values():
+        merged: list[Period] = []
+        for start, end in sorted(shortage):
+            if merged and start <= merged[-1][1]:
+                start, end = merged[-1][0], max(end, merged[-1][1])
+                merged.pop()
+            merged.append((start, end))
+        shortage[:] = merged
     for i, row in enumerate(result.downtime):
-        if row["period"] != covered:
-            continue
-        duration: Exact = 0
-        reached = covered[0]
-        for start, end in sorted(shortages.get(value_key(row["demand"]), ())):
-            if end > reached:
-                duration += end - max(start, reached)
-                reached = end
+        start, end = cast(Period, row["period"])
+        duration = sum(
+            max(0, min(end, b) - max(start, a)) for a, b in shortages.get(value_key(row["demand"]), ())
+        )
         if duration != row["duration"]:
             bad("Downtime must equal the time with undelivered traffic", "downtime", Index(i), "duration")
 
@@ -993,7 +1010,9 @@ def _check_run(
                 "table",
             )
         instant = capture.get("captured_at")
-        if instant is not None and read_fraction(cast(Number, instant)) != captured[i]:
+        if instant is None:
+            bad("The recorded table lacks its capture offset", "tables_at", Index(i), "table")
+        if read_fraction(cast(Number, instant)) != captured[i]:
             bad("The recorded table was captured at another offset", "tables_at", Index(i), "table")
         if snapshot.get("forwarding") is None:
             bad("The recorded table has no forwarding rows", "tables_at", Index(i), "table")
