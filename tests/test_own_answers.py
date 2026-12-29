@@ -313,12 +313,20 @@ def _report(field: str, value: object, part: str | None = None) -> Change:
 
 
 def _free(answer: Document) -> None:
-    _cases(answer)[0]["readings"]["case.residual"]["values"][0]["ab"]["A"] = 999
+    _cases(answer)[0]["readings"]["case.residual"]["values"][0]["ab"]["A"] += 1
+
+
+def _free_after_a_row(answer: Document) -> None:
+    _cases(answer)[1]["readings"]["leaf.residual"]["values"][0]["ab"]["A"] = 12
+
+
+def _free_after_a_row_of_a_scale(answer: Document) -> None:
+    _cases(answer)[1]["rows"][0]["residual"]["bd"]["B"] = 1
 
 
 def _free_after_a_flow(answer: Document) -> None:
     for units in _cases(answer)[0]["pairs"][0]["residual"]["out"]:
-        units["units"] += 1
+        units["units"] = 5
 
 
 NETWORK_MISTAKES: dict[str, tuple[str, str, Change, str]] = {
@@ -329,6 +337,13 @@ NETWORK_MISTAKES: dict[str, tuple[str, str, Change, str]] = {
     "bound that is met": ("model", "fit", _report("met", True, "input_bound"), "input_bound/met"),
     "both bounds": ("model", "fit", _report("target_met", True), "whether both bounds are met"),
     "capacity left": ("model", "fit", _free, "cases/0/residual: disagrees with the capacity and the load"),
+    "capacity left by a row": ("model", "fit", _free_after_a_row, "cases/1/rows/0/residual: is above"),
+    "capacity left by a row of a scale": (
+        "model",
+        "most",
+        _free_after_a_row_of_a_scale,
+        "cases/1/rows/0/residual: is above the capacity",
+    ),
     "capacity left by a flow": ("asked", "flow", _free_after_a_flow, "pairs/0/residual: disagrees"),
 }
 

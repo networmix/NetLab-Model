@@ -1324,7 +1324,8 @@ table tells is not compared.
 
 A stated `fullest` must be a direction that is open in the case, with its true capacity and no greater load.
 If the document has the loads, it must be the fullest one, with the number of its ties. A stated `residual`
-of a case or of a maximum flow must then be the capacity that these loads leave free. In every answer but
+of a case or of a maximum flow must then be the capacity that these loads leave free. That of
+a row belongs to its own calculation, and only cannot be above the capacity. In every answer but
 a `loss_over_time` one, no load that the document has, also without `fullest`, can be above the capacity
 that the case leaves its direction. If it has the flows of only some rows, their sum is the least that the
 direction carries: it cannot be above the capacity either, nor fill a direction more than `fullest`. Whether

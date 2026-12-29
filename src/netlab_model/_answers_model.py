@@ -548,25 +548,38 @@ class _Capacities:
         units: UnitCounts,
         path: PathKey,
     ) -> None:
-        """Compare the capacity left free with the capacity and the load, where all loads are kept.
+        """Compare the capacity left free with the capacity and, where all loads are kept, with the load.
 
         That of a row belongs to its own calculation and can leave out what others carry.
         """
-        readings = [(case, path, path)]
+        readings: list[tuple[object, PathKey, tuple[PathKey, ...]]] = [(case.get("residual"), path, (path,))]
         if kind == "max_flow":
-            readings = [
-                (pair, (*path, "pairs", i), (*path, "pairs", i, field))
-                for i, pair in enumerate(case["pairs"])
-                for field in ("edge_flows", "loads")
-            ]
-        for holder, at, place in readings:
-            residual = holder.get("residual")
-            if residual is None or isinstance(residual.get("unavailable"), str) or place not in kept:
+            for i, pair in enumerate(case.get("pairs", ())):
+                at = (*path, "pairs", i)
+                readings.append((pair.get("residual"), at, ((*at, "edge_flows"), (*at, "loads"))))
+        else:
+            probes = [(probe, (*path, "probe_rows", k)) for k, probe in enumerate(case.get("probe_rows", ()))]
+            for part, at in ((case, path), *probes):
+                rows = cast(Sequence[Object], part.get("rows", ()))
+                if isinstance(rows, PlacementRowView):
+                    column = cast(Sequence[object], rows.column("residual") or ())
+                else:
+                    column = [row.get("residual") for row in rows]
+                readings += [(value, (*at, "rows", i), ()) for i, value in enumerate(column)]
+        for residual, at, places in readings:
+            if not isinstance(residual, dict):
                 continue
-            loads, whole = kept[place]
+            directions = cast(Object, residual)
+            if isinstance(directions.get("unavailable"), str):
+                continue
             at = (*at, "residual")
-            if whole and (self.loads(loaded_directions(residual), at) != units - loads).any():
-                raise Invalid(at, "disagrees with the capacity and the load")
+            free = self.loads(loaded_directions(directions), at)
+            if (free > units).any():
+                raise Invalid(at, "is above the capacity")
+            for place in places:
+                loads, whole = kept.get(place, (None, False))
+                if whole and (free != units - loads).any():
+                    raise Invalid(at, "disagrees with the capacity and the load")
 
     def check(self, result: Object, path: PathKey, request: Request) -> None:
         """Compare every load that the answer keeps, and the fullest directions, with the capacities."""
@@ -591,8 +604,6 @@ class _Capacities:
                     place: (self.loads(loads.units, place), loads.whole)
                     for place, loads in kept_loads(case, result["kind"], self.q, at)
                 }
-                if not kept and "fullest" not in case:
-                    continue
                 units = self.reader.left(self.case(case), drained)
                 for place, (load, _) in kept.items():
                     self.reader.check_loads(load, units, str(Invalid(place, "the case")))
