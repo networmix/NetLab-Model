@@ -1286,8 +1286,9 @@ link. The sessions follow from the AS numbers:
 
 - A link between two AS numbers has one eBGP session between its ports.
 - A link inside an AS belongs to the IGP, for which the domain needs `forwarding.igp`. Without it, the link is refused.
-- The nodes of an AS that such links connect form a full mesh of iBGP sessions between loopbacks. Parts of an AS without
-  an IGP link between them are separate meshes.
+- The nodes of an AS that have an IGP path to each other form a full mesh of iBGP sessions between loopbacks. Parts of an
+  AS without such paths between them are separate meshes. A link with capacity 0 does not join two parts, since the IGP
+  does not use it.
 
 Every node announces its own address. A failure closes sessions but does not change which sessions the network has.
 

@@ -250,6 +250,53 @@ def test_the_plan_tells_the_parts_of_one_as_apart() -> None:
     assert dict(plan.part) == {row: row for row in plan.asn} and len(set(plan.asn.values())) == 4
 
 
+@pytest.mark.parametrize("igp", ["shortest_paths", "open_r"])
+@pytest.mark.parametrize(
+    ("capacities", "parts"),
+    [
+        ({"SM": 100, "MT": 100}, {"shortest_paths": 1, "open_r": 1}),
+        # A link without capacity carries neither the IGP nor iBGP.
+        ({"SM": 100, "MT": 0}, {"shortest_paths": 2, "open_r": 2}),
+        ({"SM": 100, "MT": {"M": 100, "T": 0}}, {"shortest_paths": 2, "open_r": 2}),
+        # Round a ring of single directions each router has a way to the others, but no adjacency of Open/R.
+        (
+            {"SM": {"S": 100, "M": 0}, "MT": {"M": 100, "T": 0}, "TS": {"T": 100, "S": 0}},
+            {"shortest_paths": 1, "open_r": 3},
+        ),
+    ],
+    ids=["whole", "none", "one way", "ring"],
+)
+def test_a_part_of_an_as_is_what_its_igp_has_paths_through(
+    igp: str, capacities: dict[str, Any], parts: dict[str, int]
+) -> None:
+    nodes = {"S": {"asn": 65100}, "M": {"asn": 65100}, "T": {"asn": 65100}, "P": {"asn": 65001}}
+    links = {"SP": 100, "PT": 100, **capacities}
+    document = {
+        "network": {
+            "nodes": nodes,
+            "links": {name: {"ends": list(name), "capacity": value} for name, value in links.items()},
+        },
+        "domains": {
+            "wan": {"nodes": "**", "forwarding": {"routing": "bgp", "igp": igp, "admission": "none"}}
+        },
+        "demands": {"d": {"source": "S", "destination": "T", "rate": 8}},
+        "questions": {"now": {"type": "placement", "demands": "d"}},
+    }
+    model = n.build_model(document)
+    plan = n.ask(model, "now").bgp
+    assert plan is not None
+    assert len(set(plan.part.values())) == parts[igp] + 1
+    assert n.divided_systems(model) == ({65100} if parts[igp] > 1 else frozenset())
+    _, internal = _sessions(model, plan)
+    names = model.nodes.addresses
+    assert {frozenset(pair) for pair in internal} == {
+        frozenset((names[a], names[b]))
+        for a in plan.part
+        for b in plan.part
+        if a < b and plan.part[a] == plan.part[b]
+    }
+
+
 def test_an_edited_variable_changes_the_sessions() -> None:
     model = n.build_model(
         _document(
