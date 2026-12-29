@@ -30,18 +30,59 @@ whole observation of the case, such as `fullest` or `selected_loads`.
   `{"unavailable": "inapplicable"}` for a plan that does not apply.
 
 A measured `case.selected_loads` lists the loads by forwarding scope in
-registry order. The reading covers all wire directions of every listed
-scope. An omitted direction within a measured scope carries zero. With
-no measurement the reading explicitly says it was not recorded.
+registry order. `selected_cases` lists the measured cases in the study, in
+index order. The reading covers all directions of every listed scope.
+Each scope states its number of `nonzero_directions`. Omit a direction when
+its load is zero and omit a link when both directions are zero. An empty
+`loads` object records zero load throughout a measured scope. When there
+is no measurement the reading says `not_recorded`.
+
+For example, a study can assign the first demand to a domain and the second
+to a mesh. These are excerpts from its registry and a later case, with two
+demands and one leaf per demand.
+
+```json
+{
+  "registry": {
+    "demands": ["east", "west"],
+    "scopes": [{"kind": "domain", "address": "net"}, {"kind": "mesh", "address": "net/te"}],
+    "scope_of": [0, 1]
+  },
+  "selected_cases": [0, 1],
+  "readings": {
+    "leaf.offered_units": {"values": [0, 7]},
+    "delivery.requested_units": {"values": [5, 7]},
+    "delivery.offered_units": {"values": [5, null]},
+    "demand.delivered_units": "control",
+    "case.selected_loads": {"values": [[
+      {"scope": {"kind": "domain", "address": "net"}, "nonzero_directions": 0, "loads": {}},
+      {"scope": {"kind": "mesh", "address": "net/te"}, "nonzero_directions": 1, "loads": {"wire": {"B": 7}}}
+    ]]}
+  }
+}
+```
+
+The first leaf is excused by the case, so its offer is zero even though the
+delivery reading has a request of five units. Where delivery records an
+offer it equals that request. Admission may leave the delivery offer null.
+The two delivery totals come from case zero. The outer `values` array of
+`case.selected_loads` has one item, the array of scope readings. Unfolding
+leaves omitted zero directions out of those readings.
 
 Every measured case has its own `totals` and `scopes`. The reader checks them
 against the columns. The `q` and `rate_unit` of the answer give the physical
 rate of each unit. The case retains its own consequences, causes and weight.
 Ordered plans and directional evidence keep the order of the original
 reading. Replay, capacity, scale and time answers have their separate shapes.
+With the model and complete flows, the reader checks the total cost of a
+single unpooled, lossless shortest-path leaf on the original metrics.
+For other cases it checks bin order and delivered mass. The solver-to-writer
+tests compare control references with dense measurements.
 
 Use the public reader to validate the input and unfold a case into ordinary
-Python dictionaries and lists. Study and case positions are zero-based.
+Python dictionaries and lists. Pass one element of `document["answers"]`
+to `unfold_case`. Study and case positions are zero-based. In the example
+below, `placement` is the name the model gives its question.
 
 ```python
 from netlab_model import read_answers, unfold_case

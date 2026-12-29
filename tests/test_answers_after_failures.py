@@ -168,7 +168,15 @@ def _keep(case: dict[str, Any], where: str, units: int) -> None:
         case "scopes":
             scope["loads"] = loads
         case "selected_loads":
-            case["selected_loads"] = [{"scope": scope["scope"], "loads": loads}]
+            selected = {"scope": scope["scope"], "loads": loads}
+            if "scale" not in case:
+                sparse = {
+                    link: {sender: count for sender, count in directions.items() if count}
+                    for link, directions in loads.items()
+                }
+                selected["loads"] = {link: directions for link, directions in sparse.items() if directions}
+                selected["nonzero_directions"] = sum(len(directions) for directions in sparse.values())
+            case["selected_loads"] = [selected]
         case "rows":
             row["edge_flows"] = {"links": loads}
         case _:

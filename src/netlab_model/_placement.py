@@ -2042,6 +2042,30 @@ def ask(
         raise reported from error
 
 
+def placement_coordinates(model: Model, question: str) -> Request:
+    """Resolve the authored placement roster without a prerequisite result."""
+    row = _question_row(model, question)
+    demand_rows = model.questions.relation("demands").targets_at(row)
+    demands, _ = _demands(model, demand_rows)
+    models: tuple[ForwardingModel, ...] = ()
+    if len(demands.rows):
+        models, indices = DemandForwardings(model).resolve(demands.rows, demands.source)
+        demands = replace(demands, forwarding=indices)
+    return Request(
+        object(),
+        model,
+        question,
+        "placement",
+        "netgraph",
+        resolved_network(model),
+        (),
+        demands,
+        models,
+        None,
+        (),
+    )
+
+
 def _open_r_adjacencies(network: RequestNetwork, study: RequestStudy) -> RequestStudy:
     """Take both directions of a link down where one is, since Open/R then loses the adjacency.
 
@@ -4502,14 +4526,32 @@ def _attach_static(model: Model, request: Request, result: Result[ResultStudy]) 
     selected = None
     if result.selected_loads is not None:
         dimensions = len(scope_keys), len(request.network.link_rows), 2
+        scope_members = tuple(
+            [demand for demand, scope in enumerate(request.demands.forwarding) if scope == i]
+            for i in range(len(scope_keys))
+        )
         maps: list[Mapping[int, _Units]] = []
         for study, coverage in zip(attached, result.selected_loads, strict=True):
+            full_a, full_b = study.scope_from_a, study.scope_from_b
+            order = [study.load_scopes.index(scope) for scope in scope_keys] if full_a is not None else []
             cases: dict[int, _Units] = {}
             for case, values in coverage.items():
                 if type(case) is not int or not 0 <= case < len(study.status) or study.status[case] != "ok":
                     raise ValueError("selected loads require a measured case")
                 if values.shape != dimensions or values.dtype != np.dtype(np.int64) or (values < 0).any():
                     raise ValueError("selected loads need nonnegative counts by scope, wire and direction")
+                if (
+                    full_a is not None
+                    and full_b is not None
+                    and (
+                        (values[..., 0] != full_a[case, order]).any()
+                        or (values[..., 1] != full_b[case, order]).any()
+                    )
+                ):
+                    raise ValueError("selected loads differ from the full loads of the same case")
+                for i, members in enumerate(scope_members):
+                    if values[i].any() and not study.offered[case, members].any():
+                        raise ValueError("a scope with no offered units carries no load")
                 cases[case] = immutable(values, np.int64)
             maps.append(MappingProxyType(cases))
         selected = tuple(maps)

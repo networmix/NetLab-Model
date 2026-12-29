@@ -848,22 +848,10 @@ class _Projector:
         native_control: Object = {}
         scope_index = {scope: i for i, scope in enumerate(request.scope_keys)} if selected is not None else {}
         if compact and kind == "placement":
-            names = self.model.demands.address(request.demands.rows)
-            registry = placement_registry(
-                names,
-                [
-                    {
-                        "demand": names[leaf.demand],
-                        "expansion": leaf.expansion,
-                        "sources": self.names("nodes", leaf.source),
-                        "destinations": self.names("nodes", leaf.destination),
-                    }
-                    for leaf in request.leaves
-                ],
-            )
-            registry["scopes"] = [{"kind": kind, "address": address} for kind, address in study.scopes]
-            registry["scope_of"] = list(study.scope_of)
+            registry = placement_registry(request)
             doc["registry"] = registry
+            if selected and raw.scope_from_a is None:
+                doc["selected_cases"] = sorted(selected)
         for case, info in enumerate(doc["cases"]):
             packed = None
             evidence = raw.evidence[case] if raw.evidence is not None else None
@@ -923,6 +911,7 @@ class _Projector:
                         info["selected_loads"] = [
                             {
                                 "scope": _load_scope(scope),
+                                "nonzero_directions": int(np.count_nonzero(units)),  # pyright: ignore[reportUnknownMemberType]
                                 "loads": self.direction_map(
                                     (
                                         (
