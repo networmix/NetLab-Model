@@ -434,3 +434,64 @@ def test_a_rule_does_not_agree_with_a_record_that_contradicts_itself(field: str)
             issues.add((issue.rule, *issue.places))
     ((rule, *places),) = issues
     assert rule == "stated-twice" and len(places) == 2
+
+
+def _named(model: Model, link: str, keys: tuple[str, ...]) -> list[dict[str, list[str]]]:
+    links = model.links
+    return [
+        {key: model.nodes.address(links.end_rows(row, key)) for key in keys}
+        for row in links.rows(link).tolist()
+    ]
+
+
+def test_a_written_address_is_asked_for_the_end_that_it_names() -> None:
+    leaves: dict[str, Any] = {"L": {}, "S": {}}
+    held = {"ends": ["L", "S"], "links": {"f": {"ends": ["/X/L", "S"], "capacity": 1}}}
+    wires: dict[str, Any] = {"bundle": held, "f": {"ends": ["L", "X/L"], "capacity": 1}}
+    site = {"nodes": leaves | {"X": {"nodes": leaves}}, "links": wires}
+    model = build_model({"network": {"nodes": {"X": site, "L": {}}}})
+    # The record of the link comes first, so `X/L` is the node inside the holder and not the holder's own `L`.
+    assert _named(model, "X/f", ("L", "/X/L", "X/L", "/X/X/L", "X/X/L", "**")) == [
+        {
+            "L": ["X/L"],
+            "/X/L": ["X/L"],
+            "X/L": ["X/X/L"],
+            "/X/X/L": ["X/X/L"],
+            "X/X/L": ["X/X/L"],
+            "**": ["X/L", "X/X/L"],
+        }
+    ]
+    assert _named(model, "X/f", ("/L", "S", "nope")) == [{"/L": [], "S": [], "nope": []}]
+    # A link inside a link is read from the node that holds both.
+    assert _named(model, "X/bundle/f", ("L", "/X/L", "X/L", "S")) == [
+        {"L": ["X/L"], "/X/L": ["X/L"], "X/L": ["X/L"], "S": ["X/S"]}
+    ]
+
+
+def test_each_link_of_a_record_has_its_own_end_for_a_written_address(tmp_path: Path) -> None:
+    wire = {
+        "expand": {"vars": [{"k": [1, 2]}]},
+        "ends": ["a[$k]", "b[$k]"],
+        "capacity": 1,
+        "hardware": {"a[$k]": {"component": "O"}},
+    }
+    network = {"nodes": {"a": {"count": 2}, "b": {"count": 2}}, "links": {"w": wire}}
+    built = build_model({"components": {"O": {}}, "network": network})
+    save_model(built, tmp_path / "model.stored")
+    for model in (built, load_model(tmp_path / "model.stored")):
+        assert _named(model, "w[2]", ("a[$k]", "a", "a[2]", "a[1]", "b")) == [
+            {"a[$k]": ["a[2]"], "a": ["a[2]"], "a[2]": ["a[2]"], "a[1]": [], "b": ["b[2]"]}
+        ]
+
+
+def test_an_end_is_asked_with_an_address_and_a_row() -> None:
+    assert _named(build_model(_document("nested")), "S/w", ("S/r", "*")) == [
+        {"S/r": ["S/r"], "*": ["S/r", "S/t"]}
+    ]
+    links = build_model(_document()).links
+    for key, rule in (("a b", "type"), ("", "type"), ("A/r[$k]", "unbound-variable")):
+        with pytest.raises(Refused) as refused:
+            links.end_rows(0, key)
+        assert [issue.rule for issue in refused.value.refusals] == [rule]
+    with pytest.raises(ValueError, match="end_rows: position 0 holds row 1; the table has 1 rows"):
+        links.end_rows(1, "A/r")

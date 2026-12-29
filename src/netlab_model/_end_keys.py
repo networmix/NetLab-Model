@@ -258,6 +258,26 @@ class EndNames:
         ((names, _),) = self._names(keys, np.asarray([row], dtype=np.int64), rooted=rooted)
         return names.get(left, left) == names.get(right, right)
 
+    def named(self, key: Entry, row: int) -> list[int]:
+        """The node rows of the ends of one wire that an address names."""
+        rows = np.asarray([row], dtype=np.int64)
+        address = address_parts(key, "end of a link")
+        if "$" in address_text(address):
+            message = f"Fill in the variables of {key.value!r} first"
+            raise Refused((Refusal("unbound-variable", message, (key.place,)),))
+        ((spelling, _),) = self.spelled(address, rows, rooted=True)
+        absolute, steps = spelling
+        if not absolute and (holder := int(self.holders[row])) >= 0:
+            steps = (*address_parts(Entry(self.nodes[holder], _ARGUMENT), "holder")[1], *steps)
+        try:
+            found = self.nodes.match(steps, replace(key, key_address=None, address=(True, steps)))
+        except Refused as error:
+            if any(issue.rule != "name-does-not-resolve" for issue in error.refusals):
+                raise
+            return []
+        ends = dict.fromkeys((int(self.a[row]), int(self.b[row])))
+        return [end for end in ends if (found == end).any()]
+
     def values(self, column: ValueColumn, rows: Ints) -> ValueColumn:
         """Return the maps of a column that holds its keys as they were written, with one spelling of each."""
         values: list[RecordValue | None] = [None] * len(column.codes)

@@ -524,6 +524,18 @@ class LinkTable(Table):
             reference["to"] = target.value_at(row)
         return reference
 
+    def end_rows(self, row: int, key: str) -> NDArray[np.int64]:
+        """Return the node rows of the ends of one link that a written address names.
+
+        The address is read like a key of the link's `hardware`: from the node that holds the link, or
+        from the root if it starts with `/` or no end agrees otherwise. No row means that it is not an end.
+        """
+        (row,) = row_positions((row,), len(self), "end_rows")
+        bound = self._bound_hardware_keys.get(row, {}).get(key, key)
+        ends = self._end_names
+        assert ends is not None
+        return immutable(ends.named(Entry(bound, Place("<argument>")), row), np.int64)
+
     def link_rows(self, triples: Iterable[tuple[str, str, str]]) -> NDArray[np.int64]:
         """Return the rows of links given as (address, end, end), with the ends in either order."""
         a = cast(ReferenceColumn, self.column("end_a"))
