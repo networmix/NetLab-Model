@@ -732,7 +732,11 @@ def test_a_new_registry_read_orders_the_literal_relations(
         ]
 
     foreseen = outcome()
-    monkeypatch.setattr(Dependencies, "_reaches_written", lambda *_: True)
+
+    def everything(*_: object) -> bool:
+        return True
+
+    monkeypatch.setattr(Dependencies, "_reaches_written", everything)
     assert foreseen == outcome()
 
 
