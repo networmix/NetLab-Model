@@ -2819,16 +2819,18 @@ demand in another network carries no more than before. That is right for two sep
 backbone that carry the same traffic: there the traffic of a failed plane would enter another one.
 
 A question is therefore refused (`invalid-question`) if its demands with traffic lie inside two or more such networks,
-and a failure or work of the question can take down or drain all sources or all destinations of one of them. What a
-failure set can pick decides and not what is drawn, so the outcome does not depend on `seed`. Failures of links and of
-routers on the way are answered.
+and a failure or work of the question can take down or drain all sources or all destinations of one of them. A demand
+has traffic if its rate times all its scales can be above zero at a time that the question reads. What a failure set can
+pick decides and not what is drawn, so the outcome does not depend on `seed`. Failures of links and of routers on the
+way are answered.
 
 - If the networks carry the same traffic, write the sites as nodes with links into each plane, and one demand from site
   to site. One routing domain with a mesh under `prefer_headroom` then stands for one controller over all planes. With
   a controller for each plane, give each site and plane an AS ([settled BGP](#settled-bgp)).
 - If they are separate, ask about each in its own question. The largest scale of all is the smallest of the answers.
-- If a placement is to judge them together, write [`max_excused`](#12-bounds-and-the-verdict). It says how much traffic
-  may be excused, and the question is answered.
+- If a placement is to judge them together, write [`max_excused`](#12-bounds-and-the-verdict). Any such limit lets the
+  question through, also one for other demands, since its author knows of excused traffic. Only the demands that it names
+  are judged by it. The answer says what was excused of the others.
 
 A plane that loses its only path between two sites shows a loss in this form, although its routers are up. With an AS
 for each plane the site then sends the traffic into another plane.

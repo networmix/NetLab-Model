@@ -130,10 +130,13 @@ group is needed.
 - **Planes joined by a link.** Demands inside each plane of a backbone are refused if [no link joins the
   planes](language.md#demands-in-separate-networks) and an end can fail. With a single link between them they are one
   network: the question is answered, no traffic changes planes, and that of a failed plane counts as excused.
-- **Failures of an end that are not foreseen.** The same refusal looks at what a failure set always takes, with each
-  element that it can also pick. It does not see an end that only several picks take down together, such as both power
-  feeds of a router, or one that a health policy or a gate drains during a run. Write `max_excused: 0` to catch the
-  first.
+- **Failures of an end that are not foreseen.** The same refusal looks at each work, each outage and each failure set on
+  its own, and in a set at what it always takes with each element that it can also pick. It does not see an end that goes
+  down only when several of these coincide, such as both power feeds of a router, one by a failure and one by work, or
+  one that a health policy or a gate drains during a run. The answer shows the excused amount. `max_excused: 0` turns it
+  into a violation in a placement.
+- **A limit for other demands.** Any `max_excused` lets a question about separate networks through, also if it names none
+  of the demands that lose an end. Their excused traffic is shown and not judged. Name `'**'` to judge all.
 - **Pooled demands with a searched scale.** A `combine` branch with several leaves at an end and `admission: none`
   cannot take its `scale` from a `max_scale` question (`not-implemented`). Write a number or use controlled admission.
 - **Pooled ends of `max_flow`.** They must not overlap (`missing-rule`). Use `mode: pairwise`, or groups without a

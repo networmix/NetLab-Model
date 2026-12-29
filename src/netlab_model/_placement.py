@@ -2387,22 +2387,23 @@ def _check_separate_networks(request: Request, planned: Sequence[StudyPlan], pla
     """Refuse demands in networks that no link joins if a failure or work can take out an end of one.
 
     The traffic of that end is then excused, or a drain leaves it in place, which reads as if nothing were
-    lost where the networks are planes that carry the same traffic. A question with `max_excused` judges
-    excused traffic itself. What a set can pick decides, so the outcome depends on no draw.
+    lost where the networks are planes that carry the same traffic. Whoever writes `max_excused`, for any demand,
+    knows of excused traffic. What a set can pick decides, so the outcome depends on no draw.
     """
     model, timing = request.model, request.time
     if request.max_excused is not None or request.base is not None:
         return
     if not planned and timing is None and all(state == BASE for state in request.states):
         return
-    part = connected_parts(resolved_network(model))
+    part = connected_parts(request.network)
     if len(set(part.values())) < 2:
         return
+    offering = _offering(request)
     # A flow of several leaves can move between the networks that hold them, so only one inside a network counts.
     inside = [
         leaf
         for leaf in demand_leaves(request.demand_trees)
-        if request.demands.rate.value_at(leaf.demand)
+        if leaf.demand in offering
         and len({part.get(node) for node in (*leaf.source, *leaf.destination)}) == 1
     ]
     networks = {part.get(leaf.source[0]) for leaf in inside}
@@ -2430,6 +2431,19 @@ def _check_separate_networks(request: Request, planned: Sequence[StudyPlan], pla
                 place,
                 elements=(request.question, demand, node),
             )
+
+
+def _offering(request: Request) -> set[int]:
+    """The demands that can offer traffic, all scales included. A drawn factor is always positive."""
+    if request.time is None:
+        return {i for i in range(len(request.demands.rows)) if demand_amount(request, i)}
+    timeline = request.demand_timeline(0, 0, mean=True)
+    at: Exact | None = 0
+    offering: set[int] = set()
+    while at is not None and len(offering) < len(request.demands.rows):
+        offering.update(i for i, amount in enumerate(timeline.amounts(at)) if amount)
+        at = timeline.next_change(at)
+    return offering
 
 
 def _taken_out(

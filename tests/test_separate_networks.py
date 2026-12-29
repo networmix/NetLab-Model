@@ -140,6 +140,70 @@ def test_a_demand_without_traffic_does_not_count() -> None:
         n.ask(n.build_model(document), "q")
 
 
+@pytest.mark.parametrize("silent", ["d1", "d2"])
+@pytest.mark.parametrize("on_the_set", [False, True])
+def test_the_scales_of_a_demand_and_its_sets_count(silent: str, on_the_set: bool) -> None:
+    def scaled(scale: object) -> dict[str, Any]:
+        document = planes(ROUTER)
+        document["demands"] = {}
+        for p in (1, 2):
+            own = {"scale": scale} if silent == f"d{p}" else {}
+            demand = {"source": f"plane[{p}]/A", "destination": f"plane[{p}]/B", "rate": 80, "priority": 0}
+            document["demands"][f"d{p}"] = {**own, "demands": {"x": demand}} if on_the_set else demand | own
+        return document
+
+    assert answers(scaled(0))
+    with pytest.raises(n.Refused, match="2 networks that no link joins"):
+        n.ask(n.build_model(scaled(0.5)), "q")
+
+
+def test_a_scale_that_changes_counts_if_it_can_be_above_zero() -> None:
+    facts = {"detection_time": 1, "fib_update_time": 1, "local_repair": False, "switchover": False}
+    rules = [{"nodes": "**", "set": facts}, {"links": "**", "set": {"delay": 1}}]
+
+    def varied(*scales: object, **question: object) -> dict[str, Any]:
+        document = planes(ROUTER, question=question, rules=rules)
+        demand = {"source": "plane[2]/A", "destination": "plane[2]/B", "rate": 80, "priority": 0}
+        for scale in scales:
+            demand = {"scale": scale, "demands": {"x": demand}}
+        document["demands"] = {
+            "d1": {"source": "plane[1]/A", "destination": "plane[1]/B", "rate": 80, "priority": 0},
+            "d2": demand,
+        }
+        return document
+
+    def refused(document: dict[str, Any]) -> bool:
+        try:
+            return not answers(document)
+        except n.Refused as error:
+            assert "2 networks that no link joins" in str(error)
+            return True
+
+    late = {"values": [0, 0, 1], "every": 10}
+    timed = {"type": "loss_over_time"}
+    # A placement reads one moment, and a time question every moment before its horizon.
+    assert not refused(varied(late, at=5))
+    assert refused(varied(late, at=25))
+    assert not refused(varied(late, **timed, horizon=20))
+    assert refused(varied(late, **timed, horizon=21))
+    # Two scales that are never above zero together leave no traffic.
+    even, odd = ({"values": v, "every": 10, "period": 20} for v in ([1, 0], [0, 1]))
+    assert not refused(varied(even, odd, **timed, horizon=100))
+    assert refused(varied(even, even, **timed, horizon=100))
+    # A drawn factor is always above zero, so its mean decides and no draw does.
+    for seed in range(3):
+        drawn = {"iterations": 1, "seed": seed}
+        law = {"distribution": "lognormal", "sigma": 1}
+        assert refused(varied({"mean": 1, **law}, **drawn))
+        assert not refused(varied({"mean": 1, **law}, 0, **drawn))
+
+
+@pytest.mark.parametrize("demand", ["plane[1]/ab", "plane[2]/ab"])
+def test_a_limit_for_any_demand_lets_the_question_through(demand: str) -> None:
+    limit = [{"demands": demand, "limit": 0}]
+    assert answers(planes(ROUTER, question={"max_excused": limit}))
+
+
 def test_a_demand_over_both_planes_can_move() -> None:
     document = planes(ROUTER)
     document["demands"] = {
@@ -190,7 +254,7 @@ def test_the_largest_scale_and_time_have_no_limit_to_write() -> None:
     assert answers(planes(question=over_time | drawn | {"random_failures": {"links": "**"}}, rules=rules))
 
 
-def test_what_only_several_picks_take_down_is_not_seen() -> None:
+def test_what_only_several_things_take_down_together_is_not_seen() -> None:
     document = planes({"physical": "feed", "any": 1})
     document["physical"] = {"x": {}, "y": {}, "feed": {"count": 2, "ends": ["x", "y"], "length": 1}}
     document["network"]["nodes"]["plane"]["nodes"]["A"] = {
@@ -199,3 +263,8 @@ def test_what_only_several_picks_take_down_is_not_seen() -> None:
     assert answers(document)
     document["failures"]["f"]["any"] = 2
     refusal(document)
+    # A failure of one feed during work on the other is not seen either.
+    document["failures"] = {"f": {"physical": "feed[1]"}}
+    document["maintenance"] = work({"effect": "down"}, physical="feed[2]")
+    document["questions"]["q"]["maintenance"] = {"w": {"any": 1}}
+    assert answers(document)
