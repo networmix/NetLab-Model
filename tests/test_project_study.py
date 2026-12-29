@@ -10,7 +10,7 @@ import pytest
 from _netgraph import netgraph_replay
 from test_answers_causes import diamond, healthy_runs
 from test_answers_contract import capacity, scale_result
-from test_answers_document import VERSIONS
+from test_answers_document import VERSIONS, units
 from test_timed_capture import two_demand_capture
 
 import netlab_model as n
@@ -154,10 +154,7 @@ def attached(
                 else None,
             )
         )
-    units = n.UnitsReport(
-        Fraction(1), "manual", Fraction(1, 1000), True, "declared", None, None, None, None, 240, 0, ()
-    )
-    result = n.Result(request.token, Fraction(1), tuple(studies), evidence=n.StaticEvidence(units))
+    result = n.Result(request.token, Fraction(1), tuple(studies), evidence=units(request, Fraction(1)))
     return n.attach(model, request, result)
 
 

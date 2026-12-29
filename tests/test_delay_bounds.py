@@ -82,7 +82,7 @@ def snapshot(
             delay_distribution={i: bins for i, bins in (histogram or {}).items()},
         ),
     )
-    return n.Result(request.token, F(1), (study,), evidence=units(F(1)))
+    return n.Result(request.token, F(1), (study,), evidence=units(request, F(1)))
 
 
 def histogram(*bins: tuple[int | F, int], position: int = 0) -> n.OutputRow[n.DeliveredByPathDelay]:

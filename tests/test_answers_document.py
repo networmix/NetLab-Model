@@ -22,9 +22,17 @@ VERSIONS = {"ngraph": "test-netgraph", "netgraph-core": "test-core"}
 LINKS = ("A-B", "A-C", "B-D", "C-D")
 
 
-def units(q: Fraction) -> n.StaticEvidence:
+def units(request: n.Request, q: Fraction) -> n.StaticEvidence:
+    """The report of an engine on the quantum and on the network of a request without pools."""
+    network = request.network
+    mode = "auto" if network.units.resolution == "auto" else "manual"
+    capacity = sum(
+        Fraction(str(value)) // q
+        for side in (network.capacity.from_a, network.capacity.from_b)
+        for value in side.values()
+    )
     return n.StaticEvidence(
-        n.UnitsReport(q, "manual", Fraction(1, 1000), True, "declared", None, None, None, None, 240, 0, ())
+        n.UnitsReport(q, mode, Fraction(1, 1000), True, "declared", None, None, None, None, capacity, 0, ())
     )
 
 
@@ -129,7 +137,7 @@ def static(
             for value in delivered
         ),
     )
-    return model, request, n.Result(request.token, q, (study,), object(), evidence=units(q))
+    return model, request, n.Result(request.token, q, (study,), object(), evidence=units(request, q))
 
 
 def test_projecting_several_cases_reads_the_demand_names_once(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -179,7 +187,7 @@ def test_static_diamond_and_order(offer: int, tmp_path: Path) -> None:
     assert answer["load_basis"] == "traffic"
     assert answer["units_report"] == {
         "q": "1/3",
-        "mode": "manual",
+        "mode": "auto",
         "precision": "1/1000",
         "target_met": True,
         "limited_by": "declared",
@@ -479,7 +487,7 @@ def test_same_schema_checks_projector_and_reader(tmp_path: Path) -> None:
     path.write_text('{"schema":"netlab-answers/10","schema":"netlab-answers/10"}', encoding="utf-8")
     with pytest.raises(ValueError, match=r"duplicate JSON member 'schema'"):
         n.read_answers(path)
-    evidence = units(result.q)
+    evidence = units(request, result.q)
     assert isinstance(evidence.units_report, n.UnitsReport)
     answer = replace(answer, evidence=replace(evidence, units_report=replace(evidence.units_report, q=1)))
     with pytest.raises(ValueError, match="units report quantum differs"):
@@ -562,7 +570,7 @@ def test_capacity_keeps_empty_unasked_inapplicable_and_failed_distinct() -> None
         ),
     )
     model = request.model
-    result = n.Result(request.token, Fraction(1), (supplied,), evidence=units(Fraction(1)))
+    result = n.Result(request.token, Fraction(1), (supplied,), evidence=units(request, Fraction(1)))
     document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
     answer = document["answers"][0]
     assert answer["offer"] is None
@@ -623,7 +631,7 @@ def test_each_case_keeps_its_own_search_and_establishes_its_scale() -> None:
     )
 
     def project(supplied: n.ResultStudy) -> dict[str, Any]:
-        result = n.Result(request.token, Fraction(1), (supplied,), evidence=units(Fraction(1)))
+        result = n.Result(request.token, Fraction(1), (supplied,), evidence=units(request, Fraction(1)))
         return n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
 
     supplied = replace(_bare(request, first, second), scale=(large, small))
@@ -753,7 +761,7 @@ def test_drawn_multiwire_keeps_which_end_and_first_trace() -> None:
             n.CaseEvidence((placement_row(4, value),), totals(4, value), ()) for value in (4, 0, 4)
         ),
     )
-    result = n.Result(request.token, Fraction(1), (result_study,), evidence=units(Fraction(1)))
+    result = n.Result(request.token, Fraction(1), (result_study,), evidence=units(request, Fraction(1)))
     document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
     study = document["answers"][0]["result"]["studies"][0]
     assert study["kind"] == "drawn" and study["iterations"] == 3 and study["seed"] == 0
@@ -873,7 +881,7 @@ def test_separate_pools_keep_their_delivery_and_residuals(tmp_path: Path) -> Non
             ),
         ),
     )
-    result = n.Result(request.token, Fraction(1), (typed,), evidence=units(Fraction(1)))
+    result = n.Result(request.token, Fraction(1), (typed,), evidence=units(request, Fraction(1)))
     document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
@@ -961,7 +969,7 @@ def test_pool_ingress_is_separate_from_named_links(link_name: str, pooled: bool,
             ),
         ),
     )
-    result = n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
+    result = n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1)))
     document = n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(document), encoding="utf-8")
@@ -1048,7 +1056,7 @@ def test_combined_row_keeps_ingress_to_two_pools_separate(tmp_path: Path) -> Non
         ),
     )
     answer = n.attach(
-        model, request, n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
+        model, request, n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1)))
     )
     path = tmp_path / "answers.json"
     path.write_text(json.dumps(n.project_answers(model, [answer], versions=VERSIONS)), encoding="utf-8")
@@ -1099,7 +1107,11 @@ def test_combined_row_keeps_ingress_to_two_pools_separate(tmp_path: Path) -> Non
         ),
     )
     with pytest.raises(ValueError, match="owning pool's source set"):
-        n.attach(model, request, n.Result(request.token, Fraction(1), (subset,), evidence=units(Fraction(1))))
+        n.attach(
+            model,
+            request,
+            n.Result(request.token, Fraction(1), (subset,), evidence=units(request, Fraction(1))),
+        )
     with pytest.raises(ValueError, match="tail must belong"):
         invalid = replace(
             study,
@@ -1118,7 +1130,9 @@ def test_combined_row_keeps_ingress_to_two_pools_separate(tmp_path: Path) -> Non
             ),
         )
         n.attach(
-            model, request, n.Result(request.token, Fraction(1), (invalid,), evidence=units(Fraction(1)))
+            model,
+            request,
+            n.Result(request.token, Fraction(1), (invalid,), evidence=units(request, Fraction(1))),
         )
 
 
@@ -1189,7 +1203,7 @@ def test_an_up_to_stop_round_trips_without_a_proof(tmp_path: Path) -> None:
         scale=(scale,),
         evidence=(report,),
     )
-    result = n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
+    result = n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1)))
     attached = n.attach(model, request, result)
     assert attached.scalar == scale
     path = tmp_path / "scale.json"
@@ -1282,7 +1296,9 @@ def test_forwarding_from_a_recorded_table_is_a_replay_for_netgraph(tmp_path: Pat
         evidence=(n.CaseEvidence((placement_row(1, 1),), totals(1, 1), ()),),
     )
     ordinary = n.attach(
-        model, computed, n.Result(computed.token, Fraction(1), (placement,), evidence=units(Fraction(1)))
+        model,
+        computed,
+        n.Result(computed.token, Fraction(1), (placement,), evidence=units(computed, Fraction(1))),
     )
     output = n.project_answers(model, [attached, ordinary], versions=VERSIONS)
     path = tmp_path / "replay.json"
@@ -1362,7 +1378,7 @@ def _searched(cap: int) -> dict[str, Any]:
         scale=(cap,),
         evidence=(report,),
     )
-    result = n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
+    result = n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1)))
     return n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
 
 
@@ -1490,7 +1506,7 @@ def test_a_time_result_with_static_evidence_is_refused() -> None:
     )
     assert "search" not in control["answers"][0]["result"]
     with pytest.raises(ValueError, match="^a time result carries no static evidence$"):
-        n.attach(model, request, replace(result, evidence=units(Fraction(1))))
+        n.attach(model, request, replace(result, evidence=units(request, Fraction(1))))
 
 
 def test_every_placement_reading_and_column_value_is_required() -> None:

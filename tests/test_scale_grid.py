@@ -249,7 +249,7 @@ def _searched(
         evidence=(evidence,),
     )
     return n.attach(
-        model, request, n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
+        model, request, n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1)))
     )
 
 
@@ -484,7 +484,7 @@ def _scale_result(
         scale=tuple(factor for factor, _ in cases),
         evidence=tuple(evidence for _, evidence in cases),
     )
-    return request, n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
+    return request, n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1)))
 
 
 def _attach_scale(model: n.Model, *cases: tuple[Fraction | int | None, n.CaseEvidence]) -> n.Answer[n.Study]:

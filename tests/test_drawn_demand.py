@@ -652,7 +652,7 @@ def test_a_scale_search_says_that_it_read_the_mean() -> None:
         scale=(1,),
         evidence=(n.CaseEvidence((placement_row(80, 80),), totals(80, 80), search=probe),),
     )
-    answer = n.attach(model, request, n.Result(request.token, F(1), (study,), evidence=units(F(1))))
+    answer = n.attach(model, request, n.Result(request.token, F(1), (study,), evidence=units(request, F(1))))
     document = n.project_answers(model, [answer], versions=VERSIONS)
     result = document["answers"][0]["result"]
     assert (result["demand"], result["traffic_matrix"]) == ("mean", "measured")

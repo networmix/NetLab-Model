@@ -1316,14 +1316,15 @@ Without delivery, a check against the request bounds each recorded loss by the i
 A document alone cannot show that it answers the questions of the model. Pass `model=` to compare what each
 question fixes: the network by its `view_digest`; the studies, cases, causes, chances and draws; the demands
 with their rates and factors; the sources and destinations of each row and pair, in their order; the names
-of links, nodes and meshes; the units and the scale; and the limits, with the same demands and percentile
-and with none missing. In a time answer this also covers the settings of each run, its outages, tasks and
+of links, nodes and meshes; the units and the scale; the numbers of nodes and directed links and the sum of
+capacities in `units_report`; and the limits, with the same demands and percentile and with none missing. In a time answer this also covers the settings of each run, its outages, tasks and
 health groups, and the limits that a gate found broken. A question can take its scale or its forwarding from
 an answer or a table that is not at hand. The scale that the document states is then used, and what only the
 table tells is not compared.
 
 A stated `fullest` must be a direction that is open in the case, with its true capacity and no greater load.
-If the document has the loads, it must be the fullest one, with the number of its ties. In every answer but
+If the document has the loads, it must be the fullest one, with the number of its ties. A stated `residual`
+of a case or of a maximum flow must then be the capacity that these loads leave free. In every answer but
 a `loss_over_time` one, no load that the document has, also without `fullest`, can be above the capacity
 that the case leaves its direction. If it has the flows of only some rows, their sum is the least that the
 direction carries: it cannot be above the capacity either, nor fill a direction more than `fullest`. Whether

@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from test_answers_document import units
 
 import netlab_model as n
 
@@ -78,10 +79,7 @@ def static_document(model: n.Model, question: str = "flow") -> dict[str, Any]:
                 evidence=tuple(n.CaseEvidence((row,)) for _ in range(size)),
             )
         )
-    units = n.UnitsReport(
-        Fraction(1), "manual", Fraction(1, 1000), True, "declared", None, None, None, None, 240, 0, ()
-    )
-    result = n.Result(request.token, Fraction(1), tuple(studies), evidence=n.StaticEvidence(units))
+    result = n.Result(request.token, Fraction(1), tuple(studies), evidence=units(request, Fraction(1)))
     answer = n.attach(model, request, result)
     return n.project_answers(model, [answer], versions={"ngraph": "t", "netgraph-core": "t"})
 

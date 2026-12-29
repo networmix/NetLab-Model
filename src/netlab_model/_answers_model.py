@@ -18,7 +18,9 @@ from ._answers_schema import (
     check_fullest_loads,
     direction_key,
     kept_loads,
+    loaded_directions,
 )
+from ._columns import FlagColumn
 from ._consequences import CaseRows
 from ._given_table import BoundTable
 from ._integer_text import exact_number, model_number
@@ -118,12 +120,9 @@ def check_model(model: Model, document: Object, requests: Sequence[Request]) -> 
             _check_rows(answer["result"], request, (*here, "result"))
             _check_offers(answer, request, (*here, "result"))
             _Directions(request, answer["result"]["kind"]).check(answer["result"], (*here, "result"))
-            report = answer["units_report"]
-            if "precision" in report and amount(report["precision"]) != exact_number(
-                request.network.units.precision
-            ):
-                raise Invalid((*here, "units_report", "precision"), "the model asks for another precision")
-            _Capacities(model, amount(answer["q"])).check(answer["result"], (*here, "result"), request)
+            capacities = _Capacities(model, amount(answer["q"]))
+            _check_units(answer["units_report"], request, capacities, (*here, "units_report"))
+            capacities.check(answer["result"], (*here, "result"), request)
 
 
 def _check_facts(answer: Object, request: Request, here: PathKey) -> None:
@@ -487,6 +486,10 @@ class _Capacities:
             for link, node in self.reader.places
         }
 
+    def whole(self) -> UnitCounts:
+        """The capacity of every direction before any failure, in units."""
+        return self.reader.left(CaseRows(), ActionTargets())
+
     def _link(self, name: str, ends: tuple[str, str] | None) -> int:
         links = self.model.links
         return links.row(name) if ends is None else int(links.link_rows([(name, *ends)])[0])
@@ -537,6 +540,34 @@ class _Capacities:
             loads[self.reader.places[self.edge(direction, path)]] = units
         return loads
 
+    def _residuals(
+        self,
+        case: Object,
+        kind: str,
+        kept: Mapping[PathKey, tuple[UnitCounts, bool]],
+        units: UnitCounts,
+        path: PathKey,
+    ) -> None:
+        """Compare the capacity left free with the capacity and the load, where all loads are kept.
+
+        That of a row belongs to its own calculation and can leave out what others carry.
+        """
+        readings = [(case, path, path)]
+        if kind == "max_flow":
+            readings = [
+                (pair, (*path, "pairs", i), (*path, "pairs", i, field))
+                for i, pair in enumerate(case["pairs"])
+                for field in ("edge_flows", "loads")
+            ]
+        for holder, at, place in readings:
+            residual = holder.get("residual")
+            if residual is None or isinstance(residual.get("unavailable"), str) or place not in kept:
+                continue
+            loads, whole = kept[place]
+            at = (*at, "residual")
+            if whole and (self.loads(loaded_directions(residual), at) != units - loads).any():
+                raise Invalid(at, "disagrees with the capacity and the load")
+
     def check(self, result: Object, path: PathKey, request: Request) -> None:
         """Compare every load that the answer keeps, and the fullest directions, with the capacities."""
         metrics = None
@@ -565,6 +596,7 @@ class _Capacities:
                 units = self.reader.left(self.case(case), drained)
                 for place, (load, _) in kept.items():
                     self.reader.check_loads(load, units, str(Invalid(place, "the case")))
+                self._residuals(case, result["kind"], kept, units, at)
                 loads, whole = kept.get(at, (None, True))
                 if (
                     metrics is not None
@@ -602,3 +634,30 @@ class _Capacities:
                     stated = Fullest(edge, fullest["load_units"], fullest["capacity_units"], fullest["ties"])
                 label = str(Invalid((*at, "fullest"), "the case"))
                 self.reader.check(stated, loads, units, label, whole=whole)
+
+
+def _check_units(report: Object, request: Request, capacities: _Capacities, path: PathKey) -> None:
+    """Compare the network that a units report describes with that of the question."""
+    units = request.network.units
+    mode = "auto" if units.resolution == "auto" else "manual"
+    if report.get("mode", mode) != mode:
+        raise Invalid((*path, "mode"), f"must be {mode!r}, by the model")
+    if "precision" in report and amount(report["precision"]) != exact_number(units.precision):
+        raise Invalid((*path, "precision"), "the model asks for another precision")
+    if "augmented_capacity_sum_units" not in report:
+        return
+    whole = capacities.whole()
+    if (split := report["split_bound"]) is not None:
+        stated = split["nodes"], split["directed_links"]
+        nodes = int(cast(FlagColumn, request.model.nodes.column("is_leaf")).values.sum())
+        if stated != (nodes, len(whole)):
+            raise Invalid(
+                (*path, "split_bound"), f"the network has {nodes} nodes and {len(whole)} directed links"
+            )
+    # The sources that share the tunnels of a mesh enter it by edges that the network does not have.
+    pooled = any(len(leaf.source) > 1 for leaf in request.leaves)
+    total, own = report["augmented_capacity_sum_units"], sum(whole.tolist())
+    if total < own or (total > own and not pooled):
+        raise Invalid(
+            (*path, "augmented_capacity_sum_units"), f"the links of the network have {own} units of capacity"
+        )

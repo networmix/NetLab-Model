@@ -141,7 +141,7 @@ def result(
             for o, d in zip(offers, delivered, strict=True)
         ),
     )
-    return n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
+    return n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1)))
 
 
 def cause_names(model: n.Model, study: n.RequestStudy) -> list[str]:

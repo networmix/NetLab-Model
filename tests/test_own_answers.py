@@ -304,6 +304,79 @@ def _swapped_pairs(answer: Document) -> None:
         case["pairs"].reverse()
 
 
+def _report(field: str, value: object, part: str | None = None) -> Change:
+    def change(answer: Document) -> None:
+        report = answer["units_report"]
+        (report if part is None else report[part])[field] = value
+
+    return change
+
+
+def _free(answer: Document) -> None:
+    _cases(answer)[0]["readings"]["case.residual"]["values"][0]["ab"]["A"] = 999
+
+
+def _free_after_a_flow(answer: Document) -> None:
+    for units in _cases(answer)[0]["pairs"][0]["residual"]["out"]:
+        units["units"] += 1
+
+
+NETWORK_MISTAKES: dict[str, tuple[str, str, Change, str]] = {
+    "nodes": ("model", "fit", _report("nodes", 6, "split_bound"), "has 5 nodes and 10 directed links"),
+    "links": ("model", "fit", _report("directed_links", 5, "split_bound"), "10 directed links"),
+    "capacities": ("model", "fit", _report("augmented_capacity_sum_units", 109), "have 108 units"),
+    "way of the quantum": ("model", "fit", _report("mode", "auto"), "mode: must be 'manual'"),
+    "bound that is met": ("model", "fit", _report("met", True, "input_bound"), "input_bound/met"),
+    "both bounds": ("model", "fit", _report("target_met", True), "whether both bounds are met"),
+    "capacity left": ("model", "fit", _free, "cases/0/residual: disagrees with the capacity and the load"),
+    "capacity left by a flow": ("asked", "flow", _free_after_a_flow, "pairs/0/residual: disagrees"),
+}
+
+
+@pytest.mark.parametrize(
+    ("network", "question", "change", "message"), NETWORK_MISTAKES.values(), ids=NETWORK_MISTAKES
+)
+def test_an_answer_about_another_network_is_refused(
+    request: pytest.FixtureRequest, network: str, question: str, change: Change, message: str
+) -> None:
+    model = cast(n.Model, request.getfixturevalue(network))
+    outputs = {"residual": True, "edge_flows" if question == "flow" else "loads": True}
+    document = netgraph_document(model, question, **outputs)
+    assert n.build_answers(document, model=model) == document
+    change(document["answers"][0])
+    with pytest.raises(ValueError, match=re.escape(message)):
+        n.build_answers(document, model=model)
+
+
+@pytest.mark.parametrize(("mode", "capacity"), [("combine", 122), ("pairwise", 100)])
+def test_sources_that_share_tunnels_add_capacity_of_their_own(mode: str, capacity: int) -> None:
+    ends = {"am": (["A", "M"], 10), "bm": (["B", "M"], 10), "md": (["M", "D"], 30)}
+    model = n.build_model(
+        {
+            "units": {"resolution": 1},
+            "network": {
+                "nodes": {node: dict[str, object]() for node in "ABMD"},
+                "links": {name: {"ends": pair, "capacity": size} for name, (pair, size) in ends.items()},
+            },
+            "domains": {
+                "net": {
+                    "nodes": "**",
+                    "forwarding": {"routing": "shortest_paths"},
+                    "meshes": {"te": {"demands": "d", "count": 2, "routing": "centralized_te"}},
+                }
+            },
+            "demands": {"d": {"source": ["A", "B"], "destination": "D", "rate": 12, "mode": mode}},
+            "questions": {"fit": {"type": "placement", "demands": "d"}},
+        }
+    )
+    document = netgraph_document(model, "fit", loads=True, residual=True)
+    assert document["answers"][0]["units_report"]["augmented_capacity_sum_units"] == capacity
+    assert n.build_answers(document, model=model) == document
+    document["answers"][0]["units_report"]["augmented_capacity_sum_units"] = 99
+    with pytest.raises(ValueError, match="have 100 units of capacity"):
+        n.build_answers(document, model=model)
+
+
 def _other_direction(answer: Document) -> None:
     for row in _cases(answer)[0]["scopes"][0]["loads"]["in"]:
         row["to"] = "S[1]"

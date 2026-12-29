@@ -1970,7 +1970,7 @@ def _placed_case(
                 groups[scope_of[row["demand"]]].append(row)
             selected = cast(list[Object], case["selected_loads"])
             for i, (reading, members) in enumerate(zip(selected, groups, strict=True)):
-                loaded = KeptLoads(_loaded(reading["loads"], q), True)
+                loaded = KeptLoads(loaded_directions(reading["loads"], q), True)
                 expected = _kept_flows(members)
                 if expected is not None and loaded.contradicts(expected):
                     raise Invalid(
@@ -2022,7 +2022,7 @@ def _kept_flows(rows: Sequence[Object]) -> KeptLoads | None:
             parts.append(flow["links"])
     if rows and not parts:
         return None
-    return KeptLoads(_add_loads(map(_loaded, parts)), len(parts) == len(rows))
+    return KeptLoads(_add_loads(map(loaded_directions, parts)), len(parts) == len(rows))
 
 
 def _case_loads(case: Object, q: Fraction, path: PathKey) -> KeptLoads | None:
@@ -2041,7 +2041,7 @@ def _case_loads(case: Object, q: Fraction, path: PathKey) -> KeptLoads | None:
         kept = found if kept is None else kept.joined(found)
 
     if "edge_flows" in case:
-        kept = KeptLoads(_loaded(case["edge_flows"]), True)
+        kept = KeptLoads(loaded_directions(case["edge_flows"]), True)
     elif "most_loaded_wires" in case:
         # Without all of its flows, a replay names only the directions with the greatest loads.
         wires = case["most_loaded_wires"]
@@ -2056,9 +2056,22 @@ def _case_loads(case: Object, q: Fraction, path: PathKey) -> KeptLoads | None:
         scopes = cast(list[Object], scopes)
         if not all("loads" in scope for scope in scopes):
             raise Invalid((*path, field), "either every scope has loads or none")
-        loads = KeptLoads(_add_loads(_loaded(scope["loads"], q) for scope in scopes), True)
+        loads = KeptLoads(_add_loads(loaded_directions(scope["loads"], q) for scope in scopes), True)
         add(loads, field, "the loads of the scopes must add up to the flows of the rows")
     return kept
+
+
+def _units_bounds(report: Object, path: PathKey) -> None:
+    """Compare the quantum of a report with the bounds that it states."""
+    met = True
+    for name in ("input_bound", "split_bound"):
+        if (bound := report.get(name)) is None:
+            continue
+        if bound["met"] != (amount(report["q"]) <= amount(bound["q_upper_bound"])):
+            raise Invalid((*path, name, "met"), "disagrees with the quantum and its bound")
+        met &= bound["met"]
+    if report.get("target_met", met) != met:
+        raise Invalid((*path, "target_met"), "must say whether both bounds are met")
 
 
 def kept_loads(case: Object, kind: str, q: Fraction, path: PathKey) -> Iterator[tuple[PathKey, KeptLoads]]:
@@ -2078,7 +2091,7 @@ def kept_loads(case: Object, kind: str, q: Fraction, path: PathKey) -> Iterator[
             yield (*path, "pairs", i, "edge_flows"), flows
         loads: Object | None = pair.get("loads")
         if loads is not None and not isinstance(loads.get("unavailable"), str):
-            yield (*path, "pairs", i, "loads"), KeptLoads(_loaded(loads, q), True)
+            yield (*path, "pairs", i, "loads"), KeptLoads(loaded_directions(loads, q), True)
 
 
 def _placed_loads(case: Object, q: Fraction, path: PathKey) -> None:
@@ -2103,7 +2116,7 @@ def direction_key(wire: Object) -> Direction:
     return wire["link"], wire["from"], wire.get("to")
 
 
-def _loaded(links: Object, q: Fraction | None = None) -> dict[Direction, int | Fraction]:
+def loaded_directions(links: Object, q: Fraction | None = None) -> dict[Direction, int | Fraction]:
     """The directions that carry traffic, in units. A quantum `q` converts rates into units."""
     loads: dict[Direction, int | Fraction] = {}
     for link, entry in links.items():
@@ -2145,7 +2158,7 @@ def _replayed(case: Object, path: PathKey) -> None:
     if any(first[1] < second[1] for first, second in zip(loads, loads[1:])):
         raise Invalid(at, "the most loaded wires come first")
     if "edge_flows" in case and sorted(loads, key=str) != sorted(
-        _loaded(case["edge_flows"]).items(), key=str
+        loaded_directions(case["edge_flows"]).items(), key=str
     ):
         raise Invalid(at, "the loads must be the flows of the directions that carry traffic")
 
@@ -2947,6 +2960,7 @@ def check_answers(
             report = answer["units_report"]
             if "q" in report and amount(report["q"]) != amount(answer["q"]):
                 raise Invalid((*here, "units_report", "q"), "units report quantum differs from answer")
+            _units_bounds(report, (*here, "units_report"))
             _static(answer, result, digest, here)
     if needed != data["provenance"]["versions"].keys():
         raise Invalid(("provenance", "versions"), f"expected exactly {', '.join(sorted(needed))}")

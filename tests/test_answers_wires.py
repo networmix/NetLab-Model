@@ -69,7 +69,7 @@ def test_repeated_best_compares_wire_directions_instead_of_column_order() -> Non
             case_outputs=published,
             evidence=(n.CaseEvidence((best,), totals_, search=search),),
         )
-        result = n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
+        result = n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1)))
         return case(project(request, result))
 
     def directions(row: dict[str, Any]) -> dict[tuple[str, str], int]:

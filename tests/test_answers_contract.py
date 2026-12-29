@@ -80,7 +80,7 @@ def capacity(*, diagonal: bool = False) -> tuple[n.Request, n.Result[n.ResultStu
         flow=np.array(flows, dtype=np.int64),
     )
     q = Fraction(1, 2)
-    return request, n.Result(request.token, q, (study,), evidence=units(q))
+    return request, n.Result(request.token, q, (study,), evidence=units(request, q))
 
 
 def with_first(
@@ -192,7 +192,7 @@ def test_expanded_scope_loads_use_exact_traffic_amounts() -> None:
         evidence=(n.CaseEvidence((placement_row(8, 8),), totals(8, 8), ()),),
     )
     q = Fraction(1, 2)
-    result = n.Result(request.token, q, (study,), evidence=units(q))
+    result = n.Result(request.token, q, (study,), evidence=units(request, q))
     assert case(project(request, result))["scopes"][0]["loads"] == {
         "fan": [
             {"from": "A", "to": "B", "value": 4},
@@ -281,7 +281,11 @@ def test_refused_gate_exports_its_failed_case(name: str | None) -> None:
         case_outputs=n.CaseOutputs(size, failures={0: n.ForwardingFailure("reaction", "no placement")}),
     )
     with pytest.raises(n.BoundRefused) as refused:
-        n.attach(model, request, n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1))))
+        n.attach(
+            model,
+            request,
+            n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1))),
+        )
     assert refused.value.cases == ((0, 0),)
     reason = n.gate_reason(({**n.gate_refusal_reason(request.question, refused.value), "at": 0},))
     time = n.ask(model, "q")
@@ -407,7 +411,7 @@ def scale_result(failure: dict[str, str] | None = None) -> tuple[n.Request, n.Re
         )
 
     supplied = replace(_bare(request, searched(6), searched(5)), scale=(1, 1))
-    return request, n.Result(request.token, Fraction(1), (supplied,), evidence=units(Fraction(1)))
+    return request, n.Result(request.token, Fraction(1), (supplied,), evidence=units(request, Fraction(1)))
 
 
 def test_a_failed_case_gives_no_scale_and_leaves_the_maximum_unknown() -> None:
@@ -456,7 +460,7 @@ def test_a_case_in_which_every_multiple_fits_takes_no_part_in_the_minimum() -> N
         n.attach(
             bounded.model,
             bounded,
-            n.Result(bounded.token, Fraction(1), (supplied,), evidence=units(Fraction(1))),
+            n.Result(bounded.token, Fraction(1), (supplied,), evidence=units(bounded, Fraction(1))),
         )
 
 
@@ -543,7 +547,9 @@ def test_search_keeps_measured_below_resolution_and_checks_the_best() -> None:
     search = n.ScaleSearch("up_to", 0, history, (n.ProbeRows(1, (placement_row(1, 1),)),), bound=None)
     evidence = n.CaseEvidence((placement_row(4, 4),), totals(4, 4), search=search)
     supplied = replace(_bare(request, evidence, evidence), scale=(1, 1))
-    doc = project(request, n.Result(request.token, Fraction(1), (supplied,), evidence=units(Fraction(1))))
+    doc = project(
+        request, n.Result(request.token, Fraction(1), (supplied,), evidence=units(request, Fraction(1)))
+    )
     assert case(doc)["probe_rows"][0]["rows"][0]["reference_request_units"] == 1
     bad = deepcopy(doc)
     case(bad)["best_probe"] = 1
@@ -565,8 +571,8 @@ def test_search_keeps_measured_below_resolution_and_checks_the_best() -> None:
 def test_dense_readings_validate_counts_shape_and_model_rows() -> None:
     _, request, result = static()
     ok = n.DenseReading(np.array([[3], [0]], dtype=np.int64), (0,))
-    document = project(request, with_first(result, residual=ok))
-    assert n.unfold_case(answer(document), 0, 0)["residual"] == {"A-B": {"A": 3, "B": 0}}
+    document = project(request, with_first(result, edge_reservations=ok))
+    assert n.unfold_case(answer(document), 0, 0)["edge_reservations"] == {"A-B": {"A": 3, "B": 0}}
     for rows, values, message in (
         ((0,), [[1.75], [0]], "whole counts"),
         ((0, 0), [[3, 8], [0, 0]], "distinct"),
@@ -577,19 +583,20 @@ def test_dense_readings_validate_counts_shape_and_model_rows() -> None:
     ):
         with pytest.raises(ValueError, match=message):
             reading = n.DenseReading(cast(NDArray[np.int64], np.array(values)), rows)
-            project(request, with_first(result, residual=reading))
+            project(request, with_first(result, edge_reservations=reading))
 
 
 def test_detached_ranges_preserve_zero_positive_fraction_and_signed_delta() -> None:
     _, request, result = static()
     valid = project(
-        request, with_first(result, residual=n.DenseReading(np.array([[0], [3]], dtype=np.int64), (0,)))
+        request,
+        with_first(result, edge_reservations=n.DenseReading(np.array([[0], [3]], dtype=np.int64), (0,))),
     )
     case(valid)["readings"]["delivery.delivery_delta_units"] = {"values": [-2]}
     assert n.build_answers(valid) == valid
     assert answer(valid)["units_report"]["precision"] == "1/1000"
     changes: tuple[Callable[[dict[str, Any]], None], ...] = (
-        lambda d: case(d)["readings"]["case.residual"]["values"][0]["A-B"].update(A=-1),
+        lambda d: case(d)["readings"]["case.edge_reservations"]["values"][0]["A-B"].update(A=-1),
         lambda d: case(d)["scopes"][0].update(delivered_units=-1),
         lambda d: answer(d)["units_report"].update(precision="-1/1000"),
     )
@@ -679,7 +686,7 @@ def test_distributed_tunnel_plan_keeps_undefined_and_measured_zero_distinct() ->
         state=0,
         evidence=(n.CaseEvidence((placement_row(5, 5),), totals(5, 5), ()),),
     )
-    result = n.Result(request.token, Fraction(1), (study,), evidence=units(Fraction(1)))
+    result = n.Result(request.token, Fraction(1), (study,), evidence=units(request, Fraction(1)))
     head = n.TunnelHead(node=0)
     plan = n.TunnelPlan(5, (n.PairPlan(head, 1, 5, 2, 1, 3),), 3, None, None, None, None)
     for penalty in (None, 0):
