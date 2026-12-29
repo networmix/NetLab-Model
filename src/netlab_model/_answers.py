@@ -879,14 +879,20 @@ class _Projector:
                 evidence = _need(evidence, f"{kind} evidence for case {case}")
                 options = raw.case_outputs
                 costs = None if options is None else options.cost_distribution.get(case)
+                control_costs = native_control.get("leaf.cost_distribution")
                 column_cost = (
                     registry is not None
                     and isinstance(evidence.rows, PlacementRows)
                     and costs is not None
-                    and len(costs) == len(request.leaves)
-                    and all(
-                        cost.position == leaf.demand and cost.expansion == leaf.expansion
-                        for cost, leaf in zip(costs, request.leaves, strict=True)
+                    and (
+                        costs is control_costs
+                        or (
+                            len(costs) == len(request.leaves)
+                            and all(
+                                cost.position == leaf.demand and cost.expansion == leaf.expansion
+                                for cost, leaf in zip(costs, request.leaves, strict=True)
+                            )
+                        )
                     )
                 )
                 outputs = self.outputs(options, case, skip_cost=column_cost)
@@ -906,7 +912,7 @@ class _Projector:
                                 native_control[key] = costs
                             packed[key] = (
                                 "control"
-                                if case and costs == native_control.get(key)
+                                if case and costs == control_costs
                                 else {"values": [self.evidence(cost.value) for cost in costs]}
                             )
                     elif column_cost:

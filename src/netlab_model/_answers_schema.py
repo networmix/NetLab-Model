@@ -19,6 +19,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, TypeAlias, TypeVar, cast
 
+import numpy as np
+
 from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSearch
 from ._delay_bounds import delay_counts, late_share
 from ._grammar import AddressOrder, address_order
@@ -1669,6 +1671,79 @@ class _PlacementCounts:
     scopes: list[dict[str, int]]
 
 
+class _PlacementColumns:
+    """Validate whole measurements without allocating a mapping for each pair."""
+
+    def __init__(self, registry: Object, resolved: Mapping[str, Fraction] | None, q: Fraction) -> None:
+        names: list[str] = registry["demands"]
+        leaves: list[Object] = registry["leaves"]
+        positions = {name: index for index, name in enumerate(names)}
+        self.demands = np.asarray([positions[row["demand"]] for row in leaves], dtype=np.intp)
+        self.scopes = np.asarray(registry["scope_of"], dtype=np.intp)
+        self.scope_count: int = len(registry["scopes"])
+        self.reference = None if resolved is None else [ceil(resolved[name] / q) for name in names]
+        self.ends = tuple((row["sources"], row["destinations"]) for row in leaves)
+        self.endpoints = frozenset(node for sides in self.ends for side in sides for node in side)
+
+    def counts(self, case: Object, down: frozenset[str]) -> _PlacementCounts | None:
+        rows, demands = case["rows"], case["demands"]
+        if (
+            rows.column("by_source", delivery=True) is not None
+            or rows.column("by_tunnel", delivery=True) is not None
+        ):
+            return None
+        # A document can carry integers outside int64. Use exact arithmetic for all counts.
+        fields = ("requested_units", "admitted_units", "delivered_units", *_DROPS)
+        readings = [np.asarray(rows.column(field, delivery=True), dtype=object) for field in fields]
+        if any(np.any(units == None) for units in readings):  # noqa: E711
+            return None
+        requested, admitted, delivered, unadmitted, source, edge = readings
+        reference = np.asarray(rows.column("reference_request_units"), dtype=object)
+        offered = np.asarray(rows.column("offered_units"), dtype=object)
+        if down:
+            excused = np.asarray(
+                [flow_excused(sources, destinations, down) for sources, destinations in self.ends],
+                dtype=bool,
+            )
+            expected_offer = np.where(excused, 0, reference)
+        else:
+            expected_offer = reference
+        if not (
+            np.array_equal(requested, admitted + unadmitted)
+            and np.array_equal(admitted, delivered + source + edge)
+            and np.all(requested <= reference)
+            and np.array_equal(reference - delivered, rows.column("reference_shortfall_units"))
+            and np.array_equal(offered, expected_offer)
+        ):
+            return None
+        counts = {field: np.asarray(demands.column(field), dtype=object) for field in _SCOPE_COUNTS}
+        for field, column in (("offered_units", offered), ("delivered_units", delivered)):
+            grouped = np.zeros(len(demands), dtype=object)
+            np.add.at(grouped, self.demands, column)
+            if not np.array_equal(grouped, counts[field]):
+                return None
+        demand_offer = counts["offered_units"]
+        if not np.array_equal(
+            demand_offer,
+            counts["delivered_units"] + counts["lost_capacity_units"] + counts["lost_path_units"],
+        ) or (
+            self.reference is not None
+            and not np.array_equal(demand_offer + demands.column("excused_units"), self.reference)
+        ):
+            return None
+        grouped_scopes: list[dict[str, int]] = [{} for _ in range(self.scope_count)]
+        for field, counts_for_field in counts.items():
+            scope_values = np.zeros(self.scope_count, dtype=object)
+            np.add.at(scope_values, self.scopes, counts_for_field)
+            for scope, units in zip(grouped_scopes, scope_values.tolist(), strict=True):
+                scope[field] = cast(int, units)
+        kept = offered != 0
+        totals = {field: int(units[kept].sum()) for field, units in zip(_DROPS, readings[3:], strict=True)}
+        totals["delivered_units"] = int(delivered.sum())
+        totals["reference_request_units"] = int(offered.sum())
+        return _PlacementCounts(totals, grouped_scopes)
+
+
 def _placement_counts(
     case: Object, resolved: Mapping[str, Fraction] | None, q: Fraction, registry: Object, path: PathKey
 ) -> _PlacementCounts:
@@ -2164,6 +2239,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         if identity in seen_studies:
             raise Invalid(location, "duplicate study and plan state")
         seen_studies.add(identity)
+        placement_columns = None
         if result["kind"] == "placement":
             names = [entry["demand"] for entry in result["accounting"]]
             registry = study["registry"]
@@ -2181,10 +2257,14 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 raise Invalid(
                     (*location, "registry", "scope_of"), "each demand needs a scope from the roster"
                 )
+            placement_columns = _PlacementColumns(
+                registry, None if "drawn_scales" in result else resolved, amount(answer["q"])
+            )
         if not study["cases"]:
             raise Invalid((*location, "cases"), "study has no base case")
         weight: Fraction = Fraction()
         control_counts: _PlacementCounts | None = None
+        control_down: frozenset[str] = frozenset()
         for j, case in enumerate(study["cases"]):
             at = (*location, "cases", j)
             if case["index"] != j:
@@ -2203,22 +2283,25 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                     raise Invalid((*at, "failed"), "a verdict needs a measured eligible case")
             names = roster
             if result["kind"] == "placement" and "failed" not in case:
+                assert placement_columns is not None
                 control = study["cases"][0]
                 registry = study["registry"]
                 q = amount(answer["q"])
+                down = placement_columns.endpoints.intersection(case["down"]["nodes"])
                 if (
                     control_counts is not None
-                    and case["down"]["nodes"] == control["down"]["nodes"]
+                    and down == control_down
                     and case["rows"].shares_counts(control["rows"])
                     and case["demands"].shares_counts(control["demands"])
                 ):
                     counts = control_counts
                 else:
-                    counts = _placement_counts(
+                    counts = placement_columns.counts(case, down) or _placement_counts(
                         case, None if "drawn_scales" in result else resolved, q, registry, at
                     )
                     if j == 0:
                         control_counts = counts
+                        control_down = down
                 _placed_case(case, registry, counts, q, at)
             elif result["kind"] == "replay" and "demands" in case:
                 names = _roster(case["demands"], (*at, "demands"))

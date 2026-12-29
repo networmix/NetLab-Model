@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from copy import deepcopy
 from functools import cache
-from typing import cast, overload
+from typing import Any, cast, overload
 
 from ._answers_schema import (
     Check,
@@ -169,6 +169,10 @@ class PlacementRowView(Sequence[Object]):
 
     def keeps(self, name: str) -> bool:
         return name in self._fields
+
+    def column(self, name: str, *, delivery: bool = False) -> Any:
+        columns = self._delivery if delivery else self._fields
+        return None if columns is None else columns.get(name)
 
     def shares_counts(self, control: PlacementRowView) -> bool:
         if self._delivery is None or control._delivery is None:
