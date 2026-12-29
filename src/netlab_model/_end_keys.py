@@ -258,6 +258,26 @@ class EndNames:
         ((names, _),) = self._names(keys, np.asarray([row], dtype=np.int64), rooted=rooted)
         return names.get(left, left) == names.get(right, right)
 
+    def recorded(self, address: AddressParts, row: int) -> str:
+        """The spelling in which the tables hold an address that the record of this wire writes."""
+        ((spelling, _),) = self.spelled(address, np.asarray([row], dtype=np.int64), rooted=False)
+        return address_text(spelling)
+
+    def named(self, address: AddressParts, row: int) -> list[int]:
+        """The node rows of the ends of one wire that an address in its record names."""
+        absolute, steps = address
+        if not absolute and (holder := int(self.holders[row])) >= 0:
+            steps = (*address_parts(Entry(self.nodes[holder], _ARGUMENT), "holder")[1], *steps)
+        address = True, steps
+        try:
+            found = self.nodes.match(steps, Entry(address_text(address), _ARGUMENT, address))
+        except Refused as error:
+            if any(issue.rule != "name-does-not-resolve" for issue in error.refusals):
+                raise
+            return []
+        ends = dict.fromkeys((int(self.a[row]), int(self.b[row])))
+        return [end for end in ends if (found == end).any()]
+
     def values(self, column: ValueColumn, rows: Ints) -> ValueColumn:
         """Return the maps of a column that holds its keys as they were written, with one spelling of each."""
         values: list[RecordValue | None] = [None] * len(column.codes)
