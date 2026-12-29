@@ -1283,7 +1283,7 @@ class Network:
                 held_by[row] = candidates.pop()
                 continue
             member = member_rows[row]
-            record = self.link_members.groups[members.addresses.codes[member]]
+            record = self.link_members.groups[members.addresses.codes.item(member)]
             ends = _end_writer(record).body["ends"]
             if candidates:
                 names = tuple(identity(candidate) for candidate in sorted(candidates))

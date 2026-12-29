@@ -262,7 +262,7 @@ def _compare(
         old = column.value_at(int(row))
         if model_value_key(cast(RecordValue, old)) != model_value_key(value):
             identity = table.identity(int(row)) if isinstance(table, LinkTable) else table.addresses[int(row)]
-            sites = tuple(dict.fromkeys((places.place(int(column.place[row])), statement.place)))
+            sites = tuple(dict.fromkeys((places.place(column.place.item(row)), statement.place)))
             conflicts.append(
                 Refusal(
                     "stated-twice",
@@ -390,7 +390,7 @@ def _by_code(rows: Ints, codes: Ints | NDArray[np.int32]) -> Iterator[tuple[int,
     sorted_codes = chosen[order]
     breaks = (sorted_codes[1:] != sorted_codes[:-1]).nonzero()[0] + 1
     for part in np.split(order, breaks):  # pyright: ignore[reportUnknownMemberType]
-        yield int(chosen[part[0]]), rows[part]
+        yield chosen.item(part[0]), rows[part]
 
 
 BoundAxes = Mapping[str, Axis]

@@ -130,7 +130,7 @@ class Addresses(_StringSequence):
         if found is None:
             return None
         group, rows = found
-        return immutable(forest.order[forest.starts[group.start] + rows.ravel()], np.int64)
+        return immutable(forest.order[forest.starts.item(group.start) + rows.ravel()], np.int64)
 
     def bound_match(
         self,
@@ -220,7 +220,7 @@ class _Forest:
         if not matches:
             return np.empty(0, dtype=np.int64)
         rows = np.concatenate(  # pyright: ignore[reportUnknownMemberType]
-            [self.order[self.starts[group.start] + block.rows.ravel()] for group, block in matches]
+            [self.order[self.starts.item(group.start) + block.rows.ravel()] for group, block in matches]
         )
         return np.unique(rows)  # pyright: ignore[reportUnknownMemberType]
 

@@ -327,7 +327,7 @@ def link_pairs(
                 x, y = roots[left], roots[right]
                 rows: list[int] = []
                 for row in wires[name].tolist():
-                    i, j = int(a[row]), int(b[row])
+                    i, j = a.item(row), b.item(row)
                     if (contains(x, i) and contains(y, j)) or (contains(x, j) and contains(y, i)):
                         rows.append(row)
                 chosen[key] = immutable(rows, np.int64)

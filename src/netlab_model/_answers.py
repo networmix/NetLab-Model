@@ -920,7 +920,7 @@ class _Projector:
                                             int(units[column, side]) * answer.q,
                                         )
                                         for column, side in zip(*np.nonzero(units), strict=True)
-                                        for link in (int(request.network.link_rows[column]),)
+                                        for link in (request.network.link_rows.item(column),)
                                     ),
                                     amount_key="value",
                                 ),

@@ -382,7 +382,7 @@ class _View:
                 result.append(name)
             else:
                 result.extend(
-                    (name, self.nodes[int(self.left[wire])], self.nodes[int(self.right[wire])])
+                    (name, self.nodes[self.left.item(wire)], self.nodes[self.right.item(wire)])
                     for wire in rows[start:end]
                 )
             start = end

@@ -257,7 +257,7 @@ class FullestReader:
             return False
         able = units.nonzero()[0]
         shares = loads[able].astype(np.float64) / units[able]
-        near = able[shares >= shares.max() * (1 - 1e-9)].tolist()
+        near: list[int] = able[shares >= shares.max() * (1 - 1e-9)].tolist()
         keys = {i: (Fraction(int(loads[i]), int(units[i])), -int(self.rank[i])) for i in near}
         first = max(keys.values())
         ties = sum(share == first[0] for share, _ in keys.values()) - 1
