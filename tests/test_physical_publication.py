@@ -172,7 +172,7 @@ rules: [{nodes: n, set: {attrs.seen: true}}]
     ]
     assert table.column("segments").decode(routes) == [("s1[1]", "s2[1]"), ("s1[2]", "s2[2]")]
     for row in routes:
-        (site,) = roster.pool[int(roster.places[row])]
+        (site,) = roster.pool[roster.places.item(row)]
         origin = model.place(site)
         assert (origin.source, origin.line, origin.key_path) == (
             str(source),
@@ -188,7 +188,7 @@ rules: [{nodes: n, set: {attrs.seen: true}}]
     assert not earlier.columns["end_a"].targets.flags.writeable
     assert table.effective("ends").value.decode(ports) == [("a[1]", "b[1]"), ("a[2]", "b[2]")]
     for row in ports:
-        assert model.place(int(table.column("end_a").place[row])).key_path == (
+        assert model.place(table.column("end_a").place.item(row)).key_path == (
             "physical",
             "route",
             "physical",
@@ -227,7 +227,7 @@ rules:
     roster = table.relation("segments")
     assert table.address(roster.targets_at(route)) == ["z_first", "a_last"]
     assert table.column("segments").decode([route, first, empty]) == [("z_first", "a_last"), Absent(), ()]
-    (site,) = roster.pool[int(roster.places[route])]
+    (site,) = roster.pool[roster.places.item(route)]
     assert model.place(site).key_path == ("rules", Index(1), "set", "segments")
 
 
@@ -271,7 +271,7 @@ def test_earlier_ends_keep_their_operand_places() -> None:
     ):
         (row,) = table.rows([name]).tolist()
         for position, field in enumerate(("end_a", "end_b")):
-            marks.append(int(table.column(field).place[row]))
+            marks.append(table.column(field).place.item(row))
             assert model.place(marks[-1]).key_path == (*path, Index(position))
     # Operands take their place numbers in declaration order, whatever level resolves them.
     assert marks == list(range(marks[0], marks[0] + len(marks)))

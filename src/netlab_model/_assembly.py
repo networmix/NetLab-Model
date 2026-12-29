@@ -134,7 +134,7 @@ class Assembly:
             if stated[row]:
                 for part in reversed(segments.targets_at(row).tolist()):
                     if written[part]:
-                        fill.end_place(int(codes[part]))
+                        fill.end_place(codes.item(part))
                         written[part] = False
 
     def read_physical(self) -> None:

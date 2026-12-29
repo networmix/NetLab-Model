@@ -87,8 +87,8 @@ def same_address_rows(a: Sequence[str], b: Sequence[str], left: Ints, right: Int
             continue
         first = group[0]
         if not _equal_pattern(
-            a.patterns[a_codes[first]],
-            b.patterns[b_codes[first]],
+            a.patterns[a_codes.item(first)],
+            b.patterns[b_codes.item(first)],
             a.local[left[group]],
             b.local[right[group]],
         ):
@@ -142,7 +142,7 @@ def matching_addresses(wanted: Addresses, present: Addresses) -> Ints:
         codes = pool.codes[order]
         cuts = (codes[1:] != codes[:-1]).nonzero()[0] + 1
         for rows in np.split(order, cuts):  # pyright: ignore[reportUnknownMemberType]
-            pattern_id = int(pool.codes[rows[0]])
+            pattern_id = pool.codes.item(rows[0])
             shape = kinds[pattern_id]
             data[rows, 0] = shapes.setdefault(shape, len(shapes))
             part = 1 + sum(arity for _, arity in shape)

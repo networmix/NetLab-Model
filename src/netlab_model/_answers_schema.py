@@ -1698,7 +1698,8 @@ class _PlacementColumns:
         # A document can carry integers outside int64. Use exact arithmetic for all counts.
         fields = ("requested_units", "admitted_units", "delivered_units", *_DROPS)
         readings = [np.asarray(rows.column(field, delivery=True), dtype=object) for field in fields]
-        if any(np.equal(units, None).any() for units in readings):
+        missing = np.asarray(None, dtype=object)
+        if any(np.equal(units, missing).any() for units in readings):
             return None
         requested, admitted, delivered, unadmitted, source, edge = readings
         delivery_offer = np.asarray(rows.column("offered_units", delivery=True), dtype=object)
@@ -1717,7 +1718,7 @@ class _PlacementColumns:
         if not (
             (requested == admitted + unadmitted).all()
             and (admitted == delivered + source + edge).all()
-            and (np.equal(delivery_offer, None) | (delivery_offer == requested)).all()
+            and (np.equal(delivery_offer, missing) | (delivery_offer == requested)).all()
             and (requested <= reference).all()
             and (reference - delivered == rows.column("reference_shortfall_units")).all()
             and (offered == expected_offer).all()

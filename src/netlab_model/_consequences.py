@@ -505,7 +505,7 @@ class Consequences:
                     f"Dropping {', '.join(carriers)} would drop only some circuits of {wire}; "
                     f"this release has no partial loss. Write the circuits as member links of {link}, "
                     "or effect: down if routing sees the loss",
-                    *(self.model.place(int(places[record])) for record in failures.rows(names)),
+                    *(self.model.place(places.item(record)) for record in failures.rows(names)),
                     elements=(*names, *carriers, wire),
                 )
             drop_edges = {edge for edge in dropped.edges - down_edges if edge[0] not in dropped.links}

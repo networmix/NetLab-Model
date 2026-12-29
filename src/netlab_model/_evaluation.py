@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Self, cast
 
 import numpy as np
+from numpy.typing import NDArray
 
 from ._addressing import Addresses, LinkAddresses
 from ._assembly import Assembly, assemble_tables
@@ -680,9 +681,13 @@ class Evaluation:
             return None
         steps = ((name, None),)
         rows = addresses.match(steps, Entry(name, selection.place, (True, steps)))
-        if not len(rows) or not (addresses.codes[rows] == addresses.codes[rows[0]]).all():
+        if not len(rows):
             return None
-        family = addresses.patterns[int(addresses.codes[rows[0]])]
+        codes: NDArray[np.int32] = addresses.codes[rows]
+        code = codes.item(0)
+        if not (codes == code).all():
+            return None
+        family = addresses.patterns[code]
         if len(family) != 1 or not family[0][2] or family[0][3] is not None:
             return None
         if any(variable(part) for part, _ in value.address[1]):

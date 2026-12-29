@@ -500,7 +500,7 @@ class Geometry:
         self.length_source = np.full(n, -1, dtype=np.int64)
         self.states = np.zeros((3, n), dtype=np.uint8)
         self.refusals: list[Refusal] = []
-        rings = cast(list[int], ((a >= 0) & (a == b)).nonzero()[0].tolist())
+        rings: list[int] = ((a >= 0) & (a == b)).nonzero()[0].tolist()
         self.rings: set[int] = set(rings)
         self.invalid_chains = self.rings.copy()
         for row in rings:

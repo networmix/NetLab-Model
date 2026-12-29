@@ -256,7 +256,7 @@ def test_separate_file_overlay_keeps_member_bindings_and_places() -> None:
         [],
     ]
     for row in rows[:2]:
-        (place,) = relation.pool[int(relation.places[row])]
+        (place,) = relation.pool[relation.places.item(row)]
         assert model.place(place) == Place(
             str(overlay), 3, 50, ("physical", "long[north][*]", "physical", "rail", "segments")
         )

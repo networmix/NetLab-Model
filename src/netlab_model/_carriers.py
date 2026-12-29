@@ -154,7 +154,7 @@ def read_carriers(
     for row in map(int, (via.state == State.STATED).nonzero()[0]):
         code = int(marks_by_row[row])
         site = places.place(code)
-        left, right = int(locations[ends_a[row]]), int(locations[ends_b[row]])
+        left, right = locations.item(ends_a[row]), locations.item(ends_b[row])
         entry_index = -1 if entries is None else int(entries[0][row])
         via_entry = entries[1][entry_index] if entries is not None and entry_index >= 0 else None
         cached_key = None

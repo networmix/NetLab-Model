@@ -1565,7 +1565,7 @@ def _demands(model: Model, rows: _Units) -> tuple[RequestDemands, bool]:
                     "rule-refused",
                     f"demand {address!r}: write priority on this demand or its set "
                     "when another demand states it",
-                    (model.place(int(record[row])),),
+                    (model.place(record.item(row)),),
                     (address,),
                 )
                 for row, address in zip(unstated, table.address(unstated), strict=True)
