@@ -139,6 +139,14 @@ def _value_check(name: str) -> Check:
     return _checker(_readings()[name][0])
 
 
+@cache
+def _column_minimum(name: str) -> int | None:
+    shape = _readings()[name][0]
+    if shape.get("type") == "integer" and shape.keys() <= {"type", "minimum", "title", "description"}:
+        return cast(int | None, shape.get("minimum"))
+    return None
+
+
 def _sparse_loads(scopes: list[Object], path: PathKey) -> None:
     for i, scope in enumerate(scopes):
         size = 0
@@ -197,10 +205,12 @@ def _resolve(case: Object, registry: Object, control: Object | None, path: PathK
                 raise Invalid((*path, name), "column equal to the control must reference it")
             if not required and all(item == _NOT_RECORDED for item in values):
                 raise Invalid((*path, name), "a column with no values must be unavailable")
-            for position, item in enumerate(values):
-                if not required and group != "case" and item == _NOT_RECORDED:
-                    continue
-                _placed(_value_check(name), item, (*path, name, "values", position))
+            minimum = _column_minimum(name)
+            if minimum is None or set(map(type, values)) != {int} or min(values) < minimum:
+                for position, item in enumerate(values):
+                    if not required and group != "case" and item == _NOT_RECORDED:
+                        continue
+                    _placed(_value_check(name), item, (*path, name, "values", position))
             if name == "delivery.plan":
                 for position, plan in enumerate(values):
                     if plan.get("total_planned_bandwidth_units") and not plan["pairs"]:

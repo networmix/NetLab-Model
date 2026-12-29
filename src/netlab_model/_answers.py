@@ -40,6 +40,7 @@ from ._answers_schema import (
     check_gate_entry,
     check_time_answer,
     check_time_reason,
+    copy_scalar_column,
 )
 from ._campaigns import campaign_outcomes, stated_fields
 from ._columns import Absent
@@ -2274,7 +2275,10 @@ def _encode(value: object) -> object:
     if isinstance(value, Mapping):
         return {key: _encode(item) for key, item in cast(Mapping[str, object], value).items()}
     if isinstance(value, (list, tuple)):
-        return [_encode(item) for item in cast(Sequence[object], value)]
+        sequence = cast(Sequence[object], value)
+        if (column := copy_scalar_column(sequence)) is not None:
+            return column
+        return [_encode(item) for item in sequence]
     return value
 
 

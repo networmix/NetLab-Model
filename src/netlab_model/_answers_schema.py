@@ -56,6 +56,7 @@ Check: TypeAlias = Callable[[object], Members]
 _Checked = TypeVar("_Checked")
 _NO_MEMBERS: Members = frozenset()
 _SCALARS = (str, int, bool)
+_COLUMN_SCALARS = frozenset((*_SCALARS, type(None)))
 
 
 class Invalid(ValueError):
@@ -646,6 +647,15 @@ def _plain(value: object, path: PathKey = ()) -> object:
     return _placed(_copy, value, path)
 
 
+def copy_scalar_column(value: Sequence[object]) -> list[object] | None:
+    """Detach a plain list or tuple of immutable JSON values."""
+    kind = type(value)
+    if kind is not list and kind is not tuple:
+        return None
+    detached = list(value)
+    return detached if _COLUMN_SCALARS.issuperset(map(type, detached)) else None
+
+
 def _copy(value: object) -> object:
     if value is None or type(value) in _SCALARS:
         return value
@@ -663,9 +673,12 @@ def _copy(value: object) -> object:
                 raise
         return result
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        sequence = cast(Sequence[object], value)
+        if (column := copy_scalar_column(sequence)) is not None:
+            return column
         items: list[object] = []
         try:
-            for item in cast(Sequence[object], value):
+            for item in sequence:
                 items.append(item if type(item) in _SCALARS else _copy(item))
         except Invalid as error:
             error.enter(len(items))

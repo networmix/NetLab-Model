@@ -1526,6 +1526,57 @@ def test_every_placement_reading_and_column_value_is_required() -> None:
         n.build_answers(bad)
 
 
+class _IntSubclass(int):
+    pass
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (True, "expected integer"),
+        (None, "expected integer"),
+        ([], "expected integer"),
+        (-1, "expected at least 0"),
+        (1.0, "expected JSON data without floating-point values"),
+        (float("nan"), "expected JSON data without floating-point values"),
+        (float("inf"), "expected JSON data without floating-point values"),
+        (np.int64(1), "expected JSON data without floating-point values"),
+        (_IntSubclass(1), "expected JSON data without floating-point values"),
+    ],
+)
+def test_invalid_integer_column_values_keep_their_item_diagnostic(value: object, message: str) -> None:
+    model, request, supplied = static()
+    document = n.project_answers(model, [n.attach(model, request, supplied)], versions=VERSIONS)
+    control = document["answers"][0]["result"]["studies"][0]["cases"][0]
+    control["readings"]["demand.delivered_units"]["values"][0] = value
+    with pytest.raises(ValueError) as error:
+        n.build_answers(document, model=model)
+    assert str(error.value) == (
+        "answers /answers/0/result/studies/0/cases/0/readings/demand.delivered_units/values/0: " + message
+    )
+
+
+def test_column_copy_preserves_json_bytes_and_detaches_nested_sequences() -> None:
+    model, request, supplied = static()
+    document = n.project_answers(model, [n.attach(model, request, supplied)], versions=VERSIONS)
+    original = json.dumps(document)
+    study = document["answers"][0]["result"]["studies"][0]
+    readings = study["cases"][0]["readings"]
+    delivered = readings["demand.delivered_units"]
+    delivered["values"] = tuple(delivered["values"])
+    leaves = study["registry"]["leaves"]
+    leaves[0]["sources"] = tuple(leaves[0]["sources"])
+    checked = n.build_answers(document, model=model)
+    assert json.dumps(checked) == original
+
+    checked_study = checked["answers"][0]["result"]["studies"][0]
+    checked_readings = checked_study["cases"][0]["readings"]
+    checked_readings["demand.delivered_units"]["values"][0] = 0
+    assert json.dumps(document) == original
+    leaves[0]["destinations"][0] = "A"
+    assert checked_study["registry"]["leaves"][0]["destinations"] == ["D"]
+
+
 def test_a_failed_control_has_no_measurements_to_inherit() -> None:
     model, request, supplied = static()
     saved = n.project_answers(model, [n.attach(model, request, supplied)], versions=VERSIONS)
