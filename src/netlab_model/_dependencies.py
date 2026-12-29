@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import cached_property
 from itertools import product
 from math import prod
 from typing import Generic, TypeVar, cast
 
+from ._end_keys import address_step, last_name, may_be_one_end, without_step
 from ._field_rules import (
     Receiver,
     address_position,
@@ -755,15 +756,40 @@ class Dependencies:
     def _reference_origins(
         self, kind: str, path: str, pattern: Pattern
     ) -> Iterator[tuple[Pattern, Entry, Pattern]]:
-        index = self.references.get((kind, path))
-        if index is None and field_steps(path)[0] in equipment_fields(kind):
-            index = self.equipment_references.get((kind, path))
-        if index is not None:
+        indexes: Iterable[_PopulationIndex[tuple[Entry, Pattern]]] = ()
+        if (declared := self.references.get((kind, path))) is not None:
+            indexes = (declared,)
+        elif field_steps(path)[0] in equipment_fields(kind):
+            indexes = self._equipment_indexes(kind, path)
+        for index in indexes:
             alias = self.fixed.alias(kind, pattern)
             for query in (pattern, alias) if alias is not None else (pattern,):
                 for origin, (value, holder) in index.candidates(query):
                     if overlaps(query, origin):
                         yield origin, value, holder
+
+    def _equipment_indexes(self, kind: str, path: str) -> Iterator[_PopulationIndex[tuple[Entry, Pattern]]]:
+        """The component operands of a path, whichever way each statement spells the end in it."""
+        if (found := address_step(kind, path)) is None:
+            if (index := self.equipment_references.get((kind, path))) is not None:
+                yield index
+            return
+        key = field_steps(path)[found[0]]
+        for spelling, other in self._spelled_ends.get(
+            (kind, without_step(path, found[0]), last_name(key)), ()
+        ):
+            if may_be_one_end(key, spelling):
+                yield self.equipment_references[kind, other]
+
+    @cached_property
+    def _spelled_ends(self) -> dict[tuple[str, str, str], list[tuple[str, str]]]:
+        """The paths of component operands that hold the address of an end, by the last name in it."""
+        result: dict[tuple[str, str, str], list[tuple[str, str]]] = defaultdict(list)
+        for kind, path in self.equipment_references:
+            if (found := address_step(kind, path)) is not None:
+                key = field_steps(path)[found[0]]
+                result[kind, without_step(path, found[0]), last_name(key)].append((key, path))
+        return result
 
     def _references(self, kind: str, path: str, pattern: Pattern) -> Iterator[tuple[Entry, Pattern]]:
         return ((value, holder) for _, value, holder in self._reference_origins(kind, path, pattern))

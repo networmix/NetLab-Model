@@ -103,7 +103,7 @@ from ._sections import changing_fields, excluded_field_refusals, member_selectio
 from ._selection import select_typed
 from ._session import checked_build, checking, compact_document
 from ._size import DEFAULT_MAX_ROWS, TooLarge, checked_max_rows, row_limit
-from ._tables import LinkTable, Rows, Table
+from ._tables import LinkTable, Rows, Table, holding_nodes
 from ._time_results import (
     TimeRunResult,
     TimeStudy,
@@ -349,6 +349,7 @@ class Model:
         object.__setattr__(self, "_document_digest", None)
         object.__setattr__(self, "_digest_lock", RLock())
         object.__setattr__(self, "_view_digest", None)
+        object.__setattr__(self.links, "_holding_nodes", holding_nodes(self.links, self.link_members))
 
     @property
     def warnings(self) -> tuple[UnpairedLinkEnds | QuantityWarning, ...]:

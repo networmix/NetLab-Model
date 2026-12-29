@@ -397,6 +397,9 @@
         "_bound_carrier_keys": {
           "home": "value"
         },
+        "_holding_nodes": {
+          "home": "cache"
+        },
         "_direction_bindings": {
           "home": "cache"
         },
@@ -876,6 +879,9 @@
         },
         "_bound_carrier_keys": {
           "home": "value"
+        },
+        "_holding_nodes": {
+          "home": "cache"
         },
         "_direction_bindings": {
           "home": "cache"

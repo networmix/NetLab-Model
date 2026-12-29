@@ -417,6 +417,27 @@ def _match_field(
     holder: str,
     candidates: Mask,
 ) -> Mask:
+    if isinstance(table, LinkTable) and "." in key:
+        spelled = table._spelled(key, candidates.nonzero()[0])  # pyright: ignore[reportPrivateUsage]
+        if spelled.keys() != {key}:
+            out = np.zeros(len(table), dtype=np.bool_)
+            for path, rows in spelled.items():
+                part = np.zeros(len(table), dtype=np.bool_)
+                part[rows] = True
+                out |= part & _match_spelled(tables, table, path, rule, holder, part)
+            return out
+    return _match_spelled(tables, table, key, rule, holder, candidates)
+
+
+def _match_spelled(
+    tables: Mapping[str, Table],
+    table: Table,
+    key: str,
+    rule: Entry,
+    holder: str,
+    candidates: Mask,
+) -> Mask:
+    """Match a field whose name is written as the table holds it."""
     resolved = condition_path(table.kind, key)
     operand: Cells = resolved.position if not resolved.relations else {}
     if end_position(operand):

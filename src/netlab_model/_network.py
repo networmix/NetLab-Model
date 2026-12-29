@@ -84,7 +84,7 @@ from ._schema import field
 from ._selection import filter_rows
 from ._size import admit, row_limit
 from ._statements import addresses, bound_condition_rows, check_bound_operands, substitute
-from ._tables import LinkTable, Table, WireBindings
+from ._tables import LinkTable, Table, WireBindings, holding_nodes
 from ._warnings import UnpairedEnd, UnpairedLinkEnds
 
 
@@ -1159,6 +1159,7 @@ class Network:
             wires=(members, member_rows, places, holder),
         )
         assert isinstance(links, LinkTable)
+        links = self._spell_ends(links, members)
         hardware = cast(ValueColumn, links.column("hardware"))
         bound: dict[int, Mapping[str, str]] = {}
         if hardware.entries is not None:
@@ -1204,6 +1205,16 @@ class Network:
                 links = replace(links, _direction_bindings=MappingProxyType(direction_bindings))
         self._direction_captures.clear()
         return links, members, layout
+
+    def _spell_ends(self, links: LinkTable, members: Table) -> LinkTable:
+        """Tell the table where its ends are read from, and hold the declared hardware in that spelling."""
+        links = replace(links, _holding_nodes=holding_nodes(links, members))
+        try:
+            hardware = links._spelled_maps("hardware", cast(ValueColumn, links.column("hardware")))  # pyright: ignore[reportPrivateUsage]
+        except Refused as error:
+            self._refusals.extend(error.refusals)
+            return links
+        return cast(LinkTable, links._with_fields(columns={"hardware": hardware}))  # pyright: ignore[reportPrivateUsage]
 
     def _wire_bindings(self, layout: Layout, member_rows: Ints, a: Ints, b: Ints) -> dict[int, WireBindings]:
         """Retain the coordinates a directional map key can read at each wire."""

@@ -214,6 +214,7 @@ def resolved_maps(
                 uses[scopes[wire]][end].append(wire)
                 roster.add(directions.nodes.addresses[end])
         keys: dict[int, dict[int, RecordValue]] = {wire: {} for wire in wires}
+        written: dict[tuple[int, int], str] = {}
         failed = False
         for address, amount in raw.items():
             hits: defaultdict[int, set[int]] = defaultdict(set)
@@ -302,6 +303,10 @@ def resolved_maps(
                     continue
                 (end,) = ends
                 if end in keys[wire]:
+                    prior, names = written[wire, end], directions.links._end_names  # pyright: ignore[reportPrivateUsage]
+                    one_address = names is not None and names.are_one(prior, address, wire, rooted=rooted)
+                    if one_address and keys[wire][end] == amount:
+                        continue
                     site = _key_place(column, wire, address, source)
                     if (site, address, end) not in duplicates:
                         duplicates.add((site, address, end))
@@ -310,12 +315,13 @@ def resolved_maps(
                             Refusal(
                                 "stated-twice",
                                 f"Write just one {name} for sending end {label!r}",
-                                (site,),
+                                (_key_place(column, wire, prior, source), site) if one_address else (site,),
                                 (label,),
                             )
                         )
                     failed = True
                 keys[wire][end] = amount
+                written[wire, end] = address
                 if on_direction is not None:
                     on_direction(wire, end, _key_place(column, wire, address, source))
         if failed:

@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING, Literal, cast
 import numpy as np
 
 from ._columns import FlagColumn, Ints, NumericColumn, PlaceIndex, ReferenceColumn, State, ValueColumn
+from ._end_keys import written_key
 from ._field_rules import equipment_fields
 from ._grammar import address_order, equipment_leaves
 from ._integer_text import model_number
-from ._records import Entry, Place, RecordValue, Refusal, Refused, refuse
+from ._records import Entry, Place, RecordValue, Refusal, Refused, fields, refuse
 from ._schema import Cells, expand, field, mapping, names
 from ._selection import select_entry
 from ._tables import LinkTable, Table
@@ -372,7 +373,8 @@ def link_hardware(
                 continue
             mark = col.leaf_place(entry, (key,))
             mark = int(col.place[row]) if mark < 0 else mark
-            identity = mark, key
+            # One key of a statement can have another spelling for the wires of each node.
+            identity = mark, written_key(key, fields(entry, "hardware")[key])
             inputs.setdefault(identity, False)
             resolved_key = links._bound_hardware_keys.get(row, {}).get(key, key)  # pyright: ignore[reportPrivateUsage]
             name = holder, resolved_key

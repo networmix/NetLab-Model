@@ -127,6 +127,13 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - **Models with rules** build faster. One rule made the build order every reference in the model, also those that no rule can touch, and
   on a network of 1,367 links that took 0.5 s of 1.3 s. References that depend on nothing computed now stay out of that work, and one
   rule adds 0.12 s. Rules act in the same order, and refusals, their places and the built model are the same.
+- **One name for the end of a link**. In 0.4, `hardware` on a link kept each end as a rule or a record had written it, so
+  `match: {hardware./A/core.component: O}` missed an end that was written `A/core`. A condition, a rule and
+  `links.column("hardware./A/core.component")` now find the end in either spelling. A link written inside a node `S` has
+  the ends `r` and `/S/r`, and a rule can also write `S/r`, as anywhere else in rules. The table shows the shortest
+  spelling, `A/core` or `r`, also where a rule wrote `/A/core`. Reads such as `metric./S/r` and `via./f` work the same
+  way, and two maps of `capacity`, `metric` or `delay` agree when they give the same ends the same values. Two spellings
+  of one end in one map are one key, and if their values differ, the refusal names both places.
 - **Failure domain for one wire**. A member written as `links: {link: ab, from: a, to: b}` now joins the domain.
   When the domain fails, both directions of that wire go down. Rebuild affected prepared models from source and rerun
   their studies, since earlier answers could have omitted the failure case.

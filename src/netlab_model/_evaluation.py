@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Self, cast
 
@@ -17,6 +17,7 @@ from ._columns import Effective, FlagColumn, Ints, NumericColumn, PlaceIndex, Re
 from ._composition import Composition, put_many
 from ._dependencies import Action, Declaration, Dependencies, Rule, declarations, grouped
 from ._domains import DomainMembership
+from ._end_keys import address_step, may_be_one_end
 from ._facts import (
     Assignment,
     BoundAxes,
@@ -27,7 +28,7 @@ from ._facts import (
     select_contribution,
 )
 from ._field_rules import assignment_phase, require_receiver
-from ._grammar import address_parts, address_text, supplied_value
+from ._grammar import DIRECTIONAL_FIELDS, address_parts, address_text, supplied_value
 from ._identity import RebuildMaps
 from ._layout import Population, concat, row_bindings
 from ._members import MemberPartition, PendingFamily, ScopedOverlay, count_axis
@@ -75,7 +76,15 @@ def _get(document: Entry, path: tuple[str, ...]) -> Entry:
 def _fields_overlap(left: str, right: Access) -> bool:
     a, b = field_steps(left), right.path
     shared = min(len(a), len(b))
-    return a[:shared] == b[:shared]
+    if a[:shared] == b[:shared]:
+        return True
+    found = address_step(right.kind, left)
+    return (
+        found is not None
+        and (key := found[0]) < shared
+        and (*a[:key], *a[key + 1 : shared]) == (*b[:key], *b[key + 1 : shared])
+        and may_be_one_end(a[key], str(b[key]))
+    )
 
 
 def _check_reference_reads(refusals: Iterable[Refusal], reads: set[Access]) -> None:
@@ -591,7 +600,25 @@ class Evaluation:
                     raise refuse("selection-finds-nothing", message, target.place, elements=children)
             except Refused as error:
                 self.refusals.extend(error.refusals)
-        return pending
+        return list(self._spelled(current, pending)) if isinstance(current, LinkTable) else pending
+
+    def _spelled(self, links: LinkTable, edits: Iterable[Edit]) -> Iterator[Edit]:
+        """Give each end that a rule names the spelling that the table of the wires has for it."""
+        ends = links._end_names  # pyright: ignore[reportPrivateUsage]
+        for edit in edits:
+            # A map by direction stays as it is written, and `assign` compares it by its ends.
+            if (
+                ends is None
+                or not isinstance(edit.statement.value, dict)
+                or field_steps(edit.path)[0] in DIRECTIONAL_FIELDS
+            ):
+                yield edit
+                continue
+            try:
+                for statement, rows in ends.statements(edit.path, edit.statement, edit.rows):
+                    yield replace(edit, statement=statement, rows=rows)
+            except Refused as error:
+                self.refusals.extend(error.refusals)
 
     @staticmethod
     def _check_question_writes(table: Table, rows: Ints, assignments: tuple[tuple[str, Entry], ...]) -> None:
