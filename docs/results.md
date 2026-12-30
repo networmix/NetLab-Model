@@ -77,7 +77,7 @@ results of the run should not be used. `BuildMismatch` derives from `BaseExcepti
 | `cause_labels(model, causes)` | a pair of failure address and element name for each cause of a case or of a trace, in the order given |
 | `installed_equipment(model)` | the platforms and the optics at the ends of wires, default optics included. It needs no prices or power |
 | `model_cost(model)` | the [exact cost and power](#quantities-by-question-type) of the model, in total and by hierarchy level |
-| `model.warnings` | structured warnings from the model: unpaired link ends, quantity warnings and unread routing facts |
+| `model.warnings` | unpaired link ends, quantity warnings, unread routing facts and links without a route over cut carriers |
 | `model.vars` | the top-level named values in force, read-only, with those of the libraries |
 | `model.sources`, `results.sources` | a `Source(name, data, library, part, overrides)` for each input, the model document first |
 | `model.places` | every `Place` that a declaration was read from. `model.place(id)` gives one of them |
@@ -99,6 +99,10 @@ An `UnreadField` (code `unread-field`) names a routing fact that has no effect: 
 is one warning for each `field`, at the place of the first `record`. `others` counts the other nodes or domains, and
 `needs` lists what would read the field. A selection that matches on `asn` does not count as a reader. A number that only
 selects nodes belongs in `attrs`.
+
+An `UnroutedLinkWarning` (code `unrouted-inter-site-link`) flags links without `via` whose devices are at opposite ends
+of a carrier that a failure can cut. It uses the same matching of containing places as `via`. The warning gives the
+source `place` and address of the first matching `record`, the `count` of matching links, and up to three `examples`.
 
 In a policy, each item of a mode's `failures` is a `PolicySet(members, pick, amount, effect, chances, name)`.
 Its `members` are the `Rows` it draws from. `pick` is `"any"` or `"probability"`, with an exact number or a

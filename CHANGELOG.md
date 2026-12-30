@@ -105,6 +105,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 - **Unread routing facts**: `Model.warnings` names an `asn` or a timer that no routing reads, such as an AS number
   without `routing: bgp`, as an `UnreadField`.
+- **Links without a physical route**. `Model.warnings` reports links without `via` between the ends of cut carriers
+  as one `UnroutedLinkWarning`, with the number of links and up to three examples.
 - **Warnings about quantities**: `Model.warnings` reports when a question's demands exceed a node's sending
   capacity and when component power exceeds its stated maximum.
 

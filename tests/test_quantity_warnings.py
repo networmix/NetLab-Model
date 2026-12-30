@@ -8,6 +8,7 @@ from netlab_model import (
     RecordValue,
     UnpairedLinkEnds,
     UnreadField,
+    UnroutedLinkWarning,
     build_model,
     load_model,
     save_model,
@@ -49,7 +50,7 @@ def test_quantity_warnings_use_sending_capacity_and_constant_scale(tmp_path: Pat
 
 def _traffic(
     demands: Mapping[str, RecordValue], questions: Mapping[str, RecordValue]
-) -> tuple[QuantityWarning | UnpairedLinkEnds | UnreadField, ...]:
+) -> tuple[QuantityWarning | UnpairedLinkEnds | UnreadField | UnroutedLinkWarning, ...]:
     return build_model(
         {
             "network": {

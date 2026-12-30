@@ -245,6 +245,7 @@ from ._time_results import MaintenanceFinish as MaintenanceFinish
 from ._time_results import TimeRunResult as TimeRunResult
 from ._time_results import TimeStudy as TimeStudy
 from ._unread import UnreadField as UnreadField
+from ._unrouted import UnroutedLinkWarning as UnroutedLinkWarning
 from ._value_faults import OutageForm as OutageForm
 from ._value_faults import TimedFault as TimedFault
 from ._value_faults import ValueCase as ValueCase
@@ -433,6 +434,7 @@ __all__ = [
     "UnpairedEnd",
     "UnpairedLinkEnds",
     "UnreadField",
+    "UnroutedLinkWarning",
     "Units",
     "UnitsReport",
     "ValueColumn",

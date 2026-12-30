@@ -114,6 +114,7 @@ from ._time_results import (
 )
 from ._traffic import DemandLabels, demand_labels, followed_demands
 from ._unread import UnreadField, unread_warnings
+from ._unrouted import UnroutedLinkWarning, unrouted_link_warnings
 from ._warnings import QuantityWarning, UnpairedLinkEnds, quantity_warnings
 
 T = TypeVar("T")
@@ -353,9 +354,14 @@ class Model:
         object.__setattr__(self.links, "_holding_nodes", holding_nodes(self.links, self.link_members))
 
     @property
-    def warnings(self) -> tuple[UnpairedLinkEnds | QuantityWarning | UnreadField, ...]:
-        """Return diagnostics from the build, of quantities, and of facts that no routing reads."""
-        return (*self._unpaired_warnings, *quantity_warnings(self), *unread_warnings(self))
+    def warnings(self) -> tuple[UnpairedLinkEnds | QuantityWarning | UnreadField | UnroutedLinkWarning, ...]:
+        """Return structured diagnostics about the model."""
+        return (
+            *self._unpaired_warnings,
+            *quantity_warnings(self),
+            *unread_warnings(self),
+            *unrouted_link_warnings(self),
+        )
 
     def _answer_document_digest(self) -> str:
         cached = self._document_digest
