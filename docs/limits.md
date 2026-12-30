@@ -142,9 +142,13 @@ group is needed.
   the link and how much is delivered in total. Use a constant count such as 16 if you compare variants of a network with
   too little room. The parts are then small, and so is what the order decides.
 - **Shares of a few units.** The same controller gives every tail of a `combine` demand a whole number of units of
-  `resolution`. A new name can move one unit at each tail, and up to one unit at each tail can find no room if only parts
-  of units are left on the links. For a demand of few units over many tails this can be much of its rate. Use a
-  `resolution` that is small against the rate to each tail.
+  `resolution`. A new name can move one unit at each tail. On the ways to the tails that are still owed a unit, there may
+  be no room for a whole one, but only parts of units on several links. The controller then tries to move one unit of
+  another demand to another of its tails, and no chains of moves. If that does not help, the demand keeps its calculated
+  share, but an LSP can get less or stay down. For a demand of few units over many tails this can be much of its rate.
+  Use a `resolution` that is small against the rate to each tail.
+- **Shares of very large demands.** The shares of this controller are exact to one unit for demands of up to 10^12 units
+  of `resolution`. The share of a larger demand can be too small by about one unit for each 10^12 of its rate.
 - **Shares that do not look ahead.** The same controller fills cheap paths first, also if a demand with another way takes
   room there from one that has none. More could then be delivered than the answer says. The answer shows what a controller
   with this rule does, and not the most that the network can carry. For that, ask a `max_flow` question.
