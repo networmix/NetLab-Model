@@ -5,19 +5,31 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "netlab-model"
 dynamic = ["version"]
-description = "Read, build and inspect NetLab network models"
+description = "Read and validate network models, prepare solver requests and check their answers."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 classifiers = [
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+    "Topic :: System :: Networking",
+    "Topic :: Software Development :: Libraries :: Python Modules",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
 ]
 dependencies = ["numpy>=2.0,<3", "PyYAML>=6,<7"]
+
+[project.urls]
+Repository = "https://github.com/networmix/NetLab-Model"
+Documentation = "https://github.com/networmix/NetLab-Model/blob/main/docs/language.md"
+Changelog = "https://github.com/networmix/NetLab-Model/blob/main/CHANGELOG.md"
+Issues = "https://github.com/networmix/NetLab-Model/issues"
 
 [project.optional-dependencies]
 dev = [
