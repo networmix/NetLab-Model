@@ -19,7 +19,7 @@ from ._integer_text import model_number
 from ._layout import Layout, Population, RowsFill
 from ._link_directions import DirectedFailure, LinkDirections, SelectedDirections, pair
 from ._projections import placed_entry
-from ._records import Entry, Number, Place, RecordValue, Refusal, Refused, refuse
+from ._records import Entry, KeyPlaces, Number, Place, RecordValue, Refusal, Refused, refuse
 from ._routing import drain_policy, routing_mask
 from ._sections import member_selection
 from ._tables import LinkTable, Table
@@ -225,36 +225,29 @@ def named_rows(
         table.kind
     ]
     operands = None if statement is None else statement.value
+    # A name in a map is a key, so a variable in its value is not at fault.
+    located = KeyPlaces if isinstance(operands, dict) else tuple[Place, ...]
     rows: dict[int, Place] = {}
     for index, name in enumerate(names):
         site = place
         if isinstance(operands, tuple) and index < len(operands):
             site = operands[index].place
-        elif statement is not None and isinstance(operands, dict) and name in operands:
-            value = operands[name].place
-            site = Place(value.source, value.line, value.column, statement.place.key_path)
+        elif isinstance(operands, dict) and name in operands:
+            site = operands[name].place
         try:
             matches = table.rows((name,))
         except Refused as error:
-            places: tuple[Place, ...] = (site,)
-            if isinstance(operands, dict):
-                # The name is a key, so a variable in its value is not at fault.
-                places = model._file_places(places) or places  # pyright: ignore[reportPrivateUsage]
-            raise Refused(tuple(replace(issue, places=places) for issue in error.refusals)) from error
+            raise Refused(
+                tuple(replace(issue, places=located((site,))) for issue in error.refusals)
+            ) from error
         if not len(matches):
-            raise refuse(
-                "selection-finds-nothing",
-                f"{name!r} finds no {label}",
-                site,
-                elements=(name,),
-            )
+            message = f"{name!r} finds no {label}"
+            raise Refused((Refusal("selection-finds-nothing", message, located((site,)), (name,)),))
         for row in map(int, matches):
             if row in rows:
-                raise refuse(
-                    "stated-twice",
-                    f"{label.capitalize()} {table.addresses[row]!r} is named twice. Name it once",
-                    *dict.fromkeys((rows[row], site)),
-                )
+                message = f"{label.capitalize()} {table.addresses[row]!r} is named twice. Name it once"
+                places = located(dict.fromkeys((rows[row], site)))
+                raise Refused((Refusal("stated-twice", message, places),))
             rows[row] = site
     return tuple(sorted(rows))
 

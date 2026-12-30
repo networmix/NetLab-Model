@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Set
+from collections.abc import Iterator, Set
 from dataclasses import dataclass
 from functools import cache
+from itertools import repeat
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from ._columns import PhysicalEndsColumn, ReferenceColumn
@@ -13,6 +14,7 @@ from ._physical import inside
 from ._records import Place
 
 if TYPE_CHECKING:
+    from ._failures import FailureSet
     from ._model import Model
 
 
@@ -45,34 +47,31 @@ class UnroutedLinkWarning:
 
 def _carrier_cuts(model: Model, ends: PhysicalEndsColumn) -> set[int]:
     """Carriers that a declared failure set or a policy mode with a weight can cut, by name or in a domain."""
-    from ._model import failure_policy
-
     failures = model.failures
+    records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     contained = model.domains.relation("contains_physical")
     carriers = (ends.first >= 0) & (ends.second >= 0)
     result: set[int] = set()
 
-    def cut(kind: str, pool: Iterable[int]) -> None:
-        if kind == "domains":
-            for domain in pool:
-                cut("physical", contained.targets_at(domain).tolist())
-        elif kind == "physical":
-            result.update(row for row in pool if carriers[row])
+    def cut(failure: FailureSet) -> None:
+        if failure.kind not in ("physical", "domains") or failure.amount == 0:
+            return
+        # An element with the weight 0 is never picked, and one with the chance 0 never fails.
+        likely = failure.weights or failure.chances or repeat(1)
+        for row, weight in zip(map(int, failure.pool), likely, strict=False):
+            if weight:
+                rows = [row] if failure.kind == "physical" else contained.targets_at(row).tolist()
+                result.update(carrier for carrier in rows if carriers[carrier])
 
-    for row, name in enumerate(failures.addresses):
+    for row in range(len(failures)):
         role = failures.value("failure_kind", row)
         if role == "set":
-            if failures.value("any", row) == 0 or failures.value("probability", row) == 0:
-                continue
-            for kind in ("physical", "domains"):
-                cut(kind, failures.relation(kind).targets_at(row).tolist())
+            cut(records.sets[row])
         elif role == "policy":
-            for mode in failure_policy(model, name):
-                if mode.weight <= 0:
-                    continue
-                for item in mode.failures:
-                    if item.amount != 0:
-                        cut(item.members.kind, item.members.rows.tolist())
+            for mode in records.policies[row].modes:
+                if mode.weight > 0:
+                    for item in mode.failures:
+                        cut(records.sets[item] if isinstance(item, int) else item)
     return result
 
 

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 import netlab_model as n
 
@@ -61,7 +62,16 @@ def test_a_wrong_key_is_marked_whatever_supplies_its_value() -> None:
         issue = _refusal(asked)
         assert (_lines(issue), issue.with_vars) == ([(9, 12)], ())
         assert "$plan" not in issue.message
-    # A replaced map brings its own keys.
+    # The way to the key is given too, which is all there is without a file.
+    path = ("questions", "q", "maintenance", "missing")
+    assert issue.places[0].key_path == path
+    plain = n.build_model(yaml.safe_load(_OWN % ("{any: 1}", "{first: {any: 1}, missing: $plan}")))
+    for asked in (plain, plain.with_vars({"plan": {"any": 1}})):
+        issue = _refusal(asked)
+        assert (issue.places[0].key_path, issue.with_vars) == (path, ())
+        assert "$plan" not in issue.message
+    # A variable that brings the key is named, and a replaced map brings its own keys.
+    assert "Read $plan" in _refusal(_build(_OWN % ("{missing: {any: 1}}", "$plan"))).message
     whole = _build(_OWN % ("{fix: {any: 1}}", "$plan")).with_vars({"plan": {"missing": {"any": 1}}})
     assert _refusal(whole).with_vars == ("plan",)
 

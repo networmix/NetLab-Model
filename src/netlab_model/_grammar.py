@@ -28,6 +28,7 @@ from ._records import (
     Index,
     IndexTerm,
     KeyPath,
+    KeyPlaces,
     Place,
     RecordValue,
     Refusal,
@@ -205,8 +206,10 @@ def report_named_read(issue: Refusal, reads: Iterable[NamedRead], *, record: Pla
         return replace(issue, places=unreplaced_file_places(issue.places, reads))
     if issue.with_vars:
         return issue
+    # The value of a key is not at fault, so only a variable that brings the key counts.
+    keys = isinstance(issue.places, KeyPlaces)
     places = [
-        (place.source, _read_path(place.key_path))
+        (place.source, _read_path(place.key_path[:-1] if keys else place.key_path))
         for place in issue.places
         if place.key_path or (record is not None and record.source == place.source)
     ]
@@ -230,7 +233,8 @@ def report_named_read(issue: Refusal, reads: Iterable[NamedRead], *, record: Pla
         path = site.key_path
         record_path = owner(site.source, path) if record_scopes else None
         if (record_path is not None and (site.source, record_path) in record_scopes) or any(
-            site.source == source and (path[: len(other)] == other or other[: len(path)] == path)
+            site.source == source
+            and (other[: len(path)] == path or (not keys and path[: len(other)] == other))
             for source, other in places
         ):
             matches.append(read)

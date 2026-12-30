@@ -339,6 +339,12 @@ class FilePlaces(tuple[Place, ...]):
     __slots__ = ()
 
 
+class KeyPlaces(tuple[Place, ...]):
+    """Places of the keys of a map that are at fault, each at the value of its key."""
+
+    __slots__ = ()
+
+
 def file_places(places: Iterable[Place]) -> FilePlaces:
     """Keep distinct source coordinates, not producer key paths."""
     return FilePlaces(dict.fromkeys(place for place in places if place.line > 0))
