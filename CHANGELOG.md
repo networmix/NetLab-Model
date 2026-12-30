@@ -2,7 +2,7 @@
 
 This project follows Keep a Changelog and Semantic Versioning.
 
-## [0.5.0] - YYYY-MM-DD
+## [0.5.0] - 2026-12-30
 
 A model can now say how demand is uncertain or changes through the day, what automation drains, how a new version or capacity is rolled out in stages, and what maintenance may take down at once. Maintenance plans and limits by class have a new form, so some models written for 0.4.1 need the edits below. Saved models and answers files of 0.4.1 do not open, and in time questions the same `seed` can draw other random failures. A controller now lays the LSPs of all its meshes of one priority one at a time, so questions with `centralized_te` meshes give other answers. Ask them again.
 
