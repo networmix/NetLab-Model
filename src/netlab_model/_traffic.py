@@ -947,12 +947,14 @@ def demand_labels(tables: Mapping[str, Table], places: PlaceIndex, refusals: lis
     source_labels: dict[int, EndLabels] = {}
     target_labels: dict[int, EndLabels] = {}
     readers: dict[str, Callable[[int], RecordValue | None]] = {}
+    # Every member of a family has the faults of its record. One refusal stands for all of them.
+    seen: set[object] = set()
     for raw in rows:
         row = int(raw)
+        faults: list[Refusal] = []
         left, right = source.targets_at(row), target.targets_at(row)
         stated_mode = mode.value_at(row) if mode.state[row] == State.STATED else None
         stated_group = group_mode.value_at(row) if group_mode.state[row] == State.STATED else None
-        start = len(refusals)
         messages = (
             (plural[row] and stated_mode is None, "write mode: pairwise or mode: combine for several leaves"),
             (
@@ -968,7 +970,7 @@ def demand_labels(tables: Mapping[str, Table], places: PlaceIndex, refusals: lis
             if not invalid:
                 continue
             address = demands.address((row,))[0]
-            refusals.append(
+            faults.append(
                 Refusal(
                     "presence",
                     f"demand {address!r}: {message}",
@@ -991,11 +993,11 @@ def demand_labels(tables: Mapping[str, Table], places: PlaceIndex, refusals: lis
                         spellings,
                     )
                 except Refused as error:
-                    refusals.extend(error.refusals)
+                    faults.extend(error.refusals)
                     spellings.clear()
                 if not cross_labels:
                     spellings.clear()
-        if len(refusals) == start and both_grouped[row]:
+        if not faults and both_grouped[row]:
             lkeys = set(_group_keys(left, source_labels.get(row)).values())
             rkeys = set(_group_keys(right, target_labels.get(row)).values())
             exists = bool(lkeys & rkeys) if group == "per_group" else len(lkeys | rkeys) > 1
@@ -1010,7 +1012,7 @@ def demand_labels(tables: Mapping[str, Table], places: PlaceIndex, refusals: lis
                     f"demand {address!r}: group_mode {group!r} {reason} between "
                     f"source.group_by ({source_field}) and destination.group_by ({destination_field})"
                 )
-                refusals.append(
+                faults.append(
                     Refusal(
                         "selection-finds-nothing",
                         message,
@@ -1018,7 +1020,7 @@ def demand_labels(tables: Mapping[str, Table], places: PlaceIndex, refusals: lis
                         (address,),
                     )
                 )
-        if len(refusals) == start and _unsupported_overlap(
+        if not faults and _unsupported_overlap(
             left,
             right,
             source_labels.get(row),
@@ -1027,7 +1029,7 @@ def demand_labels(tables: Mapping[str, Table], places: PlaceIndex, refusals: lis
             group,
         ):
             address = demands.address((row,))[0]
-            refusals.append(
+            faults.append(
                 Refusal(
                     "missing-rule",
                     f"demand {address!r} has a branch with overlapping ends. "
@@ -1037,4 +1039,10 @@ def demand_labels(tables: Mapping[str, Table], places: PlaceIndex, refusals: lis
                     missing_rule="overlapping demand ends",
                 )
             )
+        for fault in faults:
+            member = repr(demands.address((row,))[0])
+            key = fault.rule, fault.message.replace(member, "", 1), fault.places
+            if key not in seen:
+                seen.add(key)
+                refusals.append(fault)
     return MappingProxyType(source_labels), MappingProxyType(target_labels)

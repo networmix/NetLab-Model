@@ -193,7 +193,7 @@ cases:
   docs:
     - "network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], capacity: 20, links: {p: {ends: [a, z], capacity: 10}, q: {ends: [b, z], capacity: 10}}}}}"
   expect:
-    - read: {refused: [{rule: rule-refused, at: ['1:network/links/h/capacity']}, {rule: rule-refused, at: ['1:network/links/h/capacity']}]}
+    - read: {refused: [{rule: rule-refused, at: ['1:network/links/h/capacity'], elements: ['h (a, z)', 'h (b, z)']}]}
 - id: H02-a-held-link-takes-its-holders-ends-and-metric
   use: ordinary
   rules:
@@ -375,11 +375,6 @@ cases:
         say: sum of what it holds
         elements:
         - h (a, z)
-      - rule: rule-refused
-        at:
-        - 1:network/links/h/capacity
-        say: sum of what it holds
-        elements:
         - h (b, z)
 - id: H07-twin-without-the-holders-capacity
   use: ordinary
@@ -1795,9 +1790,6 @@ cases:
   expect:
   - read:
       refused:
-      - rule: name-does-not-resolve
-        at:
-        - 1:rules/[0]/set/via
       - rule: name-does-not-resolve
         at:
         - 1:rules/[0]/set/via

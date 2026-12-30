@@ -257,10 +257,16 @@ def _compare(
     places: PlaceIndex,
 ) -> None:
     conflicts: list[Refusal] = []
+    # The members of a family get their value from one place, and one refusal stands for all of them.
+    seen: set[object] = set()
+    wanted = model_value_key(value)
     stated = rows[column.state[rows] == State.STATED]
     for row in stated:
         old = column.value_at(int(row))
-        if model_value_key(cast(RecordValue, old)) != model_value_key(value):
+        if (key := model_value_key(cast(RecordValue, old))) != wanted:
+            if (fault := (column.place.item(row), key)) in seen:
+                continue
+            seen.add(fault)
             identity = table.identity(int(row)) if isinstance(table, LinkTable) else table.addresses[int(row)]
             sites = tuple(dict.fromkeys((places.place(column.place.item(row)), statement.place)))
             conflicts.append(
@@ -306,9 +312,13 @@ def _check_map_path(table: Table, path: str, rows: Ints, statement: Entry, place
         ancestor = ".".join(parts[:length])
         column = table.column(ancestor)
         conflicts: list[Refusal] = []
+        seen: set[int] = set()
         for row in rows[column.state[rows] == State.STATED]:
             index = int(row)
+            if column.place.item(index) in seen:
+                continue
             if not isinstance(column.value_at(index), Mapping):
+                seen.add(column.place.item(index))
                 identity = table.identity(index) if isinstance(table, LinkTable) else table.addresses[index]
                 conflicts.append(
                     Refusal(

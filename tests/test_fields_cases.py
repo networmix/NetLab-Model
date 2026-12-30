@@ -218,6 +218,9 @@ class _Texts:
         assert actual == sorted(actual, key=signature), summary
         for issue in actual:
             assert issue.places == tuple(sorted(issue.places, key=place_order)), summary
+        if route == "records":
+            # Records have no lines, so one message at one key path is one fault.
+            specs = [spec for i, spec in enumerate(specs) if "say" not in spec or spec not in specs[:i]]
         for spec in sorted(specs, key=lambda item: "elements" not in item):
             expected = spec["at"] if route == "records" else spec.get("file_at", spec["at"])
             places = [self.located(located, route) for located in expected]

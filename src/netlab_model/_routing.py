@@ -118,13 +118,19 @@ def _check_inside(
     totals = [len(devices) + len(wires) for devices, wires in zip(named, owned, strict=True)]
     largest = max(totals)
 
+    seen: set[tuple[int, int]] = set()
+
     def inside(row: int, other: int) -> None:
+        # The members of one record have one fault.
+        if (written := (int(marks[row]), int(marks[other]))) in seen:
+            return
+        seen.add(written)
         inside_name, outside_name = domains.address((row, other))
         refusals.append(
             Refusal(
                 "routing-domain-inside",
                 f"routing domain {inside_name!r} is wholly inside {outside_name!r}",
-                (places.place(int(marks[row])), places.place(int(marks[other]))),
+                tuple(dict.fromkeys(places.place(int(marks[at])) for at in (row, other))),
                 (inside_name, outside_name),
             )
         )
@@ -166,10 +172,10 @@ def _check_inside(
             if nodes <= outer_nodes and links <= outer_links:
                 inside(row, other)
     for group in equivalent.values():
-        for row in group:
-            for other in group:
-                if row != other:
-                    inside(row, other)
+        # Each of several equal domains is refused beside one other.
+        if len(group) > 1:
+            for row in group:
+                inside(row, group[row == group[0]])
 
 
 def _end_names(names: Relation, ends: Ints, forwards: _FLAGS, links: Table, places: PlaceIndex) -> Relation:

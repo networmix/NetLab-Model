@@ -68,11 +68,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   allocating row numbers for every link. A trial took 10.73, 10.62 and 10.75 seconds with the change only
   in the middle run. The roughly 1% difference needs repeated measurement before adoption. Keep directed
   fields, end aliases, column values and refusals for unknown names identical.
-- **One refusal for the same fault in a family.** Most faults of a family are reported once, but a rule that
-  contradicts it is reported for every member. A demand with `count: 1000` and `priority: 1` under a rule that sets
-  `priority: 2` gives 1,000 refusals with the same two places, and a source whose leaves lack the `group_by` label,
-  without `mode`, gives 2,000. They take memory even when the tables fit the build limit. Report an identical fault
-  once for the family, at its source place, and keep the faults that belong to single members apart.
 - **Reuse assembly for edits to the network.** After an edit of a few values (link capacities, a demand set), build
   the same model as `build_model` does from the edited document, but check again only what the change reaches. Today
   only an edit of a question's seed or grid keeps the network tables. Skipping a computation safely requires tracking

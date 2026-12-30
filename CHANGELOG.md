@@ -134,6 +134,9 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Fixed
 
+- **One refusal for one fault**. A family whose rule contradicts it, a demand family whose sources need a `mode`, a `via` that many
+  links read, and equal routing domains gave a refusal for every member or pair. The fault is now given once. It names the first
+  member, or all links that read the same wrong carrier.
 - **Answers with thousands of demands** are written and checked faster.
 - **Models with rules** build faster. One rule made the build order every reference in the model, also those that no rule can touch, and
   on a network of 1,367 links that took 0.5 s of 1.3 s. References that depend on nothing computed now stay out of that work, and one

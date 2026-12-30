@@ -376,7 +376,22 @@ def place_order(
     return source_ids[place.source], place.line, place.column, path
 
 
+def _one_per_fault(refusals: Iterable[Refusal]) -> Iterator[Refusal]:
+    """Join refusals with one message and one set of places, as many links give that read one statement."""
+    faults: dict[object, list[Refusal]] = {}
+    for issue in refusals:
+        faults.setdefault((issue.rule, issue.message, issue.places, issue.missing_rule), []).append(issue)
+    for alike in faults.values():
+        first = alike[0]
+        if all(issue.elements == first.elements for issue in alike):
+            yield first
+        else:
+            elements = dict.fromkeys(name for issue in alike for name in issue.elements)
+            yield replace(first, elements=tuple(elements))
+
+
 def ordered_refusals(refusals: Sequence[Refusal], sources: Sequence[str]) -> tuple[Refusal, ...]:
+    """Give each fault once, in the order of the places."""
     source_ids = {source: i for i, source in enumerate(sources)}
     parents: dict[tuple[str, KeyPath], int] = {}
 
@@ -395,7 +410,7 @@ def ordered_refusals(refusals: Sequence[Refusal], sources: Sequence[str]) -> tup
 
     return tuple(
         sorted(
-            map(sorted_report, refusals),
+            map(sorted_report, _one_per_fault(refusals)),
             key=lambda r: (
                 (source_ids[r.places[0].source], r.places[0].line, r.places[0].column) if r.places else (),
                 r.rule,

@@ -597,3 +597,73 @@ def test_suggestions_use_only_fields_writable_in_that_position() -> None:
     with pytest.raises(Refused) as error:
         build_model(document)
     assert error.value.refusals[0].args == {"name": "capcity", "suggestion": "capacity"}
+
+
+_FAMILY = {
+    "network": {
+        "nodes": {"a": {}, "b": {}, "z": {"count": 50, "attrs": {"q": 1}}},
+        "links": {"l": {"count": 50, "ends": ["a", "b"], "capacity": 1}},
+    }
+}
+_DEMAND = {"count": 50, "source": "a", "destination": "b", "rate": 1}
+_LABELS = {"nodes": "**", "group_by": "attrs.missing"}
+
+
+@pytest.mark.parametrize(
+    ("sections", "messages"),
+    [
+        (
+            {"rules": [{"nodes": "z", "set": {"attrs.q": 2}}]},
+            ["z[1]: conflicting statements for attrs.q: 1 and 2"],
+        ),
+        (
+            {"rules": [{"nodes": "z", "set": {"attrs.q.r": 2}}]},
+            ["z[1]: attrs.q is stated both as a value and as a map"],
+        ),
+        (
+            {
+                "demands": {"d": {**_DEMAND, "priority": 1}},
+                "rules": [{"demands": "**", "set": {"priority": 2}}],
+            },
+            ["d[1]: conflicting statements for priority: 1 and 2"],
+        ),
+        (
+            {"demands": {"d": {**_DEMAND, "source": _LABELS}}},
+            [
+                "demand end leaf 'a' has no 'attrs.missing'; write the label or filter the leaf",
+                "demand 'd[1]': write mode: pairwise or mode: combine for several leaves",
+            ],
+        ),
+        ({"rules": [{"links": "l", "set": {"via": "missing"}}]}, ["address: 'missing' names no record"]),
+        (
+            {"domains": {"n": {"count": 50, "nodes": "**", "forwarding": {"routing": "shortest_paths"}}}},
+            ["routing domain 'n[1]' is wholly inside 'n[2]'"],
+        ),
+    ],
+)
+def test_one_fault_of_a_family_is_refused_once(sections: dict[str, RecordValue], messages: list[str]) -> None:
+    with pytest.raises(Refused) as error:
+        build_model({**_FAMILY, **sections})
+    assert [issue.message for issue in error.value.refusals] == messages
+
+
+def test_faults_of_different_records_stay_apart() -> None:
+    nodes = {name: {"attrs": {"q": value}} for name, value in (("a", 1), ("b", 1), ("c", 3))}
+    with pytest.raises(Refused) as error:
+        build_model({"network": {"nodes": nodes}, "rules": [{"nodes": "**", "set": {"attrs.q": 2}}]})
+    assert [issue.elements for issue in error.value.refusals] == [("a",), ("b",), ("c",)]
+
+
+def test_links_that_read_one_wrong_carrier_are_named_together() -> None:
+    places: dict[str, RecordValue] = {name: {} for name in "PQR"}
+    links = {name: {"ends": ["a", "b"]} for name in ("one", "two")}
+    with pytest.raises(Refused) as error:
+        build_model(
+            {
+                "physical": {**places, "fibre": {"ends": ["P", "R"]}},
+                "network": {"nodes": {"a": {"location": "P"}, "b": {"location": "Q"}}, "links": links},
+                "rules": [{"links": "**", "set": {"via": "fibre"}}],
+            }
+        )
+    (issue,) = error.value.refusals
+    assert "outside carrier fibre" in issue.message and issue.elements == ("one (a, b)", "two (a, b)")
