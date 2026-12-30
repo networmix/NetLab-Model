@@ -686,6 +686,88 @@ def test_attach_requires_the_evidence_each_probe_outcome_gives() -> None:
     assert _attach_scale(model, (3, n.CaseEvidence(search=honest))).scalar == 3
 
 
+def _excusing() -> tuple[n.Model, n.Answer[n.Study]]:
+    """A pair and a pairwise demand of three routers. Router B fails in case 1, and everything in case 2."""
+    model = n.build_model(
+        {
+            "units": {"resolution": 1},
+            "network": {
+                "nodes": {"A": {}, "B": {}, "C": {}},
+                "links": {name: {"ends": list(name), "capacity": 100} for name in ("AB", "BC", "AC")},
+            },
+            "domains": {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths"}}},
+            "demands": {
+                "pair": {"source": "A", "destination": "B", "rate": 40},
+                "mesh": {"source": "**", "destination": "**", "mode": "pairwise", "rate": 5},
+                "self": {"source": "A", "destination": "A", "rate": 7},
+            },
+            "failures": {"one": {"nodes": "B"}, "all": {"nodes": "**", "any": "all"}},
+            "questions": {
+                "most": {"type": "max_scale", "demands": "**", "resolution": 1, "failures": ["one", "all"]}
+            },
+        }
+    )
+    request = n.ask(model, "most")
+    assert request.demand_names == ("mesh", "pair", "self")
+    q = Fraction(1)
+    studies: list[n.ResultStudy] = []
+    for planned in request.studies:
+        blank = replace(
+            _solution(request, planned, [[]] * 2, [[]] * 2),
+            declared=(5, 40, 7),
+            resolved=(5, 40, 0),
+            discarded=(0, 0, 7),
+            discard_reason=(None, None, "self_pair"),
+        )
+        proved = _proved(request, blank, (None, None), q)
+        if planned.name == "all":
+            assert proved.evidence is not None
+            proved = replace(proved, evidence=(proved.evidence[0], UNBOUNDED))
+        studies.append(proved)
+    result = n.Result(request.token, q, tuple(studies), evidence=units(request, q))
+    return model, n.attach(model, request, result)
+
+
+def test_a_scale_case_says_what_it_offers_and_what_it_excuses() -> None:
+    _, answer = _excusing()
+    one, everything = answer.studies
+    # The rate that a demand to itself discards is in neither.
+    assert one.offer(0) == n.ScaleOffer(45, 0)
+    # Without B, the pair and four of the six router pairs lose an end.
+    assert one.offer(1) == n.ScaleOffer(Fraction(5, 3), Fraction(130, 3))
+    assert everything.offer(1) == n.ScaleOffer(0, 45)
+    request = n.ask(n.build_model(_doc()), "fit")
+    result = _solution(request, request.studies[0], [[1]], [[1]])
+    placed = n.attach(request.model, request, n.Result(request.token, Fraction(1), (result,)))
+    with pytest.raises(ValueError, match="did not search for a scale"):
+        placed.studies[0].offer(0)
+
+
+@pytest.mark.parametrize(
+    ("study", "offer", "detached"),
+    [
+        (0, {"offered": 45, "excused": 1}, "offers or excuses the whole resolved rate of 45"),
+        (1, {"offered": 1, "excused": 44}, "stop 'unbounded' contradicts an offer of 1"),
+        (0, {"offered": 5, "excused": 40}, None),
+    ],
+)
+def test_a_document_with_another_offer_is_refused(
+    study: int, offer: dict[str, Any], detached: str | None
+) -> None:
+    model, answer = _excusing()
+    document = n.project_answers(model, [answer], versions=VERSIONS)
+    assert n.build_answers(document) == n.build_answers(document, model=model) == document
+    case = document["answers"][0]["result"]["studies"][study]["cases"][1]
+    case["offer"] = offer
+    if detached is None:
+        n.build_answers(document)
+        with pytest.raises(ValueError, match="cases/1/offer/offered: must be 5/3, by question 'most'"):
+            n.build_answers(document, model=model)
+    else:
+        with pytest.raises(ValueError, match=detached):
+            n.build_answers(document)
+
+
 @pytest.mark.parametrize("search", [{}, n.CaseEvidence(), "unbounded"])
 def test_a_search_of_another_type_is_refused_at_its_case(search: object) -> None:
     model = _line(2, 6, 1)
@@ -734,6 +816,7 @@ def test_a_detached_document_keeps_the_relations_of_its_search() -> None:
     del unlimited["answers"][0]["result"]["studies"][0]["cases"][0]["rows"]
     del unlimited["answers"][0]["result"]["studies"][0]["cases"][0]["totals"]
     unlimited["answers"][0]["result"]["scale"] = None
+    unlimited["answers"][0]["result"]["studies"][0]["cases"][0]["offer"] = {"offered": 0, "excused": 2}
     case = document["answers"][0]["result"]["studies"][0]["cases"][0]
     # Stop up_to with no probe that fits: the case has no factor, so up_to cannot be it.
     missing = edited(

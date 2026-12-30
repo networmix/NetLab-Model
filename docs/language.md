@@ -2960,6 +2960,8 @@ cases.
 - If not even the first multiple fits in a case, the answer has no scale, and a placement that reads it is refused.
 - A case in which every multiple fits, for example because all demands are excused, does not limit the answer. If this
   is true of all cases and there is no `up_to`, the question is refused with the advice to write one.
+- A case that excuses some of the demands asks for less, so its factor can be larger than without the failure. The
+  answer says for each case how much is excused.
 - The factor is the largest that fits, which does not mean that all smaller ones do. Where routing or admission depend
   on the volume, a smaller factor can fail.
 - If all next hops of a router have the weight 0, a coarse resolution can hide the traffic that would be lost there.

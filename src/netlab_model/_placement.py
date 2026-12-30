@@ -167,7 +167,17 @@ from ._result_outputs import (
     whole_count,
 )
 from ._routing import DemandForwardings, routing_domains
-from ._scale_proof import CaseDemand, NoLimit, SearchRefusal, check_search, least_scale, tree_ends
+from ._scale_proof import (
+    CaseDemand,
+    NoLimit,
+    ScaleDemand,
+    ScaleOffer,
+    SearchRefusal,
+    check_search,
+    least_scale,
+    scale_offer,
+    tree_ends,
+)
 from ._schema import ASK, derived, field_steps, mapping, names
 from ._studies import (
     StudyPlan,
@@ -449,6 +459,12 @@ class Request:
     def demand_trees(self) -> tuple[DemandTree, ...]:
         """How each of ``demands.rows`` is split into flows before any failure."""
         return prepare_demand_trees(self)
+
+    @cached_property
+    def _scale_demands(self) -> tuple[ScaleDemand, ...]:
+        return tuple(
+            (demand_amount(self, i), tree, tree_ends(tree)) for i, tree in enumerate(self.demand_trees)
+        )
 
     @cached_property
     def pairs(self) -> ReplayPairs:
@@ -982,6 +998,13 @@ class Study:
             raise ValueError("this study did not search for a scale")
         evidence = None if self._result.evidence is None else self._result.evidence[case]
         return None if evidence is None else evidence.search
+
+    def offer(self, case: SupportsIndex) -> ScaleOffer:
+        """Return the rates that a case of a scale search offers and excuses at a scale of one."""
+        case = self._index(case)
+        if self._result.scale is None:
+            raise ValueError("this study did not search for a scale")
+        return scale_offer(scale_demands(self._request), case_down(self._planned, case))
 
     @property
     def leaves(self) -> tuple[Leaf, ...]:
@@ -3246,9 +3269,9 @@ def _scale_grid(model: Model, row: int, place: Place) -> tuple[Exact, Exact | No
     return resolution, up_to
 
 
-def scale_demands(request: Request) -> list[tuple[Exact, DemandTree, frozenset[int]]]:
+def scale_demands(request: Request) -> tuple[ScaleDemand, ...]:
     """The offer of each demand at a factor of one, its flows, and the nodes at their ends."""
-    return [(demand_amount(request, i), tree, tree_ends(tree)) for i, tree in enumerate(request.demand_trees)]
+    return request._scale_demands  # pyright: ignore[reportPrivateUsage]
 
 
 def case_down(planned: RequestStudy, case: int) -> frozenset[int]:

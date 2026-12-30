@@ -2584,6 +2584,8 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 _leaf_rows(case.get("rows", []), roster, (*at, "rows"))
                 for k, probe in enumerate(case.get("probe_rows", ())):
                     _leaf_rows(probe["rows"], roster, (*at, "probe_rows", k, "rows"))
+            if result["kind"] == "max_scale":
+                _scale_offer(case, sum(resolved.values()), at)
             if "digest_check" in case:
                 check = case["digest_check"]
                 if check["actual_view"] != digest or check["verified"] != (check["recorded_view"] == digest):
@@ -2831,6 +2833,16 @@ def _probe(raw: Object) -> ScaleProbe:
         if failure is None
         else ForwardingFailure(failure["kind"], failure["message"], failure["in_source"]),
     )
+
+
+def _scale_offer(case: Object, asked: Fraction | int, at: PathKey) -> None:
+    """A case offers or excuses all that the demands ask. Every multiple fits only if it offers nothing."""
+    offered, excused = amount(case["offer"]["offered"]), amount(case["offer"]["excused"])
+    if offered + excused != asked:
+        raise Invalid((*at, "offer"), f"a case offers or excuses the whole resolved rate of {asked}")
+    stop = case.get("stop_reason")
+    if offered and stop == "unbounded" or not offered and stop in ("resolution", "offer_range"):
+        raise Invalid((*at, "offer", "offered"), f"stop {stop!r} contradicts an offer of {offered}")
 
 
 def _search(case: Object, q: Fraction, at: PathKey) -> None:

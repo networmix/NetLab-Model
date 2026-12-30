@@ -1186,20 +1186,35 @@
       },
       "required": ["scale", "stop_reason", "bound", "best_probe", "history"]
     },
+    "ScaleOffer": {
+      "type": "object",
+      "properties": {
+        "offer": {
+          "type": "object",
+          "properties": {
+            "offered": {"$ref": "#/$defs/NonnegativeAmount"},
+            "excused": {"$ref": "#/$defs/NonnegativeAmount"}
+          },
+          "required": ["offered", "excused"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["offer"]
+    },
     "ScaleCaseExact": {
-      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/ScaleReading"}],
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/ScaleReading"}, {"$ref": "#/$defs/ScaleOffer"}],
       "unevaluatedProperties": false
     },
     "ScaleFailedCaseExact": {
-      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/ExactWeight"}, {"$ref": "#/$defs/FailedReading"}, {"$ref": "#/$defs/ScaleOffer"}],
       "unevaluatedProperties": false
     },
     "ScaleCaseDrawn": {
-      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/ScaleReading"}],
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/ScaleReading"}, {"$ref": "#/$defs/ScaleOffer"}],
       "unevaluatedProperties": false
     },
     "ScaleFailedCaseDrawn": {
-      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/FailedReading"}],
+      "allOf": [{"$ref": "#/$defs/CaseBase"}, {"$ref": "#/$defs/DrawnWeight"}, {"$ref": "#/$defs/FailedReading"}, {"$ref": "#/$defs/ScaleOffer"}],
       "unevaluatedProperties": false
     },
     "ScaleStudy": {

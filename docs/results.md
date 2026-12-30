@@ -532,6 +532,7 @@ Case numbers can be Python or NumPy integers, but not booleans.
 | `value(name, case, *, scope=None, as_float=False)` | a [quantity](#quantities-by-question-type) in the rate unit, with an amount for each demand or pair. With `scope`, the sum over the demands of that scope |
 | `value("scale", case)` | the largest scale of a `max_scale` case, a number without a unit, or `None` |
 | `search(case)` | the `ScaleSearch` that found the scale, with its `stop_reason`, `bound` and the probes in `history`, or `None` for a case without an answer |
+| `offer(case)` | the `ScaleOffer(offered, excused)` of a `max_scale` case: the rates at a scale of 1 that it offers, and that it excuses because all sources or all destinations of the traffic failed |
 | `account(name)` | the `declared`, `resolved` or `discarded` rate of each demand, the same in every case |
 | `discard_reasons` | why all or part of a demand was discarded: `self_pair`, `filtered`, or `None` if there is no such reason |
 | `leaves`, `leaf_value(name, case)` | the leaves of a placement, one for each pair of end groups that a demand is split into, and a quantity for each of them. Leaves that offer nothing are included, discarded shares are not |
@@ -824,6 +825,11 @@ not even the first multiple fits, and also if every multiple fits because the ca
 failure cases with a positive chance or draw count. It is `None` if in one of them nothing fits. Unbounded
 cases limit nothing and are left out. If all cases that count are unbounded, there is no largest scale and
 `attach` refuses the result; write `up_to` to get one.
+
+A failed router excuses the demands that end there, so a case can have a large scale because it asks for less.
+`offer(case)` gives the rates at a scale of 1: the `offered` one, which the scale multiplies, and the `excused`
+one. With two demands of 40, one of them to a failed router, both are 40. Compare the scales of cases together
+with their `excused`.
 
 ### Limits and verdicts
 
@@ -1275,7 +1281,8 @@ it out when you count frequencies.
 ### Scale searches
 
 Each case of a `max_scale` answer has its search with the probes and the `stop_reason`. A case in which every
-multiple fits has the reason `unbounded` and no scale. The loads of a case, if kept, are in `scopes` and
+multiple fits has the reason `unbounded` and no scale. Its `offer` has the rates at a scale of 1 that the case
+offers and excuses, `{offered: 40, excused: 40}`; together they are the resolved rates in `accounting`. The loads of a case, if kept, are in `scopes` and
 belong to the scale that was found. With drawn demand the answer states `demand: mean`, since the search uses
 the means, and `traffic_matrix: measured` where the model writes `forecast`, because the paths were computed
 for each demand that was tried.

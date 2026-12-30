@@ -15,6 +15,7 @@ from math import ceil, floor
 from typing import Literal, cast
 
 from ._answer_evidence import PlacementTotals, ScaleProbe, ScaleSearch
+from ._open_capacities import whole_amount
 from ._replay import DemandFlow, DemandTree, DemandUnplaced, flow_excused, offer_units, tree_flows
 from ._result_outputs import check_failure
 
@@ -83,6 +84,40 @@ def _counted_units(part: _Part, units: int) -> int:
     return total + sum(_counted_units(child, each + (i < extra)) for i, child in part.mixed)
 
 
+@dataclass(frozen=True, slots=True)
+class ScaleOffer:
+    """What the demands of a case ask at a scale of one, in the model's rate unit.
+
+    `excused` is the rate of the flows whose sources or destinations all failed, and `offered` that of the
+    others. Discarded shares are in neither. Both grow with the scale.
+    """
+
+    offered: Exact
+    excused: Exact
+
+
+ScaleDemand = tuple[Exact, DemandTree, frozenset[int]]
+"""A demand's rate at a scale of one, its flows, and the nodes at their ends."""
+
+
+def _counted_share(part: _Part) -> Fraction:
+    if isinstance(part, bool):
+        return Fraction(part)
+    return (len(part.counted) + sum(_counted_share(child) for _, child in part.mixed)) / Fraction(part.count)
+
+
+def scale_offer(demands: Iterable[ScaleDemand], down: frozenset[int]) -> ScaleOffer:
+    """The rates that a case with these failed nodes offers and excuses at a scale of one."""
+    offered = excused = Fraction(0)
+    for amount, tree, ends in demands:
+        if isinstance(tree, DemandUnplaced):
+            continue
+        share = _counted_share(_part(tree, down)) if ends & down else 1
+        offered += amount * share
+        excused += amount * (1 - share)
+    return ScaleOffer(whole_amount(offered), whole_amount(excused))
+
+
 class CaseDemand:
     """What a case's demands ask at each multiple of a grid, as the module computes it.
 
@@ -96,7 +131,7 @@ class CaseDemand:
         resolution: Exact,
         up_to: Exact | None,
         q: Fraction,
-        demands: Iterable[tuple[Exact, DemandTree, frozenset[int]]],
+        demands: Iterable[ScaleDemand],
         down: frozenset[int],
     ) -> None:
         self.resolution, self.up_to, self._q = resolution, up_to, q

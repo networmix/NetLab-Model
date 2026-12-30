@@ -223,6 +223,7 @@ from ._result_outputs import TunnelHead as TunnelHead
 from ._result_outputs import TunnelPlan as TunnelPlan
 from ._result_outputs import TunnelSource as TunnelSource
 from ._routing import routing_mask as routing_mask
+from ._scale_proof import ScaleOffer as ScaleOffer
 from ._schema import MODEL_SECTIONS as MODEL_SECTIONS
 from ._session import BuildMismatch as BuildMismatch
 from ._session import build_session as build_session
@@ -392,6 +393,7 @@ __all__ = [
     "RowDelivery",
     "RowEvidence",
     "Rows",
+    "ScaleOffer",
     "ScaleProbe",
     "ScaleSearch",
     "ScopeKey",

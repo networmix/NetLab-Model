@@ -858,6 +858,9 @@ class _Projector:
         for case, info in enumerate(doc["cases"]):
             packed = None
             evidence = raw.evidence[case] if raw.evidence is not None else None
+            if kind == "max_scale":
+                offer = study.offer(case)
+                info["offer"] = {"offered": offer.offered, "excused": offer.excused}
             if (diagnostic := study.failure(case)) is not None:
                 if evidence is not None and any(
                     getattr(evidence, field.name) is not None for field in fields(evidence)

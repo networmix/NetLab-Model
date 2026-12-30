@@ -54,6 +54,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
     `{kind: value, failure}`. It was the name of the failure set, or for a random process that of the element.
   - `within` in the counts of a delay limit is a number, or `[96, 97]` if the solver proved only the least and the most
     units in time. The `value` of a violation is then the pair of their late shares. In Python both are tuples.
+  - Each case of a `max_scale` answer has an `offer` with the rates that it offers and excuses at a scale of 1, in Python
+    `study.offer(case)`.
   - A tunnel in the events of a time run has `lsps`, the numbers of the LSPs that take its path, in place of `weight`.
   - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel. `TunnelPlan` in Python has changed in the same way.
 - **`centralized_te` meshes**: **BREAKING** the controller lays the LSPs of all pairs of a head and a tail in one priority in rounds, on one common remainder of the links. An LSP whose share fits on no path is laid with less. Before, the LSPs of all heads of a demand had one common size, and pairs and meshes did not see each other. With `count: {up_to: N}`, each pair gets its own count. See [how a controller lays LSPs](docs/language.md#how-a-controller-lays-lsps).
