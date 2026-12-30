@@ -1533,8 +1533,13 @@ def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
         _check_outages(run, (*at, "events"))
         end = amount(run["run"]["covered"][1])
         histories: dict[object, list[Object]] = {}
-        for event in run["events"]:
+        alone = run["context"].get("task")
+        for j, event in enumerate(run["events"]):
             element: Object = event["element"]
+            if alone is not None and "task" in element and element["task"] != alone:
+                raise Invalid(
+                    (*at, "events", j, "element", "task"), "the task does not match the study's task"
+                )
             for name in ("group", "task", "campaign"):
                 if name in element:
                     key = name, _freeze(element[name])

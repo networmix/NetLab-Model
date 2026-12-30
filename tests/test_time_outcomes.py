@@ -200,6 +200,17 @@ def test_tasks_taken_alone_count_only_their_own_task() -> None:
     answer = n.attach(request.model, request, n.Result(request.token, Fraction(1), tuple(studies)))
     assert [study.runs[0].tasks[0]["done"] for study in answer.studies] == [1, 1]
 
+    # The document names the task of each study, so its events can be about no other, also without the model.
+    document = n.project_answers(request.model, [answer], versions=VERSIONS)
+    n.build_answers(document)
+    for other in (SECOND, ["swap", "links", "missing"]):
+        changed = deepcopy(document)
+        for entry in run_of(changed)["events"]:
+            if "task" in entry["element"]:
+                entry["element"] = {"task": other}
+        with pytest.raises(ValueError, match="/element/task: the task does not match the study's task"):
+            n.build_answers(changed)
+
 
 CHANGES: list[tuple[tuple[str | int, ...], Any, str]] = [
     (("health",), (), "health"),

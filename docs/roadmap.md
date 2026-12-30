@@ -106,11 +106,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   `bc` and `main` down. A static policy whose one mode has both sets takes `ab` and `main` down without expansion, and
   `ab`, `bc`, `extra` and `main` with it. All list the same two causes. Worth doing when readers join such time runs
   to static cases; the language must first say how a static policy states the rule for each set.
-- **Task subjects in detached time answers.** Without `model=`, `build_answers` and `read_answers` do not compare the
-  tasks in a run's events with the task that its `context` names. In an answer to `maintenance: {w: {any: 1}}`, the
-  events of the run about link `ab` can name link `ac`, or a link that does not exist, and the document is accepted.
-  The model's checks refuse both. Only a document edited by hand has this, and its measured intervals stay true.
-  Compare the two when a reader has to trust documents without their model.
 - **Answers put together from parts of others.** `build_answers` compares the counts of a document with each other and,
   given the model, all that a question fixes with the model. A document assembled on purpose from parts of true
   answers, with its sums written again, can still pass. Only a new computation tells it apart. Where that matters,
