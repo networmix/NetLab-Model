@@ -1,12 +1,12 @@
 # The NetLab modelling language
 
-This page is the reference of the language that NetLab models are written in, for anyone who writes or reviews model
-files. Most parts say what a section of a model is for, list its fields in a table, give the exact rules and show a small
-model with what the library reads from it. [Results and outcomes](results.md) covers the Python calls, the tables of a
-model and the answers, and [known modelling limits](limits.md) lists what the language refuses and what to write
-instead.
+This reference describes what each section of a NetLab model means and shows how to read it from Python.
+[Results and outcomes](results.md) covers the Python calls, model tables and answers, and
+[known modelling limits](limits.md) lists the forms and questions that the packages cannot handle and suggests what to
+write instead.
 
-To try an example, save its YAML block under the name in the first line and run the Python code in the same folder.
+To try an example, [install NetLab-Model](../README.md#install), save each YAML block under the name in its first
+line and run the Python code in the same directory.
 Examples that import `ngraph` or run its command line need
 [NetGraph](../README.md#calculate-delivery-with-netgraph), and those that import `netlab_sim` also need NetLab-Sim.
 
@@ -121,7 +121,7 @@ about it. `rules` is a list, `units` holds settings and `vars` holds named value
 
 ### Names and holding
 
-A name is any text without white space and without the characters `/ . [ ] $ * ~ ,`. The words `match`, `nodes` and
+A name is nonempty text without white space and without the characters `/ . [ ] $ * ~ ,`. The words `match`, `nodes` and
 `links` are reserved, and so are the names of the sections except `units` and `vars`. A record that says nothing is
 written `{}`, as in `edge: {}`, because `edge:` alone is a null and is refused.
 
@@ -1109,7 +1109,7 @@ Fields of a domain (`domains`; holds `domains`):
 | `max_unavailable` | `{nodes, links, domains, counts}` | no limit | how much of the domain may be out at once ([limits](#limits-on-unavailable-elements)) |
 | `transit` | flag | `false` | whether the routing domain carries traffic between other domains (below) |
 | `spf_delay`, `decision_delay` | time | refused where an answer depends on it | how long the routing takes to compute ([time facts](#time-facts)) |
-| `controller_period`, `controller_delay` | time | 30 s; refused where an answer depends on it | how often the controller of the meshes reads the network, and how long it takes to program the tunnels ([tunnels in time](#tunnels-in-time)) |
+| `controller_period`, `controller_delay` | positive time, time | 30 s; refused where an answer depends on it | how often the controller of the meshes reads the network and how long after a read it sends the new tunnels ([tunnels in time](#tunnels-in-time)) |
 | `link_down_delay`, `link_up_delay`, `adjacency_delay` | time | 1 ms, 100 ms, 1 s | Open/R: the notice of a lost and of a returned interface, and the wait before new neighbours or metrics are published |
 | `linkflap_initial_backoff`, `linkflap_max_backoff` | time | 60 s, 300 s | Open/R: how long a port that was lost stays out; doubles on each flap up to the maximum |
 | `hello_time`, `fastinit_hello_time` | positive time | 20 s, 500 ms | Open/R: discovery intervals in normal and in fast mode |
@@ -1287,7 +1287,7 @@ costs. In a static question, ask about the demands of meshes and about the other
 the routes on a clock, and `placement` and `max_scale` use the routes on which the network
 [settles](#settled-bgp). A `max_flow` question and a table recorded for the domain need no routes.
 
-The model needs one routing domain that holds every leaf node and an `asn` on every node. A time question also needs
+The model needs one routing domain that holds every leaf node, with an `asn` on each leaf. A time question also needs
 `decision_delay` on the domain, with an `igp` also `spf_delay`, and a `delay` above zero in both directions of every
 link. The sessions follow from the AS numbers:
 
@@ -1541,7 +1541,7 @@ it selects and places their traffic on them.
 | `source_allocation` | `equal` or `optimized` | `optimized` | `centralized_te`: one head for all sources of a flow, or with `equal` one for each source |
 | `prefer_headroom` | flag | `false` | `centralized_te`: among paths of equal metric, an LSP takes the one whose links are less used |
 | `traffic_matrix`, `headroom` | as in `forwarding` | as in `forwarding` | `centralized_te` |
-| `max_metric`, `max_stretch` | number | none | `distributed_te`, one of the two: the largest metric of an LSP, or its largest ratio to the shortest |
+| `max_metric`, `max_stretch` | whole number of 0 or more, or a ratio from 1 to less than 2^63 | none | `distributed_te` takes one of the two. They limit the metric of an LSP directly or as a multiple of the shortest path metric |
 | `min_unreserved_bandwidth` | quantity in the rate unit | 0 | `distributed_te`: a link with less unreserved bandwidth is not used; rounded up to a whole unit |
 | `tie_break`, `parallel_edges` | as in `forwarding` | `fewer_hops`, `true` | `distributed_te` |
 
@@ -2461,7 +2461,7 @@ Fields of a failure set (`failures`):
 | `match` | condition | none | **defining**; filters the pool |
 | `from` | address of a node | the whole link | with `links`: the direction that leaves this end of each link left after `match` |
 | `any` | whole number of 1 or more, or `all` | refused where the pool has several elements | **defining**; every combination of so many elements, or all at once |
-| `probability` | number from 0 to 1, or `steady_state` | none | **defining**, in place of `any`; each element fails by itself with this chance, or with [the share of time it is in repair](#failure-rates-and-availability) |
+| `probability` | number from 0 to 1, or `steady_state` | none | **defining**, in place of `any`. Each element fails independently with this chance or with [the share of time it is in repair](#failure-rates-and-availability) |
 | `weight_by` | path of a field | none | **defining**; with a number in `any`: elements are picked in proportion to the field |
 | `effect` | `down` or `drop` | that of the mode, otherwise `down` | what happens to the elements |
 
@@ -2675,7 +2675,7 @@ The draws can be reproduced outside the package:
 - The sets of the mode follow in written order, with the elements in the order of the pool. `any: all` takes the pool. A
   `probability` uses one number for each element, which fails if the number is below the probability. `any: k` is
   `Random.sample` of k positions, or with weights the k smallest `log(-log(u)) - log(weight)`, with one number `u` for
-  each element of positive weight. Both logarithms and their difference are rounded to 50 digits, so that a draw is the
+  each element of positive weight. Each logarithm and the difference are rounded to 50 significant digits, so a draw is the
   same on every machine, and a tie keeps the order of the pool.
 
 ### Maintenance plans
@@ -2922,8 +2922,9 @@ repair R is in repair at a random moment, long after the start, with the chance 
 the distributions. It works on nodes, links and physical elements, and needs both `time_to_failure` and `time_to_repair`
 on each. Elements fail independently of each other, so describe a common cause such as a shared duct as an element of
 its own. The sets of one mode must not count a failure twice: two of them with `steady_state` cannot select the same
-element, nor a chain and one of its segments at a rate. More than 19 elements in an exact study pass the limit of one
-million outcomes, which then needs `iterations` and `seed`.
+element, nor a chain and one of its segments at a rate. With 20 independent elements whose chances are strictly
+between 0 and 1, the 2^20 outcomes exceed the limit of one million. Use `iterations` and `seed` for studies over
+that limit.
 
 Here are two routes of 100 km and 250 km, cut once per 1000 km and year and repaired in 9 hours:
 
@@ -3004,10 +3005,10 @@ A field that the type of the question does not take is refused.
 | `group_mode` | `per_group` or `group_pairwise` | refused where both ends are grouped | `max_flow` | only where both ends are grouped |
 | `exclude` | a capture target or a list of them | nothing | `max_flow` | the same in all cases and for all pairs |
 | `at` | time | refused if the demand changes with time | `placement`, `max_scale` | the instant that the question asks about ([demand profiles](#demand-profiles)) |
-| `failures` | names of failure sets or policies | the healthy case only | all | each name makes a study (part 10) |
+| `failures` | name or list of names of failure sets, policies or groups | the healthy case only | all | each set or policy makes a study. A group includes the failure records it holds (part 10) |
 | `iterations`, `seed` | positive whole number, nonnegative whole number | an exact study | all | both together, for draws of `failures`, `random_failures` or [demand](#uncertain-demand) |
 | `maintenance` | list of names of plans, or a map from a name to `{any: 1}` | none | all | states of a static question (below), timed tasks of a time question (part 19) |
-| `forwarding` | `{from: <question>}`, `{table: <result>}` or `{table: [<results>]}` | computed for each case | `placement` | the forwarding that carries the traffic (below) |
+| `forwarding` | `{from: <question>}`, `{table: <result>}` or `{table: [<results>]}` | computed for each case | `placement` | the forwarding that carries the traffic. With a table, `domain` can map sources to their routing domains (part 15) |
 | `scale` | positive number, or the name of a `max_scale` question | 1 | `placement` | multiplies the scaled rates of the demands (below) |
 | `max_loss`, `max_loss_ratio`, `max_excused`, `max_utilization` | limits | no bound | `placement` | part 12 |
 | `max_delay`, `delay_percentile` | limits | no bound; 100 | `placement` | [delay bound](#delay-bound) |
@@ -3050,7 +3051,7 @@ With `failures` or `maintenance`, the answer is the least factor of the cases th
 state and every failure case with a chance above zero, or drawn at least once. Each study has the factors of its own
 cases.
 
-- If not even the first multiple fits in a case, the answer has no scale, and a placement that reads it is refused.
+- If no positive multiple fits in a case, the answer has no scale, and a placement that reads it is refused.
 - A case in which every multiple fits, for example because all demands are excused, does not limit the answer. If this
   is true of all cases and there is no `up_to`, the question is refused with the advice to write one.
 - A case that excuses some of the demands asks for less, so its factor can be larger than without the failure. The
@@ -3488,7 +3489,7 @@ A forwarding table that was recorded elsewhere, in a controller, a router or a s
 
 | Field | Value |
 | --- | --- |
-| `model` | `{digest: 'sha256:...', producer: <text>}`. The digest must be that of `view_digest(model)`, which ties the table to the network and domains on which it was recorded. Timed captures state the producer and `captured_at`, the offset in the run's time unit. For other tables the producer is optional |
+| `model` | `{digest: 'sha256:...', producer: <text>, captured_at: <time>}`. The digest must be that of `view_digest(model)`, which ties the table to the network and domains on which it was recorded. A timed capture gives its producer and the offset `captured_at` in the run's time unit. Other tables may give just the digest |
 | `case` | the state in which it was recorded: `down` for nodes, links and directions, `circuits` for lost circuits, and `drain: {soft: [...], hard: [...]}` for drains. Leave out what does not apply |
 | `offers` | the traffic that was offered, if it should replace that of the model: `{q: <quantum>, rows: [{demand, expansion, sources: [{node, units}]}]}` |
 | `forwarding` | list of rows (below) |
@@ -3546,8 +3547,9 @@ If a demand has an `exclude`, `ask` follows the rows with positive weights from 
 drained in the question, and refuses the table at a row that sends over an excluded element. This also holds if the
 table is read through `forwarding: {from: q}`.
 
-Tables can be kept in a file of their own: `read_results(path)` reads it, `ask(model, name, results=...)` uses it, and
-`forwarding_records` writes the replayed tables of an answer in this form.
+To reuse the tables of a replay answer, call `forwarding_records(answer, names)` with a mapping from each
+`(study_index, case_index)` to its table name. The function returns a mapping with a top-level `results` key.
+Save it as a results file, read it with `read_results(path)` and pass the result to `ask(model, name, results=...)`.
 
 ### Examples
 
@@ -3851,7 +3853,7 @@ Demands with an `exclude` are refused (`not-implemented`).
 ### Time facts
 
 These fields say how fast the network reacts and how often it fails. Write them on their elements or set them by rules.
-All times are in `units.time`. Timers may be 0.
+All times are in `units.time`. The controller period must be positive. The other routing timers in this table may be 0.
 
 | Field | Where | From what to what |
 | --- | --- | --- |
@@ -3859,7 +3861,7 @@ All times are in `units.time`. Timers may be 0.
 | `spf_delay` | routing domain | from learning of a change until the new routing table is ready; under `bgp`, the table of the `igp`. With Open/R this is the shortest delay, which doubles with each further publication up to `debounce_max` |
 | `decision_delay` | routing domain | under `bgp`, from learning of a change until the new BGP table is ready and its updates are sent |
 | `controller_period` | routing domain | between two reads of the network by the controller of the meshes; 30 s if not written |
-| `controller_delay` | routing domain | from such a read until the routers have the new tunnels |
+| `controller_delay` | routing domain | from such a read until the controller sends the new tunnels |
 | `fib_update_time` | node | from a new routing table or new tunnels until the whole forwarding table is installed |
 | `time_to_failure`, `time_to_repair` | node, link or physical element | from the end of the last failure, or the start of the run, to the next one, and from there to the repair; only for elements that fail at random |
 
@@ -4022,7 +4024,8 @@ whose path comes out as before stays in place.
 
 With Open/R it uses the newest publication of each router, also across a partition, and the higher cost of the two
 directions of a link, with soft drains. A change that has not been published yet is missed. After `controller_delay` the
-routers have the new LSPs, and each replaces its groups when its `fib_update_time` ends. The next read is one period
+controller sends the new LSPs. Each head updates its forwarding after `fib_update_time`, once any
+[binding SIDs are ready](#work-on-a-router-that-carries-lsps). The next read is one period
 after the last. In between, an LSP that fails further along its path loses its share, while a head repairs a failed link
 of its own by `local_repair`. A router that has stopped can leave its last publication with the others, because Open/R
 publications do not expire in NetLab-Sim.
@@ -4048,14 +4051,18 @@ so write `controller_phase: $phase` and set the variable with `with_vars`.
 
 #### Work on a router that carries LSPs
 
-A drain moves an LSP only when the controller next reads, so a phase `{after: N, effect: down}` can cut LSPs that have
-not moved yet, and their traffic is lost until the controller replaces them. With Open/R nothing is lost if
+A drain moves an LSP only after a controller read, so a phase `{after: N, effect: down}` can cut LSPs that have
+yet to move. For replacement paths of up to six links under Open/R, allow time for the drain to be published, for the
+next controller read and for the heads to install their new forwarding. Use the full controller period to cover every phase.
 
-`N >= adjacency_delay + controller_period + controller_delay + fib_update_time`,
+`N >= adjacency_delay + controller_period + controller_delay + fib_update_time`
 
-with the largest `fib_update_time` of the heads, counted twice if an LSP has more than six links. This requires another
-path with enough capacity and a lower cost than the drained one. It applies to traffic through the router, since traffic
-that starts or ends there cannot move.
+Use the largest `fib_update_time` of the heads. For a longer replacement path, also allow for the routers along that
+path to install their binding SIDs. The head waits for those forwarding entries before it installs the replacement.
+If those routers only need to install new forwarding entries, add the largest of their `fib_update_time` values
+to the interval. A binding SID may also have to wait for an SPF calculation already in progress.
+The drain needs a lower-cost replacement path with enough capacity. Traffic whose source or destination is the router
+under maintenance still depends on that router.
 
 Here `R` sends 40 through `P1`, which is drained at 0 and goes down after `wait` seconds. The other path is over `P2`:
 
@@ -4110,10 +4117,10 @@ for wait, phase in ((10, "worst"), (10, 0.9), (32.05, 0.9)):
 32.05 0.9 0
 ```
 
-The read at 30 has the new LSPs in place at 30 + 1 + 0.05 = 31.05, and 40 × (31.05 − 10) = 842 Gb are lost. `worst` is
-not the worst here. `P1` publishes its drain only at 1, after `adjacency_delay`, so a read at 0.9 misses it, the next
-one comes at 30.9, and 40 × (31.95 − 10) = 878 Gb are lost. The rule above covers every phase: 1 + 30 + 1 + 0.05 =
-32.05.
+With `worst`, the read at 30 has the new LSPs in place at 30 + 1 + 0.05 = 31.05, and 40 × (31.05 − 10) = 842 Gb
+are lost. `P1` publishes its drain at 1, after `adjacency_delay`. A read at 0.9 misses it and the next one comes at
+30.9, so 40 × (31.95 − 10) = 878 Gb are lost. Allowing 1 + 30 + 1 + 0.05 = 32.05 s before taking `P1` down covers
+every controller phase in this network.
 
 A [`gate`](#maintenance-in-time) does not replace the rule. It places the LSPs for each state of the work as if the
 controller had already finished. With `max_loss: 0` it holds back work without another path but not work with a short
@@ -4127,10 +4134,10 @@ than the `after` of its last phase. These fields of a plan decide when a task ma
 
 | Field | Value | Unwritten |
 | --- | --- | --- |
-| `windows` | list of `{start, end, period}`, in which a whole task must fit. With a `period` the window opens again after each one: `{start: 0, end: 3600, period: 86400}` is an hour every day | any time before the horizon |
+| `windows` | list of `{start, end, period}`, in which a whole task must fit. The start must be nonnegative and precede the end. An optional period of at least the window length repeats the window. `{start: 0, end: 3600, period: 86400}` is the first hour of each day in seconds | any time before the horizon |
 | `gate` | list of groups of placement questions and of [health policies](#health-policies) that must all hold | nothing to check |
 | `require` | `min_up` and `min_passing` as in a health policy, which the element must meet before its task: `{min_up: 100%}` starts no work on an element that is down | nothing to check |
-| `max_parallel` | how many tasks of the plan can run at once | no limit |
+| `max_parallel` | positive whole number of tasks of the plan that can run at once | no limit |
 | `order` | list of fields such as `[attrs.rank]`, or `[name]` for the address: who goes first | tasks that compete stop the run |
 
 The `max_unavailable` of domains applies as well. A task waits until other work has really ended and does not count on
@@ -4141,8 +4148,8 @@ policy. They are tried in rising order of their `order`, which must then be pres
 checks this in advance: a run in which nothing decides between two of them stops as disputed. The place of a plan in the
 list does not matter.
 
-`maintenance: {upgrade: {any: 1}}` asks about each task by itself. It starts at zero and stops after its duration, and
-the order, windows, gates and limits do not apply.
+`maintenance: {upgrade: {any: 1}}` asks about each task by itself. It starts at zero and stops after its duration
+regardless of `order`, `windows`, `gate`, `require`, `max_parallel` or the domain limits.
 
 #### Gates
 
@@ -4182,9 +4189,12 @@ network:
     b1: {ends: [R1, B], capacity: 10}
     a2: {ends: [A, R2], capacity: 10}
     b2: {ends: [R2, B], capacity: 10}
+rules:
+  - {nodes: '**', set: {fib_update_time: 0}}
 domains:
   net:
     nodes: '**'
+    spf_delay: 0
     forwarding: {routing: shortest_paths, admission: none}
     drain: {soft: {metric: 100}}
   pair: {nodes: [R1, R2], max_unavailable: {nodes: 50%, counts: [maintenance, failures]}}
@@ -4309,9 +4319,9 @@ for lead in (3, 0, 10):
 10 5 9 0
 ```
 
-Work from 3 to 10 would leave only `z`, with a capacity of 6, from 7 to 9. With `notice: 3` the gate knows this at 3 and
-holds the work until `y` is back. With `notice: 0` the cut is unknown at 3, the work starts, and (9 − 6) × 2 = 6 are
-lost.
+Work from 3 to 10 would leave only `z` from 5 to 9. Its capacity of 6 falls short of demand from 7 to 9.
+With `notice: 3` the gate knows this at 3 and holds the work until `y` is back. With `notice: 0` the cut is unknown at 3,
+the work starts, and (9 − 6) × 2 = 6 are lost.
 
 ### Health policies
 
@@ -4357,9 +4367,12 @@ network:
     ab: {ends: [A, B], links: {line: {count: 2, ends: [A, B], capacity: 10}}}
     am: {ends: [A, M], capacity: 20}
     mb: {ends: [M, B], capacity: 20}
+rules:
+  - {nodes: '**', set: {fib_update_time: 0}}
 domains:
   net:
     nodes: '**'
+    spf_delay: 0
     forwarding: {routing: shortest_paths, admission: none}
     drain: {soft: {metric: 100}, hard: exclude}
     max_unavailable: {nodes: 1}
@@ -4523,9 +4536,9 @@ network:
     x: {ends: [a, b], capacity: 10}
     y: {ends: [a, b], capacity: 10}
 rules:
-  - {nodes: '**', set: {detection_time: 0}}
+  - {nodes: '**', set: {detection_time: 0, fib_update_time: 0}}
 domains:
-  net: {nodes: '**', forwarding: {routing: shortest_paths, admission: none}}
+  net: {nodes: '**', spf_delay: 0, forwarding: {routing: shortest_paths, admission: none}}
 demands:
   d: {source: a, destination: b, rate: 12}
 maintenance:
