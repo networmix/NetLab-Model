@@ -2,7 +2,8 @@
 
 This reference describes what each section of a NetLab model means and shows how to read it from Python.
 [Results and outcomes](results.md) covers the Python calls, model tables and answers, and
-[known modelling limits](limits.md) lists the forms and questions that the packages cannot handle.
+[known modelling limits](limits.md) lists the forms and questions that the packages cannot handle and suggests what to
+write instead.
 
 To try an example, [install NetLab-Model](../README.md#install), save each YAML block under the name in its first
 line and run the Python code in the same directory.
@@ -3852,7 +3853,7 @@ Demands with an `exclude` are refused (`not-implemented`).
 ### Time facts
 
 These fields say how fast the network reacts and how often it fails. Write them on their elements or set them by rules.
-All times are in `units.time`. The controller period must be positive. The other routing timers may be 0.
+All times are in `units.time`. The controller period must be positive. The other routing timers in this table may be 0.
 
 | Field | Where | From what to what |
 | --- | --- | --- |
@@ -4058,6 +4059,8 @@ next controller read and for the heads to install their new forwarding. Use the 
 
 Use the largest `fib_update_time` of the heads. For a longer replacement path, also allow for the routers along that
 path to install their binding SIDs. The head waits for those forwarding entries before it installs the replacement.
+If those routers only need to install new forwarding entries, add the largest of their `fib_update_time` values
+to the interval. A binding SID may also have to wait for an SPF calculation already in progress.
 The drain needs a lower-cost replacement path with enough capacity. Traffic whose source or destination is the router
 under maintenance still depends on that router.
 
