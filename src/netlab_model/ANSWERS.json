@@ -2244,19 +2244,22 @@
             "instant": {"$ref": "#/$defs/Rational"},
             "position": {"type": "integer", "minimum": 0},
             "element": {"$ref": "#/$defs/EventElement"},
-            "kind": {
-              "enum": [
-                "failed",
-                "repaired",
-                "task_wait",
-                "task_never_started",
-                "task_still_running",
-                "stop"
-              ]
-            },
-            "cause": {
-              "anyOf": [{"$ref": "#/$defs/Address"}, {"$ref": "#/$defs/Cause"}, {"$ref": "#/$defs/OutageCause"}]
-            },
+            "kind": {"enum": ["failed", "repaired"]},
+            "cause": {"$ref": "#/$defs/FailureSource"},
+            "change": {"$ref": "#/$defs/TimeChange"},
+            "batch": {"type": "integer", "minimum": 0}
+          },
+          "required": ["instant", "position", "element", "kind", "cause"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {"$ref": "#/$defs/EventElement"},
+            "kind": {"enum": ["task_wait", "task_never_started", "task_still_running", "stop"]},
+            "cause": {"$ref": "#/$defs/Address"},
             "change": {"$ref": "#/$defs/TimeChange"},
             "batch": {"type": "integer", "minimum": 0},
             "reason": {"$ref": "#/$defs/TimeReason"}
@@ -2565,6 +2568,22 @@
             "kind": {"enum": ["campaign_well", "campaign_displaced", "campaign_restored"]}
           },
           "required": ["instant", "position", "element", "kind"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FailureSource": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {"kind": {"enum": ["case", "value"]}, "failure": {"$ref": "#/$defs/Address"}},
+          "required": ["kind", "failure"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"kind": {"enum": ["process"]}},
+          "required": ["kind"],
           "additionalProperties": false
         }
       ]

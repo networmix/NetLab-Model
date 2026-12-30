@@ -90,8 +90,10 @@ def test_attachment_binds_the_fixed_quantum_and_the_module_writes_the_initial_ca
     explicit = n.ask(n.build_model(doc), "q")
     expected = healthy_result(explicit)
     expected["context"].update(study="cut", case=1)
+    expected["events"][0]["cause"] = {"kind": "case", "failure": "cut"}
     baseline = healthy_result(explicit)
     baseline["context"].update(study="cut", control=True)
+    baseline["events"] = []
     rows = (n.TimeRunResult(**baseline), n.TimeRunResult(**expected))
     answer = n.attach(explicit.model, explicit, n.Result(explicit.token, Fraction(1), (n.TimeStudy(rows),)))
     document = n.project_answers(explicit.model, [answer], versions={"netlab-sim": "test-sim"})
@@ -287,7 +289,12 @@ def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> 
 
 
 def two_demand_capture(
-    capacity: int, circuit_cut: bool = False, *, expanded: bool = False, outage: bool = False
+    capacity: int,
+    circuit_cut: bool = False,
+    *,
+    expanded: bool = False,
+    outage: bool = False,
+    failure: Mapping[str, Any] | None = None,
 ) -> tuple[n.Request, dict[str, Any], dict[str, Any]]:
     doc = time_document()
     doc["units"] = {"rate": "Gb/s", "time": "s", "resolution": 1}
@@ -313,10 +320,11 @@ def two_demand_capture(
         doc["network"]["nodes"]["B"]["location"] = "pb"
         link.update(capacity=2 * capacity, via={"P": 1, "Q": 1})
         capture_case = {"circuits": [{"link": "ab", "carriers": {"P": 1}}]}
-    if outage:
+        failure = failure or {"physical": "P"}
+    if outage or failure:
         for node in doc["network"]["nodes"].values():
             node["detection_time"] = 0
-        doc["failures"] = {"cut": {"links": "ab", "any": "all"}}
+        doc["failures"] = {"cut": {"links": "ab", "any": "all"} if outage else failure}
         doc["questions"]["q"]["outages"] = [{"failures": "cut", "start": 0, "end": 1}]
 
     model = n.build_model(doc)
@@ -353,8 +361,12 @@ def two_demand_capture(
             {
                 "instant": 0,
                 "position": 1,
-                "kind": "failed",
-                "element": {"link": "ab"},
+                "kind": "outage_start",
+                "element": {"physical": "P"},
+                "cause": {
+                    "cause": {"failure": "cut", "effect": "down", "element": {"physical": "P"}},
+                    "interval": [0, 1],
+                },
                 "change": {"circuits": [{"link": "ab", "carrier": "P", "down": 1}]},
             }
         ]

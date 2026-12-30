@@ -1705,6 +1705,8 @@ def _time_event(
         if kind == "outage_notice":
             with answer_field(at):
                 event["cause"] = _cause(projector, cause)
+        elif kind in {"failed", "repaired"}:
+            event["cause"] = cause
         elif "cause" in cause or kind in {"outage_start", "outage_end"}:
             # An outage's cause with its interval. The document contract diagnoses a missing part.
             if "cause" in cause:
@@ -1839,8 +1841,19 @@ def _time_case(projector: _Projector, timed: TimedRun) -> Object:
 
 
 def _check_calendar(projector: _Projector, request: Request, events: Sequence[Object], here: PathKey) -> None:
-    """Check that outages start and end as the question says. An event that is left out is not noticed."""
+    """Check that outages start and end as the question says, and that it has what makes elements fail.
+
+    An event that is left out is not noticed.
+    """
     assert request.time is not None
+    sources = {
+        value_key(("process", projector.cause(("down", ("", process.kind, process.row)))["element"]))
+        for process in request.time.processes
+    } | {
+        value_key(("value", record["failure"], record["element"]))
+        for source in request.time.value_sources
+        for record in map(projector.cause, source.causes())
+    }
     calendar: Counter[object] = Counter()
     for fault in request.time.outages:
         for pick in fault.causes:
@@ -1849,6 +1862,11 @@ def _check_calendar(projector: _Projector, request: Request, events: Sequence[Ob
                 calendar[value_key((kind, at, cast(RecordValue, cause)))] += 1
     for i, event in enumerate(events):
         kind, cause = event.get("kind"), event.get("cause")
+        if kind in ("failed", "repaired") and isinstance(cause, Mapping) and cause.get("kind") != "case":
+            named = [cause[key] for key in ("kind", "failure") if key in cause]
+            if value_key(cast(RecordValue, (*named, event.get("element")))) not in sources:
+                with answer_field((*here, i, "cause")):
+                    raise ValueError("nothing in the question makes this element fail in this way")
         # The document contract diagnoses a missing part.
         if (
             kind not in ("outage_start", "outage_end")

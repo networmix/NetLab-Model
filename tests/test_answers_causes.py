@@ -890,10 +890,64 @@ def test_an_outage_event_needs_its_wrapped_cause(kind: str, sent: Any, message: 
         outage_document(sent, kind)
 
 
-@pytest.mark.parametrize("kind", ["failed", "repaired"])
-def test_a_failure_event_may_name_the_outage_cause(kind: str) -> None:
-    record = cause("cutbd", "down", link="B-D")
-    (run,) = outage_document(wrapped(record), kind)["answers"][0]["result"]["studies"][0]["runs"]
-    assert run["events"][0]["cause"] == wrapped(record)
-    (run,) = outage_document("cutbd", kind)["answers"][0]["result"]["studies"][0]["runs"]
-    assert run["events"][0]["cause"] == "cutbd"
+def failing(**question: Any) -> tuple[n.Model, dict[str, Any], dict[str, Any]]:
+    """A document with a run in which the link B-D fails. The failure set of its case has the same name."""
+    source = diamond_document({"B-D": {"links": "B-D"}})
+    source["network"]["links"]["B-D"] |= {"time_to_failure": {"mean": 1}, "time_to_repair": {"mean": 1}}
+    asked = {"type": "loss_over_time", "demands": "d", "horizon": 0.1, "failures": "B-D"}
+    model = n.build_model({**source, "questions": {"q": asked | question}})
+    document = time_document(model, "q")
+    return model, document, document["answers"][0]["result"]["studies"][0]["runs"][-1]
+
+
+def failure_event(cause: Any, kind: str = "failed", instant: Any = 0) -> dict[str, Any]:
+    return {
+        "instant": instant,
+        "position": 1,
+        "element": {"link": "B-D"},
+        "kind": kind,
+        "cause": cause,
+        "change": {"down": targets(links=[{"link": "B-D"}] if kind == "failed" else [])},
+    }
+
+
+OF_CASE = {"kind": "case", "failure": "B-D"}
+RANDOM: dict[str, Any] = {"random_failures": {"links": "B-D"}, "iterations": 1, "seed": 1}
+
+
+def test_a_failure_event_says_what_caused_it() -> None:
+    model, document, run = failing(**RANDOM)
+    # The failure set and the link have one name, and the events still tell the case from the process.
+    run["events"] = [
+        failure_event(OF_CASE),
+        failure_event({"kind": "process"}, instant="1/50"),
+        failure_event({"kind": "process"}, "repaired", "1/20"),
+    ]
+    assert n.build_answers(document) == n.build_answers(document, model=model) == document
+
+
+@pytest.mark.parametrize(
+    ("event", "message"),
+    [
+        (failure_event("B-D"), "events/0/cause: expected object"),
+        (failure_event({"kind": "case"}), "events/0/cause/failure: required field is missing"),
+        (failure_event({"kind": "process", "failure": "B-D"}), "events/0/cause/kind: expected one of"),
+        (failure_event({"kind": "case", "failure": "other"}), "the case of this run has no such failure"),
+        (failure_event(OF_CASE, instant="1/50"), "a failure of the case begins at 0 and is not repaired"),
+        (failure_event(OF_CASE, "repaired"), "a failure of the case begins at 0 and is not repaired"),
+    ],
+)
+def test_a_wrong_cause_of_a_failure_is_refused_without_the_model(event: dict[str, Any], message: str) -> None:
+    _, document, run = failing()
+    run["events"] = [event]
+    with pytest.raises(ValueError, match=message):
+        n.build_answers(document)
+
+
+@pytest.mark.parametrize("cause", [{"kind": "process"}, {"kind": "value", "failure": "B-D"}])
+def test_a_question_has_what_makes_an_element_fail(cause: dict[str, str]) -> None:
+    model, document, run = failing()
+    run["events"] = [failure_event(cause)]
+    n.build_answers(document)
+    with pytest.raises(ValueError, match="events/0/cause: nothing in the question makes this element fail"):
+        n.build_answers(document, model=model)

@@ -168,7 +168,7 @@ EVENTS: tuple[dict[str, Any], ...] = (
         "position": 1,
         "element": {"link": "R-E1"},
         "kind": "failed",
-        "cause": "cut",
+        "cause": {"kind": "case", "failure": "cut"},
         "change": {"down": {"links": ("R-E1",)}},
     },
     {

@@ -305,15 +305,19 @@ def test_refused_gate_exports_its_failed_case(name: str | None) -> None:
 
 
 def test_replayable_capture_with_list_selection_exports_its_bound_direction() -> None:
-    request, row, snapshot = two_demand_capture(8)
+    request, row, snapshot = two_demand_capture(8, failure={"links": "ab", "from": "B"})
     snapshot["case"] = {"down": [{"links": ["ab"], "from": "B"}]}
     direction = {"link": "ab", "from": "B"}
     row["events"] = [
         {
             "instant": 0,
             "position": 1,
-            "kind": "failed",
+            "kind": "outage_start",
             "element": direction,
+            "cause": {
+                "cause": {"failure": "cut", "effect": "down", "element": direction},
+                "interval": [0, 1],
+            },
             "change": {"down": {"edges": [direction]}},
         }
     ]
@@ -325,14 +329,18 @@ def test_replayable_capture_with_list_selection_exports_its_bound_direction() ->
     assert records["cap"]["case"]["down"] == [{"links": "ab", "from": "B"}]
     assert replay_time_capture(request, records) == [[3, 5]]
 
-    expanded, row, snapshot = two_demand_capture(8, expanded=True)
+    expanded, row, snapshot = two_demand_capture(8, expanded=True, failure={"nodes": "C"})
     snapshot["case"] = {"down": [{"nodes": "C"}]}
     row["events"] = [
         {
             "instant": 0,
             "position": 1,
-            "kind": "failed",
+            "kind": "outage_start",
             "element": {"node": "C"},
+            "cause": {
+                "cause": {"failure": "cut", "effect": "down", "element": {"node": "C"}},
+                "interval": [0, 1],
+            },
             "change": {"down": {"nodes": ["C"], "links": [{"link": "ab", "ends": ["A", "C"]}]}},
         }
     ]

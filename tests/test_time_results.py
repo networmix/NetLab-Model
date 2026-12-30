@@ -84,6 +84,7 @@ def answer_document(
                         "position": 1,
                         "element": {"links": "B-D"},
                         "kind": "failed",
+                        "cause": {"kind": "process"},
                         "change": {"down": {"links": ["B-D"]}},
                     }
                 ],
@@ -154,6 +155,7 @@ def test_diamond_time_tables_read_back(
             "position": 1,
             "element": {"links": "B-D"},
             "kind": "failed",
+            "cause": {"kind": "process"},
             "change": {"down": {"links": ("B-D",)}},
         },
     )

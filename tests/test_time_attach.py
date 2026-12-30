@@ -74,7 +74,8 @@ def e1_rows(request: n.Request, row: dict[str, Any] | None = None) -> tuple[n.Ti
             context["task"] = request.states[0].tasks[0]
         # A result file leaves out the end of an unfinished plan.
         tasks = [{k: v for k, v in entry.items() if v is not None} for entry in not_started(request)]
-        row = {**supplied, "context": context, "tasks": tasks}
+        events = [{**event, "cause": {"kind": "case", "failure": "cut-bd"}} for event in supplied["events"]]
+        row = {**supplied, "context": context, "tasks": tasks, "events": events}
         if planned.control:
             row.update(
                 events=[],

@@ -538,6 +538,9 @@ def _recorded_event_shape(shape: Object) -> Object:
     return result
 
 
+_TYPED_CAUSES = ("#/$defs/OutageCause", "#/$defs/FailureSource")
+
+
 @cache
 def _recorded_event_checks() -> tuple[dict[str, Check], dict[str, tuple[dict[str, Check], tuple[str, ...]]]]:
     run = expand(mapping(named_type("TimeRunResults")["item"]))
@@ -556,12 +559,12 @@ def _recorded_event_checks() -> tuple[dict[str, Check], dict[str, tuple[dict[str
             # Binding an element to its event's task or health policy is checked in attach.
             if key != "element":
                 checks[key] = _checker(shape)
-        # A recorded work or health cause can be omitted. An outage carries the cause
+        # A recorded work or health cause can be omitted. An outage and a failure carry what caused them,
         # and a tunnel installation carries the lists read by routing recovery.
         required = tuple(
             key
             for key in variant["required"]
-            if key in fields and (key != "cause" or properties[key].get("$ref") == "#/$defs/OutageCause")
+            if key in fields and (key != "cause" or properties[key].get("$ref") in _TYPED_CAUSES)
         )
         for kind in properties["kind"]["enum"]:
             choices[kind] = checks, required
@@ -1478,6 +1481,18 @@ def _time(
     return next(iter(context_keys))
 
 
+def _check_case_failures(run: Object, here: PathKey) -> None:
+    """Check that the failures of the case begin with the run and last."""
+    causes = {_freeze([cause["failure"], cause["element"]]) for cause in run["case"]["causes"]}
+    for j, event in enumerate(run["events"]):
+        if event["kind"] not in ("failed", "repaired") or event["cause"]["kind"] != "case":
+            continue
+        if _freeze([event["cause"]["failure"], event["element"]]) not in causes:
+            raise Invalid((*here, j, "cause"), "the case of this run has no such failure")
+        if event["kind"] == "repaired" or amount(event["instant"]):
+            raise Invalid((*here, j), "a failure of the case begins at 0 and is not repaired")
+
+
 def _check_outages(run: Object, here: PathKey) -> None:
     """Check that outages keep to their intervals, and that notices come first and stay in the run."""
     horizon = amount(run["run"]["horizon"])
@@ -1531,6 +1546,7 @@ def _outcomes(study: Object, campaigns: _Campaigns, here: PathKey) -> None:
             if rosters.setdefault(field, roster) != roster:
                 raise Invalid((*at, field), "the measured runs of a study keep the same groups and plans")
         _check_outages(run, (*at, "events"))
+        _check_case_failures(run, (*at, "events"))
         end = amount(run["run"]["covered"][1])
         histories: dict[object, list[Object]] = {}
         alone = run["context"].get("task")

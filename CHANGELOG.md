@@ -50,6 +50,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
     identify the controller cycle that supplied the installed routes, when it
     read the network, when its answer was ready, and when its first and last new
     network events occurred.
+  - The `cause` of `failed` and `repaired` in a time run is a record: `{kind: case, failure}`, `{kind: process}` or
+    `{kind: value, failure}`. It was the name of the failure set, or for a random process that of the element.
   - A tunnel in the events of a time run has `lsps`, the numbers of the LSPs that take its path, in place of `weight`.
   - The plan of a mesh has `pairs`, with a record for each head and tail, in place of `tunnels_per_head`, `design_by_head`, `heads_with_capacity`, `insufficient_resolution` and the sizes per tunnel. `TunnelPlan` in Python has changed in the same way.
 - **`centralized_te` meshes**: **BREAKING** the controller lays the LSPs of all pairs of a head and a tail in one priority in rounds, on one common remainder of the links. An LSP whose share fits on no path is laid with less. Before, the LSPs of all heads of a demand had one common size, and pairs and meshes did not see each other. With `count: {up_to: N}`, each pair gets its own count. See [how a controller lays LSPs](docs/language.md#how-a-controller-lays-lsps).

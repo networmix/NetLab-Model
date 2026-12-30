@@ -92,12 +92,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   which reading, checking and writing the unchanged sections were at most 1.5 s. Rules, blueprints and variables can
   reach across sections, so equal text of one section is not enough to keep its entry. Worth doing when previews or
   recipes with many steps wait mostly for builds.
-- **A failure process event's cause.** In the events of a time run, `failed` and `repaired` have a bare `cause`
-  string. For the initial failure of a run it is the failure record (`"cause": "cut"`), for a random process the
-  address of the element itself (`"cause": "ab"` on link `ab`). A [failure that follows a
-  value](language.md#failures-that-follow-a-value) has the same kinds too. The bare cause does not identify its
-  source, above all if a failure record has the name of a link: a reader needs the time of the event and the context
-  of the run to distinguish them. Give a process event a form of its own when a reader needs to group events by cause.
 - **One group-expansion rule for static and time questions.** `expand_groups` belongs to a failure policy. A static
   question applies it to all sets that the policy picks, while a time question applies it to the policy's own failures
   and never to an outage, which names a set. A time run with both can then match no static case of the same picks.

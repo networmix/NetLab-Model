@@ -99,7 +99,14 @@ def test_recovery_checks_event_link_and_installation_time() -> None:
     (run,) = doc["time_runs"]
     run["events"][0]["element"] = {"link": "B-D"}
     run["events"].append(
-        {"instant": 0, "position": 2, "element": {"link": "Y-Z"}, "kind": "failed", "batch": 1}
+        {
+            "instant": 0,
+            "position": 2,
+            "element": {"link": "Y-Z"},
+            "kind": "failed",
+            "cause": {"kind": "process"},
+            "batch": 1,
+        }
     )
     detection = {"kind": "detection", "node": "B", "link": "B-D", "start": 0, "end": 10, "event": 0}
     install = {"kind": "fib_update", "node": "A", "start": 10, "end": 50, "event": 0, "after": 0}
@@ -197,6 +204,7 @@ def event_payloads() -> dict[str, dict[str, Any]]:
     return {
         "failed": {
             "element": {"link": "B-D", "ends": ["B", "D"]},
+            "cause": {"kind": "case", "failure": "cut"},
             "change": {"down": {"links": [{"links": "B-D"}]}},
         },
         "task_end": {"element": {"task": ["plan", "links", "B-D"]}, "set": {"capacity": 5}, "change": {}},
@@ -229,6 +237,10 @@ def event_payloads() -> dict[str, dict[str, Any]]:
         ("failed", ("element", "link"), 5, "expected string"),
         ("failed", ("element", "ends"), 5, "expected array"),
         ("failed", ("element", "ends", 0), 5, "expected string"),
+        ("failed", ("cause",), "cut", "expected object"),
+        ("failed", ("cause",), None, "required field is missing"),
+        ("failed", ("cause", "failure"), None, "required field is missing"),
+        ("failed", ("cause", "kind"), "cut", "case"),
         ("failed", ("change",), 5, "expected object"),
         ("failed", ("change", "down", "links"), 5, "expected array"),
         ("outage_start", ("cause",), 5, "expected object"),
@@ -436,7 +448,14 @@ def test_events_require_a_change_inside_coverage_and_allow_terminal_reports() ->
     event["change"] = change
     row["events"].extend(
         [
-            {"instant": 0, "position": 2, "kind": "failed", "element": {"links": "C-D"}, "batch": 1},
+            {
+                "instant": 0,
+                "position": 2,
+                "kind": "failed",
+                "cause": {"kind": "process"},
+                "element": {"links": "C-D"},
+                "batch": 1,
+            },
             {"instant": 100, "position": 1, "kind": "task_still_running", "element": "upgrade/B"},
         ]
     )

@@ -996,7 +996,7 @@ contribute to the same route calculation, its cause can be `unknown`.
 
 | Event | When | Fields |
 | --- | --- | --- |
-| `failed`, `repaired` | a failure of the case, of a random process or of a value begins or ends | the change |
+| `failed`, `repaired` | a failure of the case, of a random process or of a value begins or ends | the change. The `cause` says which of the three it is (below) |
 | `outage_start`, `outage_end` | an outage of the question begins or ends | the change. The `cause` holds the `interval` of the outage too |
 | `outage_notice` | an [announced outage](language.md#announced-outages) becomes known | its `start`, and its `end` if that is before the horizon |
 | `demand_change` | the scale of a demand or a demand set can step | |
@@ -1012,6 +1012,15 @@ contribute to the same route calculation, its cause can be `unknown`.
 | `task_wait` | the task is due, and something holds it back | `reason` |
 | `task_return` | started work is withdrawn before anything went down, and waits again | `reason` and the change |
 | `task_never_started`, `task_still_running`, `stop` | reports at the end of the coverage | |
+
+The `cause` of `failed` and `repaired` is a record. An element, a failure set and a policy can have the same
+name, so `kind` tells where the failure comes from:
+
+| `cause` | Source |
+| --- | --- |
+| `{kind: case, failure}` | the failure set that picked the element for the case of this run. It fails at 0 and is not repaired |
+| `{kind: process}` | the [random process](language.md#faults-and-random-draws) of the element |
+| `{kind: value, failure}` | the failure set of an [outage that follows a value](language.md#failures-that-follow-a-value) |
 
 A change to a head's mesh routes in `recovery.changes` can carry
 `controller: {cycle, read, ready, events}`. `read` is when the cycle read the network,
