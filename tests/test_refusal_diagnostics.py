@@ -467,9 +467,13 @@ questions:
 def test_unknown_maintenance_record_points_to_the_second_operand(tmp_path: Path) -> None:
     path = tmp_path / "maintenance.yaml"
     path.write_text(_MAINTENANCE)
+    item = ("questions", "flow", "maintenance", Index(1))
     for model, places in (
-        (read_model(path), (Place(str(path), 19, 9, ("questions", "flow", "maintenance", Index(1))),)),
-        (build_model(cast(dict[str, object], yaml.safe_load(_MAINTENANCE))), ()),
+        (read_model(path), (Place(str(path), 19, 9, item),)),
+        (
+            build_model(cast(dict[str, object], yaml.safe_load(_MAINTENANCE))),
+            (Place("<records#1>", key_path=item),),
+        ),
     ):
         with pytest.raises(Refused) as exc:
             ask(model, "flow")
@@ -480,7 +484,7 @@ def test_unknown_maintenance_record_points_to_the_second_operand(tmp_path: Path)
     assert ask(read_model(path), "flow").states[-1].tasks == (("work", "nodes", "a"),)
 
 
-def test_maintenance_reports_an_overridden_name_without_a_file_place(tmp_path: Path) -> None:
+def test_maintenance_says_which_variable_supplied_a_wrong_name(tmp_path: Path) -> None:
     path = tmp_path / "maintenance.yaml"
     text = _MAINTENANCE.replace(
         "  work: {select: {nodes: a}, phases: [{drain: hard}]}",
@@ -494,8 +498,10 @@ def test_maintenance_reports_an_overridden_name_without_a_file_place(tmp_path: P
     )
     with pytest.raises(Refused) as exc:
         ask(read_model(path).with_vars({"job": "missing"}), "flow")
-    expected = Refusal("name-does-not-resolve", "address: 'missing' names no record", elements=("missing",))
-    assert exc.value.refusals == (expected,)
+    message = "address: 'missing' names no record. Read $job ('missing' from vars)"
+    expected = Refusal("name-does-not-resolve", message, elements=("missing",))
+    replaced = replace(expected, message=f"with_vars value for $job: {message}", with_vars=("job",))
+    assert exc.value.refusals == (replaced,)
 
     path.write_text(text + "vars: {job: missing, first: work}\n")
     point = Place(str(path), 20, 9, ("questions", "flow", "maintenance", Index(1)))
@@ -508,7 +514,8 @@ def test_maintenance_reports_an_overridden_name_without_a_file_place(tmp_path: P
     path.write_text(text + "vars: {jobs: [work, other]}\n")
     with pytest.raises(Refused) as exc:
         ask(read_model(path).with_vars({"jobs": ["work", "missing"]}), "flow")
-    assert exc.value.refusals == (expected,)
+    (issue,) = exc.value.refusals
+    assert (issue.with_vars, issue.places, issue.elements) == (("jobs",), (), ("missing",))
 
 
 @pytest.mark.parametrize("assignments", ["location: 'room[$k]'", "location: 'room[$k]', attrs.tag: checked"])
@@ -577,7 +584,8 @@ questions:
     assert ask(model, "q").model is model
     with pytest.raises(Refused) as override:
         ask(model.with_vars({"job": "missing"}), "q")
-    assert override.value.refusals == (expected,)
+    message = f"with_vars value for $job: {expected.message}. Read $job ('missing' from vars)"
+    assert override.value.refusals == (replace(expected, message=message, with_vars=("job",)),)
 
 
 def test_suggestions_use_only_fields_writable_in_that_position() -> None:

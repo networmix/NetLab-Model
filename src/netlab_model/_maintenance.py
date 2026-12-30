@@ -225,17 +225,21 @@ def named_rows(
         table.kind
     ]
     operands = None if statement is None else statement.value
-    rows: set[int] = set()
+    rows: dict[int, Place] = {}
     for index, name in enumerate(names):
         site = place
         if isinstance(operands, tuple) and index < len(operands):
             site = operands[index].place
-        elif isinstance(operands, dict) and name in operands:
-            site = operands[name].place
+        elif statement is not None and isinstance(operands, dict) and name in operands:
+            value = operands[name].place
+            site = Place(value.source, value.line, value.column, statement.place.key_path)
         try:
             matches = table.rows((name,))
         except Refused as error:
-            places = model._file_places((site,))  # pyright: ignore[reportPrivateUsage]
+            places: tuple[Place, ...] = (site,)
+            if isinstance(operands, dict):
+                # The name is a key, so a variable in its value is not at fault.
+                places = model._file_places(places) or places  # pyright: ignore[reportPrivateUsage]
             raise Refused(tuple(replace(issue, places=places) for issue in error.refusals)) from error
         if not len(matches):
             raise refuse(
@@ -249,9 +253,9 @@ def named_rows(
                 raise refuse(
                     "stated-twice",
                     f"{label.capitalize()} {table.addresses[row]!r} is named twice. Name it once",
-                    site,
+                    *dict.fromkeys((rows[row], site)),
                 )
-            rows.add(row)
+            rows[row] = site
     return tuple(sorted(rows))
 
 

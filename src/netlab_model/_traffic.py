@@ -715,7 +715,7 @@ class Traffic:
                     q_sizes,
                     q_order,
                     (*fixed, "is_group", "demands"),
-                    keep_entries=("maintenance", "max_excused"),
+                    keep_entries=("maintenance", "campaigns", "max_excused"),
                 ),
             },
             relations=self._relations(self.questions, q_layout),

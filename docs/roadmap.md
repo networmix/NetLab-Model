@@ -108,15 +108,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   rank for `count` and `expand`, text indexes such as `"1"` and large integers. They agree on a small network with
   `count`, `expand` and links, but no test or document promises it. NetLab groups nodes and links into frames by these
   tables. Worth doing when a reader needs the guarantee for documents it did not write.
-- **A value's origin through rules, variables, map keys and save/load.** Keep the file place or API argument that
-  supplied each value, and track a map key separately from its value. This changes how values are read, substituted,
-  stored in columns and saved, while the known defects only put a refusal at the wrong place:
-  - a rule that assigns the maintenance list `[fix, missing]` is refused at the start of the list, not at `missing`. If
-    `with_vars` supplied the missing name, the refusal still points at the YAML, also after save and load;
-  - for `maintenance: {missing: $plan}`, where the key is the unknown name, the refusal marks the place of the plan's
-    value, or no place in a file if the caller replaces the plan;
-  - replacing `first` with `fix` through `with_vars` makes `[$first, fix]` a list with a duplicate, and the refusal
-    points at the second item, which did not change.
 - **Transit-only node drain.** Keep a node reachable at its normal address cost and remove it from transit, as
   with IS-IS overload. Not needed as a maintenance policy today.
 - **Hardware checks.** The language gives a component a price and a power. Ports and rates are free tags, which

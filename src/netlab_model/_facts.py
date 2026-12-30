@@ -281,17 +281,27 @@ def _compare(
         raise Refused(conflicts)
 
 
+# Lists that name other records. A refusal of one name marks its item, so the statement is kept.
+_NAMING_LISTS = frozenset(
+    {("questions", "maintenance"), ("questions", "campaigns"), ("campaigns", "healthy")}
+)
+
+
 def _write_values(
     column: ValueColumn,
     groups: Sequence[tuple[Ints, RecordValue]],
     marks: Ints,
     states: object,
     statement: Entry,
+    field_name: tuple[str, str],
 ) -> ValueColumn:
     pool = list(column.pool)
     indices = {model_value_key(value): i for i, value in enumerate(pool)}
     codes = column.codes.copy()
     entries = bind_placed_entries(column).entries
+    if entries is None and field_name in _NAMING_LISTS and not (column.codes >= 0).any():
+        # A rule is the first to state the field.
+        entries = column.codes, ()
     entry_codes = None if entries is None else entries[0].copy()
     for rows, raw in groups:
         code = indices.setdefault(model_value_key(raw), len(pool))
@@ -904,7 +914,7 @@ def assign(
         written = (
             merged.column(marks, states)
             if merged is not None
-            else _write_values(column, ((changed, raw),), marks, states, statement)
+            else _write_values(column, ((changed, raw),), marks, states, statement, (kind, path))
         )
     effect = _effective(table, written, path, sets.codes, sets.bundles)
     if isinstance(table, LinkTable) and path == "metric" and isinstance(written, ValueColumn):

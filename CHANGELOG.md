@@ -136,6 +136,9 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 ### Fixed
 
+- **Place of a wrong name**: a refusal of a name in `maintenance` or `campaigns` of a question marks the name also if a
+  rule wrote the list. If `with_vars` supplied the name, it says so, also after save and load. A plan that a list
+  names twice is marked at both places.
 - **One refusal for one fault**. A family whose rule contradicts it, a demand family whose sources need a `mode`, a `via` that many
   links read, and equal routing domains gave a refusal for every member or pair. The fault is now given once. It names the first
   member, or all links that read the same wrong carrier.
