@@ -855,9 +855,14 @@ be read from its `studies`. A failure of kind `search` means that the search for
 
 For a [delay limit](language.md#delay-bound), `study.delay_within(case)` has a `DelayWithin` for each entry of
 the list, with its `key` and `limit` and the units `within` the limit, `delivered` and `offered`. `share` is
-`within / offered`, or `None` if nothing was offered. In place of a count there can be a `DelayRefusal` that
-names a demand and says why the solver could not count it; in a case that counts, it leads to `BoundRefused`
-too. The method returns `None` if the case has no delay reading.
+`within / offered`, or `None` if nothing was offered.
+
+`within` is a pair such as `(96, 97)` if the solver knows only that at least 96 and at most 97 units arrive in
+time, and `share` is then a pair too. Of 98 offered units, both counts satisfy a percentile of 95 and both break
+one of 99, so there is a verdict, and the violation has the pair `value = (1/98, 1/49)`. A percentile of 98 lies
+between them. The solver then gives a `DelayRefusal` in place of the count, which names a demand and says why it
+could not count it. In a case that counts, a refusal leads to `BoundRefused` too. The method returns `None` if
+the case has no delay reading.
 
 In the [New York–Chicago example](../tests/data/delay-bound.yaml), case 5 cuts the shortest route. Its two
 remaining paths deliver 40 units each, at 6.8 and 12.5 ms. With a limit of 10 ms, 40 of 80 units arrive in
@@ -1244,7 +1249,9 @@ Limits are written with the answer, so its verdict can be checked without the mo
   first in address order, and `ties` counts the other directions with the same share. Only an answer of another
   engine without `max_utilization` may leave it out. For a recorded table and `max_utilization` there are also the `most_loaded_wires`, whose `configured` is the capacity before the failures of the case.
 - `delay_bounds` and `delay_percentile` state the limits on delay in the document's `time_unit`, and
-  `delay_within` in each measured case the counts for each of them.
+  `delay_within` in each measured case the counts for each of them. `within` is a number, or `[96, 97]` for
+  the least and the most units in time if the solver proved only these bounds. The `value` of a violation is
+  then such a pair of shares, `["1/98", "1/49"]`.
 
 If the run kept them, `cost_distribution` and `delay_distribution` hold the delivered units by the cost and by
 the delay of their path, in ascending order without empty bins. If a path of cost 2 carries 5 units and one of
@@ -1517,7 +1524,7 @@ has a `UnitsReport`, that states the same `q`. A time solver returns
 | `declared`, `resolved`, `discarded`, `discard_reason` | rates before rounding, and the reason, by demand |
 | `scale` | for `max_scale`, a factor or `None` for each case, as a list or tuple |
 | `fullest` | for a placement, a `Fullest(edge, load, capacity, ties)` in units of `q` for each case, or `None` if no direction has capacity. `max_utilization` needs it even if loads are not kept |
-| `delay_within` | with a delay limit, a row for each case with an entry for each limit: the count of units in time, or a `DelayRefusal(kind, demand, message)`. Its kind is `ambiguous` if the data fit several counts and `not-covered` if the method cannot decide. A case that failed or is not judged can have `None` |
+| `delay_within` | with a delay limit, a row for each case with an entry for each limit: the count of units in time, a pair `(least, most)` of proven bounds on it, or a `DelayRefusal(kind, demand, message)`. Its kind is `ambiguous` if the data fit several counts on both sides of the limit and `not-covered` if the method cannot decide. `attach` refuses a pair on both sides of the limit in a judged case. A case that failed or is not judged can have `None` |
 | `pairs`, `flow` | the pairs of ends by address, and the flow by case and pair |
 | `from_a`, `from_b` | the loads by case and link; for capacity by case, pair and link |
 | `scope_from_a`, `scope_from_b`, `load_scopes` | the loads by case, scope and link, and the scopes. They add up to the loads above. For `max_scale` they belong to the scale of the case and are zero without one |

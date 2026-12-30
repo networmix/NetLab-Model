@@ -23,7 +23,7 @@ def snapshot(
     request: n.Request,
     offered: list[tuple[int, ...]],
     delivered: list[tuple[int, ...]],
-    counts: tuple[tuple[int | n.DelayRefusal, ...] | None, ...] | None,
+    counts: tuple[tuple[int | tuple[int, int] | n.DelayRefusal, ...] | None, ...] | None,
     *,
     excused: list[tuple[int, ...]] | None = None,
     failed: dict[int, n.ForwardingFailure] | None = None,
@@ -89,7 +89,7 @@ def histogram(*bins: tuple[int | F, int], position: int = 0) -> n.OutputRow[n.De
     return n.OutputRow(position, 0, n.DeliveredByPathDelay(tuple(n.PathDelayBin(*entry) for entry in bins)))
 
 
-def verdict(answer: n.Answer[n.Study]) -> list[tuple[int, str, int | None, int | F, int | F]]:
+def verdict(answer: n.Answer[n.Study]) -> list[tuple[int, str, int | None, object, int | F]]:
     return [(v.case, v.bound, v.key, v.value, v.limit) for v in answer.violating]
 
 
@@ -403,6 +403,16 @@ def test_bounded_request_checks_every_forwarding_direction_before_engine(delay_l
     ]
 
 
+def test_delay_bins_give_an_exact_count_and_no_bounds() -> None:
+    model = n.build_model(simple(max_delay=10, delay_percentile=50))
+    request = n.ask(model, "q")
+    supplied = snapshot(
+        request, [(100,)], [(90,)], (((79, 80),),), histogram={0: (histogram((10, 80), (11, 10)),)}
+    )
+    with pytest.raises(ValueError, match="disagrees with the delay bins"):
+        n.attach(model, request, supplied)
+
+
 def test_attach_checks_counts_histograms_and_group_axes() -> None:
     model = n.build_model(simple(max_delay=10))
     request = n.ask(model, "q")
@@ -530,6 +540,9 @@ def test_delay_gate_rejects_counts_inconsistent_with_its_share_key_and_percentil
             "offered": 10,
         }
     ]
+    bounds = replace(supplied, studies=(replace(supplied.studies[0], delay_within=((10, (7, 9)),)),))
+    (between,) = n.gate_violations(n.attach(model, request, bounds))["violations"]
+    assert (between["value"], between.get("within")) == (["1/10", "3/10"], [7, 9])
     row = scheduled_row(time, 5)
     check["at"] = 0
     row["events"][-1]["reason"] = n.gate_reason((check,))
@@ -545,6 +558,90 @@ def test_delay_gate_rejects_counts_inconsistent_with_its_share_key_and_percentil
         bad["events"][-1]["reason"]["checks"][0]["violations"][0][field] = value
         with pytest.raises(ValueError, match=message):
             time_document(time, bad)
+
+
+def between(percentile: int, within: Any = (96, 97)) -> tuple[n.Request, n.Result[n.ResultStudy]]:
+    """98 offered units, of which the solver proves only that 96 or 97 arrive in time."""
+    doc = simple(max_delay=10, delay_percentile=percentile)
+    doc["demands"]["d"]["rate"] = 98
+    model = n.build_model(doc)
+    request = n.ask(model, "q")
+    return request, snapshot(request, [(98,)], [(98,)], ((within,),))
+
+
+@pytest.mark.parametrize(
+    ("percentile", "value"), [(95, None), (97, None), (99, (F(1, 98), F(1, 49))), (100, (F(1, 98), F(1, 49)))]
+)
+def test_bounds_of_the_units_in_time_decide_a_limit_that_they_do_not_straddle(
+    percentile: int, value: tuple[F, F] | None
+) -> None:
+    request, supplied = between(percentile)
+    answer = n.attach(request.model, request, supplied)
+    assert answer.studies[0].delay_within(0) == (n.DelayWithin(None, 10, (96, 97), 98, 98),)
+    groups = answer.studies[0].delay_within(0)
+    assert groups is not None
+    (group,) = groups
+    assert isinstance(group, n.DelayWithin) and group.share == (F(48, 49), F(97, 98))
+    limit = 1 - F(percentile, 100)
+    assert answer.verdict == ("held" if value is None else "violated")
+    assert verdict(answer) == ([] if value is None else [(0, "max_delay", None, value, limit)])
+    doc = n.project_answers(request.model, [answer], versions=VERSIONS)
+    row = doc["answers"][0]
+    case = n.unfold_case(row, 0, 0)
+    assert case["delay_within"] == [{"key": None, "within": [96, 97], "delivered": 98, "offered": 98}]
+    assert [entry["value"] for entry in row["violations"]] == ([] if value is None else [["1/98", "1/49"]])
+    assert n.build_answers(doc) == n.build_answers(doc, model=request.model) == doc
+
+
+def test_bounds_on_both_sides_of_the_limit_judge_no_case() -> None:
+    request, supplied = between(98)
+    with pytest.raises(
+        ValueError, match="leave the limit undecided; give a DelayRefusal of kind 'ambiguous'"
+    ):
+        n.attach(request.model, request, supplied)
+    refusal = n.DelayRefusal("ambiguous", 0, "96 or 97 of 98 units arrive in time")
+    study = replace(supplied.studies[0], delay_within=((refusal,),))
+    with pytest.raises(n.BoundRefused, match="96 or 97 of 98 units"):
+        n.attach(request.model, request, replace(supplied, studies=(study,)))
+
+
+@pytest.mark.parametrize(
+    ("within", "message"),
+    [
+        ((96, 96), "two counts in ascending order"),
+        ((97, 96), "two counts in ascending order"),
+        ((96,), "two counts in ascending order"),
+        ((95, 96, 97), "two counts in ascending order"),
+        ((96, 99), "0 <= within <= delivered <= offered"),
+        ((-1, 97), "nonnegative integer"),
+        ((96, True), "nonnegative integer"),
+    ],
+)
+def test_wrong_bounds_of_the_units_in_time_are_refused(within: Any, message: str) -> None:
+    request, supplied = between(95, within)
+    with pytest.raises(ValueError, match=message):
+        n.attach(request.model, request, supplied)
+
+
+def test_a_document_with_wrong_bounds_is_refused() -> None:
+    request, supplied = between(99)
+    doc = n.project_answers(request.model, [n.attach(request.model, request, supplied)], versions=VERSIONS)
+    for within, value, message in (
+        ([95, 97], ["1/98", "1/49"], "delay violations disagree with the measured delay counts"),
+        ([96, 97], "1/49", "delay violations disagree with the measured delay counts"),
+        ([97, 96], ["1/98", "1/49"], "two counts in ascending order"),
+        ([96, 97], ["1/49", "1/98"], "the bounds of a value need ascending order"),
+        ([96, 98], [0, "1/49"], "leave the limit of a judged case undecided"),
+        ([96], ["1/98", "1/49"], "within"),
+    ):
+        bad = deepcopy(doc)
+        row = bad["answers"][0]
+        row["result"]["studies"][0]["cases"][0]["readings"]["case.delay_within"]["values"][0][0]["within"] = (
+            within
+        )
+        row["violations"][0]["value"] = value
+        with pytest.raises(ValueError, match=message):
+            n.build_answers(bad)
 
 
 def test_zero_weight_base_is_judged_in_exact_and_drawn_studies() -> None:

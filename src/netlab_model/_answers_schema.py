@@ -26,7 +26,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSearch
-from ._delay_bounds import delay_counts, late_share
+from ._delay_bounds import ExactOrBounds, delay_counts, exceeds, late_share
 from ._grammar import AddressOrder, address_order
 from ._integer_text import decimal_integer, read_fraction
 from ._model import Model, Results, build_results
@@ -132,6 +132,14 @@ def _schema() -> Object:
 
 def amount(value: int | str) -> Fraction:
     return read_fraction(value)
+
+
+def _exact_or_bounds(value: int | str | list[int | str]) -> ExactOrBounds:
+    """A value, or the pair of its bounds in ascending order."""
+    if not isinstance(value, list):
+        return amount(value)
+    least, most = map(amount, value)
+    return least, most
 
 
 def _same(value: object, expected: object) -> bool:
@@ -724,7 +732,13 @@ def _freeze(value: object) -> object:
 
 
 def _violation(witness: Object, path: PathKey) -> object:
-    if not 0 <= amount(witness["limit"]) < amount(witness["value"]):
+    value = _exact_or_bounds(witness["value"])
+    least, most = value if isinstance(value, tuple) else (value, value)
+    if isinstance(value, tuple) and not least < most:
+        raise Invalid(
+            (*path, "value"), "the bounds of a value need ascending order; write an exact value as one"
+        )
+    if not 0 <= amount(witness["limit"]) < least:
         raise Invalid((*path, "value"), "a violation needs a value above its nonnegative limit")
     return (
         _freeze(witness["state"]),
@@ -776,7 +790,7 @@ def _gate_check(record: Object, path: PathKey) -> None:
             if entry["bound"] == "max_delay":
                 with answer_field(at):
                     within, _, offered = delay_counts(entry["within"], entry["delivered"], entry["offered"])
-                if amount(entry["value"]) != late_share(within, offered):
+                if _exact_or_bounds(entry["value"]) != late_share(within, offered):
                     raise Invalid((*at, "value"), "violation contradicts the gate delay counts")
             if key in seen_breaks:
                 raise Invalid(at, "duplicate gate violation")
@@ -2368,7 +2382,7 @@ def _delay_bins(case: Object, path: PathKey, timed: bool) -> dict[str, list[tupl
 
 def _delay_breaks(
     case: Object, path: PathKey, groups: list[Object], limit: Fraction | None, eligible: bool, timed: bool
-) -> list[tuple[object, Fraction]]:
+) -> list[tuple[object, ExactOrBounds]]:
     bins = _delay_bins(case, path, timed)
     entries: list[Object] | None = case.get("delay_within")
     at = (*path, "delay_within")
@@ -2380,7 +2394,7 @@ def _delay_breaks(
         raise Invalid(at, "delay readings must match the bound groups")
     demand_rows: list[Object] = case["demands"]
     demand_delivered, demand_offered = _demand_units(case, "delivered_units", "offered_units")
-    breaks: list[tuple[object, Fraction]] = []
+    breaks: list[tuple[object, ExactOrBounds]] = []
     for i, (entry, group) in enumerate(zip(entries, groups, strict=True)):
         here = (*at, i)
         names: list[str] = group["demands"]
@@ -2409,9 +2423,12 @@ def _delay_breaks(
             units for name in names for delay, units in bins.get(name, ()) if delay <= amount(group["limit"])
         ):
             raise Invalid((*here, "within"), "delay counts disagree with the bins")
-        value = late_share(within, offered)
-        if eligible and value > limit:
-            breaks.append((entry["key"], value))
+        late = late_share(within, offered)
+        over = exceeds(late, limit)
+        if eligible and over is None:
+            raise Invalid((*here, "within"), "these bounds leave the limit of a judged case undecided")
+        if eligible and over:
+            breaks.append((entry["key"], late))
     return breaks
 
 
@@ -2481,7 +2498,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         )
     fill_breaks: list[tuple[object, ...]] = []
     loss_breaks: list[tuple[object, ...]] = []
-    delay_breaks: list[tuple[object, object, Fraction, Fraction]] = []
+    delay_breaks: list[tuple[object, object, ExactOrBounds, Fraction]] = []
     first_registry = None
     for i, study in enumerate(result["studies"]):
         location = (*here, "result", "studies", i)
@@ -2691,7 +2708,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         raise Invalid((*here, "violations"), "breaks must agree with the verdict")
     previous = (-1, -1, -1)
     used: set[object] = set()
-    stated_delay: list[tuple[object, object, Fraction, Fraction]] = []
+    stated_delay: list[tuple[object, object, ExactOrBounds, Fraction]] = []
     stated_loss: list[tuple[object, ...]] = []
     stated_fill: list[tuple[object, ...]] = []
     for i, witness in enumerate(violations):
@@ -2704,7 +2721,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
         measured = match[1]
         if case_index != 0 and not amount(measured.get("chance", measured.get("occurrences", 0))):
             raise Invalid(at, "violation must name an eligible case")
-        limits = amount(witness["value"]), amount(witness["limit"])
+        limits = _exact_or_bounds(witness["value"]), amount(witness["limit"])
         if witness["bound"] in LOSS_BOUNDS:
             stated_loss.append((key, witness["bound"], witness.get("key"), *limits))
         elif witness["bound"] == "max_delay":

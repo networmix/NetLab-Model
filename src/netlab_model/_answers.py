@@ -116,11 +116,11 @@ class _GateCase(TypedDict):
 
 class _GateViolation(_GateCase):
     bound: LimitName
-    value: int | str
+    value: int | str | Sequence[int | str]
     limit: int | str
     key: NotRequired[int]
     edge: NotRequired[Mapping[str, str]]
-    within: NotRequired[int]
+    within: NotRequired[int | Sequence[int]]
     delivered: NotRequired[int]
     offered: NotRequired[int]
 
@@ -1861,7 +1861,7 @@ def _check_calendar(projector: _Projector, request: Request, events: Sequence[Ob
             for kind, at in (("outage_start", fault.start), ("outage_end", fault.end)):
                 calendar[value_key((kind, at, cast(RecordValue, cause)))] += 1
     for i, event in enumerate(events):
-        kind, cause = event.get("kind"), event.get("cause")
+        kind, cause = event.get("kind"), cast("RecordValue", event.get("cause"))
         if kind in ("failed", "repaired") and isinstance(cause, Mapping) and cause.get("kind") != "case":
             named = [cause[key] for key in ("kind", "failure") if key in cause]
             if value_key(cast(RecordValue, (*named, event.get("element")))) not in sources:
@@ -2280,7 +2280,7 @@ def gate_violations(answer: Answer[Study]) -> GateViolations:
     return entry
 
 
-def _group_counts(group: DelayWithin) -> dict[str, int]:
+def _group_counts(group: DelayWithin) -> Object:
     return {"within": group.within, "delivered": group.delivered, "offered": group.offered}
 
 

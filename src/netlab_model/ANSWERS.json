@@ -144,7 +144,12 @@
     "DelayCounts": {
       "type": "object",
       "properties": {
-        "within": {"type": "integer", "minimum": 0},
+        "within": {
+          "anyOf": [
+            {"type": "integer", "minimum": 0},
+            {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2}
+          ]
+        },
         "delivered": {"type": "integer", "minimum": 0},
         "offered": {"type": "integer", "minimum": 0}
       },
@@ -1332,7 +1337,12 @@
         "study": {"anyOf": [{"$ref": "#/$defs/Address"}, {"type": "null"}]},
         "case": {"type": "integer", "minimum": 0},
         "bound": {"const": "max_delay"},
-        "value": {"$ref": "#/$defs/Rational"},
+        "value": {
+          "anyOf": [
+            {"$ref": "#/$defs/Rational"},
+            {"type": "array", "items": {"$ref": "#/$defs/Rational"}, "minItems": 2, "maxItems": 2}
+          ]
+        },
         "limit": {"$ref": "#/$defs/Rational"},
         "key": {"$ref": "#/$defs/BoundPlace"}
       },

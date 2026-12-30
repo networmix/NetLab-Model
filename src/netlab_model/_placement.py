@@ -59,7 +59,16 @@ from ._columns import (
 )
 from ._consequences import HEALTHY, CaseRows, Cases, Consequences, Picked, certain_case, pack_cases
 from ._controller import TunnelController, check_mesh_domain, tunnel_controller
-from ._delay_bounds import DelayRefusal, DelayWithin, DemandBound, delay_counts, late_share
+from ._delay_bounds import (
+    DelayRefusal,
+    DelayWithin,
+    DemandBound,
+    ExactOrBounds,
+    UnitsWithin,
+    delay_counts,
+    exceeds,
+    late_share,
+)
 from ._demand_draws import (
     DemandScales,
     DrawnScale,
@@ -694,7 +703,7 @@ class ResultStudy:
     leaf_amounts: Mapping[str, _Counts] = dataclass_field(kw_only=True)
     state: int = dataclass_field(kw_only=True)
     evidence: tuple[CaseEvidence | None, ...] | None = dataclass_field(default=None, kw_only=True)
-    delay_within: tuple[tuple[int | DelayRefusal, ...] | None, ...] | None = dataclass_field(
+    delay_within: tuple[tuple[UnitsWithin | DelayRefusal, ...] | None, ...] | None = dataclass_field(
         default=None, kw_only=True
     )
 
@@ -1230,7 +1239,8 @@ class Fullest:
 class Violation:
     """One limit that one case breaks.
 
-    `key` is the limit's place in the written list, or None where the bound is a single number.
+    `key` is the limit's place in the written list, or None where the bound is a single number. `value` is a
+    pair of the least and the greatest value if a delay limit was judged by bounds of the units in time.
     """
 
     state: tuple[StateTask, ...]
@@ -1239,7 +1249,7 @@ class Violation:
     bound: LimitName
     key: int | None
     edge: tuple[int, int] | None
-    value: Exact
+    value: ExactOrBounds
     limit: Exact
     context: CaseContext = dataclass_field(kw_only=True)
 
@@ -3419,8 +3429,8 @@ def _bound_verdict(
                 limit = 1 - Fraction(percentile, 100)
                 for entry in delays:
                     assert isinstance(entry, DelayWithin)
-                    value = late_share(entry.within, entry.offered)
-                    if value > limit:
+                    late = late_share(entry.within, entry.offered)
+                    if exceeds(late, limit):
                         violations.append(
                             Violation(
                                 state,
@@ -3429,7 +3439,7 @@ def _bound_verdict(
                                 "max_delay",
                                 entry.key,
                                 None,
-                                value,
+                                late,
                                 limit,
                                 context=reading.context(case),
                             )
@@ -3513,7 +3523,7 @@ def _failed_cases(study: ResultStudy) -> NDArray[np.bool_]:
     return failed
 
 
-def _delay_group(study: ResultStudy, bound: DemandBound, case: int, within: int) -> DelayWithin:
+def _delay_group(study: ResultStudy, bound: DemandBound, case: int, within: UnitsWithin) -> DelayWithin:
     delivered = sum(int(study.delivered[case, position]) for position in bound.positions)
     offered = sum(int(study.offered[case, position]) for position in bound.positions)
     return DelayWithin(bound.key, bound.limit, within, delivered, offered)
@@ -3567,9 +3577,10 @@ def _attach_delay(request: Request, planned: RequestStudy, study: ResultStudy, l
         if request.type != "placement":
             raise ValueError(f"{label} delay distribution requires a placement")
         request.network.require_delay()
+    late_limit = 1 - Fraction(request.delay_percentile or 100, 100)
     failed = _failed_cases(study)
     leaves = {(leaf.demand, leaf.expansion): i for i, leaf in enumerate(request.leaves)}
-    checked: list[tuple[int | DelayRefusal, ...] | None] = []
+    checked: list[tuple[UnitsWithin | DelayRefusal, ...] | None] = []
     distributions: dict[SupportsIndex, tuple[OutputRow[DeliveredByPathDelay], ...]] = {}
     for case in range(len(study.status)):
         where = f"{label} case {case}"
@@ -3587,7 +3598,7 @@ def _attach_delay(request: Request, planned: RequestStudy, study: ResultStudy, l
             continue
         if failed[case] or len(entries) != len(bounds):
             raise ValueError(f"{where} delay_within must match the bound groups of a measured case")
-        normalized: list[int | DelayRefusal] = []
+        normalized: list[UnitsWithin | DelayRefusal] = []
         for bound, entry in zip(bounds, entries, strict=True):
             if isinstance(entry, DelayRefusal):
                 demand = whole_count(entry.demand, f"{where} refused demand")
@@ -3604,7 +3615,7 @@ def _attach_delay(request: Request, planned: RequestStudy, study: ResultStudy, l
                 continue
             group = _delay_group(study, bound, case, entry)
             try:
-                within, _, _ = delay_counts(group.within, group.delivered, group.offered)
+                within, _, offered = delay_counts(group.within, group.delivered, group.offered)
             except ValueError as error:
                 raise ValueError(f"{where} delay_within for group {bound.key!r}: {error}") from error
             if bins is not None and within != sum(
@@ -3616,6 +3627,11 @@ def _attach_delay(request: Request, planned: RequestStudy, study: ResultStudy, l
             ):
                 raise ValueError(
                     f"{where} delay_within disagrees with the delay bins for group {bound.key!r}"
+                )
+            if _eligible(planned, case) and exceeds(late_share(within, offered), late_limit) is None:
+                raise ValueError(
+                    f"{where} delay_within for group {bound.key!r}: these bounds leave the limit undecided; "
+                    "give a DelayRefusal of kind 'ambiguous'"
                 )
             normalized.append(within)
         checked.append(tuple(normalized))
