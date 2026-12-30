@@ -2501,9 +2501,11 @@ any-duct 1/2 ['c', 'd']
 ```
 
 Link `d` is all that is left in the first study, though `c` lies in the same duct. The second study asks what happens
-if one link is hit and its whole duct goes with it. With ducts that share no link, the weight of a duct is its number of
-links, and a link outside all ducts gets a mode of its own with weight 1. Equal weights ask about ducts that are equally
-likely to be hit, whatever they hold. The set `{domains: [west, east], any: 1}` says the same in one line.
+if one link is hit and its whole duct goes with it. In general this takes a mode for each link. Its weight is the
+`weight_by` value of the link, or 1 if all links are equally likely to be hit, and it fails the ducts that hold the
+link, or the link alone if no duct does. Modes with the same failures can be written as one with the sum of their
+weights, so here the weight of a duct is its number of links. Equal weights ask about ducts that are equally likely to
+be hit, whatever they hold, and `{domains: [west, east], any: 1}` says the same in one line.
 
 ### Cases and effects
 

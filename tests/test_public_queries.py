@@ -8,7 +8,7 @@ import sys
 from copy import deepcopy
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -413,6 +413,34 @@ def test_the_question_that_a_refusal_advises_is_answered(
     assert n.ask(model, "run").time is not None
 
 
+def _delivered(document: dict[str, Any]) -> tuple[Any, ...]:
+    """What the run of a document delivers, with timers that the refusals do not speak about."""
+    sim: Any = pytest.importorskip("netlab_sim.frontend")
+    engine: Any = pytest.importorskip("ngraph.frontend")
+    timed = deepcopy(document)
+    timed["units"] = {"resolution": 1, "time": "s"}
+    for node in timed["network"]["nodes"].values():
+        node |= {"detection_time": 1, "local_repair": False, "fib_update_time": 1}
+    for link in timed["network"]["links"].values():
+        link["delay"] = 1
+    for domain in timed["domains"].values():
+        domain |= {"spf_delay": 1, "controller_period": 5, "controller_delay": 1}
+    model = n.build_model(timed)
+    request = n.ask(model, "run")
+
+    def controller(call: Any) -> Any:
+        return engine.place_tunnels(request, call.topology, call.offers)
+
+    result: Any = sim.run(
+        request,
+        controller=controller,
+        repeatable_controller=True,
+        outputs=sim.Outputs(delivery=True),
+    )
+    (run,) = cast(Any, n.attach(model, request, result)).studies[0].runs
+    return tuple(row["delivered"] for row in run.delivery)
+
+
 def test_the_forwarding_that_a_refusal_advises_is_answered() -> None:
     document = _placed({"routing": "centralized_te"}, _mesh(routing="distributed_te"))
     messages: list[str] = []
@@ -420,14 +448,38 @@ def test_the_forwarding_that_a_refusal_advises_is_answered() -> None:
         refused = n.time_question_refusal(n.build_model(document), "q")
         assert refused is not None and routing in refused.message
         messages.append(refused.message)
+        assert "admission: none" in refused.message
         part = document["domains"]["net"][place]
         (part if place == "forwarding" else part["gold"])["routing"] = routing
     assert len(set(messages)) == 2
     assert n.time_question_refusal(n.build_model(document), "q") is None
+    document["domains"]["net"]["forwarding"]["admission"] = "none"
+    assert _delivered(document) == (3, 1)
 
+
+def test_the_models_that_a_refusal_of_two_domains_with_meshes_advises_are_answered() -> None:
     document = _two_domains(_IGP, _mesh("d"), _mesh("f"))
-    document["questions"]["q"]["demands"] = "d"
-    assert n.time_question_refusal(n.build_model(document), "q") is None
+    refused = n.time_question_refusal(n.build_model(document), "q")
+    assert refused is not None and "NetLab-Sim runs one routing domain" in refused.message
+
+    united = deepcopy(document)
+    far = united["domains"].pop("far")
+    united["domains"]["net"]["nodes"] = "**"
+    united["domains"]["net"]["meshes"]["far"] = far["meshes"]["gold"]
+    del united["demands"]["gold"]
+    assert n.time_question_refusal(n.build_model(united), "q") is None
+    assert _delivered(united) == (3, 1)
+
+    for name, demand, nodes, link, rate in (("net", "d", "ab", "ab", 3), ("far", "f", "ce", "ce", 1)):
+        one = deepcopy(document)
+        one["domains"] = {name: one["domains"][name]}
+        one["demands"] = {demand: one["demands"][demand]}
+        one["network"] = {
+            "nodes": {node: one["network"]["nodes"][node] for node in nodes},
+            "links": {link: one["network"]["links"][link]},
+        }
+        assert n.time_question_refusal(n.build_model(one), "q") is None
+        assert _delivered(one) == (rate,)
 
 
 def test_a_time_question_cannot_drop_a_whole_domain() -> None:

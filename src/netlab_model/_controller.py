@@ -104,8 +104,9 @@ def check_mesh_domain(model: Model, meshes: Sequence[ForwardingModel]) -> tuple[
         names = tuple(model.domains.address(rows))
         raise refuse(
             "not-implemented",
-            f"Time questions use the meshes of one domain. Found {', '.join(names)}. Ask about the demands "
-            "of each domain in a question of its own",
+            f"Time questions use the meshes of one domain. Found {', '.join(names)}. NetLab-Sim runs "
+            "one routing domain. Put all nodes and meshes into one, or, if no link, demand or shared risk "
+            "joins the domains, write a model for each",
             *(policy.place() for policy in meshes),
             elements=names,
         )

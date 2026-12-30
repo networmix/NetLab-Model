@@ -1,5 +1,6 @@
 """Read failure records and use the relations they expose."""
 
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -218,8 +219,54 @@ def test_the_flag_that_spread_a_failure_is_refused_with_what_to_write(
     (issue,) = error.value.refusals
     assert issue.rule == "unknown-key"
     assert issue.places[0].key_path == (*path, "expand_groups")
-    for advice in ("domains: <address>", "links: <address>", "weight is its number of links"):
+    for advice in ("domains: <address>", "links: <address>", "write a mode for each link"):
         assert advice in issue.message
+
+
+@pytest.mark.parametrize(
+    ("weighted", "domains", "expected"),
+    [
+        # Without groups, a link outside all domains fails alone: e has no domain here.
+        (False, {"west": "abc", "east": "d"}, {"abc": (3, 5), "d": (1, 5), "e": (1, 5)}),
+        (True, {"west": "abc", "east": "d"}, {"abc": (6, 15), "d": (4, 15), "e": (5, 15)}),
+        # Domains that share a link fail together only with that link.
+        (True, {"west": "abc", "east": "cde"}, {"abc": (3, 15), "abcde": (3, 15), "cde": (9, 15)}),
+    ],
+)
+def test_the_modes_that_the_refusal_advises_keep_the_chances_of_the_links(
+    weighted: bool, domains: dict[str, str], expected: dict[str, tuple[int, int]]
+) -> None:
+    modes: list[dict[str, Any]] = []
+    for weight, link in enumerate("abcde", start=1):
+        failures: list[dict[str, Any]] = [
+            {"domains": name} for name, links in domains.items() if link in links
+        ]
+        if not failures:
+            failures.append({"links": link})
+        modes.append({"weight": weight if weighted else 1, "failures": failures})
+    network: dict[str, Any] = {
+        "nodes": {"S": {}, "T": {}},
+        "links": {link: {"ends": ["S", "T"], "capacity": 10} for link in "abcde"},
+    }
+    records: dict[str, Any] = {"net": {"nodes": "**", "forwarding": {"routing": "shortest_paths"}}}
+    records |= {name: {"links": list(links), "failure": {}} for name, links in domains.items()}
+    model = build_model(
+        {
+            "network": network,
+            "domains": records,
+            "failures": {"hit": {"modes": modes}},
+            "demands": {"d": {"source": "S", "destination": "T", "rate": 1}},
+            "questions": {"q": {"type": "placement", "demands": "d", "failures": "hit"}},
+        }
+    )
+    cases = ask(model, "q").studies[0].cases
+    assert cases.chances is not None
+    found: dict[str, Fraction] = {}
+    for case, chance in enumerate(cases.chances):
+        if case:
+            down = "".join(model.links.address(cases.links.targets_at(case)))
+            found[down] = found.get(down, Fraction(0)) + chance
+    assert found == {links: Fraction(*chance) for links, chance in expected.items()}
 
 
 @pytest.mark.parametrize(

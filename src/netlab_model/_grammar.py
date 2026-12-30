@@ -1300,8 +1300,9 @@ def substituted_field(
 _WRITTEN_OTHERWISE = {
     ("failures", "expand_groups"): (
         "Only what a set names fails, not the domains around it. For a shared risk write domains: <address>, "
-        "and for one port alone links: <address>. In place of any: 1 over links, give each domain a mode "
-        "whose weight is its number of links"
+        "and for one port alone links: <address>. In place of any: 1 over links, write a mode for each "
+        "link. Its weight is the weight_by value of the link, or 1 without weight_by, and its failures are "
+        "the failure domains that hold the link, or the link itself if there are none"
     )
 }
 

@@ -908,14 +908,15 @@ def check_time_routing(model: Model, policy: ForwardingModel) -> None:
             return
         scope = "this scope"
         advice = (
-            "Write shortest_paths, open_r or bgp here. A centralized_te mesh of the domain can run over it"
+            "Write shortest_paths, open_r or bgp here. A centralized_te mesh of the domain can run over it "
+            "if both have admission: none"
         )
     else:
         if policy.routing == "centralized_te":
             return
         name = f"{name}/{policy.mesh}"
         scope = "a mesh"
-        advice = "Write centralized_te"
+        advice = "Write centralized_te, with admission: none here and in the forwarding of the domain"
     raise refuse(
         "not-implemented",
         f"{name}: NetLab-Sim does not implement {policy.routing} for {scope}. {advice}",
