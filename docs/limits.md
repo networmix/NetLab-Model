@@ -136,13 +136,21 @@ group is needed.
   `resolution` that is small against the rates.
 - **Loads at a node that drops.** In a static question a direction to or from a node with `effect: drop` has no capacity
   and shows no load, and what was sent into it counts as `lost_path`. A time question shows the load up to the node.
-- **Tails of a mesh that share links.** The [plan for each tail](language.md#several-tails-in-one-demand) is made as if
-  it had the shared links alone, also if a tail lies on the way to another one or if two demands share a link. More can
-  then be planned over a link than it carries, and an LSP can end up on a drained link that another plan would avoid.
-  With `admission: controlled` an LSP over the full link also holds up the admission of traffic to other tails with free
-  ways, so the delivery can fall well below what the network carries. That the capacity of a distant link does not
-  matter is said of the division between the tails. It can still change how whole LSPs are laid, and with them the
-  delivery.
+- **Few LSPs and addresses.** A controller shares a scarce link [in proportion to the
+  demands](language.md#when-not-everything-fits), but it lays whole LSPs in the order of their addresses. With `count: 1`
+  or a small `up_to`, two LSPs can fit on a link one at a time and not together, so a new name can change which one gets
+  the link and how much is delivered in total. Use a constant count such as 16 if you compare variants of a network with
+  too little room. The parts are then small, and so is what the order decides.
+- **Shares that do not look ahead.** The same controller fills cheap paths first, also if a demand with another way takes
+  room there from one that has none. More could then be delivered than the answer says. The answer shows what a controller
+  with this rule does, and not the most that the network can carry. For that, ask a `max_flow` question.
+- **Tails of a `distributed_te` mesh that share links.** The [plan for each
+  tail](language.md#several-tails-in-one-demand) is made as if it had the shared links alone, also if a tail lies on the
+  way to another one or if two demands share a link. More can then be planned over a link than it carries.
+- **Links that lose traffic for each other in a ring.** Such links are settled [in whole
+  units](language.md#sharing-within-a-priority), and some rings have no result: the loss of the case is unknown. In rare
+  cases this depends on the order of the demands, so a new name can change a result, or turn it into an unknown loss or
+  back. Do not read an unknown loss as no loss. Another `resolution` can settle a case, and it can also unsettle one.
 - **Planes joined by a link.** Demands inside each plane of a backbone are refused if [no link joins the
   planes](language.md#demands-in-separate-networks) and an end can fail. With a single link between them they are one
   network: the question is answered, no traffic changes planes, and that of a failed plane counts as excused.

@@ -1560,7 +1560,8 @@ the same priority. Answers name a mesh `<domain>/<mesh>` and give its loads and 
 
 A controller lays the LSPs of all `centralized_te` meshes of one priority together, one LSP at a time. It goes in
 rounds: in each round, every pair of a head and a tail lays its next LSP, in the order of the mesh addresses, then the
-heads, then the tails. Each LSP is laid for an equal share of what the pair offers, in whole units of `resolution`:
+heads, then the tails. Each LSP is laid for an equal share of what the pair offers, in whole units of `resolution`. If
+not everything fits, the offers are first [cut to shares of the room](#when-not-everything-fits).
 
 1. It takes the path with the least metric on which every link still has this share free.
 2. If no path has it, the LSP is laid with the largest bandwidth that one path still has. If nothing is free on any path,
@@ -1576,7 +1577,8 @@ With `count: {up_to: N}`, the controller chooses the count for each pair. All pa
 share does not fit, the pairs that miss bandwidth get one more LSP each and everything is laid again. When these pairs
 are at their limits, the ones that use the links in their way get one more instead. Of all layouts tried, the controller
 takes the one that plans the most bandwidth in total, and of these the one with the fewest LSPs. The last layout is thus
-not always the one in use, and a pair can have more LSPs than its own demand needs because a neighbour needed room.
+not always the one in use, and a pair can have more LSPs than its own demand needs because a neighbour needed room. If
+the controller has to share the room, it does so once, and looks for the counts with the same shares.
 
 While directions are drained with [`last_resort`](#drains), an LSP takes the path with the fewest of them, before
 the metric decides. With `up_to`, a pair whose LSPs are planned on drained directions also gets one more LSP. Of the
@@ -1635,6 +1637,28 @@ print({row.link: row.value for row in study.load_rows(0, request.network.link_ro
 Each LSP is laid for 1. The two heads take turns, so five LSPs of each fill the short path, and the other three of each
 take the longer one.
 
+#### When not everything fits
+
+If the LSPs cannot hold all that is asked, the turns alone would give the room to whoever comes first by address. So the
+controller shares the room before it lays an LSP, among all demands of the priority in its `centralized_te` meshes. All
+of them grow together, each in proportion to what it asks, on the cheapest path that is still open, and paths of one
+metric get equal parts. A full link closes for all, and those that used it go on over their next path. A demand ends when
+it has all that it asks for or no path is left. The LSPs are then laid for these shares by the rules above.
+
+For example, two demands of 10 and 20 cross one link of 15. Their shares are 5 and 10, whatever they are called and
+whatever the `count` is.
+
+The shares do not say what arrives. With `admission: controlled`, each demand is first admitted up to its share, and what
+is then left goes out [in turns](#sharing-within-a-priority). With `admission: none`, the heads send all their traffic
+over the LSPs, and a full link divides what arrives at it.
+
+The address still decides what cannot be divided: the last unit of a share, and which of two LSPs is laid first. An LSP is
+whole, so with few LSPs this order can [change the delivery](limits.md#routing-and-demands) by much more than a unit.
+
+The controller does not look ahead, and it does not try other shares because they would deliver more. Let P go to T1 at a
+low metric or to T2 at a high one, and Q only to T1, with 10 each and links of 10. P and Q share the link to T1, and the
+shares are 10 and 5. If P left the link to Q, both could have 10.
+
 #### How demands share the LSPs
 
 The LSPs of a mesh from a head to a tail are numbered from 0, and they share the traffic equally, whatever paths they
@@ -1648,7 +1672,7 @@ using LSP 0, both take LSP 1.
 
 #### Several tails in one demand
 
-With `mode: combine`, a mesh divides what a head sends over the tails before it lays the LSPs. The paths of least metric
+With `mode: combine`, a mesh divides what a head sends over the tails before the LSPs are laid. The paths of least metric
 come first, to whichever tail they lead. Tails with paths of one metric get equal shares, as a router gives equal shares
 to its next hops, and the units left over go to the first tails in address order. Capacity only limits how much a tail
 gets: when the paths of one metric are full, the next metric follows. While directions are drained with `last_resort`,
@@ -1658,9 +1682,15 @@ possible). What fits on no path is divided equally over the tails that can be re
 Suppose head A has a link of 100 and metric 1 to M and one of metric 1000 to Z. Of 80, all go to M. Of 150, M gets 100
 and Z 50. If both links have metric 1, each tail gets 40 of 80, whatever the tails are called.
 
-The room to each tail is counted as if it had shared links alone, which can cost [much of the
-delivery](limits.md#routing-and-demands). This division is the plan of the LSPs. With `admission: controlled` each unit is then
-admitted on the cheapest way still open (part 9), and a tie there goes to the first tail by address.
+In a `centralized_te` mesh, the demand grows [together with all others](#when-not-everything-fits) of its priority. Suppose
+S has a link of 12 and metric 1 to A and one of 12 and metric 3 to B. P sends 12 to A or B, and Q sends 12 to A. Both grow
+to 6 on the link to A. Then it is full, and P goes on to B for its other 6. With `admission: controlled`, each demand first
+gets its share to each tail, so P has 12 and Q has 6. With `none`, 6 units of P and 12 of Q arrive at the link to A, which
+carries 4 and 8 of them, so P has 10 and Q has 8.
+
+In a `distributed_te` mesh, the room to each tail is counted as if it had [shared links
+alone](limits.md#routing-and-demands). Each unit is then admitted on the cheapest way still open (part 9), and a tie goes to
+the first tail by address.
 
 ### Priorities
 
@@ -1909,7 +1939,9 @@ order. The rounds end where nothing is delivered. If the first demand delivers 1
 
 The rounds of some rings alternate between states or do not end in time. The limit is 64 rounds for each full link of the
 ring, where links of one capacity that the same traffic crosses one after another count as one. Then the case has a
-forwarding failure and its loss is unknown, and a time question is refused. The message names the priority and the links,
+forwarding failure and its loss is unknown, and a time question is refused. That is no statement about the network: the
+rule for whole units has no answer that these rounds reach. It can depend on the order of the demands, though rarely, so
+that one order gives a result and another none ([limits](limits.md#routing-and-demands)). The message names the priority and the links,
 and in a time question the moment. Another `resolution` can settle it.
 
 Where routing chooses the paths, what one priority leaves for the next depends on that choice, which the language does
