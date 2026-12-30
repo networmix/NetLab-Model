@@ -254,20 +254,19 @@ def test_the_plan_tells_the_parts_of_one_as_apart() -> None:
 @pytest.mark.parametrize(
     ("capacities", "parts"),
     [
-        ({"SM": 100, "MT": 100}, {"shortest_paths": 1, "open_r": 1}),
+        ({"SM": 100, "MT": 100}, 1),
         # A link without capacity carries neither the IGP nor iBGP.
-        ({"SM": 100, "MT": 0}, {"shortest_paths": 2, "open_r": 2}),
-        ({"SM": 100, "MT": {"M": 100, "T": 0}}, {"shortest_paths": 2, "open_r": 2}),
-        # Round a ring of single directions each router has a way to the others, but no adjacency of Open/R.
-        (
-            {"SM": {"S": 100, "M": 0}, "MT": {"M": 100, "T": 0}, "TS": {"T": 100, "S": 0}},
-            {"shortest_paths": 1, "open_r": 3},
-        ),
+        ({"SM": 100, "MT": 0}, 2),
+        ({"SM": 100, "MT": {"M": 100, "T": 0}}, 2),
+        # Round a ring of single directions each router has a way to the others, but no adjacency.
+        ({"SM": {"S": 100, "M": 0}, "MT": {"M": 100, "T": 0}, "TS": {"T": 100, "S": 0}}, 3),
+        # Both directions have to be those of one link.
+        ({"SM": 100, "MT": {"M": 100, "T": 0}, "TM": {"T": 100, "M": 0}}, 2),
     ],
-    ids=["whole", "none", "one way", "ring"],
+    ids=["whole", "none", "one way", "ring", "two links"],
 )
 def test_a_part_of_an_as_is_what_its_igp_has_paths_through(
-    igp: str, capacities: dict[str, Any], parts: dict[str, int]
+    igp: str, capacities: dict[str, Any], parts: int
 ) -> None:
     nodes = {"S": {"asn": 65100}, "M": {"asn": 65100}, "T": {"asn": 65100}, "P": {"asn": 65001}}
     links = {"SP": 100, "PT": 100, **capacities}
@@ -285,8 +284,8 @@ def test_a_part_of_an_as_is_what_its_igp_has_paths_through(
     model = n.build_model(document)
     plan = n.ask(model, "now").bgp
     assert plan is not None
-    assert len(set(plan.part.values())) == parts[igp] + 1
-    assert n.divided_systems(model) == ({65100} if parts[igp] > 1 else frozenset())
+    assert len(set(plan.part.values())) == parts + 1
+    assert n.divided_systems(model) == ({65100} if parts > 1 else frozenset())
     _, internal = _sessions(model, plan)
     names = model.nodes.addresses
     assert {frozenset(pair) for pair in internal} == {

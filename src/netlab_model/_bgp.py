@@ -180,15 +180,14 @@ def check_bgp_pairs(request: Request, question_place: Place) -> None:
             )
 
 
-def _parts(asn: Mapping[int, int], network: RequestNetwork, igp: object) -> list[list[int]]:
+def _parts(asn: Mapping[int, int], network: RequestNetwork) -> list[list[int]]:
     """Group the routers of each AS that have an IGP path to each other with nothing failed.
 
-    A direction without capacity is left out of routing. An adjacency of Open/R needs both directions.
+    An IGP under BGP uses a link only if it has capacity in both directions.
     """
     routers = sorted(asn)
     index = {row: i for i, row in enumerate(routers)}
-    ahead: list[list[int]] = [[] for _ in routers]
-    behind: list[list[int]] = [[] for _ in routers]
+    neighbours: list[list[int]] = [[] for _ in routers]
     capacity = network.capacity
     for a, b, there, back in zip(
         network.a.tolist(),
@@ -197,22 +196,16 @@ def _parts(asn: Mapping[int, int], network: RequestNetwork, igp: object) -> list
         capacity.from_b.values(),
         strict=True,
     ):
-        if a not in index or b not in index or asn[a] != asn[b]:
-            continue
-        if igp == "open_r" and not (there and back):
-            continue
-        for sender, receiver, able in ((index[a], index[b], there), (index[b], index[a], back)):
-            if able:
-                ahead[sender].append(receiver)
-                behind[receiver].append(sender)
-    return sorted(sorted(routers[i] for i in part) for part in strong_components(ahead, behind))
+        if there and back and a in index and b in index and asn[a] == asn[b]:
+            neighbours[index[a]].append(index[b])
+            neighbours[index[b]].append(index[a])
+    return sorted(sorted(routers[i] for i in part) for part in strong_components(neighbours, neighbours))
 
 
 def divided_systems(model: Model) -> frozenset[int]:
     """The AS numbers that several parts of the network have, between which the IGP has no path both ways.
 
-    This reads the network with nothing failed and the IGP of its routing domains, without a question. A node
-    without `asn` is in no part.
+    This reads the network with nothing failed, without a question. A node without `asn` is in no part.
     """
     from ._placement import resolved_network
 
@@ -222,12 +215,7 @@ def divided_systems(model: Model) -> frozenset[int]:
     network = resolved_network(model)
     stated = column.state == State.STATED
     asn = {row: cast(int, column.value_at(row)) for row in map(int, network.leaves) if stated[row]}
-    domains = model.domains
-    policies = (
-        written_field(domains, row, "forwarding") for row in map(int, routing_mask(domains).nonzero()[0])
-    )
-    open_r = any(isinstance(policy, Mapping) and policy.get("igp") == "open_r" for policy in policies)
-    parts = Counter(asn[members[0]] for members in _parts(asn, network, "open_r" if open_r else None))
+    parts = Counter(asn[members[0]] for members in _parts(asn, network))
     return frozenset(number for number, count in parts.items() if count > 1)
 
 
@@ -258,7 +246,7 @@ def bgp_plan(model: Model, network: RequestNetwork, policy: ForwardingModel, *, 
                 elements=(wire, name),
             )
         internal.append(link)
-    meshes = _parts(asn, network, policy.options.get("igp"))
+    meshes = _parts(asn, network)
     _admit_sessions(model, len(external), meshes, name, routing)
 
     def timer(field: str) -> Number:

@@ -1293,9 +1293,10 @@ link. The sessions follow from the AS numbers:
 
 - A link between two AS numbers has one eBGP session between its ports.
 - A link inside an AS belongs to the IGP, for which the domain needs `forwarding.igp`. Without it, the link is refused.
+  Under `bgp`, both `shortest_paths` and `open_r` use a link only while it has capacity in both directions. Two links
+  with one direction each do not make up for it.
 - The nodes of an AS that have an IGP path to each other form a full mesh of iBGP sessions between loopbacks. Parts of an
-  AS without such paths between them are separate meshes. A link with capacity 0 does not join two parts, since the IGP
-  does not use it.
+  AS without such paths between them are separate meshes.
 
 Every node announces its own address. A failure closes sessions but does not change which sessions the network has.
 
@@ -1482,9 +1483,13 @@ until their paths are too long.
 #### Settled BGP
 
 A static question computes the routes of each failure case and maintenance state anew, and gives the state in which a
-time question about the same change comes to rest, but for [one case](limits.md#routing-and-demands) of links with
-capacity in one direction only. No timer is needed. A session over a failed link is gone, and
-traffic goes to the exits that remain. A `drop` failure is not visible to BGP, so the routes stay.
+time question about the same change comes to rest. No timer is needed. A session over a failed link is gone, and
+traffic goes to the exits that remain. If a `down` failure takes one direction of a link inside an AS, the IGP stops
+using the whole link. A `drop` failure is not visible to routing, so the routes stay and the data sent that way is lost.
+
+A time question over BGP refuses a link with capacity in one direction only, and a `down` failure of one direction. Give
+such a link capacity in both directions or remove it, and select the whole link where its carrier fails. To lose data
+while routing messages still pass, let one direction `drop`.
 
 Each router deals out the whole units of a demand over its equal paths in turn, in the address order of the next
 routers and then of parallel links. If 161 units go to two equal AS, the one whose router comes first by address gets
