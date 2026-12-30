@@ -43,7 +43,7 @@ from ._placement import (
 from ._placement_document import PlacementRowView, check_placement_registry, placement_registry
 from ._records import Number
 from ._replay import DemandUnplaced, demand_leaves, offer_units
-from ._scale_proof import CaseDemand, scale_offer
+from ._scale_proof import CaseDemand
 from ._view import view_digest
 
 _Limits = dict[tuple[str, int | None], tuple[Fraction | int, frozenset[str] | None]]
@@ -235,12 +235,12 @@ def _check_offers(answer: Object, request: Request, here: PathKey) -> None:
             for j, case in enumerate(study["cases"]):
                 probes = case.get("history", ())
                 down = case_down(planned, j)
-                offer = scale_offer(demands, down)
+                offer = demands.offer(down)
                 for field, rate in (("offered", offer.offered), ("excused", offer.excused)):
                     if amount(case["offer"][field]) != rate:
                         at = (*here, "studies", i, "cases", j, "offer", field)
                         raise Invalid(at, f"must be {rate}, by {asked}")
-                demand = CaseDemand(resolution, request.scale_up_to, q, demands, down)
+                demand = CaseDemand(resolution, request.scale_up_to, q, demands.rows, down)
                 for k, probe in enumerate(probes):
                     if probe.get("totals") is None:
                         continue

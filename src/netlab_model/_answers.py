@@ -189,6 +189,8 @@ class _Projector:
         self.multiple = Counter(model.links.addresses)
         self.nodes = model.nodes.addresses
         self.gate_coordinates: dict[tuple[str, str], GateCoordinates] = {}
+        # The runs of a time answer name the same links again and again.
+        self._links: dict[int, Object] = {}
 
     @cached_property
     def document_digest(self) -> str:
@@ -227,7 +229,9 @@ class _Projector:
 
     def link(self, row: int) -> Object:
         row = self.index(row, len(self.model.links), "model link row")
-        return self.model.links.reference(row)
+        if (reference := self._links.get(row)) is None:
+            reference = self._links[row] = self.model.links.reference(row)
+        return dict(reference)
 
     def direction(self, row: int, sender: int) -> Object:
         row = self.index(row, len(self.model.links), "model link row")

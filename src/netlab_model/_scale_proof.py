@@ -11,6 +11,7 @@ from bisect import bisect_left
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import cached_property
 from math import ceil, floor
 from typing import Literal, cast
 
@@ -106,16 +107,28 @@ def _counted_share(part: _Part) -> Fraction:
     return (len(part.counted) + sum(_counted_share(child) for _, child in part.mixed)) / Fraction(part.count)
 
 
-def scale_offer(demands: Iterable[ScaleDemand], down: frozenset[int]) -> ScaleOffer:
-    """The rates that a case with these failed nodes offers and excuses at a scale of one."""
-    offered = excused = Fraction(0)
-    for amount, tree, ends in demands:
-        if isinstance(tree, DemandUnplaced):
-            continue
-        share = _counted_share(_part(tree, down)) if ends & down else 1
-        offered += amount * share
-        excused += amount * (1 - share)
-    return ScaleOffer(whole_amount(offered), whole_amount(excused))
+@dataclass(frozen=True)
+class ScaleDemands:
+    """The demands of a scale search, in request order."""
+
+    rows: tuple[ScaleDemand, ...]
+
+    @cached_property
+    def _placed(self) -> Fraction:
+        """The rate of all demands that have flows, before any failure."""
+        return sum(
+            (Fraction(amount) for amount, tree, _ in self.rows if not isinstance(tree, DemandUnplaced)),
+            Fraction(0),
+        )
+
+    def offer(self, down: frozenset[int]) -> ScaleOffer:
+        """The rates that a case with these failed nodes offers and excuses at a scale of one."""
+        excused = Fraction(0)
+        for amount, tree, ends in self.rows:
+            # Only a demand with a failed end can have an excused flow.
+            if not ends.isdisjoint(down) and not isinstance(tree, DemandUnplaced):
+                excused += amount * (1 - _counted_share(_part(tree, down)))
+        return ScaleOffer(whole_amount(self._placed - excused), whole_amount(excused))
 
 
 class CaseDemand:

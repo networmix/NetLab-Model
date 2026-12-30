@@ -2498,6 +2498,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
     verdict = "verdict" in answer
     roster = _roster(result.get("accounting", []), (*here, "result", "accounting"))
     resolved = _accounts(result.get("accounting", []), (*here, "result", "accounting"))
+    asked = sum(resolved.values())
     groups, delay_limit = _delay_settings(result, roster, (*here, "result"))
     if groups and not verdict:
         raise Invalid(here, "delay bounds need a verdict")
@@ -2602,7 +2603,7 @@ def _static(answer: Object, result: Object, digest: str, here: PathKey) -> None:
                 for k, probe in enumerate(case.get("probe_rows", ())):
                     _leaf_rows(probe["rows"], roster, (*at, "probe_rows", k, "rows"))
             if result["kind"] == "max_scale":
-                _scale_offer(case, sum(resolved.values()), at)
+                _scale_offer(case, asked, at)
             if "digest_check" in case:
                 check = case["digest_check"]
                 if check["actual_view"] != digest or check["verified"] != (check["recorded_view"] == digest):

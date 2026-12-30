@@ -171,12 +171,11 @@ from ._routing import DemandForwardings, routing_domains
 from ._scale_proof import (
     CaseDemand,
     NoLimit,
-    ScaleDemand,
+    ScaleDemands,
     ScaleOffer,
     SearchRefusal,
     check_search,
     least_scale,
-    scale_offer,
     tree_ends,
 )
 from ._schema import ASK, derived, field_steps, mapping, names
@@ -462,9 +461,9 @@ class Request:
         return prepare_demand_trees(self)
 
     @cached_property
-    def _scale_demands(self) -> tuple[ScaleDemand, ...]:
-        return tuple(
-            (demand_amount(self, i), tree, tree_ends(tree)) for i, tree in enumerate(self.demand_trees)
+    def _scale_demands(self) -> ScaleDemands:
+        return ScaleDemands(
+            tuple((demand_amount(self, i), tree, tree_ends(tree)) for i, tree in enumerate(self.demand_trees))
         )
 
     @cached_property
@@ -1005,7 +1004,7 @@ class Study:
         case = self._index(case)
         if self._result.scale is None:
             raise ValueError("this study did not search for a scale")
-        return scale_offer(scale_demands(self._request), case_down(self._planned, case))
+        return scale_demands(self._request).offer(case_down(self._planned, case))
 
     @property
     def leaves(self) -> tuple[Leaf, ...]:
@@ -3270,7 +3269,7 @@ def _scale_grid(model: Model, row: int, place: Place) -> tuple[Exact, Exact | No
     return resolution, up_to
 
 
-def scale_demands(request: Request) -> tuple[ScaleDemand, ...]:
+def scale_demands(request: Request) -> ScaleDemands:
     """The offer of each demand at a factor of one, its flows, and the nodes at their ends."""
     return request._scale_demands  # pyright: ignore[reportPrivateUsage]
 
@@ -3290,7 +3289,7 @@ def check_scale(request: Request, planned: RequestStudy, study: ResultStudy, q: 
     assert resolution is not None
     if study.scale is None or len(study.scale) != len(study.status):
         raise ValueError(f"{label}: max_scale must give one factor per case")
-    demands = scale_demands(request)
+    demands = scale_demands(request).rows
     for case, factor in enumerate(study.scale):
         if study.status[case] != "ok":
             if factor is not None:
