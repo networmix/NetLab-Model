@@ -198,32 +198,6 @@ def test_a_group_refuses_fields_of_sets_and_policies() -> None:
 
 
 @pytest.mark.parametrize(
-    ("change", "path"),
-    [
-        ({"failures": {"cut": {"links": "ab"}, "p": {"expand_groups": True}}}, ("failures", "p")),
-        ({"failures": {"cut": {"links": "ab", "expand_groups": False}, "p": {}}}, ("failures", "cut")),
-        ({"rules": [{"failures": "p", "set": {"expand_groups": True}}]}, ("rules", Index(0), "set")),
-    ],
-)
-def test_the_flag_that_spread_a_failure_is_refused_with_what_to_write(
-    change: dict[str, Any], path: tuple[object, ...]
-) -> None:
-    document: dict[str, Any] = {
-        "network": {"nodes": {"a": {}, "b": {}}, "links": {"ab": {"ends": ["a", "b"], "capacity": 1}}},
-        "failures": {"cut": {"links": "ab"}, "p": {}},
-        **change,
-    }
-    document["failures"]["p"]["modes"] = [{"weight": 1, "failures": ["cut"]}]
-    with pytest.raises(Refused) as error:
-        build_model(document)
-    (issue,) = error.value.refusals
-    assert issue.rule == "unknown-key"
-    assert issue.places[0].key_path == (*path, "expand_groups")
-    for advice in ("domains: <address>", "links: <address>", "write a mode for each link"):
-        assert advice in issue.message
-
-
-@pytest.mark.parametrize(
     ("weighted", "domains", "expected"),
     [
         # Without groups, a link outside all domains fails alone: e has no domain here.
@@ -233,7 +207,7 @@ def test_the_flag_that_spread_a_failure_is_refused_with_what_to_write(
         (True, {"west": "abc", "east": "cde"}, {"abc": (3, 15), "abcde": (3, 15), "cde": (9, 15)}),
     ],
 )
-def test_the_modes_that_the_refusal_advises_keep_the_chances_of_the_links(
+def test_a_mode_for_each_link_hits_the_domains_that_hold_it(
     weighted: bool, domains: dict[str, str], expected: dict[str, tuple[int, int]]
 ) -> None:
     modes: list[dict[str, Any]] = []

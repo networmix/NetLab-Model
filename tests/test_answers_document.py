@@ -459,8 +459,7 @@ def test_another_version_of_the_document_is_named_and_refused(version: object) -
     with pytest.raises(ValueError) as error:
         n.build_answers(document)
     assert str(error.value) == (
-        f"answers /schema: the document is {version!r}, and this NetLab-Model reads "
-        "'netlab-answers/10' only. Compute the answers again"
+        f"answers /schema: the document is {version!r}, and this NetLab-Model reads 'netlab-answers/10' only"
     )
 
 

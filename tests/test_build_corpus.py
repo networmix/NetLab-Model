@@ -162,7 +162,7 @@ _EXPECTED: dict[str, list[str]] = json.loads((_DATA / "build-outcomes.json").rea
 def test_complete_corpus() -> None:
     assert len(_CASES) == len(_EXPECTED) > 0
     assert {name for name, _ in _CASES} == _EXPECTED.keys()
-    assert sum(len(group) - 1 for group in _EXPECTED.values()) == 5115
+    assert sum(len(group) - 1 for group in _EXPECTED.values()) == 5103
 
 
 @pytest.mark.parametrize(("name", "case"), _CASES, ids=[name for name, _ in _CASES])

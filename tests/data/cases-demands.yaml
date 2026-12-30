@@ -656,33 +656,6 @@ cases:
     failures: {c: {links: [a, b], any: 1, weight_by: attrs.w}}'
   expect:
   - reports: []
-- id: B06-expand-groups-on-a-set-refused
-  use: ordinary
-  rules: [s6-212, s8-044]
-  docs:
-  - |-
-    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
-    failures: {c: {links: a, expand_groups: true}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:failures/c/expand_groups']}]}
-- id: B06-twin-expand-groups-on-a-policy-refused
-  use: ordinary
-  rules: [s6-068, s8-044]
-  docs:
-  - |-
-    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
-    failures: {c: {links: a}, p: {expand_groups: true, modes: [{weight: 1, failures: [c]}]}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:failures/p/expand_groups']}]}
-- id: B06-twin-expand-groups-on-an-inline-set-refused
-  use: ordinary
-  rules: [s6-212]
-  docs:
-  - |-
-    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
-    failures: {p: {modes: [{weight: 1, failures: [{links: a, expand_groups: true}]}]}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:failures/p/modes/[0]/failures/[0]/expand_groups']}]}
 - id: B07-a-mode-weight-below-zero-refused
   use: ordinary
   rules: [s6-059]
@@ -2116,15 +2089,6 @@ cases:
     failures: {g: {failures: {c: {links: a}}}, p: {modes: [{weight: 1, failures: [g]}]}}
   expect:
   - read: {refused: [{rule: wrong-kind, at: ['1:failures/p/modes/[0]/failures/[0]']}]}
-- id: B17-twin-expand-groups-on-a-group-refused
-  use: corner
-  rules: [s6-212]
-  docs:
-  - |-
-    network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
-    failures: {g: {expand_groups: true, failures: {c: {links: a}}}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:failures/g/expand_groups']}]}
 - id: B18-a-study-named-twice-refused
   use: corner
   rules: [s6-071, s6-089]

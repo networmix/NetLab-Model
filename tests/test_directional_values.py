@@ -489,27 +489,23 @@ def test_directed_result_rejects_a_label_instead_of_a_sender_row() -> None:
     ("forwarding", "field_path", "message"),
     [
         (
-            {"routes": {"p": {"head": "a", "edges": [{"link": "ab", "direction": "forward"}]}}},
-            ("routes", "p", "edges"),
-            "undeclared field 'forwarding.routes.edges'",
+            {"routes": {"p": {"head": "a", "colour": "red"}}},
+            ("routes", "p", "colour"),
+            "undeclared field 'forwarding.routes.colour'",
         ),
         (
-            {"weights": {"w": {"entries": [{"edge": {"link": "ab", "from": "a"}, "value": 2}]}}},
-            ("weights", "w", "entries", n.Index(0), "edge"),
-            "undeclared field 'forwarding.weights.entries.edge'",
+            {"weights": {"w": {"entries": [{"colour": "red", "value": 2}]}}},
+            ("weights", "w", "entries", n.Index(0), "colour"),
+            "undeclared field 'forwarding.weights.entries.colour'",
         ),
         (
-            {
-                "forwarding_groups": {
-                    "g": {"router": "a", "groups": [{"children": [{"edge": {"link": "ab", "from": "a"}}]}]}
-                }
-            },
-            ("forwarding_groups", "g", "groups", n.Index(0), "children", n.Index(0), "edge"),
-            "undeclared field 'forwarding.forwarding_groups.groups.children.edge'",
+            {"forwarding_groups": {"g": {"router": "a", "groups": [{"children": [{"colour": "red"}]}]}}},
+            ("forwarding_groups", "g", "groups", n.Index(0), "children", n.Index(0), "colour"),
+            "undeclared field 'forwarding.forwarding_groups.groups.children.colour'",
         ),
     ],
 )
-def test_old_forwarding_hop_fields_are_no_fields(
+def test_an_undeclared_field_inside_forwarding_is_refused_at_its_place(
     forwarding: dict[str, Any], field_path: tuple[str | n.Index, ...], message: str, tmp_path: Path
 ) -> None:
     doc = _link()

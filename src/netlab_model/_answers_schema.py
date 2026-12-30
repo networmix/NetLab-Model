@@ -2984,8 +2984,7 @@ def check_answers(
     if data.get("schema", version) != version:
         raise Invalid(
             ("schema",),
-            f"the document is {data['schema']!r}, and this NetLab-Model reads {version!r} only. "
-            "Compute the answers again",
+            f"the document is {data['schema']!r}, and this NetLab-Model reads {version!r} only",
         )
     from ._placement_document import answer_view
 

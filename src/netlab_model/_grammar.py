@@ -1301,21 +1301,7 @@ def substituted_field(
         _WRITING_HOLDERS.reset(token)
 
 
-_WRITTEN_OTHERWISE = {
-    ("failures", "expand_groups"): (
-        "Only what a set names fails, not the domains around it. For a shared risk write domains: <address>, "
-        "and for one port alone links: <address>. In place of any: 1 over links, write a mode for each "
-        "link. Its weight is the weight_by value of the link, or 1 without weight_by, and its failures are "
-        "the failure domains that hold the link, or the link itself if there are none"
-    )
-}
-
-
-def _unknown_word(
-    rule: str, message: str, word: str, known: Iterable[str], place: Place, kind: str = ""
-) -> Refused:
-    if advice := _WRITTEN_OTHERWISE.get((kind, word)):
-        return Refused((Refusal(rule, f"{message}. {advice}", (place,), args={"name": word}),))
+def _unknown_word(rule: str, message: str, word: str, known: Iterable[str], place: Place) -> Refused:
     closest = get_close_matches(word, sorted(known), n=1, cutoff=0.85)
     args = {"name": word}
     if closest:
@@ -1365,7 +1351,6 @@ def _record(
                     key,
                     _field_words(kind),
                     value.place,
-                    kind,
                 )
             if kind in CONTAINERS and key not in HOLDS[kind]:
                 raise refuse("invalid-holder", f"{label} cannot hold {key}", value.place)
@@ -1880,7 +1865,6 @@ def _typed_value(
                     child,
                     candidates,
                     written.place,
-                    kind,
                 )
             written_key = scoped_map_key(child, key_position, written.place)
             key_address = None
@@ -2173,9 +2157,7 @@ def _rule(entry: Entry) -> Entry:
                 and (name not in HOLDS.get(kind, ()) or address_position(field_spec(kind, name)))
                 and kind_cells(kind).get("authority") != "producer"
             )
-            raise _unknown_word(
-                "unknown-key", f"undeclared {kind} field {key!r}", key, known, value.place, kind
-            )
+            raise _unknown_word("unknown-key", f"undeclared {kind} field {key!r}", key, known, value.place)
         computed = key in derived(kind) and (not spec or spec.get("read_as") == "refused")
         if spec.get("defining") or computed or kind_cells(kind).get("authority") == "producer":
             refused = (

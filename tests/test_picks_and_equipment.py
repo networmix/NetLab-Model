@@ -312,7 +312,7 @@ def test_an_unknown_field_is_an_ordinary_refusal(
     assert all(issue.message.endswith(expected) for issue in failure.value.refusals)
 
 
-def test_axis_order_is_written_and_the_old_map_refuses(tmp_path: Path) -> None:
+def test_axis_order_is_written_and_a_map_is_refused(tmp_path: Path) -> None:
     nodes: dict[str, Any] = {
         "sw": {
             "expand": {"vars": [{"plane": [1, 2]}, {"slot": [1, 2]}]},
