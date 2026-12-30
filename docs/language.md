@@ -1641,9 +1641,10 @@ take the longer one.
 
 If the LSPs cannot hold all that is asked, the turns alone would give the room to whoever comes first by address. So the
 controller shares the room before it lays an LSP, among all demands of the priority in its `centralized_te` meshes. All
-of them grow together, each in proportion to what it asks, on the cheapest path that is still open, and paths of one
-metric get equal parts. A full link closes for all, and those that used it go on over their next path. A demand ends when
-it has all that it asks for or no path is left. The LSPs are then laid for these shares by the rules above.
+of them grow together, each in proportion to what it asks, on the cheapest path that is still open. Of the paths from a
+head to a tail with one metric, those with the fewest links are used, and each node on them divides equally over its next
+links. A full link closes for all, and those that used it go on over their next path. A demand ends when it has all that
+it asks for or no path is left. The LSPs are then laid for these shares by the rules above.
 
 For example, two demands of 10 and 20 cross one link of 15. Their shares are 5 and 10, whatever they are called and
 whatever the `count` is.
@@ -1652,8 +1653,9 @@ The shares do not say what arrives. With `admission: controlled`, each demand is
 is then left goes out [in turns](#sharing-within-a-priority). With `admission: none`, the heads send all their traffic
 over the LSPs, and a full link divides what arrives at it.
 
-The address still decides what cannot be divided: the last unit of a share, and which of two LSPs is laid first. An LSP is
-whole, so with few LSPs this order can [change the delivery](limits.md#routing-and-demands) by much more than a unit.
+The address still decides what cannot be divided. It can move one unit of a demand's share in all and one at each of its
+tails, and it says which of two LSPs is laid first. An LSP is whole, so with few LSPs this order can [change the
+delivery](limits.md#routing-and-demands) by much more than a unit.
 
 The controller does not look ahead, and it does not try other shares because they would deliver more. Let P go to T1 at a
 low metric or to T2 at a high one, and Q only to T1, with 10 each and links of 10. P and Q share the link to T1, and the
@@ -1677,7 +1679,9 @@ come first, to whichever tail they lead. Tails with paths of one metric get equa
 to its next hops, and the units left over go to the first tails in address order. Capacity only limits how much a tail
 gets: when the paths of one metric are full, the next metric follows. While directions are drained with `last_resort`,
 the ways that avoid them come before the metric ([with few LSPs](limits.md#routing-and-demands) not always as far as
-possible). What fits on no path is divided equally over the tails that can be reached, and is lost.
+possible). What fits on no path is not planned. With `admission: none` the head still sends it, divided over the tails in
+proportion to the whole units of their shares: over links of 2 and 6, a demand of 16 sends 4 and 12. If no tail has a
+whole unit, it is divided equally over those that had room, or over all if none had.
 
 Suppose head A has a link of 100 and metric 1 to M and one of metric 1000 to Z. Of 80, all go to M. Of 150, M gets 100
 and Z 50. If both links have metric 1, each tail gets 40 of 80, whatever the tails are called.

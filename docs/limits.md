@@ -141,6 +141,10 @@ group is needed.
   or a small `up_to`, two LSPs can fit on a link one at a time and not together, so a new name can change which one gets
   the link and how much is delivered in total. Use a constant count such as 16 if you compare variants of a network with
   too little room. The parts are then small, and so is what the order decides.
+- **Shares of a few units.** The same controller gives every tail of a `combine` demand a whole number of units of
+  `resolution`. A new name can move one unit at each tail, and up to one unit at each tail can find no room if only parts
+  of units are left on the links. For a demand of few units over many tails this can be much of its rate. Use a
+  `resolution` that is small against the rate to each tail.
 - **Shares that do not look ahead.** The same controller fills cheap paths first, also if a demand with another way takes
   room there from one that has none. More could then be delivered than the answer says. The answer shows what a controller
   with this rule does, and not the most that the network can carry. For that, ask a `max_flow` question.
