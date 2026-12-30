@@ -101,6 +101,8 @@ A model can now say how demand is uncertain or changes through the day, what aut
   digit count. `display_number` shows up to 12 significant digits and marks
   rounding with `about`.
 
+- **Unread routing facts**: `Model.warnings` names an `asn` or a timer that no routing reads, such as an AS number
+  without `routing: bgp`, as an `UnreadField`.
 - **Warnings about quantities**: `Model.warnings` reports when a question's demands exceed a node's sending
   capacity and when component power exceeds its stated maximum.
 

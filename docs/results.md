@@ -77,7 +77,7 @@ results of the run should not be used. `BuildMismatch` derives from `BaseExcepti
 | `cause_labels(model, causes)` | a pair of failure address and element name for each cause of a case or of a trace, in the order given |
 | `installed_equipment(model)` | the platforms and the optics at the ends of wires, default optics included. It needs no prices or power |
 | `model_cost(model)` | the [exact cost and power](#quantities-by-question-type) of the model, in total and by hierarchy level |
-| `model.warnings` | structured warnings from the model, including unpaired link ends and quantity warnings |
+| `model.warnings` | structured warnings from the model: unpaired link ends, quantity warnings and unread routing facts |
 | `model.vars` | the top-level named values in force, read-only, with those of the libraries |
 | `model.sources`, `results.sources` | a `Source(name, data, library, part, overrides)` for each input, the model document first |
 | `model.places` | every `Place` that a declaration was read from. `model.place(id)` gives one of them |
@@ -93,6 +93,12 @@ sending capacity at that source. It counts the demands selected by each
 question together, with the question's fixed scale, and names the question.
 A model without questions assumes that all demands are sent together.
 `power-max-below-power` compares typical and maximum component power in watts.
+
+An `UnreadField` (code `unread-field`) names a routing fact that has no effect: the `asn` of a node that no domain with
+`routing: bgp` holds, or a timer of a domain whose routing does not use it, such as `decision_delay` without BGP. There
+is one warning for each `field`, at the place of the first `record`. `others` counts the other nodes or domains, and
+`needs` lists what would read the field. A selection that matches on `asn` does not count as a reader. A number that only
+selects nodes belongs in `attrs`.
 
 In a policy, each item of a mode's `failures` is a `PolicySet(members, pick, amount, effect, chances, name)`.
 Its `members` are the `Rows` it draws from. `pick` is `"any"` or `"probability"`, with an exact number or a

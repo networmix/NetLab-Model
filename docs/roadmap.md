@@ -161,13 +161,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
     few of its next hops are alive.
 
   Start with one rule that a study needs and that NetLab-Sim and NetGraph can carry out.
-- **An AS number that no routing reads.** `asn` on a node is accepted in silence if no domain has `routing: bgp`,
-  while `ebgp_export: own` and `allowas_in: 1` are refused there because they would do nothing (`_unread_policy` in
-  `_bgp.py`). A user who forgot `routing: bgp` learns nothing from `ask` either. It has to be decided whether an AS
-  number is a policy or a fact about the node. Rules and selections read it (`match: {asn: 65000}`), a study can
-  compare BGP with another routing on the same nodes, and timers that the routing does not read, such as
-  `decision_delay`, are accepted too. A refusal would forbid the first two uses, so a warning in `Model.warnings` fits
-  better. Worth doing when it misleads someone.
 - **A hard drain under BGP.** With `routing: bgp`, `drain: {hard: exclude}` on a domain is refused (`a hard drain is
   unavailable under bgp`), and so is a plan or a [health policy](language.md#health-policies) that needs one. A soft
   drain by `as_path_prepend` changes only which routes BGP selects. Traffic can stay on the drained path although

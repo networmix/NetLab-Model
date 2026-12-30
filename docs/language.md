@@ -439,7 +439,7 @@ Fields of a node (`network.nodes`; holds `nodes` and `links`):
 | `location` | address of a physical place | none: the node stands in no place | **held**: a node inside another stands where its holder does, or at a finer place inside that one (part 6) |
 | `requires` | `{min_up: [{physical: ..., limit: n}]}` | the node needs nothing | how many physical elements, such as power feeds, must be up for the node to be up ([part 6](#what-a-node-requires)) |
 | `hardware` | `{component: C, count: n, default_optic: O}` | none | on a leaf only: the node's platform, and the optic for the ends of its links where a link names none (part 13) |
-| `asn` | whole number from 1 to 4294967295 | refused where the node routes by `bgp` | the node's AS number (part 8) |
+| `asn` | whole number from 1 to 4294967295 | refused where the node routes by `bgp` | the node's AS number (part 8); outside a `bgp` domain it has no effect on routing, and [`model.warnings`](results.md#inspect-a-model) says so |
 | `ebgp_export` | `all` or `own` | `all` | what a node announces to other AS under `bgp`: the route that it selected for each address, or only those with an empty AS path ([part 8](#what-an-as-announces)) |
 | `allowas_in` | whole number from 0 | `0` | how many times the AS path of a route may have the number of the node's own AS for the node to accept it under `bgp` ([part 8](#what-an-as-accepts)) |
 | `local_repair`, `switchover` | flag | refused where an answer depends on it | how the node reacts to a failure before routing does (below) |

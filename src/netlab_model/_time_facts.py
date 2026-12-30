@@ -23,6 +23,20 @@ class Places(Protocol):
     def place(self, code: int, /) -> Place: ...
 
 
+OPEN_R_TIMERS = (
+    "hold_time",
+    "route_delete_delay",
+    "linkflap_initial_backoff",
+    "linkflap_max_backoff",
+    "link_down_delay",
+    "link_up_delay",
+    "adjacency_delay",
+    "hello_time",
+    "fastinit_hello_time",
+    "debounce_max",
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Duration(Law):
     """A law for the time to failure or repair."""

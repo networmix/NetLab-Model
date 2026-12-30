@@ -57,6 +57,7 @@ from ._records import (
 from ._selection import select_demands, select_typed
 from ._studies import StudyPlan, StudySet, plans, study_plan, unique_pick
 from ._time_facts import (
+    OPEN_R_TIMERS,
     Duration,
     ElementKind,
     durations,
@@ -195,18 +196,7 @@ class TimeRequest:
         """Return the Open/R timers that the domain writes, by field and in the model's time unit."""
         check_producer(self.model, model, "Open/R timers: the time request")
         timers: dict[str, Number] = {}
-        for field in (
-            "hold_time",
-            "route_delete_delay",
-            "linkflap_initial_backoff",
-            "linkflap_max_backoff",
-            "link_down_delay",
-            "link_up_delay",
-            "adjacency_delay",
-            "hello_time",
-            "fastinit_hello_time",
-            "debounce_max",
-        ):
+        for field in OPEN_R_TIMERS:
             column = model.domains.get_column(field)
             if column is not None and column.state[domain] == State.STATED:
                 timers[field] = model_number(cast(Number, column.value_at(domain)))
