@@ -1510,7 +1510,7 @@ several parts share the number. The other cases keep theirs. A question whose li
 it does not start. Ask a time question for one order of events. A static question still answers if no link on that way
 can lose traffic, whichever paths the LSPs take. For each direction of a link of an AS it adds up what all LSPs that can
 come to use it may carry. An LSP takes a path of more metric only if each cheaper path has a direction that can be full
-by this count. So AS with rings and demands both ways have an answer as long as the LSPs of least metric fit. Each of
+by this count. So ASes with rings and demands both ways have an answer as long as the LSPs of least metric fit. Each of
 several parallel links is counted as if all LSPs over them were on that one, so a case can be left open although only one
 outcome is possible. Two opposite demands of 60 over one link of 100 do have a result, because each fills its own direction.
 
