@@ -1240,6 +1240,11 @@ def test_an_up_to_stop_round_trips_without_a_proof(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match=f"/cases/0/{field}"):
             n.build_answers(bad)
     assert not hasattr(n, "UpperCertificate")
+    # The probe asks for 10 units, so the case cannot excuse all of its demand.
+    bad = deepcopy(restored)
+    bad["answers"][0]["result"]["studies"][0]["cases"][0]["offer"] = {"offered": 0, "excused": "1/100000000"}
+    with pytest.raises(ValueError, match="a probe asks for units, and the case offers nothing"):
+        n.build_answers(bad)
 
 
 def test_forwarding_from_a_recorded_table_is_a_replay_for_netgraph(tmp_path: Path) -> None:

@@ -305,6 +305,27 @@ def test_overlapping_groups_follow_address_order_through_request_and_document() 
         n.build_answers(doc)
 
 
+def test_a_wider_limit_has_no_fewer_units_in_time() -> None:
+    limits = [{"demands": "d", "limit": 13}, {"demands": "/d", "limit": 10}]
+    model = n.build_model(simple(max_delay=limits, delay_percentile=95))
+    request = n.ask(model, "q")
+
+    def attached(wider: int | tuple[int, int], tighter: int | tuple[int, int]) -> n.Answer[n.Study]:
+        return n.attach(model, request, snapshot(request, [(100,)], [(100,)], ((wider, tighter),)))
+
+    for wider, tighter in ((96, 96), ((96, 98), (95, 97)), ((95, 96), (96, 97))):
+        answer = attached(wider, tighter)
+        document = n.project_answers(model, [answer], versions=VERSIONS)
+        assert n.build_answers(document, model=model) == document
+    for wider in (90, (89, 90)):
+        with pytest.raises(ValueError, match="fewer units are within 13 than within a tighter limit"):
+            attached(wider, (96, 97))
+    counts = document["answers"][0]["result"]["studies"][0]["cases"][0]["readings"]["case.delay_within"]
+    counts["values"][0][0]["within"] = [89, 90]
+    with pytest.raises(ValueError, match="fewer units are within 13 than within a tighter limit"):
+        n.build_answers(document)
+
+
 def test_refused_or_missing_case_has_no_verdict_only_when_judged(tmp_path: Path) -> None:
     doc = simple(max_delay=10, failures="cut")
     doc["failures"] = {"cut": {"links": "ab", "probability": 0.5}}
@@ -515,7 +536,7 @@ def test_delay_gate_rejects_counts_inconsistent_with_its_share_key_and_percentil
 
     model, time = gated(
         {
-            "max_delay": [{"demands": "d", "limit": 10}, {"demands": "/d", "limit": 13}],
+            "max_delay": [{"demands": "d", "limit": 13}, {"demands": "/d", "limit": 10}],
             "delay_percentile": 95,
         },
         delays,

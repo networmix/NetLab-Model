@@ -1018,24 +1018,42 @@
       "required": ["demands", "leaves", "scopes", "scope_of"],
       "additionalProperties": false
     },
+    "PlacementReadingState": {
+      "anyOf": [
+        {"const": "control"},
+        {
+          "type": "object",
+          "properties": {"unavailable": {"enum": ["failed", "not_recorded"]}},
+          "required": ["unavailable"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "PlacementCaseReadings": {
       "type": "object",
       "properties": {
         "readings": {
           "type": "object",
+          "properties": {
+            "case.delay_within": {
+              "anyOf": [
+                {"$ref": "#/$defs/PlacementReadingState"},
+                {
+                  "type": "object",
+                  "properties": {"values": {"type": "array", "items": {"$ref": "#/$defs/DelayWithin"}}},
+                  "required": ["values"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
           "additionalProperties": {
             "anyOf": [
-              {"const": "control"},
+              {"$ref": "#/$defs/PlacementReadingState"},
               {
                 "type": "object",
                 "properties": {"values": {"type": "array"}},
                 "required": ["values"],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {"unavailable": {"enum": ["failed", "not_recorded"]}},
-                "required": ["unavailable"],
                 "additionalProperties": false
               }
             ]

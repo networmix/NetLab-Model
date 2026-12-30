@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 from functools import cached_property, partial
@@ -100,6 +100,7 @@ from ._table_studies import case_rows
 from ._time import TimeRequest
 from ._time_cases import TimedRun
 from ._time_results import TimeRunResult, TimeStudy, group_intervals, task_course
+from ._value_faults import run_value_faults
 from ._version import __version__
 from ._view import view_digest
 
@@ -1824,7 +1825,7 @@ def check_written_runs(
     facts = _time_facts(projector, request, planned)["runs"]
     for i, (run, fact, given) in enumerate(zip(bound, facts, stated["runs"], strict=True)):
         at = (*here, "runs", i)
-        written = _encode({**_time_run(projector, request, run, fact["case"], at), **fact})
+        written = _encode({**_time_run(projector, request, planned, i, run, fact["case"], at), **fact})
         for field in dict.fromkeys((*cast(Object, written), *given)):
             if field != "loads" and cast(Object, written).get(field) != given.get(field):
                 raise Invalid((*at, field), f"differs from what question {request.question!r} gives")
@@ -1843,20 +1844,54 @@ def _time_case(projector: _Projector, timed: TimedRun) -> Object:
     return case
 
 
-def _check_calendar(projector: _Projector, request: Request, events: Sequence[Object], here: PathKey) -> None:
-    """Check that outages start and end as the question says, and that it has what makes elements fail.
+def _failure_causes(
+    projector: _Projector, time: TimeRequest, planned: RequestStudy, timed: TimedRun, kinds: Container[str]
+) -> set[object]:
+    """What makes elements fail in this run, for the kinds of causes that its events name."""
+    found: set[object] = set()
+    # Nothing is drawn in the control run, so no random process acts in it.
+    if "process" in kinds and timed.occurrence is not None:
+        for process in time.processes:
+            element = projector.cause(("down", ("", process.kind, process.row)))["element"]
+            found.add(value_key(("process", element)))
+    picks: list[tuple[str, Picked]] = []
+    if "case" in kinds:
+        picks += [("case", pick) for pick in timed.initial.causes]
+    if "value" in kinds:
+        faults = run_value_faults(time.value_sources, planned.seed, timed.occurrence, time.model)
+        picks += [("value", pick) for fault in faults for pick in fault.causes]
+    for kind, pick in picks:
+        record = projector.cause(pick)
+        found.add(value_key((kind, record["failure"], record["element"])))
+    return found
+
+
+def _check_calendar(
+    projector: _Projector,
+    request: Request,
+    planned: RequestStudy,
+    timed: TimedRun,
+    events: Sequence[Object],
+    here: PathKey,
+) -> None:
+    """Check that outages start and end as the question says, and that this run has what makes elements fail.
 
     An event that is left out is not noticed.
     """
     assert request.time is not None
-    sources = {
-        value_key(("process", projector.cause(("down", ("", process.kind, process.row)))["element"]))
-        for process in request.time.processes
-    } | {
-        value_key(("value", record["failure"], record["element"]))
-        for source in request.time.value_sources
-        for record in map(projector.cause, source.causes())
-    }
+    failures = [
+        (i, event, cast("Mapping[str, RecordValue]", event["cause"]))
+        for i, event in enumerate(events)
+        if event.get("kind") in ("failed", "repaired") and isinstance(event.get("cause"), Mapping)
+    ]
+    if failures:
+        kinds = {str(cause.get("kind")) for _, _, cause in failures}
+        causes = _failure_causes(projector, request.time, planned, timed, kinds)
+        for i, event, cause in failures:
+            named = [cause[key] for key in ("kind", "failure") if key in cause]
+            if value_key(cast(RecordValue, (*named, event.get("element")))) not in causes:
+                with answer_field((*here, i, "cause")):
+                    raise ValueError("nothing in this run makes the element fail in this way")
     calendar: Counter[object] = Counter()
     for fault in request.time.outages:
         for pick in fault.causes:
@@ -1865,11 +1900,6 @@ def _check_calendar(projector: _Projector, request: Request, events: Sequence[Ob
                 calendar[value_key((kind, at, cast(RecordValue, cause)))] += 1
     for i, event in enumerate(events):
         kind, cause = event.get("kind"), cast("RecordValue", event.get("cause"))
-        if kind in ("failed", "repaired") and isinstance(cause, Mapping) and cause.get("kind") != "case":
-            named = [cause[key] for key in ("kind", "failure") if key in cause]
-            if value_key(cast(RecordValue, (*named, event.get("element")))) not in sources:
-                with answer_field((*here, i, "cause")):
-                    raise ValueError("nothing in the question makes this element fail in this way")
         # The document contract diagnoses a missing part.
         if (
             kind not in ("outage_start", "outage_end")
@@ -1889,6 +1919,8 @@ def _check_calendar(projector: _Projector, request: Request, events: Sequence[Ob
 def _time_run(
     projector: _Projector,
     request: Request,
+    planned: RequestStudy,
+    index: int,
     run: TimeRunResult,
     case: Object,
     here: PathKey,
@@ -1916,7 +1948,9 @@ def _time_run(
             for i, event in enumerate(run.events)
         ],
     }
-    _check_calendar(projector, request, projected["events"], (*here, "events"))
+    _check_calendar(
+        projector, request, planned, planned.time_runs[index], projected["events"], (*here, "events")
+    )
     assert request.time is not None
     announced = Counter(
         value_key(cast(RecordValue, (at, projector.cause(pick), start, end)))
@@ -2235,7 +2269,7 @@ def _time_study(
     planned_runs = planned_facts.pop("runs")
     projected: Object = {
         "runs": [
-            {**_time_run(projector, request, run, facts["case"], (*here, "runs", i)), **facts}
+            {**_time_run(projector, request, planned, i, run, facts["case"], (*here, "runs", i)), **facts}
             for i, (run, facts) in enumerate(zip(runs, planned_runs, strict=True))
         ],
         "records": records,

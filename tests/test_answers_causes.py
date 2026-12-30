@@ -895,7 +895,8 @@ def failing(**question: Any) -> tuple[n.Model, dict[str, Any], dict[str, Any]]:
     source = diamond_document({"B-D": {"links": "B-D"}})
     source["network"]["links"]["B-D"] |= {"time_to_failure": {"mean": 1}, "time_to_repair": {"mean": 1}}
     asked = {"type": "loss_over_time", "demands": "d", "horizon": 0.1, "failures": "B-D"}
-    model = n.build_model({**source, "questions": {"q": asked | question}})
+    asked = {name: value for name, value in (asked | question).items() if value is not None}
+    model = n.build_model({**source, "questions": {"q": asked}})
     document = time_document(model, "q")
     return model, document, document["answers"][0]["result"]["studies"][0]["runs"][-1]
 
@@ -949,5 +950,23 @@ def test_a_question_has_what_makes_an_element_fail(cause: dict[str, str]) -> Non
     model, document, run = failing()
     run["events"] = [failure_event(cause)]
     n.build_answers(document)
-    with pytest.raises(ValueError, match="events/0/cause: nothing in the question makes this element fail"):
+    with pytest.raises(ValueError, match="events/0/cause: nothing in this run makes the element fail"):
+        n.build_answers(document, model=model)
+
+
+def test_no_random_process_acts_in_the_control_run() -> None:
+    _, document, _ = failing(**RANDOM)
+    control = document["answers"][0]["result"]["studies"][0]["runs"][0]
+    assert control["context"]["control"] is True
+    control["events"] = [failure_event({"kind": "process"}, instant="1/50")]
+    with pytest.raises(ValueError, match="events/0/cause: no random process acts in the control run"):
+        n.build_answers(document)
+
+
+def test_an_outage_at_zero_is_not_a_failure_of_the_case() -> None:
+    outage = {"failures": "B-D", "start": 0, "end": 0.05}
+    model, document, run = failing(outages=[outage], failures=None)
+    assert [cause["failure"] for cause in run["case"]["causes"]] == ["B-D"]
+    run["events"] = [failure_event(OF_CASE)]
+    with pytest.raises(ValueError, match="events/0/cause: nothing in this run makes the element fail"):
         n.build_answers(document, model=model)

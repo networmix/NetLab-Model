@@ -1,6 +1,6 @@
 """Records and exact arithmetic for placement delay bounds."""
 
-from collections.abc import Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Literal, cast, overload
@@ -72,6 +72,24 @@ def delay_counts(within: object, delivered: object, offered: object) -> tuple[Un
     if not most <= d <= o:
         raise ValueError("delay counts need 0 <= within <= delivered <= offered")
     return w, d, o
+
+
+def fewer_at_wider_limit(counts: Iterable[tuple[Hashable, Exact, UnitsWithin]]) -> int | None:
+    """The position of a count below that of the same demands at a tighter limit, or None.
+
+    Each count comes with its demands and its limit. Of bounds, the greatest count is compared with the least
+    one of the tighter limit.
+    """
+    ordered = sorted(
+        (limit, -(within[1] if isinstance(within, tuple) else within), i, demands, within)
+        for i, (demands, limit, within) in enumerate(counts)
+    )
+    least: dict[Hashable, int] = {}
+    for _, most, i, demands, within in ordered:
+        if -most < least.get(demands, 0):
+            return i
+        least[demands] = max(least.get(demands, 0), within[0] if isinstance(within, tuple) else within)
+    return None
 
 
 @overload

@@ -26,7 +26,15 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._answer_evidence import PlacementTotals, RangeRefusal, ScaleProbe, ScaleSearch
-from ._delay_bounds import ExactOrBounds, delay_counts, exceeds, late_share
+from ._delay_bounds import (
+    Exact,
+    ExactOrBounds,
+    UnitsWithin,
+    delay_counts,
+    exceeds,
+    fewer_at_wider_limit,
+    late_share,
+)
 from ._grammar import AddressOrder, address_order
 from ._integer_text import decimal_integer, read_fraction
 from ._model import Model, Results, build_results
@@ -1496,10 +1504,14 @@ def _time(
 
 
 def _check_case_failures(run: Object, here: PathKey) -> None:
-    """Check that the failures of the case begin with the run and last."""
+    """Check that failures of the case begin with the run and last, and that a control has no random one."""
     causes = {_freeze([cause["failure"], cause["element"]]) for cause in run["case"]["causes"]}
     for j, event in enumerate(run["events"]):
-        if event["kind"] not in ("failed", "repaired") or event["cause"]["kind"] != "case":
+        if event["kind"] not in ("failed", "repaired"):
+            continue
+        if event["cause"]["kind"] == "process" and run["context"].get("control"):
+            raise Invalid((*here, j, "cause"), "no random process acts in the control run")
+        if event["cause"]["kind"] != "case":
             continue
         if _freeze([event["cause"]["failure"], event["element"]]) not in causes:
             raise Invalid((*here, j, "cause"), "the case of this run has no such failure")
@@ -2395,6 +2407,7 @@ def _delay_breaks(
     demand_rows: list[Object] = case["demands"]
     demand_delivered, demand_offered = _demand_units(case, "delivered_units", "offered_units")
     breaks: list[tuple[object, ExactOrBounds]] = []
+    counts: list[tuple[tuple[str, ...], Exact, UnitsWithin]] = []
     for i, (entry, group) in enumerate(zip(entries, groups, strict=True)):
         here = (*at, i)
         names: list[str] = group["demands"]
@@ -2413,6 +2426,7 @@ def _delay_breaks(
             raise Invalid((*here, "key"), "delay readings must be in bound group order")
         with answer_field(here):
             within, delivered, offered = delay_counts(entry["within"], entry["delivered"], entry["offered"])
+        counts.append((tuple(names), amount(group["limit"]), within))
         for field, measured, units in (
             ("delivered", delivered, demand_delivered),
             ("offered", offered, demand_offered),
@@ -2429,6 +2443,9 @@ def _delay_breaks(
             raise Invalid((*here, "within"), "these bounds leave the limit of a judged case undecided")
         if eligible and over:
             breaks.append((entry["key"], late))
+    if (fewer := fewer_at_wider_limit(counts)) is not None:
+        wide = counts[fewer][1]
+        raise Invalid(at, f"fewer units are within {wide} than within a tighter limit on the same demands")
     return breaks
 
 
@@ -2843,6 +2860,9 @@ def _scale_offer(case: Object, asked: Fraction | int, at: PathKey) -> None:
     stop = case.get("stop_reason")
     if offered and stop == "unbounded" or not offered and stop in ("resolution", "offer_range"):
         raise Invalid((*at, "offer", "offered"), f"stop {stop!r} contradicts an offer of {offered}")
+    totals = (probe["totals"] for probe in case["history"])
+    if not offered and any(units is not None and units["reference_request_units"] for units in totals):
+        raise Invalid((*at, "offer", "offered"), "a probe asks for units, and the case offers nothing")
 
 
 def _search(case: Object, q: Fraction, at: PathKey) -> None:

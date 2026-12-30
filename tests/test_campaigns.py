@@ -10,6 +10,8 @@ from fractions import Fraction
 from typing import Any
 
 import pytest
+from test_answers_causes import failure_event, targets
+from test_answers_causes import time_document as answered
 
 import netlab_model as n
 
@@ -868,3 +870,30 @@ def test_attach_refuses_rows_and_events_that_do_not_fit_the_request() -> None:
     for find, more, message in damages:
         with pytest.raises(ValueError, match=message):
             attached(two_leaves(), events=changed(find, more))
+
+
+def test_a_failure_by_value_is_one_that_its_own_run_drew() -> None:
+    doc = bad({"probability": 0.5}, after={"mean": 100}, time_to_repair={"mean": 10})
+    doc["questions"]["q"]["iterations"] = 2
+    del doc["health"]
+    request, time = timed(doc)
+    nodes = [str(target.name) for target in time.targets]
+    drawn = [{nodes[f.target] for f in request.run_value_faults(0, run)} for run in range(3)]
+    # Nothing is drawn in the control run, and the two draws differ.
+    assert not drawn[0] and drawn[1] - drawn[2] and drawn[2] - drawn[1]
+    stage = {"instant": 0, "position": 1, "element": {"campaign": "sw"}, "kind": "campaign_stage", "stage": 0}
+    task = {"plan": "push", "done": 0, "not_started": 0, "not_finished": 0, "end": 0}
+    document = answered(request.model, "q", tasks=[task], events=[stage])
+    runs = document["answers"][0]["result"]["studies"][0]["runs"]
+    cause = {"kind": "value", "failure": "bad/modes/[0]/failures/[0]"}
+    for run, own in zip(runs, drawn, strict=True):
+        for node in nodes:
+            event = failure_event(cause, instant=73)
+            event |= {"element": {"node": node}, "change": {"down": targets(nodes=[node])}}
+            run["events"].append(event)
+            if node in own:
+                n.build_answers(document, model=request.model)
+            else:
+                with pytest.raises(ValueError, match="cause: nothing in this run makes the element fail"):
+                    n.build_answers(document, model=request.model)
+            run["events"].pop()

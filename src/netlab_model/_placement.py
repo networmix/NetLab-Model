@@ -67,6 +67,7 @@ from ._delay_bounds import (
     UnitsWithin,
     delay_counts,
     exceeds,
+    fewer_at_wider_limit,
     late_share,
 )
 from ._demand_draws import (
@@ -3602,6 +3603,7 @@ def _attach_delay(request: Request, planned: RequestStudy, study: ResultStudy, l
         request.network.require_delay()
     late_limit = 1 - Fraction(request.delay_percentile or 100, 100)
     failed = _failed_cases(study)
+    nested = len({bound.positions for bound in bounds}) < len(bounds)
     leaves = {(leaf.demand, leaf.expansion): i for i, leaf in enumerate(request.leaves)}
     checked: list[tuple[UnitsWithin | DelayRefusal, ...] | None] = []
     distributions: dict[SupportsIndex, tuple[OutputRow[DeliveredByPathDelay], ...]] = {}
@@ -3657,6 +3659,17 @@ def _attach_delay(request: Request, planned: RequestStudy, study: ResultStudy, l
                     "give a DelayRefusal of kind 'ambiguous'"
                 )
             normalized.append(within)
+        if nested:
+            counts = [
+                (bound.positions, bound.limit, within)
+                for bound, within in zip(bounds, normalized, strict=True)
+                if not isinstance(within, DelayRefusal)
+            ]
+            if (fewer := fewer_at_wider_limit(counts)) is not None:
+                raise ValueError(
+                    f"{where} delay_within: fewer units are within {counts[fewer][1]} than within a tighter "
+                    "limit on the same demands"
+                )
         checked.append(tuple(normalized))
     outputs = study.case_outputs
     if distributions:

@@ -834,8 +834,10 @@ cases limit nothing and are left out. If all cases that count are unbounded, the
 
 A failed router excuses the demands that end there, so a case can have a large scale because it asks for less.
 `offer(case)` gives the rates at a scale of 1: the `offered` one, which the scale multiplies, and the `excused`
-one. With two demands of 40, one of them to a failed router, both are 40. Compare the scales of cases together
-with their `excused`.
+one. With two demands of 40, one of them to a failed router, both are 40. These are the rates before a probe
+multiplies them and rounds each demand up to whole units, so the units that a probe asks for can differ a
+little from the product. Every case has its offer, also one in which nothing fits or the solver failed. Compare the
+scales of cases together with their `excused`.
 
 ### Limits and verdicts
 
@@ -1287,9 +1289,10 @@ it out when you count frequencies.
 ### Scale searches
 
 Each case of a `max_scale` answer has its search with the probes and the `stop_reason`. A case in which every
-multiple fits has the reason `unbounded` and no scale. Its `offer` has the rates at a scale of 1 that the case
-offers and excuses, `{offered: 40, excused: 40}`; together they are the resolved rates in `accounting`. The loads of a case, if kept, are in `scopes` and
-belong to the scale that was found. With drawn demand the answer states `demand: mean`, since the search uses
+multiple fits has the reason `unbounded` and no scale. Every case, also a failed one, has its `offer`: the rates
+at a scale of 1 that it offers and excuses, before they are rounded to units. A case that excuses one of two demands
+of 40 has `{offered: 40, excused: 40}`. Together they are the resolved rates in `accounting`. The loads of a case, if
+kept, are in `scopes` and belong to the scale that was found. With drawn demand the answer states `demand: mean`, since the search uses
 the means, and `traffic_matrix: measured` where the model writes `forecast`, because the paths were computed
 for each demand that was tried.
 
