@@ -362,6 +362,79 @@ def test_a_time_question_offers_what_the_placement_offers(
         assert [one.key_path[:3] for one in refused.places] == [place]
 
 
+def test_a_time_question_offers_a_multiple_through_the_scale_of_its_demands() -> None:
+    document = _placed(_IGP)
+    document["questions"]["q"]["scale"] = 2
+    refused = n.time_question_refusal(n.build_model(document), "q")
+    assert refused is not None and "Multiply the scale of its demands by 2 instead" in refused.message
+    offered = n.ask(n.build_model(document), "q").case_amounts(0, 0)
+    del document["questions"]["q"]["scale"]
+    for demand in document["demands"].values():
+        demand["scale"] = 2
+    model = n.build_model(document)
+    assert n.time_question_refusal(model, "q") is None
+    assert n.ask(model, "q").case_amounts(0, 0) == offered == (6, 2)
+    assert n.planned_demands(model, "run").rates == offered
+
+    document["questions"]["run"]["scale"] = 2
+    with pytest.raises(n.Refused, match="does not take scale; multiply the scale of its demands instead"):
+        n.build_model(document)
+
+
+@pytest.mark.parametrize(
+    ("placement", "scale", "advice", "run"),
+    [
+        (
+            {"maintenance": ["work"]},
+            None,
+            "Write a loss_over_time question with this maintenance",
+            {"maintenance": ["work"]},
+        ),
+        ({"at": 6}, STEPS, "Write a loss_over_time question with the same demands", {}),
+        (
+            {"iterations": 2, "seed": 1},
+            _DRAWN,
+            "Write a loss_over_time question with the same demands",
+            {"iterations": 2, "seed": 1},
+        ),
+        ({"forwarding": {"from": "other"}}, None, "Follow a placement without forwarding", {}),
+    ],
+)
+def test_the_question_that_a_refusal_advises_is_answered(
+    placement: dict[str, Any], scale: Any, advice: str, run: dict[str, Any]
+) -> None:
+    document = _placed(_IGP)
+    document["maintenance"] = {
+        "work": {"select": {"links": "ab"}, "duration": 1, "phases": [{"effect": "down"}]}
+    }
+    if scale is not None:
+        document["demands"]["d"]["scale"] = scale
+    document["questions"]["other"] = {"type": "placement", "demands": "**"}
+    document["questions"]["q"] |= placement
+    document["questions"]["run"] |= run
+    model = n.build_model(document)
+    refused = n.time_question_refusal(model, "q")
+    assert refused is not None and refused.message.endswith((advice, f"{advice}: it reads such a scale"))
+    assert n.ask(model, "run").time is not None
+
+
+def test_the_forwarding_that_a_refusal_advises_is_answered() -> None:
+    document = _placed({"routing": "centralized_te"}, _mesh(routing="distributed_te"))
+    messages: list[str] = []
+    for place, routing in (("meshes", "centralized_te"), ("forwarding", "shortest_paths")):
+        refused = n.time_question_refusal(n.build_model(document), "q")
+        assert refused is not None and routing in refused.message
+        messages.append(refused.message)
+        part = document["domains"]["net"][place]
+        (part if place == "forwarding" else part["gold"])["routing"] = routing
+    assert len(set(messages)) == 2
+    assert n.time_question_refusal(n.build_model(document), "q") is None
+
+    document = _two_domains(_IGP, _mesh("d"), _mesh("f"))
+    document["questions"]["q"]["demands"] = "d"
+    assert n.time_question_refusal(n.build_model(document), "q") is None
+
+
 def test_a_time_question_cannot_drop_a_whole_domain() -> None:
     document = _placed(_IGP)
     document["domains"]["pair"] = {"links": "ab", "failure": {}}

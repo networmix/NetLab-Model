@@ -917,14 +917,18 @@ def check_time_routing(model: Model, policy: ForwardingModel) -> None:
         if policy.routing in {"shortest_paths", "open_r", "bgp"}:
             return
         scope = "this scope"
+        advice = (
+            "Write shortest_paths, open_r or bgp here. A centralized_te mesh of the domain can run over it"
+        )
     else:
         if policy.routing == "centralized_te":
             return
         name = f"{name}/{policy.mesh}"
         scope = "a mesh"
+        advice = "Write centralized_te"
     raise refuse(
         "not-implemented",
-        f"{name}: NetLab-Sim does not implement {policy.routing} for {scope}",
+        f"{name}: NetLab-Sim does not implement {policy.routing} for {scope}. {advice}",
         policy.place(("routing",)),
         elements=(name,),
     )

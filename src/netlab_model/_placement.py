@@ -85,7 +85,7 @@ from ._given_table import BoundTable, CaptureTargets, TableBindings, bind_time_c
 from ._grammar import address_order
 from ._holding import with_amounts
 from ._installed import WidestPools, installed_plans
-from ._integer_text import exact_number, model_number
+from ._integer_text import exact_number, model_number, number_text
 from ._link_directions import DirectedLink, LinkColumn
 from ._link_directions import pair as sending_pair
 from ._loads import LoadRoster, LoadSizeLimit, bind_loads, check_roster, check_series_types
@@ -1686,7 +1686,8 @@ def _check_time_support(
             name = model.demands.addresses[int(demand)]
             raise refuse(
                 "not-implemented",
-                f"Time questions cannot use exclude on demand {name!r}",
+                f"Time questions cannot use exclude on demand {name!r}. Ask a placement for it, or remove "
+                "exclude and let the demand use any path",
                 _record_place(model, model.demands, int(demand)),
                 elements=(name,),
             )
@@ -1696,7 +1697,7 @@ def _check_time_support(
             raise refuse(
                 "not-implemented",
                 f"Time questions cannot read headroom of {domain!r}: only a placement that computes its "
-                "paths in each failure state does",
+                "paths in each failure state does. Leave headroom out, or ask a placement",
                 policy.place(("headroom",)),
                 elements=(domain,),
             )
@@ -2288,6 +2289,15 @@ def planned_demands(model: Model, question: str) -> PlannedDemands:
     return PlannedDemands(demands, timeline.amounts(0), timeline)
 
 
+# What to ask instead of a time question that follows a placement with one of these fields.
+_INSTEAD_OF_FOLLOWING = {
+    "forwarding": "A run computes its own routes, and the routers keep the old ones until they react to a "
+    "failure. Follow a placement without forwarding",
+    "maintenance": "A run carries plans out in time. Write a loss_over_time question with this maintenance",
+    "at": "A run goes through all moments. Write a loss_over_time question with the same demands",
+}
+
+
 def time_question_refusal(model: Model, question: str, causes: Iterable[Picked] = ()) -> Refusal | None:
     """Why no `loss_over_time` question can follow a case of this placement, or None if nothing rules it out.
 
@@ -2315,12 +2325,15 @@ def time_question_refusal(model: Model, question: str, causes: Iterable[Picked] 
         if written_field(table, row, field) is not None:
             return because(
                 "invalid-question",
-                f"A time question cannot follow a placement with {field}",
+                f"A time question cannot follow a placement with {field}. {_INSTEAD_OF_FOLLOWING[field]}",
                 fact_place(model, table, row, field),
             )
-    if written_field(table, row, "scale") not in (None, 1):
+    if (scale := written_field(table, row, "scale")) not in (None, 1):
+        factor = f"the answer of {scale!r}" if isinstance(scale, str) else number_text(cast(Number, scale))
         return because(
-            "invalid-question", "A time question has no scale", fact_place(model, table, row, "scale")
+            "invalid-question",
+            f"A time question has no scale. Multiply the scale of its demands by {factor} instead",
+            fact_place(model, table, row, "scale"),
         )
     demands, _ = _demands(model, table.relation("demands").targets_at(row))
     varying = [scale.address for scale in demands.drawn_scales]
@@ -2330,7 +2343,7 @@ def time_question_refusal(model: Model, question: str, causes: Iterable[Picked] 
         return because(
             "invalid-question",
             f"A time question follows constant demand, and the scale of {varying[0]!r} is drawn or changes "
-            "with time",
+            "with time. Write a loss_over_time question with the same demands: it reads such a scale",
             fact_place(model, model.demands, int(model.demands.rows((varying[0],))[0]), "scale"),
             varying[0],
         )

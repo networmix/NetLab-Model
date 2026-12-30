@@ -261,15 +261,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   a feed can itself depend on a place, so the consequences need an order and a refusal of circles, and drains, health
   policies and limits that count only some causes must follow the same rule. Worth doing when a study has cable
   systems or sites with redundant power.
-- **Refusals on the way to a time question that say what to do.** `time_question_refusal` tells why no time question
-  can follow a case of a placement. Most of its messages only say what is wrong: `A time question has no scale` (for a
-  placement whose `scale` is not 1), `A time question cannot follow a placement with maintenance` (also `at` and
-  `forwarding`), `Time questions cannot use exclude on demand 'd'`, `NetLab-Sim does not implement pinned for this
-  scope`. For the first, the remedy is to multiply the scales of the demands by the factor. An author who writes
-  `scale` on a `loss_over_time` question meets another refusal when the model is read: it says to remove the field or
-  change the question type, and not that removing it changes the traffic. The refusal of a dropped domain names what
-  to write instead (`check_drop_target` in `_time.py`). Do the same for the others with the next change of these
-  messages, and where nothing helps, say that.
 - **Mixed repair times and random drops.** Repairs can be of two kinds, automatic and manual, with very different
   times, while `time_to_repair` has one distribution. Model a mixture when measurements distinguish the two.
   `random_failures` only takes elements down, since it has no `effect`. A case of `failures` can drop traffic from

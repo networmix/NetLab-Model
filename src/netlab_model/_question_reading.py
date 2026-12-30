@@ -61,10 +61,13 @@ def question_option_refusals(body: Mapping[str, Entry], question_type: str) -> l
     refusals: list[Refusal] = []
     for key, statement in body.items():
         if not takes_question_option(question_type, key):
+            advice = "remove it or use a question type that takes it"
+            if (question_type, key) == ("loss_over_time", "scale"):
+                advice = "multiply the scale of its demands instead"
             refusals.append(
                 Refusal(
                     "rule-refused",
-                    f"{question_type} does not take {key}; remove it or use a question type that takes it",
+                    f"{question_type} does not take {key}; {advice}",
                     (statement.place,),
                 )
             )

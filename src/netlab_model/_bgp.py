@@ -79,7 +79,7 @@ def check_protocol_domain(model: Model, network: RequestNetwork, policy: Forward
         names = tuple(model.domains.address(routing_mask(model.domains).nonzero()[0]))
         raise refuse(
             "not-implemented",
-            f"{policy.routing} needs one routing domain. Found {', '.join(names)}",
+            f"{policy.routing} needs one routing domain. Found {', '.join(names)}. Put all nodes into one",
             routing,
             elements=names,
         )
