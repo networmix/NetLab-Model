@@ -1009,7 +1009,9 @@ Each event has a `kind`, an `element`, and in most cases a `cause`. An event tha
 the difference in `change`, or in `batch` the position of the event at the same instant whose `change`
 includes it.
 
-A work or health transition can include its own `work_effect` inside the batch.
+A work or health transition records its own `work_effect` even inside a batch.
+This field is required on `task_start`, `task_phase`, `task_end`, `task_return`,
+`task_interrupt`, `health_phase` and `health_end`.
 `none` means the transition changed no effective network input. `network` means
 it changed an effective input such as a drain or capacity. `carrier` also
 identifies work that changed a carrier input. A recovery step may name the
@@ -1044,7 +1046,7 @@ name, so `kind` tells where the failure comes from:
 | `{kind: process}` | the [random process](language.md#faults-and-random-draws) of the element |
 | `{kind: value, failure}` | the failure set of an [outage that follows a value](language.md#failures-that-follow-a-value) |
 
-A change to a head's mesh routes in `recovery.changes` can carry
+A change to a head's mesh routes installed by the controller in `recovery.changes` carries
 `controller: {cycle, read, ready, events}`. `read` is when the cycle read the network,
 `ready` is when its answer became available, and the change's `instant` is
 when this router installed it. The cycle can still be open in other routers
@@ -1095,8 +1097,9 @@ element `{campaign: sw}`:
 | `campaign_finished` | its last stage is done, and again after a `campaign_restored` | `stage` |
 
 The `task_start` and `task_end` of a job carry in `set` the values that it installs, for example
-`{"attrs.version": {"value": 41}}`. A job's `task_start` can also give the
-`campaigns` that requested this work, including a campaign whose rollback needs the job.
+`{"attrs.version": {"value": 41}}`. A `task_start` with `set` also carries the
+`campaigns` that requested the work, including a campaign whose rollback needs the job.
+Only this event carries `campaigns`.
 Two more events belong to jobs only. `task_interrupt` says that a failure
 of the target ended the job before it installed them; the target can start another job later. `task_withdrawn`
 ends a wait because the target no longer needs the job, since its campaign was closed or displaced or it

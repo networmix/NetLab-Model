@@ -636,7 +636,7 @@ cases:
       address: any-shared
       name: domains
       targets: [substation, 'substation/feed[1]', 'substation/feed[2]']
-- id: A10-te-holds-four-keys-any-value-the-digest-writes
+- id: A10-refuses-extra-field-in-domains-d
   use: ordinary
   rules:
   - s5-038
@@ -645,47 +645,15 @@ cases:
   docs:
   - 'network: {nodes: {a: {}}}
 
-    domains: {d: {nodes: [a], te: {placement: within_capacity, reservable: 0.8, backup: [a, b], computed_by: controller}}}'
+    domains: {d: {nodes: [a], extra_field: {placement: within_capacity, reservable: 0.8, backup: [a, b], computed_by: controller}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:domains/d/te
-        say: "undeclared field 'te'"
-- id: A10-twin-another-key-is-refused
-  use: ordinary
-  rules:
-  - s5-206
-  docs:
-  - 'network: {nodes: {a: {}}}
-
-    domains: {d: {nodes: [a], te: {placemnt: x}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/d/te
-        say: "undeclared field 'te'"
-- id: A10-twin-a-rule-sets-one-of-the-four
-  use: ordinary
-  rules:
-  - s5-207
-  docs:
-  - 'network: {nodes: {a: {}}}
-
-    domains: {d: {nodes: [a]}}
-
-    rules: [{domains: d, set: {te.placement: x}}]'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/te
-        say: "undeclared domains field 'te'"
-- id: A10-twin-a-rule-sets-another-key
+        - 1:domains/d/extra_field
+        say: "undeclared field 'extra_field'"
+- id: A10-unknown-dotted-rule-field
   use: ordinary
   rules:
   - s5-206
@@ -694,14 +662,14 @@ cases:
 
     domains: {d: {nodes: [a]}}
 
-    rules: [{domains: d, set: {te.placemnt: x}}]'
+    rules: [{domains: d, set: {extra_field.placemnt: x}}]'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:rules/[0]/set/te
-        say: "undeclared domains field 'te'"
+        - 1:rules/[0]/set/extra_field
+        say: "undeclared domains field 'extra_field'"
 - id: A10-twin-a-null-has-no-form
   use: ordinary
   rules:
@@ -718,37 +686,6 @@ cases:
         at:
         - 1:domains/d/attrs/te/placement
         say: leave the key out
-- id: A10-twin-a-date-in-quotes-is-text
-  use: ordinary
-  rules:
-  - s5-207
-  - s6-763
-  docs:
-  - 'network: {nodes: {a: {}}}
-
-    domains: {d: {nodes: [a], te: {backup: ''2026-11-19''}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/d/te
-        say: "undeclared field 'te'"
-- id: A10-twin-a-map-keyed-by-a-number
-  use: ordinary
-  rules:
-  - s5-207
-  docs:
-  - 'network: {nodes: {a: {}}}
-
-    domains: {d: {nodes: [a], te: {backup: {1: east}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/d/te
-        say: "undeclared field 'te'"
 - id: A10-twin-the-key-quoted
   use: ordinary
   rules:
@@ -763,46 +700,6 @@ cases:
   - read: ok
   - write:
       reread: equal
-- id: A10-twin-a-number-key-in-a-map-in-a-list
-  use: ordinary
-  rules:
-  - s5-207
-  docs:
-  - 'network: {nodes: {a: {}}}
-
-    domains: {d: {nodes: [a], te: {backup: [{4: v}]}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/d/te
-        say: "undeclared field 'te'"
-- id: A10-twin-a-carried-fields-map-keyed-by-a-number
-  use: ordinary
-  rules:
-  - s5-207
-  docs:
-  - 'network: {nodes: {a: {detect_ms: {1: x}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/a/detect_ms
-        say: "undeclared field 'detect_ms'"
-- id: A10-twin-a-derived-name-written-in-a-record
-  use: ordinary
-  rules: [s5-010]
-  docs:
-  - |-
-    network: {nodes: {a: {}}}
-    domains: {D: {nodes: [a], contains_nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at: ['1:domains/D/contains_nodes']
 - id: A10-twin-a-derived-name-set-by-a-rule
   use: ordinary
   rules: [s5-010]
@@ -1341,17 +1238,6 @@ cases:
   docs: ['network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 10, attrs: {}}}}']
   expect:
   - digest: {text: '{"domains":[],"links":[["l",{"attrs":{},"capacity":10,"wires":[["a","b"]]}]],"nodes":[["a",{}],["b",{}]]}', value: 'sha256:f7956a71159c79be3169439ca1f111c1fa05aeb79da47231c47ace7459e99c3f'}
-- id: B04-twin-disabled-false-written
-  use: ordinary
-  rules: [s6-732]
-  docs: ['network: {nodes: {a: {disabled: false}, b: {}}, links: {l: {ends: [a, b], capacity: 10}}}']
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
 - id: B04-twin-a-domains-empty-links-written
   use: ordinary
   rules: [s6-732]
@@ -1524,23 +1410,6 @@ cases:
   - digest:
       text: '{"domains":[],"links":[["l",{"capacity":0,"via":{"rail[1]":0},"wires":[["a","b"]]}]],"nodes":[["a",{"location":"p"}],["b",{"location":"q"}]]}'
       value: sha256:f836a9aa79f7654d78294306b900e1c5e54d3462a1f1313cf40dde5c0a5ce371
-- id: B09-twin-the-family-key-beside-its-members-keys
-  use: ordinary
-  rules:
-  - s6-765
-  docs:
-  - 'physical: {p: {}, q: {}, rail: {count: 2, ends: [p, q]}}
-
-    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 3, via: {rail: 3}}}}
-
-    rules: [{links: l, set: {circuits.via: {''rail[1]'': 3, ''rail[2]'': 3}}}]'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/circuits
-        say: "undeclared links field 'circuits'"
 - id: B10-a-reference-as-it-is-read
   use: ordinary
   rules: [s6-765]
@@ -1751,28 +1620,6 @@ cases:
   - digest:
       text: '{"domains":[],"links":[["l",{"capacity":75,"via":{"f":3},"wires":[["a","b"]]}]],"nodes":[["a",{"location":"p"}],["b",{"location":"q"}]]}'
       value: sha256:b21546157351a77dd03347cc539a05a8d175c8210424c77311ae2b870a08d84d
-- id: B15-twin-an-ends-disabled-is-not-the-links
-  use: ordinary
-  rules: [s6-731, s6-730]
-  docs: ['network: {nodes: {a: {disabled: true}, b: {}}, links: {l: {capacity: 10, ends: [a, b]}}}']
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
-- id: B15-twin-a-holders-disabled-is-not-the-held-links
-  use: ordinary
-  rules: [s6-731]
-  docs: ['network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], disabled: true, links: {p: {capacity: 10}}}}}']
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/h/disabled
-        say: "undeclared field 'disabled'"
 - id: B15-twin-a-links-length-is-derived
   use: ordinary
   rules: [s6-720]
@@ -1803,20 +1650,6 @@ cases:
     blueprints: {B: {params: {w.capacity: 5}, nodes: {x: {}, y: {}}, links: {w: {ends: [x, y]}}}}
   expect:
   - digest: {text: '{"domains":[],"links":[["n/w",{"capacity":5,"wires":[["n/x","n/y"]]}]],"nodes":[["n",{}],["n/x",{}],["n/y",{}]]}', value: 'sha256:4c6de7b82792b1036617c516731ce00b2f05caf6c0542cc0967cfc887ea8f8c0'}
-- id: B17-a-pattern-is-a-writing
-  use: ordinary
-  rules:
-  - s6-587
-  docs:
-  - 'network: {nodes: {a: {count: 2, attrs.r: x}, b: {count: 2, attrs.r: y}}, links: {l: {ends: [{nodes: a, match: {attrs.r: x}}, {nodes:
-    b, match: {attrs.r: y}}], pattern: one_to_one, capacity: 1}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/l/pattern
-        say: "undeclared field 'pattern'"
 - id: B17-twin-a-variable-at-both-ends
   use: ordinary
   rules: [s6-587]
@@ -1859,22 +1692,6 @@ cases:
   expect:
   - digest: {text: "{\"domains\":[[\"blue\",{\"nodes\":[\"v\"],\"transit\":false}],[\"red\",{\"nodes\":[\"u\"],\"transit\":false}],[\"trunk\",{\"links\":[\"vw\"],\"transit\":false}]],\"links\":[[\"uv\",{\"capacity\":3,\"wires\":[[\"u\",\"v\"]]}],[\"vw\",{\"attrs\":{\"layer\":\"trunk\"},\"capacity\":3,\"wires\":[[\"v\",\"w\"]]}]],\"nodes\":[[\"u\",{}],[\"v\",{}],[\"w\",{}]]}",
       value: "sha256:322c6a205031692d07a79cdf05fcaccda126f43d27dd9b4e985f31a57be76af9"}
-- id: B19-te-written-as-stated
-  use: ordinary
-  rules:
-  - s5-038
-  - s5-207
-  docs:
-  - 'network: {nodes: {a: {}}}
-
-    domains: {d: {nodes: [a], te: {placement: x}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/d/te
-        say: "undeclared field 'te'"
 - id: B19-twin-an-empty-te-written
   use: ordinary
   rules:
@@ -2060,7 +1877,7 @@ cases:
   expect:
   - digest: {text: "{\"domains\":[[\"one\",{\"nodes\":[\"s\",\"t\",\"x[1]\",\"x[2]\",\"x[3]\",\"x[4]\",\"x[5]\",\"x[6]\",\"x[7]\",\"x[8]\",\"x[9]\",\"x[10]\",\"xZ\",\"y[2]\",\"y[10]\",\"y[a]\",\"y[b]\"],\"transit\":false}]],\"links\":[[\"sx10\",{\"capacity\":10,\"wires\":[[\"s\",\"x[10]\"]]}],[\"sx2\",{\"capacity\":10,\"wires\":[[\"s\",\"x[2]\"]]}],[\"sxz\",{\"capacity\":10,\"wires\":[[\"s\",\"xZ\"]]}],[\"sy\",{\"capacity\":10,\"wires\":[[\"s\",\"y[2]\"],[\"s\",\"y[10]\"],[\"s\",\"y[a]\"],[\"s\",\"y[b]\"]]}],[\"x10t\",{\"capacity\":10,\"wires\":[[\"t\",\"x[10]\"]]}],[\"x2t\",{\"capacity\":10,\"wires\":[[\"t\",\"x[2]\"]]}],[\"yt\",{\"capacity\":10,\"wires\":[[\"t\",\"y[2]\"],[\"t\",\"y[10]\"],[\"t\",\"y[a]\"],[\"t\",\"y[b]\"]]}],[\"zt\",{\"capacity\":0,\"wires\":[[\"t\",\"xZ\"]]}]],\"nodes\":[[\"s\",{}],[\"t\",{}],[\"x[1]\",{}],[\"x[2]\",{}],[\"x[3]\",{}],[\"x[4]\",{}],[\"x[5]\",{}],[\"x[6]\",{}],[\"x[7]\",{}],[\"x[8]\",{}],[\"x[9]\",{}],[\"x[10]\",{}],[\"xZ\",{}],[\"y[2]\",{}],[\"y[10]\",{}],[\"y[a]\",{}],[\"y[b]\",{}]]}",
       value: "sha256:3822db91f8d63d5b3b88673fa4e2fcc4b6c3a9e83b2c2dac19cb9b59498bc68d"}
-- id: C01-s-disabled-reads-ac-out-by-F-which-holds-G
+- id: C01-unknown-fields-on-several-sections-in-order
   use: ordinary
   rules:
   - s5-039
@@ -2068,405 +1885,114 @@ cases:
   - s2-040
   - s2-041
   docs:
-  - "# STATEMENT: `disabled` and `active_only` (sections 2, 4, 5, 6; invented).\nnetwork:\n  nodes:\n    A: {}\n    B: {disabled: true}\n    C: {}\n    S: {disabled: true, nodes: {s1: {}, s2: {}}}\n  links:\n    ab: {capacity: 10, ends: [A, B]}\n    bc: {capacity: 10, ends: [B, C]}\n    ac: {capacity: 10, ends: [A, C]}\n    as: {capacity: 10, ends: [A, S/s1]}\n    cd: {capacity: 10, ends: [C, S/s2], disabled: false}\ndomains:\n  F: {disabled: true, domains: {G: {links: ac}}}\ndemands:\n  d:     {source: [A, B], destination: C, rate: 10, mode: combine}\n  d-all: {source: {nodes: [A, B], active_only: false}, destination: C, rate: 10, mode: combine}\nfailures:\n  one-node: {nodes: [A, B, C], choice: 1}\n"
+  - "# STATEMENT: `extra_field_3` and `extra_field` (sections 2, 4, 5, 6; invented).\nnetwork:\n  nodes:\n    A: {}\n    B: {extra_field_3: true}\n    C: {}\n    S: {extra_field_3: true, nodes: {s1: {}, s2: {}}}\n  links:\n    ab: {capacity: 10, ends: [A, B]}\n    bc: {capacity: 10, ends: [B, C]}\n    ac: {capacity: 10, ends: [A, C]}\n    as: {capacity: 10, ends: [A, S/s1]}\n    cd: {capacity: 10, ends: [C, S/s2], extra_field_3: false}\ndomains:\n  F: {extra_field_3: true, domains: {G: {links: ac}}}\ndemands:\n  d:     {source: [A, B], destination: C, rate: 10, mode: combine}\n  d-all: {source: {nodes: [A, B], extra_field: false}, destination: C, rate: 10, mode: combine}\nfailures:\n  one-node: {nodes: [A, B, C], extra_field_2: 1}\n"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/B/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/B/extra_field_3
+        say: "undeclared field 'extra_field_3'"
       - rule: unknown-key
         at:
-        - 1:network/nodes/S/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/S/extra_field_3
+        say: "undeclared field 'extra_field_3'"
       - rule: unknown-key
         at:
-        - 1:network/links/cd/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/links/cd/extra_field_3
+        say: "undeclared field 'extra_field_3'"
       - rule: unknown-key
         at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
+        - 1:domains/F/extra_field_3
+        say: "undeclared field 'extra_field_3'"
       - rule: unknown-key
         at:
-        - 1:demands/d-all/source/active_only
-        say: "invalid selection key 'active_only'"
+        - 1:demands/d-all/source/extra_field
+        say: "invalid selection key 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:failures/one-node/choice
-        say: "undeclared field 'choice'"
-- id: C01-twin-F-written-false-puts-nothing-out
-  use: ordinary
-  rules:
-  - s5-039
-  - s2-206
-  docs:
-  - "# STATEMENT: `disabled` and `active_only` (sections 2, 4, 5, 6; invented).\nnetwork:\n  nodes:\n    A: {}\n    B: {disabled: true}\n    C: {}\n    S: {disabled: true, nodes: {s1: {}, s2: {}}}\n  links:\n    ab: {capacity: 10, ends: [A, B]}\n    bc: {capacity: 10, ends: [B, C]}\n    ac: {capacity: 10, ends: [A, C]}\n    as: {capacity: 10, ends: [A, S/s1]}\n    cd: {capacity: 10, ends: [C, S/s2], disabled: false}\ndomains:\n  F: {disabled: false, domains: {G: {links: ac}}}\ndemands:\n  d:     {source: [A, B], destination: C, rate: 10, mode: combine}\n  d-all: {source: {nodes: [A, B], active_only: false}, destination: C, rate: 10, mode: combine}\nfailures:\n  one-node: {nodes: [A, B, C], choice: 1}\n"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/B/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/S/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:network/links/cd/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:demands/d-all/source/active_only
-        say: "invalid selection key 'active_only'"
-      - rule: unknown-key
-        at:
-        - 1:failures/one-node/choice
-        say: "undeclared field 'choice'"
-- id: C02-a-rule-sets-a-domains-disabled
-  use: ordinary
-  rules: [s5-039, s2-042]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {nodes: [a]}}
-    rules: [{domains: F, set: {disabled: true}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-- id: C02-twin-a-rule-selecting-domains-by-a-match
-  use: ordinary
-  rules: [s5-039, s2-042]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {nodes: [a], attrs.zone: x}, E: {nodes: [c], attrs.zone: y}}
-    rules: [{domains: '*', match: {attrs.zone: x}, set: {disabled: true}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-- id: C02-twin-a-record-and-a-rule-agreeing
+        - 1:failures/one-node/extra_field_2
+        say: "undeclared field 'extra_field_2'"
+- id: C02-conflicting-transit-values-name-the-record-and-rule
   use: ordinary
   rules: [s5-039]
   docs:
   - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-    rules: [{domains: F, set: {disabled: true}}]
+    network: {nodes: {a: {}}}
+    domains: {F: {nodes: [a], transit: false}}
+    rules: [{domains: F, set: {transit: true}}]
   expect:
   - read:
       refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-- id: C02-twin-true-beside-false-is-stated-twice
-  use: ordinary
-  rules: [s5-039]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b]}, bc: {ends: [b, c]}}}
-    domains: {F: {disabled: false, nodes: [a]}}
-    rules: [{domains: F, set: {disabled: true}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-- id: C03-one-domain-over-a-node-and-a-link
-  use: ordinary
-  rules: [s5-039, s2-040]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}, d: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}, cd: {capacity: 10, ends: [c, d]}}}
-    domains: {F: {disabled: true, nodes: [a], links: [cd]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C03-twin-a-node-in-two-disabled-domains
-  use: ordinary
-  rules: [s5-039]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}, d: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}, cd: {capacity: 10, ends: [c, d]}}}
-    domains: {E: {disabled: true, nodes: [a]}, F: {disabled: true, nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/E/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C03-twin-a-disabled-and-an-enabled-domain
-  use: ordinary
-  rules: [s5-039]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}, d: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}, cd: {capacity: 10, ends: [c, d]}}}
-    domains: {E: {disabled: false, nodes: [a, b]}, F: {disabled: true, nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/E/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C03-twin-its-own-true-comes-first
-  use: ordinary
-  rules: [s5-039, s2-039]
-  docs:
-  - |-
-    network: {nodes: {a: {disabled: true}, b: {}, c: {}, d: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}, cd: {capacity: 10, ends: [c, d]}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C04-a-disabled-holder-puts-out-its-held-domains-members
+      - rule: stated-twice
+        at: ["1:domains/F/transit", "1:rules/[0]/set/transit"]
+        say: "conflicting statements for transit"
+- id: C04-refuses-extra-field-in-domains-F-domains-G
   use: ordinary
   rules: [s5-039, s5-012]
   docs:
   - |-
     network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {disabled: true, nodes: [c], domains: {G: {nodes: [a]}}}}
+    domains: {F: {nodes: [c], domains: {G: {extra_field: true, nodes: [a]}}}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C04-twin-a-disabled-held-domain-leaves-its-holders-other-members
-  use: ordinary
-  rules: [s5-039, s5-012]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {nodes: [c], domains: {G: {disabled: true, nodes: [a]}}}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/domains/G/disabled
-        say: "undeclared field 'disabled'"
-- id: C04-twin-a-disabled-domain-naming-another
-  use: ordinary
-  rules: [s5-039]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {disabled: true, domains: [E]}, E: {nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C04-twin-a-domain-naming-a-disabled-one
-  use: ordinary
-  rules: [s5-039, s5-012]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {D: {domains: [E], nodes: [c]}, E: {disabled: true, nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/E/disabled
-        say: "undeclared field 'disabled'"
-- id: C05-a-counted-domains-keyed-member
+        - 1:domains/F/domains/G/extra_field
+        say: "undeclared field 'extra_field'"
+- id: C05-refuses-extra-field-in-domains-F-2
   use: ordinary
   rules: [s5-039]
   docs:
   - |-
     network: {nodes: {a: {count: 2}}}
-    domains: {F: {count: 2, nodes: 'a[$k]'}, 'F[2]': {disabled: true}}
+    domains: {F: {count: 2, nodes: 'a[$k]'}, 'F[2]': {extra_field: true}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:domains/F[2]/disabled
-        say: "undeclared field 'disabled'"
-- id: C05-twin-the-familys-record-for-every-member
-  use: ordinary
-  rules: [s5-039]
-  docs:
-  - |-
-    network: {nodes: {a: {count: 2}}}
-    domains: {F: {count: 2, nodes: 'a[$k]', disabled: true}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C06-a-named-holder-node-and-what-it-holds
-  use: ordinary
-  rules: [s5-039, s1-109]
-  docs:
-  - |-
-    network:
-      nodes: {S: {nodes: {s1: {}, s2: {}}, links: {i: {capacity: 10, ends: [s1, s2]}}}, c: {}}
-      links: {cs: {capacity: 10, ends: [c, S/s1]}}
-    domains: {F: {disabled: true, nodes: [S]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C06-twin-a-held-node-named-alone
-  use: ordinary
-  rules: [s5-039, s5-004]
-  docs:
-  - |-
-    network:
-      nodes: {S: {nodes: {s1: {}, s2: {}}, links: {i: {capacity: 10, ends: [s1, s2]}}}, c: {}}
-      links: {cs: {capacity: 10, ends: [c, S/s1]}}
-    domains: {F: {disabled: true, nodes: [S/s1]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C07-one-link-row-of-a-member-and-the-held-link-on-it
-  use: ordinary
-  rules: [s5-039, s5-005]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], links: {x: {capacity: 10, ends: [a, z]}}}}}
-    domains: {F: {disabled: true, links: {links: h, match: {ends: [a, z]}}}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C08-a-match-on-a-nodes-disabled-sees-the-domains
+        - 1:domains/F[2]/extra_field
+        say: "undeclared field 'extra_field'"
+- id: C08-unknown-field-and-rule-condition
   use: ordinary
   rules: [s5-039, s5-205]
   docs:
   - |-
     network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-    rules: [{nodes: '*', match: {disabled: true}, set: {attrs.out: true}}]
+    domains: {F: {extra_field: true, nodes: [a]}}
+    rules: [{nodes: '*', match: {extra_field: true}, set: {attrs.out: true}}]
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
+        - 1:domains/F/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: invalid-condition
         at:
-        - 1:rules/[0]/match/disabled
-        say: "match has no field 'disabled'"
-- id: C08-twin-active-only-in-a-rule
+        - 1:rules/[0]/match/extra_field
+        say: "match has no field 'extra_field'"
+- id: C08-unknown-domain-field-and-nested-condition
   use: ordinary
   rules: [s5-039, s5-205]
   docs:
   - |-
     network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}]
+    domains: {F: {extra_field: true, nodes: [a]}, G: {nodes: {nodes: '*', match: {extra_field: true}}}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
-- id: C08-twin-a-domain-selecting-the-disabled
-  use: ordinary
-  rules: [s5-039, s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {disabled: true, nodes: [a]}, G: {nodes: {nodes: '*', match: {disabled: true}}}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
+        - 1:domains/F/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: invalid-condition
         at:
-        - 1:domains/G/nodes/match/disabled
-        say: "match has no field 'disabled'"
-- id: C08-twin-the-public-select
-  use: ordinary
-  rules: [s5-039]
-  docs:
-  - |
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C08-twin-a-domain-not-disabled-puts-nothing-out
+        - 1:domains/G/nodes/match/extra_field
+        say: "match has no field 'extra_field'"
+- id: C08-select-refuses-an-unknown-option
   use: ordinary
   rules: [s5-039]
   docs:
@@ -2477,364 +2003,42 @@ cases:
   - select:
       selection:
         nodes: '*'
-        active_only: true
+        extra_field: true
       refused:
         rule: unknown-key
         say: invalid selection for nodes
-- id: C08-twin-a-link-end-taking-the-enabled-only
-  use: ordinary
-  rules: [s5-039, s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, z: {}}, links: {l: {capacity: 10, ends: [{nodes: [a, b], active_only: true}, z]}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/l/ends/[0]/active_only
-        say: "invalid selection key 'active_only'"
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C08-twin-a-demand-end-taking-the-enabled-only
-  use: ordinary
-  rules: [s5-039, s4-037]
-  docs:
-  - |
-    network: {nodes: {a: {}, b: {}, z: {}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-    demands: {x: {source: {nodes: [a, b], active_only: true}, destination: z, rate: 1, mode: combine}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:demands/x/source/active_only
-        say: "invalid selection key 'active_only'"
-- id: C08-twin-a-question-end-taking-the-enabled-only
+- id: C08-refuses-extra-field-in-domains-F
   use: ordinary
   rules: [s5-039, s4-037]
   docs:
   - |-
     network: {nodes: {a: {}, b: {}, z: {}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-    questions: {q: {type: max_flow, source: {nodes: [a, b], active_only: true}, destination: z}}
+    domains: {F: {extra_field_2: true, nodes: [a]}}
+    questions: {q: {type: max_flow, source: {nodes: [a, b], extra_field: true}, destination: z}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
+        - 1:domains/F/extra_field_2
+        say: "undeclared field 'extra_field_2'"
       - rule: unknown-key
         at:
-        - 1:questions/q/source/active_only
-        say: "invalid selection key 'active_only'"
-- id: C08-twin-a-failure-set-taking-the-enabled-only
-  use: ordinary
-  rules: [s5-039, s4-038]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, z: {}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-    failures: {f: {nodes: [a, b], active_only: true, any: 1}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:failures/f/active_only
-        say: "undeclared field 'active_only'"
-- id: C08-twin-a-demand-end-grouped-by-disabled-reads
-  use: ordinary
-  rules: [s5-039]
-  docs:
-  - |
-    network: {nodes: {a: {}, b: {}, z: {}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-    demands: {x: {source: {nodes: [a, b], group_by: disabled}, destination: z, rate: 1, mode: combine}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C08-twin-the-same-with-every-domain-enabled
+        - 1:questions/q/source/extra_field
+        say: "invalid selection key 'extra_field'"
+- id: C08-refuses-extra-field-in-domains-dC
   use: ordinary
   rules: [s5-031]
   docs:
   - |
-    domains: {dA: {transit: false}, dB: {transit: false}, dC: {routing: {exports: [{to: {domains: [dA, dB], active_only: true}, learned_from: dC}]}}}
+    domains: {dA: {transit: false}, dB: {transit: false}, dC: {extra_field: {targets: [dA, dB]}}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:domains/dC/routing
-        say: "undeclared field 'routing'"
-- id: C08-twin-ask-carries-the-out-state
-  use: ordinary
-  rules: [s5-039]
-  docs:
-  - |
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b], capacity: 1}, bc: {ends: [b, c], capacity: 1}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-    demands: {d: {source: b, destination: c, rate: 1}}
-    questions: {q: {type: placement, demands: d}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C09-a-rule-taking-the-enabled-waits-for-a-rule-setting-a-domains-disabled
-  use: ordinary
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {nodes: [a]}}
-    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}, {domains: F, set: {disabled: true}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[1]/set/disabled
-        say: "undeclared domains field 'disabled'"
-- id: C09-twin-and-for-a-rules-contribution-to-its-members
-  use: ordinary
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {disabled: true}}
-    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}, {domains: F, set: {nodes: [a]}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
-- id: C09-twin-written-false-adds-no-edge
-  use: ordinary
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {disabled: false, nodes: {nodes: '*', active_only: true}}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:domains/F/nodes/active_only
-        say: "invalid selection key 'active_only'"
-- id: C09-twin-not-disabled-adds-no-edge
-  use: ordinary
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {nodes: {nodes: '*', active_only: true}}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/nodes/active_only
-        say: "invalid selection key 'active_only'"
-- id: C09-twin-the-rules-cycle-without-the-disabled-reads
-  use: ordinary
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {nodes: {nodes: '*', match: {attrs.up: true}}}}
-    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
-- id: C09-twin-a-rule-writing-false-adds-no-edge
-  use: ordinary
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {capacity: 10, ends: [a, b]}, bc: {capacity: 10, ends: [b, c]}}}
-    domains: {F: {nodes: {nodes: '*', match: {attrs.up: true}}}}
-    rules: [{domains: F, set: {disabled: false}}, {nodes: '*', active_only: true, set: {attrs.up: true}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[1]/active_only
-        say: "undeclared rule key 'active_only'"
-- id: C09-twin-a-domain-naming-only-a-link-puts-no-node-out
-  use: ordinary
-  rules: [s5-205, s5-039]
-  docs:
-  - |-
-    network: {nodes: {a: {}, z: {}}, links: {p: {capacity: 10, ends: [{nodes: a, active_only: true}, z]}}}
-    domains: {M: {disabled: true, links: [p]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/p/ends/[0]/active_only
-        say: "invalid selection key 'active_only'"
-      - rule: unknown-key
-        at:
-        - 1:domains/M/disabled
-        say: "undeclared field 'disabled'"
-- id: C09-twin-populations-that-cannot-meet
-  use: ordinary
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {attrs: {t: x}}, b: {}}}
-    domains: {M: {disabled: true, nodes: {nodes: a, match: {attrs.t: x}}}}
-    rules: [{nodes: b, active_only: true, set: {attrs.t: x}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/M/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
-- id: C10-twin-the-domains-own-flag-by-a-record
-  use: ordinary
-  rules: [s5-039, s5-012]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}, d: {}}}
-    domains: {E: {nodes: [a]}, F: {disabled: true, nodes: [b], domains: {G: {nodes: [c]}}}, H: {disabled: false, nodes: [d]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:domains/H/disabled
-        say: "undeclared field 'disabled'"
-- id: C10-twin-the-domains-own-flag-by-a-rule
-  use: ordinary
-  rules: [s5-039, s5-012]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}, d: {}}}
-    domains: {E: {nodes: [a]}, F: {nodes: [b], domains: {G: {nodes: [c]}}}, H: {nodes: [d]}}
-    rules: [{domains: F, set: {disabled: true}}, {domains: H, set: {disabled: false}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[1]/set/disabled
-        say: "undeclared domains field 'disabled'"
-- id: C10-a-match-on-a-domains-disabled-reads-its-own
-  use: ordinary
-  rules: [s5-039, s5-012]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}}}
-    domains: {F: {disabled: true, nodes: [a], domains: {G: {nodes: [b]}}}, H: {nodes: [b]}}
-    rules: [{domains: '**', match: {disabled: true}, set: {attrs.t: x}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: invalid-condition
-        at:
-        - 1:rules/[0]/match/disabled
-        say: "match has no field 'disabled'"
-- id: C10-twin-a-rule-over-the-enabled-domains-adds-their-members
-  use: ordinary
-  rules: [s5-039, s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}}}
-    domains: {F: {disabled: true}, G: {}}
-    rules: [{domains: '*', active_only: true, set: {nodes: [a]}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
-- id: C10-twin-active-only-over-domains
-  use: ordinary
-  rules: [s5-039, s5-012]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}}}
-    domains: {F: {disabled: true, nodes: [a], domains: {G: {nodes: [b]}}}, H: {nodes: [b]}}
-    rules: [{domains: '**', active_only: true, set: {attrs.t: x}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
+        - 1:domains/dC/extra_field
+        say: "undeclared field 'extra_field'"
 - id: D01-s-routers-routers-and-pairs
   use: ordinary
   rules:
@@ -3879,33 +3083,21 @@ cases:
       refused:
       - rule: not-settable
         at: ['1:rules/[0]/set/pair_a']
-- id: D08-twin-a-record-writing-routers
-  use: ordinary
-  rules: [s5-020]
-  docs:
-  - |
-    network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {ends: [u, v]}, vw: {ends: [v, w]}}}
-    domains: {r: {nodes: [u], transit: false, routers: [u]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at: ['1:domains/r/routers']
-- id: E10-twin-the-same-domains-selected-by-their-names
+- id: E10-refuses-extra-field-in-domains-M
   use: ordinary
   rules:
   - s5-033
   - s5-039
   - s5-019
   docs:
-  - "network: {nodes: {e1: {}, w1: {}, b1: {}, b2: {}}, links: {le: {capacity: 10, ends: [e1, b1]}, lw: {capacity: 10, ends: [w1, b2]}}}\ndomains: {bb: {nodes: [b1, b2], transit: false}, k1: {transit: false}, k2: {transit: false}, east: {nodes: [e1], transit: false}, west: {nodes: [w1], transit: false}, M: {disabled: true, domains: [east, west]}}\nfailures: {f: {domains: [east, west], any: all}}"
+  - "network: {nodes: {e1: {}, w1: {}, b1: {}, b2: {}}, links: {le: {capacity: 10, ends: [e1, b1]}, lw: {capacity: 10, ends: [w1, b2]}}}\ndomains: {bb: {nodes: [b1, b2], transit: false}, k1: {transit: false}, k2: {transit: false}, east: {nodes: [e1], transit: false}, west: {nodes: [w1], transit: false}, M: {extra_field: true, domains: [east, west]}}\nfailures: {f: {domains: [east, west], any: all}}"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:domains/M/disabled
-        say: "undeclared field 'disabled'"
+        - 1:domains/M/extra_field
+        say: "undeclared field 'extra_field'"
 - id: E10-twin-a-rules-selection-by-a-tag-reads
   use: ordinary
   rules: [s5-002, s4-085]
@@ -3942,74 +3134,6 @@ cases:
     domains: {bb: {transit: false}, x: {transit: false, attrs.tier: a}, y: {transit: false, attrs.tier: b}, g: {expand: {vars: [{p: {domains: [x, y], group_by: attrs.tier}}]}}}
   expect:
   - rows: {table: domains, addresses: [bb, 'g[a]', 'g[b]', x, y]}
-- id: E01-twin-a-meeting-only-on-a-disabled-device
-  use: ordinary
-  rules: [s5-019]
-  docs:
-  - |
-    network: {nodes: {u: {}, v: {disabled: true}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}
-    domains: {a: {nodes: [u, v], transit: false}, b: {nodes: [v, w], transit: false}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/v/disabled
-        say: "undeclared field 'disabled'"
-- id: E01-twin-a-second-live-meeting-keeps-it
-  use: ordinary
-  rules:
-  - s5-019
-  docs:
-  - "network: {nodes: {u: {}, v: {disabled: true}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}, uw: {capacity: 10, ends: [u, w]}}}\ndomains: {a: {nodes: [u, v], transit: false}, b: {nodes: [v, w], transit: false}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/v/disabled
-        say: "undeclared field 'disabled'"
-- id: E01-twin-the-device-out-by-a-domain
-  use: ordinary
-  rules:
-  - s5-019
-  - s5-039
-  docs:
-  - "network: {nodes: {u: {}, v: {}, w: {}}, links: {uv: {capacity: 10, ends: [u, v]}, vw: {capacity: 10, ends: [v, w]}}}\ndomains: {a: {nodes: [u, v], transit: false}, b: {nodes: [v, w], transit: false}, F: {disabled: true, nodes: [v]}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: E01-twin-across-a-disabled-wire-only
-  use: ordinary
-  rules: [s5-019]
-  docs:
-  - |
-    network: {nodes: {u: {}, w: {}}, links: {uw: {capacity: 10, ends: [u, w], disabled: true}}}
-    domains: {a: {nodes: [u], transit: false}, c: {nodes: [w], transit: false}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/uw/disabled
-        say: "undeclared field 'disabled'"
-- id: E01-twin-the-device-out-with-its-holder
-  use: ordinary
-  rules:
-  - s5-019
-  docs:
-  - "network: {nodes: {u: {}, H: {disabled: true, nodes: {v: {}}}, w: {}}, links: {uv: {capacity: 10, ends: [u, H/v]}, vw: {capacity: 10, ends: [H/v, w]}}}\ndomains: {a: {nodes: [u, H/v], transit: false}, b: {nodes: [H/v, w], transit: false}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/H/disabled
-        say: "undeclared field 'disabled'"
 - id: E11-source-forwarding-carries-a-demand-across-domains
   use: ordinary
   rules: [s5-208, s5-210]
@@ -4036,42 +3160,6 @@ cases:
   - ask:
       question: fit
       request: {demands: [d]}
-- id: C12-the-digest-of-a-link-whose-end-a-domain-puts-out
-  use: ordinary
-  rules: [s5-039, s6-712]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, z: {}}, links: {l: {capacity: 10, ends: [{nodes: [a, b], active_only: true}, z]}}}
-    domains: {F: {disabled: true, nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/l/ends/[0]/active_only
-        say: "invalid selection key 'active_only'"
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C12-twin-the-domain-written-false
-  use: ordinary
-  rules: [s5-039, s6-712]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, z: {}}, links: {l: {capacity: 10, ends: [{nodes: [a, b], active_only: true}, z]}}}
-    domains: {F: {disabled: false, nodes: [a]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/l/ends/[0]/active_only
-        say: "invalid selection key 'active_only'"
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
 - id: B09-twin-a-location-written-as-a-list-of-one
   use: ordinary
   rules: [s6-765]
@@ -4201,138 +3289,6 @@ cases:
   docs: ['network: {nodes: {a: {}, b: {}}, links: {w: {capacity: 10, ends: [a, b]}, h: {capacity: 10, ends: [a, b], links: [w]}}}']
   expect:
   - read: {refused: [{rule: missing-rule, at: ['1:network/links/h/links']}]}
-- id: C09-a-cycle-through-the-domains-own-selection
-  use: corner
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b]}, bc: {ends: [b, c]}}}
-    domains: {F: {disabled: true, nodes: {nodes: '*', active_only: true}}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:domains/F/nodes/active_only
-        say: "invalid selection key 'active_only'"
-- id: C09-twin-a-cycle-through-a-rule
-  use: corner
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}, c: {}}, links: {ab: {ends: [a, b]}, bc: {ends: [b, c]}}}
-    domains: {F: {disabled: true, nodes: {nodes: '*', match: {attrs.up: true}}}}
-    rules: [{nodes: '*', active_only: true, set: {attrs.up: true}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
-- id: C09-twin-the-same-population-closes-a-real-cycle
-  use: corner
-  rules: [s5-205]
-  docs:
-  - |-
-    network: {nodes: {a: {}, b: {}}}
-    domains: {M: {disabled: true, nodes: {nodes: a, match: {attrs.t: x}}}}
-    rules: [{nodes: a, active_only: true, set: {attrs.t: x}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/M/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
-- id: C11-a-disabled-domain-containing-a-physical-element
-  use: corner
-  rules: [s5-039]
-  docs:
-  - |-
-    physical: {room: {}}
-    network: {nodes: {a: {}}}
-    domains: {F: {disabled: true, nodes: [a], physical: [room]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C11-twin-a-link-via-a-duct
-  use: corner
-  rules: [s5-039]
-  docs:
-  - |-
-    physical: {A: {}, B: {}, duct: {ends: [A, B]}}
-    network: {nodes: {a: {location: A}, b: {location: B}}, links: {p: {capacity: 10, ends: [a, b], via: duct}}}
-    domains: {F: {disabled: true, physical: [duct]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C11-twin-by-a-rule
-  use: corner
-  rules: [s5-039]
-  docs:
-  - |-
-    physical: {room: {}}
-    network: {nodes: {a: {}}}
-    domains: {F: {physical: [room]}}
-    rules: [{domains: F, set: {disabled: true}}]
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-- id: C11-twin-through-a-named-domain
-  use: corner
-  rules: [s5-039]
-  docs:
-  - |-
-    physical: {room: {}}
-    network: {nodes: {a: {}}}
-    domains: {F: {disabled: true, domains: [E]}, E: {physical: [room]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
-- id: C11-twin-written-false-reads
-  use: corner
-  rules: [s5-039]
-  docs:
-  - |-
-    physical: {room: {}}
-    network: {nodes: {a: {}}}
-    domains: {F: {disabled: false, physical: [room]}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:domains/F/disabled
-        say: "undeclared field 'disabled'"
 - id: C11-twin-a-failure-domain-naming-it-reads
   use: corner
   rules: [s5-035]

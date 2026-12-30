@@ -57,6 +57,7 @@ class TimeRunResult:
     downtime: tuple[Row, ...]
     peak: Row | None
     convergence: Row
+    # Work and health transition rows include the effect of that event on the network.
     events: tuple[Row, ...]
     delivery: tuple[Row, ...] | None = None
     tables_at: tuple[Row, ...] | None = None

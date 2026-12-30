@@ -238,8 +238,8 @@ def test_unknown_rule_keys_in_either_rule_order_are_ordinary_refusals() -> None:
         yaml.safe_load("""
 network: {nodes: {S: {nodes: {a: {}}}, b: {}}}
 rules:
-  - {nodes: [S/a, b], active_only: true, set: {attrs.live: true}}
-  - {nodes: S, set: {disabled: true}}
+  - {nodes: [S/a, b], extra_option: true, set: {attrs.live: true}}
+  - {nodes: S, set: {extra_field: true}}
 """),
     )
     rules = cast(list[object], document["rules"])
@@ -249,8 +249,8 @@ rules:
         assert {
             (issue.rule, issue.places[0].key_path[-1], issue.message) for issue in error.value.refusals
         } == {
-            ("unknown-key", "active_only", "undeclared rule key 'active_only'"),
-            ("unknown-key", "disabled", "undeclared nodes field 'disabled'"),
+            ("unknown-key", "extra_option", "undeclared rule key 'extra_option'"),
+            ("unknown-key", "extra_field", "undeclared nodes field 'extra_field'"),
         }
 
 

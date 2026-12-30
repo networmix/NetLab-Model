@@ -303,8 +303,8 @@ types:
               element: {con: Opaque, required: true, answers_event: true}
               kind: {con: Scalar, type: text, required: true}
               cause: {con: Opaque, answers_event: true}
-              work_effect: {con: Scalar, type: enum, allowed: [none, network, carrier]}
-              campaigns: {con: Seq, order: kept, item: {con: Scalar, type: text}}
+              work_effect: {con: Scalar, type: enum, allowed: [none, network, carrier], answers_event: true}
+              campaigns: {con: Seq, order: kept, answers_event: true, item: {con: Scalar, type: text}}
               change: {con: Opaque, answers_event: true}
               batch: {use: TimeIndex}
               reason: {con: Opaque}

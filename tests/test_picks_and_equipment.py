@@ -262,56 +262,6 @@ def test_holder_demand_refusal_shows_a_leaf_selection(tmp_path: Path) -> None:
     refused(doc, tmp_path, "names-holder", "X/**", ("demands", "d", "source"))
 
 
-@pytest.mark.parametrize(
-    ("doc", "path", "message"),
-    [
-        ({"network": {"nodes": {"x": {"disabled": True}}}}, ("network", "nodes", "x", "disabled"), None),
-        ({"components": {"Fibre": {"capex_per_km": 1000}}}, ("components", "Fibre", "capex_per_km"), None),
-        ({"plan": {}}, ("plan",), "undeclared section 'plan'"),
-        ({"physical": {"p": {"power_kw": 2}}}, ("physical", "p", "power_kw"), None),
-        ({"domains": {"d": {"te": {}}}}, ("domains", "d", "te"), None),
-        ({"failures": {"f": {"nodes": "a", "choice": 1}}}, ("failures", "f", "choice"), None),
-        (
-            {"questions": {"q": {"type": "placement", "aggregation_level": 1}}},
-            ("questions", "q", "aggregation_level"),
-            None,
-        ),
-        (
-            {"network": {"links": {"w": {"pattern": "one_to_one"}}}},
-            ("network", "links", "w", "pattern"),
-            None,
-        ),
-        (
-            {"network": {"links": {"w": {"circuits": {"capacity": 10, "via": {"span": 2}}}}}},
-            ("network", "links", "w", "circuits"),
-            None,
-        ),
-        (
-            {"rules": [{"nodes": "**", "active_only": True, "set": {"attrs.role": "leaf"}}]},
-            ("rules", n.Index(0), "active_only"),
-            "undeclared rule key 'active_only'",
-        ),
-        ({"network": {"nodes": {"x": {"detect_ms": 50}}}}, ("network", "nodes", "x", "detect_ms"), None),
-        (
-            {"domains": {"d": {"routing": {"spf_delay_ms": 50}}}},
-            ("domains", "d", "routing"),
-            "undeclared field 'routing'",
-        ),
-        ({"components": {"p": {"power_watts": 1}}}, ("components", "p", "power_watts"), None),
-        ({"components": {"p": {"reach": 1}}}, ("components", "p", "reach"), None),
-    ],
-)
-def test_an_unknown_field_is_an_ordinary_refusal(
-    doc: dict[str, Any], path: KeyPath, message: str | None, tmp_path: Path
-) -> None:
-    # The refusal names the field at its place and says nothing about any other spelling.
-    expected = message or f"undeclared field {path[-1]!r}"
-    refused(doc, tmp_path, "unknown-key", expected, path)
-    with pytest.raises(n.Refused) as failure:
-        n.build_model(doc)
-    assert all(issue.message.endswith(expected) for issue in failure.value.refusals)
-
-
 def test_axis_order_is_written_and_a_map_is_refused(tmp_path: Path) -> None:
     nodes: dict[str, Any] = {
         "sw": {

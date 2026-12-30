@@ -304,6 +304,7 @@ def test_outage_and_health_vocabulary_preserves_events_and_measurements(tmp_path
             "position": 1,
             "element": group,
             "kind": "health_phase",
+            "work_effect": "network",
             "cause": "watch",
             "phase": 0,
             "change": {"drained": {"hard": {"links": ["B-D"]}}},
@@ -320,6 +321,7 @@ def test_outage_and_health_vocabulary_preserves_events_and_measurements(tmp_path
             "position": 2,
             "element": group,
             "kind": "health_end",
+            "work_effect": "network",
             "cause": "watch",
             "change": {"drop": {}, "drained": {"hard": {}}},
         },
@@ -367,6 +369,7 @@ def test_tagged_task_and_effective_drain(mode: str, tmp_path: Path) -> None:
             "position": 1,
             "element": element,
             "kind": kind,
+            "work_effect": "network",
             "cause": "upgrade",
             "change": {"drained": {mode: {"nodes": ["B"]} if instant == 0 else {}}},
         }
@@ -490,6 +493,7 @@ def test_expanded_task_target_keeps_the_wire_and_optional_direction(tmp_path: Pa
                 "position": 1,
                 "element": {"task": identity},
                 "kind": event,
+                "work_effect": "network",
                 "change": {"drained": {"hard": {field: targets}}},
             }
             for instant, event, targets in ((0, "task_start", [target]), (30, "task_end", []))

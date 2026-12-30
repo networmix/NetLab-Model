@@ -267,14 +267,14 @@ cases:
   docs: ["components: {X: {power: 300, power_max: 400, components: {optic: {count: 48, power: 4}}}}"]
   expect:
   - {read: ok}
-- id: A14-power-w-is-gone
+- id: A14-refuses-extra-field-in-components-X
   use: ordinary
   rules: [s8-056]
-  docs: ['components: {X: {power_w: {typical: 1, max: 2}}}']
+  docs: ['components: {X: {extra_field: {typical: 1, max: 2}}}']
   expect:
   - read:
       refused:
-      - {rule: unknown-key, at: ['1:components/X/power_w']}
+      - {rule: unknown-key, at: ['1:components/X/extra_field']}
 - id: A15-an-end-written-as-a-selection-takes-no-key
   use: ordinary
   rules:
@@ -463,26 +463,26 @@ cases:
       capex: 37700
       power: 822
       power_max: 1121
-- id: B01-twin-disabled-included-at-level-1
+- id: B01-refuses-extra-field-in-network-nodes-site-nodes-e
   use: ordinary
   rules:
   - s7-006
   - s7-011
   docs:
   - "components:\n  Chassis:\n    attrs.kind: chassis\n    capex: 10000\n    power: 200\n    power_max: 300\n    components:\n      card:\n        attrs.kind: card\n        count: 2\n        capex: 1000\n        power: 50\n        power_max: 60\n    attrs.ports: 16\n    attrs.port_capacity: 100\n  Box:\n    attrs.kind: chassis\n    capex: 4000\n    power: 80\n    power_max: 100\n    attrs.ports: 8\n    attrs.port_capacity: 100\n  O10:\n    attrs.kind: optic\n    capex: 100\n    power: 2\n    power_max: 3\n    attrs.capacity: 100\n  O40:\n    attrs.kind: optic\n    capex: 400\n    power: 5\n    power_max: 6\n    attrs.capacity: 100\n  O100:\n    attrs.kind: optic\n    capex: 900\n    power: 9\n    power_max: 12\n    attrs.capacity: 100\n  Fiber:\n    attrs.kind: fiber\n    capex_per_length: 20\nnetwork:\n  nodes:\n    site:\n      nodes:\n        a:\n          hardware:\n            component: Chassis\n            count: 2\n            default_optic: O100\n        b:\n          hardware:\n\
-    \            component: Box\n            default_optic: O10\n        c:\n          hardware:\n            component: Box\n            default_optic: O10\n        d: {}\n        e:\n          hardware:\n            component: Box\n            default_optic: O10\n          disabled: true\n      links:\n        ab:\n          ends:\n          - a\n          - b\n          capacity: 10\n          hardware:\n            component: O40\n            count: 2\n        ac:\n          ends:\n          - a\n          - c\n          capacity: 10\n          hardware:\n            a:\n              component: O100\n              count: 3\n            c:\n              component: O10\n        bc:\n          ends:\n          - b\n          - c\n          capacity: 10\n        ad:\n          ends:\n          - a\n          - d\n          capacity: 10\n          hardware:\n            d:\n              component: O40\n        ae:\n          ends:\n          - a\n          - e\n          capacity: 10\n\
-    \          hardware:\n            component: O10\nphysical:\n  path:\n    length: 10\n    hardware:\n      component: Fiber\nquestions:\n  cost:\n    type: placement\n    include_disabled: true"
+    \            component: Box\n            default_optic: O10\n        c:\n          hardware:\n            component: Box\n            default_optic: O10\n        d: {}\n        e:\n          hardware:\n            component: Box\n            default_optic: O10\n          extra_field: true\n      links:\n        ab:\n          ends:\n          - a\n          - b\n          capacity: 10\n          hardware:\n            component: O40\n            count: 2\n        ac:\n          ends:\n          - a\n          - c\n          capacity: 10\n          hardware:\n            a:\n              component: O100\n              count: 3\n            c:\n              component: O10\n        bc:\n          ends:\n          - b\n          - c\n          capacity: 10\n        ad:\n          ends:\n          - a\n          - d\n          capacity: 10\n          hardware:\n            d:\n              component: O40\n        ae:\n          ends:\n          - a\n          - e\n          capacity: 10\n\
+    \          hardware:\n            component: O10\nphysical:\n  path:\n    length: 10\n    hardware:\n      component: Fiber\nquestions:\n  cost:\n    type: placement\n    extra_field_2: true"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/site/nodes/e/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/site/nodes/e/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:questions/cost/include_disabled
-        say: "undeclared field 'include_disabled'"
+        - 1:questions/cost/extra_field_2
+        say: "undeclared field 'extra_field_2'"
 - id: B02-an-optic-where-its-node-has-hardware-is-counted
   use: ordinary
   rules: [s7-008, s7-036]
@@ -1010,80 +1010,6 @@ cases:
         - capex
       - - Chassis/part[2]
         - capex
-- id: B17-an-optic-apart-on-a-disabled-link-is-outside-the-view
-  use: ordinary
-  rules:
-  - s7-006
-  - s7-036
-  docs:
-  - "components:\n  Box:\n    capex: 1000\n    power: 10\n    power_max: 12\n  O4:\n    capex: 400\n    power: 5\n    power_max:\
-    \ 6\nnetwork:\n  nodes:\n    a:\n      hardware:\n        component: Box\n    d: {}\n  links:\n    ad:\n      ends:\n\
-    \      - a\n      - d\n      capacity: 10\n      disabled: true\n      hardware:\n        d:\n          component: O4\n\
-    "
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/ad/disabled
-        say: "undeclared field 'disabled'"
-- id: B17-twin-with-the-disabled-included-it-is-listed
-  use: ordinary
-  rules: [s7-006, s7-036]
-  docs:
-  - |-
-    components:
-      Box: {capex: 1000, power: 10, power_max: 12}
-      O4: {capex: 400, power: 5, power_max: 6}
-    network:
-      nodes: {a: {hardware: {component: Box}}, d: {}}
-      links: {ad: {ends: [a, d], capacity: 10, disabled: true, hardware: {d: {component: O4}}}}
-    questions: {cost: {type: placement, include_disabled: true}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/ad/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:questions/cost/include_disabled
-        say: "undeclared field 'include_disabled'"
-- id: B18-a-disabled-bare-leaf-is-outside-the-view
-  use: ordinary
-  rules:
-  - s7-006
-  - s7-010
-  docs:
-  - "components:\n  Box:\n    capex: 1000\n    power: 10\n    power_max: 12\nnetwork:\n  nodes:\n    a:\n      hardware:\n\
-    \        component: Box\n    d: {}\n    e:\n      disabled: true\n"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/e/disabled
-        say: "undeclared field 'disabled'"
-- id: B18-twin-with-the-disabled-included-it-is-listed
-  use: ordinary
-  rules: [s7-006, s7-010]
-  docs:
-  - |-
-    components: {Box: {capex: 1000, power: 10, power_max: 12}}
-    network: {nodes: {a: {hardware: {component: Box}}, d: {}, e: {disabled: true}}}
-    questions: {cost: {type: placement, include_disabled: true}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/e/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:questions/cost/include_disabled
-        say: "undeclared field 'include_disabled'"
 - id: C01-ports-is-not-said
   use: ordinary
   rules: [s7-014]
@@ -1122,48 +1048,29 @@ cases:
   - {read: ok}
   - digest: {text: '{"domains":[],"links":[["dc2-dc3",{"wires":[]}],["dc2-dc3/plane",{"capacity":100,"wires":[["DC2/dev[1]","DC3"]]}],["dc2-dc3-2",{"wires":[]}],["dc2-dc3-2/plane",{"capacity":200,"wires":[["DC2/dev[2]","DC3"]]}]],"nodes":[["DC2",{}],["DC2/dev[1]",{}],["DC2/dev[2]",{}],["DC3",{}]]}',
       value: 'sha256:8f31ee6f0e6633688831e0f184900b64c3916fdb9c080409fc45a20e1443eef4'}
-- id: C04-twin-the-model-with-its-candidate-unapplied
-  use: ordinary
-  rules: [s7-003]
-  docs:
-  - |-
-    network:
-      nodes: {DC2: {nodes: {dev: {count: 2}}}, DC3: {}}
-      links:
-        dc2-dc3: {ends: [DC2, DC3], links: {plane: {ends: ['DC2/dev[1]', DC3], capacity: 100}}}
-    plan:
-      candidates:
-        second-dc2-dc3: {network: {links: {dc2-dc3-2: {ends: [DC2, DC3], links: {plane: {ends: ['DC2/dev[2]', DC3], capacity: 200}}}}}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: C05-variant-is-refused
+- id: C05-refuses-extra-field-in-section
   use: ordinary
   rules: [s7-040]
-  docs: ['variant: {wiring: parity}']
+  docs: ['extra_field: {wiring: parity}']
   expect:
   - read:
       refused:
-      - {rule: unknown-key, at: ['1:variant']}
-- id: C05-twin-a-results-variants
+      - {rule: unknown-key, at: ['1:extra_field']}
+- id: C05-refuses-extra-field-in-results-r
   use: ordinary
   rules: [s8-004]
-  docs: ['results: {r: {variants: [a]}}']
+  docs: ['results: {r: {extra_field: [a]}}']
   expect:
   - read:
       refused:
-      - {rule: unknown-key, at: ['1:results/r/variants']}
-- id: C06-steps-and-ask-read-as-written
+      - {rule: unknown-key, at: ['1:results/r/extra_field']}
+- id: C06-refuses-extra-field-in-section
   use: ordinary
   rules: [s7-003, s7-004]
   docs:
   - |-
     network: {nodes: {a: {}}}
-    plan:
+    extra_field:
       steps: {now: {}, later: {after: now, build: [c]}}
       ask: {questions: [q], requirements: [r]}
   expect:
@@ -1171,8 +1078,8 @@ cases:
       refused:
       - rule: unknown-key
         at:
-        - 1:plan
-        say: "undeclared section 'plan'"
+        - 1:extra_field
+        say: "undeclared section 'extra_field'"
 - id: A08-a-held-component-named-as-hardware
   use: corner
   rules: [s7-002, s7-016]

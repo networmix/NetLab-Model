@@ -50,6 +50,7 @@ def attach(request: n.Request, starts: list[tuple[Any, Any]]) -> n.Answer[n.Time
                     "instant": start,
                     "element": {"task": identity},
                     "kind": "task_start",
+                    "work_effect": "none",
                     "cause": plan.name,
                     "change": {"drained": {}},
                 }
@@ -61,6 +62,7 @@ def attach(request: n.Request, starts: list[tuple[Any, Any]]) -> n.Answer[n.Time
                         "instant": start + 10,
                         "element": {"task": identity},
                         "kind": "task_end",
+                        "work_effect": "none",
                         "cause": plan.name,
                         "change": {"drained": {}},
                     }
@@ -269,7 +271,11 @@ def test_the_events_of_a_task_follow_one_another(start: Any, kinds: list[str], m
         two = {"element": {"task": ["two", "links", "bc"]}, "cause": "two"}
         for kind in kinds:
             instant = {"task_start": start, "task_end": 30}.get(kind, 100)
-            change: dict[str, Any] = {"change": {"drained": {}}} if kind in ("task_start", "task_end") else {}
+            change: dict[str, Any] = (
+                {"change": {"drained": {}}, "work_effect": "none"}
+                if kind in ("task_start", "task_end")
+                else {}
+            )
             rows.append({"instant": instant, "kind": kind, **two, **change})
         rows.sort(key=lambda event: event["instant"])
         run["events"] = [{**event, "position": i} for i, event in enumerate(rows, 1)]

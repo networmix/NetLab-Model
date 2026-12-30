@@ -212,7 +212,7 @@ def test_overlay_uses_its_own_expansion_bindings() -> None:
     assert relation.targets_at(third).size == 0
 
 
-def test_declared_effective_location_and_disabled_refusals() -> None:
+def test_declared_effective_location_and_unknown_field_order() -> None:
     topology: dict[str, object] = {
         "physical": {"A": {}},
         "network": {"nodes": {"S": {"location": "A", "nodes": {"x": {}}}, "a": {}, "b": {}, "y": {}}},
@@ -222,12 +222,14 @@ def test_declared_effective_location_and_disabled_refusals() -> None:
     loc = model.nodes.effective("location")
     assert loc.value.decode([0, 1, 4]) == ["A", "A", Absent()]
     assert loc.source[[0, 1, 4]].tolist() == [0, 0, -1]
-    with pytest.raises(Refused, match="undeclared field 'disabled'") as error:
-        build_model({"network": {"nodes": {"a": {"disabled": True}}, "links": {"l": {"disabled": False}}}})
+    with pytest.raises(Refused, match="undeclared field 'extra_field'") as error:
+        build_model(
+            {"network": {"nodes": {"a": {"extra_field": True}}, "links": {"l": {"extra_field": False}}}}
+        )
     assert [issue.rule for issue in error.value.refusals] == ["unknown-key", "unknown-key"]
     assert [issue.places[0].key_path for issue in error.value.refusals] == [
-        ("network", "links", "l", "disabled"),
-        ("network", "nodes", "a", "disabled"),
+        ("network", "links", "l", "extra_field"),
+        ("network", "nodes", "a", "extra_field"),
     ]
 
 
@@ -1512,9 +1514,6 @@ def test_address_conditions_on_links_are_at_or_inside_and_unordered() -> None:
     assert model.links.address(select(model, pattern).rows) == ["inside"]
     pattern = {"links": "**", "match": {"ends": ["A", "B"]}}
     assert model.links.address(select(model, pattern).rows) == ["inside"]
-    with pytest.raises(Refused) as old:
-        select(model, {"links": "**", "between": ["A", "B"]})
-    assert old.value.refusals[0].rule == "unknown-key"
 
 
 def test_selector_rejects_unknown_keys_and_malformed_conditions() -> None:
@@ -1522,7 +1521,7 @@ def test_selector_rejects_unknown_keys_and_malformed_conditions() -> None:
     good = {"physical": "**", "match": {"attrs.kind": "room"}}
     assert model.physical.address(select(model, good).rows) == ["r"]
     for source, rule in [
-        ({"physical": {"path": "^r$"}}, "unknown-key"),
+        ({"physical": {"extra_option": "^r$"}}, "unknown-key"),
         ({"physical": "**", "kind": "room"}, "unknown-key"),
         ({"physical": "**", "match": {"length": {"=<": 5}}}, "invalid-condition"),
     ]:

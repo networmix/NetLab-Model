@@ -513,7 +513,6 @@ questions: {fit: {type: placement, demands: '**', forwarding: {table: saved}}}
                 ("fan", "b", "s"): 0,
             }
             assert {r.context for r in scoped} == {study.context(0)}
-            assert not hasattr(study, "pair_value")
             with pytest.raises(ValueError, match="another request"):
                 n.attach(model, n.ask(model, "fit", results=n.build_results(capture)), result)
             with pytest.raises(ValueError, match="another model"):

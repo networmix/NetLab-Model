@@ -26,9 +26,7 @@ from netlab_model import (
 from netlab_model._integer_text import exact_number
 
 
-def _request(
-    demand: dict[str, object], *, resolution: int | str = 1, group: str = "A", disable_u: bool = False
-) -> Request:
+def _request(demand: dict[str, object], *, resolution: int | str = 1, group: str = "A") -> Request:
     return ask(
         build_model(
             {
@@ -37,7 +35,7 @@ def _request(
                     "nodes": {
                         "s": {"attrs": {"g": "A"}},
                         "t": {"attrs": {"g": group}},
-                        "u": {"disabled": True} if disable_u else {},
+                        "u": {},
                     },
                     "links": {"st": {"ends": ["s", "t"], "capacity": 1}},
                 },

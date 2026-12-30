@@ -60,6 +60,20 @@ def event(instant: Any, kind: str, position: int = 1, **fields: Any) -> dict[str
         "element": {name: owner},
         "kind": kind,
         "cause": owner[0],
+        **(
+            {"work_effect": "none"}
+            if kind
+            in {
+                "task_start",
+                "task_phase",
+                "task_end",
+                "task_interrupt",
+                "task_return",
+                "health_phase",
+                "health_end",
+            }
+            else {}
+        ),
         **fields,
     }
 

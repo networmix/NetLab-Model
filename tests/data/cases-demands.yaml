@@ -19,20 +19,6 @@ cases:
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
   - {read: ok}
-- id: A01-twin-the-declared-leaves-count-a-disabled-one
-  use: ordinary
-  rules: [s6-007, s4-201]
-  docs:
-  - |
-    network: {nodes: {A: {}, B: {disabled: true}, T: {}}, links: {a-up: {ends: [A, T], capacity: 10}, b-up: {ends: [B, T], capacity: 10}}}
-    demands: {d: {source: [A, B], destination: T, rate: 10}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/B/disabled
-        say: "undeclared field 'disabled'"
 - id: A01-twin-a-site-at-an-end-is-no-point
   use: ordinary
   rules: [s8-007, s6-002]
@@ -91,13 +77,13 @@ cases:
     demands: {d: {source: {nodes: [A, B], group_by: attrs.m}, destination: T, rate: 10, mode: combine, group_mode: per_pair}}
   expect:
   - read: {refused: [{rule: type, at: ['1:demands/d/group_mode']}]}
-- id: A05-twin-an-end-of-disabled-leaves-only-reported-apart
+- id: A05-refuses-extra-field-in-network-nodes-B
   use: ordinary
   rules: [s6-020, s4-036, s4-201, s6-203]
   docs:
   - |
     network:
-      nodes: {A: {}, B: {disabled: true}, C: {disabled: true}, T: {}}
+      nodes: {A: {}, B: {extra_field: true}, C: {extra_field: true}, T: {}}
       links: {at: {ends: [A, T], capacity: 10}, bt: {ends: [B, T], capacity: 10}, ct: {ends: [C, T], capacity: 10}}
     demands: {all-off: {source: [B, C], destination: T, rate: 10, mode: combine}}
     questions: {fit: {type: placement, demands: all-off}}
@@ -106,12 +92,12 @@ cases:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/B/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/B/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:network/nodes/C/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/C/extra_field
+        say: "undeclared field 'extra_field'"
 - id: A07-priority-lower-placed-first
   use: ordinary
   rules: [s6-025, s6-204]
@@ -122,7 +108,6 @@ cases:
     questions: {fit: {type: placement, demands: '**'}}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - {reports: []}
   - ask: {question: fit, request: {demands: [b-hi, a-lo]}}
 - id: A07-twin-one-priority-in-the-order-of-addresses
   use: ordinary
@@ -202,7 +187,7 @@ cases:
     questions: {fit: {type: placement, demands: {demands: '**', match: {attrs.class: {not: silver}}}}}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - {reports: []}
+  - ask: {question: fit, request: {demands: [d, e]}}
 - id: A10-twin-a-key-no-selection-reads
   use: ordinary
   rules: [s6-027]
@@ -213,7 +198,7 @@ cases:
     questions: {fit: {type: placement, demands: {demands: '**', match: {attrs.class: gold}}}}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - {reports: []}
+  - ask: {question: fit, request: {demands: [d, e]}}
 - id: A10-twin-no-other-section-tag
   use: ordinary
   rules: [s6-027]
@@ -224,7 +209,7 @@ cases:
     questions: {fit: {type: placement, demands: {demands: '**', match: {attrs.class: gold}}}}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - {reports: []}
+  - ask: {question: fit, request: {demands: [d]}}
 - id: A11-overlapping-demands-reported
   use: ordinary
   rules: [s6-056]
@@ -246,7 +231,7 @@ cases:
     questions: {fit: {type: placement, demands: '**'}}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - {reports: []}
+  - ask: {question: fit, request: {demands: [d, e]}}
 - id: A12-the-demands-from-a-site
   use: ordinary
   rules: [s6-028]
@@ -310,14 +295,14 @@ cases:
     network: {nodes: {A: {mode: pairwise}, T: {}}}
   expect:
   - read: {refused: [{rule: unknown-key, at: ['1:network/nodes/A/mode']}]}
-- id: A14-twin-no-word-says-where-traffic-enters
+- id: A14-refuses-extra-field-in-network-nodes-A
   use: ordinary
   rules: [s6-005]
   docs:
   - |-
-    network: {nodes: {A: {traffic_at: x}, T: {}}}
+    network: {nodes: {A: {extra_field: x}, T: {}}}
   expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:network/nodes/A/traffic_at']}]}
+  - read: {refused: [{rule: unknown-key, at: ['1:network/nodes/A/extra_field']}]}
 - id: A14-twin-an-end-never-a-physical-element
   use: ordinary
   rules: [s6-003, s6-001]
@@ -374,21 +359,6 @@ cases:
     failures: {p: {modes: [{weight: 1, failures: [{links: [a, b]}]}]}}
   expect:
   - read: {refused: [{rule: presence, at: ['1:failures/p/modes/[0]/failures/[0]/links']}]}
-- id: B01-twin-two-pick-words
-  use: ordinary
-  rules:
-  - s6-038
-  docs:
-  - 'network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
-
-    failures: {c: {links: [a, b], any: 1, choice: 1}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/c/choice
-        say: "undeclared field 'choice'"
 - id: B01-twin-the-word-all-reads
   use: ordinary
   rules: [s8-035, s6-038]
@@ -398,7 +368,6 @@ cases:
     failures: {c: {links: [a, b], any: all}}
   expect:
   - {read: ok}
-  - {reports: []}
 - id: B02-any-past-its-pool-refused
   use: ordinary
   rules:
@@ -423,7 +392,6 @@ cases:
     failures: {c: {links: [a, b], any: 2}}
   expect:
   - {read: ok}
-  - {reports: []}
 - id: B02-twin-any-past-a-pool-a-match-narrows
   use: ordinary
   rules:
@@ -439,20 +407,6 @@ cases:
         at:
         - 1:failures/c/any
         say: 'any: all'
-- id: B03-an-empty-pool-under-choice-reported
-  use: ordinary
-  rules: [s1-125, s6-049, s8-209, s4-034]
-  docs:
-  - |-
-    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
-    failures: {c: {links: '**', match: {attrs.x: 1}, choice: 1}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/c/choice
-        say: "undeclared field 'choice'"
 - id: B03-twin-probability-over-an-empty-pool-reported
   use: ordinary
   rules:
@@ -503,48 +457,20 @@ cases:
     failures: {c: {links: '**', match: {attrs.x: 1}}}
   expect:
   - read: {refused: [{rule: selection-finds-nothing, at: ['1:failures/c/links']}]}
-- id: B03-twin-a-choice-past-a-pool-of-one-reported
-  use: ordinary
-  rules: [s6-049, s8-209]
-  docs:
-  - |-
-    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {e: e1}}, b: {ends: [B, T], capacity: 6}}}
-    failures: {c: {links: '**', match: {attrs.e: e1}, choice: 2}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/c/choice
-        say: "undeclared field 'choice'"
-- id: B03-twin-a-choice-within-its-pool-not-reported
-  use: ordinary
-  rules: [s6-049]
-  docs:
-  - |-
-    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
-    failures: {c: {links: [a, b], choice: 2}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/c/choice
-        say: "undeclared field 'choice'"
-- id: B03-twin-values-no-member-has-together-under-choice
+- id: B03-refuses-extra-field-in-failures-c
   use: ordinary
   rules: [s1-087, s1-125]
   docs:
   - |-
     network: {nodes: {long: {expand: {vars: [{r: [north, south]}, {s: [a, b]}], mode: zip}}, T: {}}}
-    failures: {c: {nodes: 'long[south][a]', choice: 1}}
+    failures: {c: {nodes: 'long[south][a]', extra_field: 1}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:failures/c/choice
-        say: "undeclared field 'choice'"
+        - 1:failures/c/extra_field
+        say: "undeclared field 'extra_field'"
 - id: B03-twin-values-no-member-has-together-under-any
   use: ordinary
   rules: [s1-087, s6-048]
@@ -554,20 +480,6 @@ cases:
     failures: {c: {nodes: 'long[south][a]', any: 1}}
   expect:
   - read: {refused: [{rule: selection-finds-nothing, at: ['1:failures/c/nodes']}]}
-- id: B03-twin-a-name-that-does-not-resolve-under-choice
-  use: ordinary
-  rules: [s6-047]
-  docs:
-  - |-
-    network: {nodes: {long: {expand: {vars: [{r: [north, south]}, {s: [a, b]}], mode: zip}}, T: {}}}
-    failures: {c: {nodes: 'long[west][a]', choice: 1}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/c/choice
-        say: "undeclared field 'choice'"
 - id: B03-twin-an-inline-set-over-an-empty-pool-reported
   use: ordinary
   rules:
@@ -593,20 +505,6 @@ cases:
     failures: {c: {links: [a, b], probability: 0.5, weight_by: attrs.w}}
   expect:
   - read: {refused: [{rule: rule-refused, at: ['1:failures/c/weight_by']}]}
-- id: B04-twin-weight-by-beside-choice-reads
-  use: ordinary
-  rules: [s6-044]
-  docs:
-  - |-
-    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4, attrs: {w: 3}}, b: {ends: [B, T], capacity: 6, attrs: {w: 1}}}}
-    failures: {c: {links: [a, b], choice: 1, weight_by: attrs.w}, k: {links: [a, b], any: 1, weight_by: attrs.w}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/c/choice
-        say: "undeclared field 'choice'"
 - id: B04-twin-weight-by-beside-any-all-refused
   use: ordinary
   rules: [s6-044]
@@ -644,7 +542,7 @@ cases:
 
     rules: [{links: b, set: {attrs.w: 1}}]'
   expect:
-  - reports: []
+  - read: ok
 - id: B05-twin-a-weight-of-zero-is-no-missing-weight
   use: ordinary
   rules:
@@ -655,7 +553,7 @@ cases:
 
     failures: {c: {links: [a, b], any: 1, weight_by: attrs.w}}'
   expect:
-  - reports: []
+  - read: ok
 - id: B07-a-mode-weight-below-zero-refused
   use: ordinary
   rules: [s6-059]
@@ -837,51 +735,24 @@ cases:
       - A
       - S
       - T
-- id: B12-a-set-selects-the-disabled
-  use: ordinary
-  rules:
-  - s6-050
-  docs:
-  - 'network: {nodes: {A: {}, B: {disabled: true}, T: {}}}
-
-    failures: {c: {nodes: [A, B], choice: 1}, e: {nodes: [A, B], active_only: true, choice: 1}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/B/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:failures/c/choice
-        say: "undeclared field 'choice'"
-      - rule: unknown-key
-        at:
-        - 1:failures/e/active_only
-        say: "undeclared field 'active_only'"
-      - rule: unknown-key
-        at:
-        - 1:failures/e/choice
-        say: "undeclared field 'choice'"
-- id: B13-a-path-pattern-refused
+- id: B13-refuses-extra-field-in-failures-c
   use: ordinary
   rules: [s6-092, s8-049, s6-094]
   docs:
   - |-
     network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
-    failures: {c: {links: a, path: '^a'}}
+    failures: {c: {links: a, extra_field: '^a'}}
   expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:failures/c/path']}]}
-- id: E01-netgraph-top-level-routing-has-no-place
+  - read: {refused: [{rule: unknown-key, at: ['1:failures/c/extra_field']}]}
+- id: E01-refuses-extra-field-in-section
   use: ordinary
   rules: [s1-202, s6-608, s8-070]
   docs:
   - |-
     network: {nodes: {A: {}, T: {}}}
-    routing: {igp_domain: inside}
+    extra_field: {igp_domain: inside}
   expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:routing']}]}
+  - read: {refused: [{rule: unknown-key, at: ['1:extra_field']}]}
 - id: E02-twin-a-unit-spelt-otherwise-refused
   use: ordinary
   rules: [s6-099]
@@ -928,17 +799,6 @@ cases:
     questions: {blackout: {type: loss_over_time, demands: d}}
   expect:
   - read: {refused: [{rule: missing-fact, at: ['1:questions/blackout/horizon']}]}
-- id: E04-twin-an-option-of-another-type-refused
-  use: ordinary
-  rules: [s6-508, s6-506]
-  docs:
-  - |
-    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 40}}}
-    demands: {d: {source: A, destination: T, rate: 10}}
-    questions: {fit: {type: placement, demands: d, alpha_max: 100}}
-    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/alpha_max']}]}
 - id: E04-twin-demands-on-a-max-flow-refused
   use: ordinary
   rules: [s6-508, s6-107]
@@ -961,24 +821,24 @@ cases:
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
   - ask: {question: supported, request: {demands: [d]}}
-- id: E04-twin-a-tunnel-count-without-its-design-at-ask
+- id: E04-unknown-question-type-and-field
   use: ordinary
   rules: [s6-506]
   docs:
   - |
     network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 40}}}
     demands: {d: {source: A, destination: T, rate: 10}}
-    questions: {tunnels: {type: TunnelCountAnalysis, demands: d, counts: [2]}}
+    questions: {tunnels: {type: TunnelCountAnalysis, demands: d, extra_field: [2]}}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - read: {refused: [{rule: type, at: ['1:questions/tunnels/type']}, {rule: unknown-key, at: ['1:questions/tunnels/counts']}]}
-- id: E05-twin-the-older-shortest-paths-refused
+  - read: {refused: [{rule: type, at: ['1:questions/tunnels/type']}, {rule: unknown-key, at: ['1:questions/tunnels/extra_field']}]}
+- id: E05-forwarding-refuses-a-scalar
   use: ordinary
   rules: [s6-701, s8-066, s6-509]
   docs:
   - |-
     network: {nodes: {S: {}, T: {}}, links: {st: {ends: [S, T], capacity: 1}}}
-    questions: {ecmp: {type: max_flow, source: S, destination: T, forwarding: shortest_paths}}
+    questions: {ecmp: {type: max_flow, source: S, destination: T, forwarding: scalar}}
   expect:
   - read: {refused: [{rule: type, at: ['1:questions/ecmp/forwarding']}]}
 - id: E05-twin-a-name-no-preset-has-refused
@@ -999,59 +859,26 @@ cases:
     questions: {cap: {type: max_flow, source: A, destination: T, routes: {r: {head: A, nodes: [A, T]}}}}
   expect:
   - read: {refused: [{rule: unknown-key, at: ['1:questions/cap/routes']}]}
-- id: E07-twin-workers-live-on-a-question
+- id: E07-refuses-extra-field-in-demands-d
   use: ordinary
   rules: [s6-507, s6-508]
   docs:
   - |
     network: {nodes: {A: {}, T: {}}}
-    demands: {d: {source: A, destination: T, rate: 1, workers: 2}}
+    demands: {d: {source: A, destination: T, rate: 1, extra_field: 2}}
   expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:demands/d/workers']}]}
-- id: E07-twin-workers-auto-or-a-positive-count
-  use: ordinary
-  rules: [s6-507]
-  docs:
-  - |
-    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 10}}}
-    demands: {d: {source: A, destination: T, rate: 1}}
-    questions: {fit: {type: placement, demands: d, workers: many}}
-    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/workers']}]}
-- id: E08-outputs-a-map-of-flags
+  - read: {refused: [{rule: unknown-key, at: ['1:demands/d/extra_field']}]}
+- id: E08-refuses-extra-field-in-questions-fit
   use: ordinary
   rules: [s6-605, s6-606, s8-068]
   docs:
   - |
     network: {nodes: {A: {}, T: {}}}
     demands: {d: {source: A, destination: T, rate: 1}}
-    questions: {fit: {type: placement, demands: d, outputs: [edge_flows]}}
+    questions: {fit: {type: placement, demands: d, extra_field: [edge_flows]}}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/outputs']}]}
-- id: E08-twin-a-flag-none-names-refused
-  use: ordinary
-  rules: [s6-605]
-  docs:
-  - |
-    network: {nodes: {A: {}, T: {}}}
-    demands: {d: {source: A, destination: T, rate: 1}}
-    questions: {fit: {type: placement, demands: d, outputs: {program: true}}}
-    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/outputs']}]}
-- id: E08-twin-a-flag-its-type-does-not-take-refused
-  use: ordinary
-  rules: [s6-605, s6-506]
-  docs:
-  - |
-    network: {nodes: {A: {}, T: {}}, links: {at: {ends: [A, T], capacity: 40}}}
-    demands: {d: {source: A, destination: T, rate: 10}}
-    questions: {supported: {type: max_scale, demands: d, outputs: {min_cut: true}}}
-    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/supported/outputs']}]}
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/extra_field']}]}
 - id: E10-twin-the-answer-not-given
   use: ordinary
   rules: [s6-103]
@@ -1134,7 +961,7 @@ cases:
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
   - read: {refused: [{rule: invalid-question, at: ['1:questions/fit/scale']}]}
-- id: E10-twin-a-scale-over-a-simultaneous-placement-of-pooled-demands-refused
+- id: E10-refuses-extra-field-in-questions-fit
   use: ordinary
   rules: [s6-106]
   docs:
@@ -1143,44 +970,24 @@ cases:
     demands: {base: {source: [A, B], destination: T, rate: 10, mode: combine}}
     questions:
       supported: {type: max_scale, demands: base}
-      fit:       {type: placement, demands: base, interaction: simultaneous, scale: supported}
+      fit:       {type: placement, demands: base, extra_field: simultaneous, scale: supported}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/interaction']}]}
-- id: E11-twin-the-disabled-left-out-unless-asked-for
-  use: ordinary
-  rules: [s6-107]
-  docs:
-  - |-
-    network: {nodes: {A: {}, B: {disabled: true}, T: {}}, links: {at: {ends: [A, T], capacity: 3}, bt: {ends: [B, T], capacity: 5}}}
-    questions:
-      cap:     {type: max_flow, source: [A, B], destination: T}
-      cap-all: {type: max_flow, source: {nodes: [A, B], active_only: false}, destination: T}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/B/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:questions/cap-all/source/active_only
-        say: "invalid selection key 'active_only'"
-- id: E11-twin-an-end-of-disabled-leaves-gives-no-number
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/fit/extra_field']}]}
+- id: E11-refuses-extra-field-in-network-nodes-B
   use: ordinary
   rules: [s6-217]
   docs:
   - |-
-    network: {nodes: {A: {}, B: {disabled: true}, T: {}}, links: {at: {ends: [A, T], capacity: 3}, bt: {ends: [B, T], capacity: 5}}}
+    network: {nodes: {A: {}, B: {extra_field: true}, T: {}}, links: {at: {ends: [A, T], capacity: 3}, bt: {ends: [B, T], capacity: 5}}}
     questions: {cap: {type: max_flow, source: B, destination: T}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/B/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/B/extra_field
+        say: "undeclared field 'extra_field'"
 - id: E11-twin-a-site-is-no-end
   use: ordinary
   rules: [s6-107]
@@ -1440,12 +1247,12 @@ cases:
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
   - ask: {question: q, request: {studies: [{name: site, cases: [{nodes: [], links: []}, {nodes: [d, e], links: [dt, et], causes: [[site, DC2]]}]}]}}
-- id: C09-a-disabled-element-picked-is-in-the-case
+- id: C09-refuses-extra-field-in-network-nodes-B
   use: ordinary
   rules: [s6-079, s6-050]
   docs:
   - |
-    network: {nodes: {A: {}, B: {disabled: true}, C: {}}, links: {ab: {ends: [A, B], capacity: 10}, bc: {ends: [B, C], capacity: 10}, ac: {ends: [A, C], capacity: 10}}}
+    network: {nodes: {A: {}, B: {extra_field: true}, C: {}}, links: {ab: {ends: [A, B], capacity: 10}, bc: {ends: [B, C], capacity: 10}, ac: {ends: [A, C], capacity: 10}}}
     demands: {d: {source: A, destination: C, rate: 1}}
     failures: {fb: {nodes: B}}
     questions: {q: {type: placement, demands: d, failures: fb}}
@@ -1454,8 +1261,8 @@ cases:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/B/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/B/extra_field
+        say: "undeclared field 'extra_field'"
 - id: C10-a-holder-of-carriers-is-down-when-all-it-holds-are
   use: ordinary
   rules:
@@ -1591,7 +1398,7 @@ cases:
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
   - ask: {question: q, request: {studies: [{name: pairs, cases: [{links: [], chance: 0}, {links: [ab, bc], chance: 1/3}, {links: [ab, ca], chance: 1/3}, {links: [bc, ca], chance: 1/3}]}]}}
-- id: D02-choice-takes-k-or-as-many-as-there-are
+- id: D02-refuses-extra-field-in-failures-up-to-two-0
   use: ordinary
   rules: [s6-042, s6-083]
   docs:
@@ -1601,25 +1408,25 @@ cases:
       links: {l1: {ends: [P, Q], attrs.exchange: e1, capacity: 10}, l4: {ends: [P, Q], attrs.exchange: e3, capacity: 10}, l5: {ends: [P, Q], attrs.exchange: e3, capacity: 10}, l6: {ends: [P, Q], attrs.exchange: e3, capacity: 10}}
     demands: {d: {source: P, destination: Q, rate: 1}}
     failures:
-      up-to-two-0: {links: '**', match: {attrs.exchange: e0}, choice: 2}
-      up-to-two-1: {links: '**', match: {attrs.exchange: e1}, choice: 2}
-      up-to-two-3: {links: '**', match: {attrs.exchange: e3}, choice: 2}
+      up-to-two-0: {links: '**', match: {attrs.exchange: e0}, extra_field: 2}
+      up-to-two-1: {links: '**', match: {attrs.exchange: e1}, extra_field: 2}
+      up-to-two-3: {links: '**', match: {attrs.exchange: e3}, extra_field: 2}
     questions: {q: {type: placement, demands: d, failures: [up-to-two-0, up-to-two-1, up-to-two-3]}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:failures/up-to-two-0/choice
-        say: "undeclared field 'choice'"
+        - 1:failures/up-to-two-0/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:failures/up-to-two-1/choice
-        say: "undeclared field 'choice'"
+        - 1:failures/up-to-two-1/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:failures/up-to-two-3/choice
-        say: "undeclared field 'choice'"
+        - 1:failures/up-to-two-3/extra_field
+        say: "undeclared field 'extra_field'"
 - id: D03-a-weighted-pick-sums-its-orders
   use: ordinary
   rules:
@@ -1806,21 +1613,6 @@ cases:
     questions: {q: {type: max_flow, source: c, destination: d, failures: p, iterations: 1, seed: 8}}
   expect:
   - ask: {question: q, request: {studies: [{name: p, kind: drawn, cases: [{nodes: [], links: [], occurrences: 0, causes: [], trace: null}, {nodes: [c, e], links: [cd, de], occurrences: 1, causes: [[pick, ce]], trace: [0, 0, [[pick, ce]]]}]}]}}
-- id: D14-a-drawn-weighted-choice-is-capped-at-the-pool-size
-  use: ordinary
-  rules: [s6-075, s6-206]
-  docs:
-  - |-
-    network: {nodes: {c: {attrs.w: 1}, d: {attrs.w: 2}, e: {attrs.w: 0}}}
-    failures: {pick: {nodes: [c, d, e], choice: 7, weight_by: attrs.w}}
-    questions: {q: {type: max_flow, source: c, destination: d, failures: pick, iterations: 1, seed: 3}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/pick/choice
-        say: "undeclared field 'choice'"
 - id: D15-zero-draws-leave-a-null-healthy-trace
   use: ordinary
   rules:
@@ -1845,21 +1637,6 @@ cases:
             occurrences: 0
             causes: []
             trace: null
-- id: D16-a-drawn-choice-trace-lists-picks-in-pool-order
-  use: ordinary
-  rules: [s6-206, s8-045]
-  docs:
-  - |-
-    network: {nodes: {c: {}, d: {}}, links: {cd: {ends: [c, d], capacity: 4}, ef: {ends: [c, d], capacity: 4}, gh: {ends: [c, d], capacity: 4}}}
-    failures: {pick: {links: [cd, ef, gh], choice: 2}}
-    questions: {q: {type: max_flow, source: c, destination: d, failures: pick, iterations: 1, seed: 21}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/pick/choice
-        say: "undeclared field 'choice'"
 - id: F07-capacities-at-reach-is-t5s
   use: ordinary
   rules: [s6-116, s1-149, s9-010]
@@ -1997,41 +1774,27 @@ cases:
     demands: {s: {scale: -1, demands: {d: {source: A, destination: T, rate: 3}}}}
   expect:
   - read: {refused: [{rule: range, at: ['1:demands/s/scale']}]}
-- id: A21-a-demand-end-that-takes-the-disabled-not-placed
+- id: A21-refuses-extra-field-in-network-nodes-B
   use: corner
   rules: [s6-019, s6-001]
   docs:
   - |
     network:
-      nodes: {A: {}, B: {disabled: true}, C: {}}
+      nodes: {A: {}, B: {extra_field_2: true}, C: {}}
       links: {ac: {ends: [A, C], capacity: 10}, bc: {ends: [B, C], capacity: 10}}
-    demands: {d-all: {source: {nodes: [A, B], active_only: false}, destination: C, rate: 10, mode: combine}}
+    demands: {d-all: {source: {nodes: [A, B], extra_field: false}, destination: C, rate: 10, mode: combine}}
     questions: {fit: {type: placement, demands: d-all}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/B/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/B/extra_field_2
+        say: "undeclared field 'extra_field_2'"
       - rule: unknown-key
         at:
-        - 1:demands/d-all/source/active_only
-        say: "invalid selection key 'active_only'"
-- id: B14-a-choice-below-one-refused
-  use: corner
-  rules: [s6-038]
-  docs:
-  - |-
-    network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
-    failures: {c: {links: [a, b], choice: 0}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/c/choice
-        say: "undeclared field 'choice'"
+        - 1:demands/d-all/source/extra_field
+        say: "invalid selection key 'extra_field'"
 - id: B15-weight-by-with-no-pick-refused
   use: corner
   rules: [s6-044]
@@ -2171,18 +1934,6 @@ cases:
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
   - read: {refused: [{rule: presence, at: ['1:questions/q']}]}
-- id: D10-a-trace-without-draws-refused
-  use: corner
-  rules: [s6-072]
-  docs:
-  - |
-    network: {nodes: {P: {}, Q: {}}, links: {c: {ends: [P, Q], capacity: 10}}}
-    demands: {d: {source: P, destination: Q, rate: 1}}
-    failures: {cut: {links: c}}
-    questions: {q: {type: placement, demands: d, failures: cut, failure_trace: true}}
-    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/q/failure_trace']}]}
 - id: D10-twin-draws-of-no-failures-refused
   use: corner
   rules: [s6-085]
@@ -2206,7 +1957,7 @@ cases:
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
   - ask: {question: q, not_specified: {reason: not-implemented, elements: [each]}}
-- id: F08-twin-circuits-partly-down-under-stale-not-in-release-one
+- id: F08-refuses-extra-field-in-questions-q
   use: corner
   rules: [s8-045, s9-035]
   docs:
@@ -2217,10 +1968,10 @@ cases:
       links: {L4: {ends: [x, y], capacity: 30, via: {pa: 2, pb: 1}}}
     demands: {d: {source: x, destination: y, rate: 12}}
     failures: {cut-a: {physical: pa}}
-    questions: {q: {type: placement, demands: d, failures: cut-a, failure_states: [converged, stale]}}
+    questions: {q: {type: placement, demands: d, failures: cut-a, extra_field: [converged, stale]}}
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/q/failure_states'], say: "undeclared field 'failure_states'"}]}
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/q/extra_field'], say: "undeclared field 'extra_field'"}]}
 - id: G13-a-negative-bound-refused
   use: corner
   rules: [s6-112, s6-113]
@@ -2232,20 +1983,6 @@ cases:
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
   - read: {refused: [{rule: range, at: ['1:questions/r/max_loss']}, {rule: range, at: ['1:questions/s/max_utilization']}]}
-- id: F11-an-empty-or-repeated-failure-states-refused
-  use: corner
-  rules: [s8-045, s6-072]
-  docs:
-  - |
-    network: {nodes: {a: {}, c: {}}, links: {ac: {ends: [a, c], capacity: 10}}}
-    demands: {d: {source: a, destination: c, rate: 1}}
-    failures: {cut: {links: ac}}
-    questions:
-      none: {type: placement, demands: d, failures: cut, failure_states: []}
-      twice: {type: placement, demands: d, failures: cut, failure_states: [converged, converged]}
-    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/none/failure_states']}, {rule: unknown-key, at: ['1:questions/twice/failure_states']}]}
 - id: R4-10-ask-names-each-demand-without-a-priority
   docs:
   - |

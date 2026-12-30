@@ -441,12 +441,6 @@
       row: d
       nodes:
       - north/rack/port
-    reports:
-    - - branch-lacks-step
-      - - domains
-        - d
-        - nodes
-      - - south
 - id: failure-set-missing-step
   model:
     network:
@@ -472,12 +466,6 @@
       row: f
       nodes:
       - north/rack/port
-    reports:
-    - - branch-lacks-step
-      - - failures
-        - f
-        - nodes
-      - - south
 - id: rule-missing-step
   model:
     network:
@@ -498,9 +486,5 @@
         attrs.chosen: true
   expected:
     status: read
-    reports:
-    - - branch-lacks-step
-      - - rules
-        - 0
-        - nodes
-      - - south
+    chosen:
+    - north/rack/port

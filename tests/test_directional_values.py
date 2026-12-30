@@ -362,36 +362,6 @@ def test_holder_projects_capacity_metric_and_failure_to_its_own_sides(tmp_path: 
         ]
 
 
-@pytest.mark.parametrize("value", ["forward", "reverse", "a_to_b", "b_to_a"])
-def test_a_support_direction_is_no_field(value: str, tmp_path: Path) -> None:
-    doc = _link()
-    doc["domains"]["net"]["forwarding"] = {
-        "routing": "pinned",
-        "supports": {"s": {"edges": [{"link": "ab", "direction": value}]}},
-    }
-    path = ("domains", "net", "forwarding", "supports", "s", "edges", n.Index(0), "direction")
-    _refusal(
-        doc,
-        tmp_path,
-        path,
-        "unknown-key",
-        "domains 'net': undeclared field 'forwarding.supports.edges.direction'",
-    )
-
-
-def test_a_one_way_flag_and_failure_edges_are_no_fields(tmp_path: Path) -> None:
-    doc = _link()
-    doc["network"]["links"]["ab"]["unidirectional"] = True
-    _refusal(
-        doc, tmp_path, _location("ab", "unidirectional"), "unknown-key", "undeclared field 'unidirectional'"
-    )
-    del doc["network"]["links"]["ab"]["unidirectional"]
-    doc["failures"] = {"cut": {"edges": [{"link": "ab", "direction": "forward"}]}}
-    _refusal(
-        doc, tmp_path, ("failures", "cut", "edges"), "unknown-key", "failures 'cut': undeclared field 'edges'"
-    )
-
-
 def test_expanded_wires_take_the_values_of_their_concrete_senders(tmp_path: Path) -> None:
     doc = _fabric()
     doc["network"]["links"]["up"]["capacity"] = {"leaf[1]": 13, "leaf[2]": 11, "spine[1]": 7, "spine[2]": 5}
@@ -482,7 +452,7 @@ def test_link_walk_infers_sender_and_ignores_end_order_in_wire_reference(tmp_pat
 def test_directed_result_rejects_a_label_instead_of_a_sender_row() -> None:
     assert n.DirectedEdge(3, 5).from_ == 5
     with pytest.raises(ValueError, match="from_ as the sending node row"):
-        n.DirectedEdge(3, cast(int, "a_to_b"))
+        n.DirectedEdge(3, cast(int, "sender"))
 
 
 @pytest.mark.parametrize(

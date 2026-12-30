@@ -871,7 +871,7 @@ def _takes_key(kind: str, key: str, value: Entry) -> bool:
     if not position:
         return False
     if key in HOLDS["blueprints"] and isinstance(value.value, dict):
-        return value.value.keys() <= {key, *selection_options(), "active_only"}
+        return value.value.keys() <= {key, *selection_options()}
     return True
 
 

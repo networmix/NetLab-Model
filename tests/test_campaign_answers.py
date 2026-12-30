@@ -32,6 +32,12 @@ def rows(*events: tuple[Any, ...]) -> list[dict[str, Any]]:
             "element": {"campaign": element} if isinstance(element, str) else {"task": element},
             "kind": kind,
             **({} if isinstance(element, str) else {"cause": element[0]}),
+            **(
+                {"work_effect": "none"}
+                if kind in {"task_start", "task_phase", "task_end", "task_interrupt", "task_return"}
+                else {}
+            ),
+            **({"campaigns": ["sw"]} if kind == "task_start" and more and "set" in more[0] else {}),
             **(more[0] if more else {}),
         }
         for i, (instant, element, kind, *more) in enumerate(events, 1)
@@ -276,6 +282,10 @@ DAMAGE: list[tuple[Change, str]] = [
     (put("values", [0, "most_time"], 7200), "runs/0/values: the values disagree"),
     (put("tasks", [0, "done"], 1), "runs/0/tasks/0: the totals of a plan disagree"),
     (put("tasks", [1, "end"], 10801), "runs/0/tasks/1: the totals of a plan disagree"),
+    (lambda run, _: run["events"][1].pop("campaigns"), "events/1/campaigns: required field"),
+    (lambda run, _: run["events"][1].pop("set"), "events/1/set: required field"),
+    (put("events", [3, "campaigns"], ["sw"]), "events/3/campaigns: unknown field"),
+    (put("events", [1, "campaigns"], ["other"]), "campaign work starts for campaigns that use its plan"),
     (put("events", [1, "set", "attrs.version"], OLD), "sets other values than its task_start"),
     (put("events", [1, "set"], {"attrs.model": NEW}), "sets other values than its task_start"),
     (put("events", [7, "element", "campaign"], "other"), "the event names a campaign"),
@@ -387,6 +397,7 @@ def test_a_plain_answer_does_not_take_the_events_of_a_campaign() -> None:
             del owner[key]
     for event in run["events"]:
         event.pop("set", None)
+        event.pop("campaigns", None)
     with pytest.raises(ValueError, match="the event names a campaign that the result does not state"):
         n.build_answers(doc)
     run["events"] = [event for event in run["events"] if "campaign" not in event["element"]]

@@ -2592,11 +2592,13 @@
                 "work_effect": {
                   "con": "Scalar",
                   "type": "enum",
-                  "allowed": ["none", "network", "carrier"]
+                  "allowed": ["none", "network", "carrier"],
+                  "answers_event": true
                 },
                 "campaigns": {
                   "con": "Seq",
                   "order": "kept",
+                  "answers_event": true,
                   "item": {"con": "Scalar", "type": "text"}
                 },
                 "change": {

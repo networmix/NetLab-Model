@@ -231,9 +231,9 @@ def test_an_answer_keeps_the_capacities_over_time(given: dict[str, Any]) -> None
 
     def job(name: str, start: int, form: dict[str, Any]) -> list[dict[str, Any]]:
         task = {"task": ("swap", "links", name)}
-        change = {"cause": "swap", "set": {"capacity": form}, "change": {}}
+        change = {"cause": "swap", "set": {"capacity": form}, "change": {}, "work_effect": "network"}
         return [
-            {"instant": start, "element": task, "kind": "task_start", **change},
+            {"instant": start, "element": task, "kind": "task_start", "campaigns": ["up"], **change},
             {"instant": start + 4, "element": task, "kind": "task_end", **change},
         ]
 

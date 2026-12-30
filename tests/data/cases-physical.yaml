@@ -527,7 +527,7 @@ cases:
       field: capacity
       value: 40
       source: big/q
-- id: P29-a-link-stating-capacity-and-circuits-that-disagree
+- id: P29-refuses-extra-field-in-network-links-l
   use: ordinary
   rules:
   - s3-205
@@ -535,29 +535,14 @@ cases:
   docs:
   - 'physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}
 
-    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], capacity: 7, circuits: {capacity: 3, via: {f: 2}}}}}'
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], capacity: 7, extra_field: {capacity: 3, via: {f: 2}}}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
-- id: P29-twin-they-agree
-  use: ordinary
-  rules:
-  - s3-205
-  docs:
-  - 'physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}}
-
-    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], capacity: 6, circuits: {capacity: 3, via: {f: 2}}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
+        - 1:network/links/l/extra_field
+        say: "undeclared field 'extra_field'"
 - id: P06-a-location-in-a-room-of-a-building
   use: ordinary
   rules: [s3-003, s3-017]
@@ -1095,38 +1080,6 @@ cases:
       address: h/m/p
       column: forwards
       value: true
-- id: H25-a-held-link-without-ends-under-a-patterned-holder
-  use: ordinary
-  rules:
-  - s2-031
-  - s2-017
-  docs:
-  - "network:\n  nodes: {p: {count: 2, attrs.live: true}, q: {count: 2, attrs.live: true}}\n  links:\n    bundle:\n      ends: [{nodes: p, match: {attrs.live: true}}, {nodes: q, match: {attrs.live: true}}]\n      pattern: one_to_one\n      capacity: 5\n      links: {fibre: {capacity: 5}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/bundle/pattern
-        say: "undeclared field 'pattern'"
-- id: H25-twin-its-own-pattern
-  use: ordinary
-  rules:
-  - s2-031
-  - s2-017
-  docs:
-  - "network:\n  nodes: {p: {count: 2, attrs.live: true}, q: {count: 2, attrs.live: true}}\n  links:\n    bundle:\n      ends: [{nodes: p, match: {attrs.live: true}}, {nodes: q, match: {attrs.live: true}}]\n      pattern: one_to_one\n      capacity: 5\n      links: {fibre: {capacity: 5, pattern: one_to_one}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/bundle/pattern
-        say: "undeclared field 'pattern'"
-      - rule: unknown-key
-        at:
-        - 1:network/links/bundle/links/fibre/pattern
-        say: "undeclared field 'pattern'"
 - id: H26-a-holder-in-a-holder-with-an-inferred-capacity
   use: ordinary
   rules: [s2-034, s2-035, s2-027]
@@ -1503,34 +1456,18 @@ cases:
     - "network: {nodes: {a: {}, z: {}}, links: {big: {ends: [a, z], capacity: 0.3, links: {p: {capacity: 0.2}, q: {capacity: 0.2}}}}}"
   expect:
     - read: {refused: [{rule: rule-refused, at: ['1:network/links/big/capacity']}]}
-- id: D04-a-rules-selection-takes-the-disabled
+- id: D04-refuses-extra-field-in-network-nodes-a
   use: ordinary
   rules: [s4-038]
   docs:
-    - "network: {nodes: {a: {disabled: true}, b: {}}}\nrules: [{nodes: '*', set: {attrs.t: x}}]"
+    - "network: {nodes: {a: {extra_field: true}, b: {}}}\nrules: [{nodes: '*', set: {attrs.t: x}}]"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
-- id: D04-twin-active-only-on-a-rules-selection
-  use: ordinary
-  rules: [s1-113, s4-039]
-  docs:
-    - "network: {nodes: {a: {disabled: true}, b: {}}}\nrules: [{nodes: '*', active_only: true, set: {attrs.t: x}}]"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/active_only
-        say: "undeclared rule key 'active_only'"
+        - 1:network/nodes/a/extra_field
+        say: "undeclared field 'extra_field'"
 - id: S01-a-star-names-the-holders-whole
   use: ordinary
   rules: [s1-118, s4-024]
@@ -2332,36 +2269,6 @@ cases:
         elements:
         - u/lane[1]
         - w/lane[1]
-- id: P13-twin-a-stated-capacity-the-kept-carriers-make
-  use: ordinary
-  rules:
-  - s3-035
-  docs:
-  - 'physical: {p: {}, q: {}, t: {}, u: {ends: [p, q], physical: {lane: {count: 2}}}, w: {ends: [p, t], physical: {lane: {count: 2}}}}
-
-    network: {nodes: {a: {location: p}, b: {location: q}, c: {location: t}}, links: {l: {ends: [a, b], capacity: 10, circuits: {capacity: 5, via: {''*/lane[1]'': 2}}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
-- id: P13-twin-a-stated-capacity-every-named-carrier-would-make
-  use: ordinary
-  rules:
-  - s3-035
-  docs:
-  - 'physical: {p: {}, q: {}, t: {}, u: {ends: [p, q], physical: {lane: {count: 2}}}, w: {ends: [p, t], physical: {lane: {count: 2}}}}
-
-    network: {nodes: {a: {location: p}, b: {location: q}, c: {location: t}}, links: {l: {ends: [a, b], capacity: 20, circuits: {capacity: 5, via: {''*/lane[1]'': 2}}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
 - id: P13-twin-no-named-carrier-holds-the-ends
   use: ordinary
   rules:
@@ -3341,21 +3248,21 @@ cases:
   libraries: ['blueprints: {B: {params: {forwards: true}}}']
   expect:
     - read: {refused: [{rule: rule-refused, at: ['lib1:blueprints/B/params/forwards']}]}
-- id: Z06-a-blueprints-child-named-like-an-option
+- id: Z06-a-blueprints-held-node
   use: ordinary
   rules: [s1-012, s1-013]
   docs:
     - "network: {nodes: {s: {blueprint: B}}}"
-  libraries: ['blueprints: {B: {nodes: {active_only: {}}}}']
+  libraries: ['blueprints: {B: {nodes: {leaf: {}}}}']
   expect:
-    - rows: {table: nodes, addresses: [s, s/active_only]}
+    - rows: {table: nodes, addresses: [s, s/leaf]}
 - id: Z06-twin-the-child-written-directly
   use: ordinary
   rules: [s1-012, s1-013]
   docs:
-    - "network: {nodes: {s: {nodes: {active_only: {}}}}}"
+    - "network: {nodes: {s: {nodes: {leaf: {}}}}}"
   expect:
-    - rows: {table: nodes, addresses: [s, s/active_only]}
+    - rows: {table: nodes, addresses: [s, s/leaf]}
 - id: Z07-a-set-of-demands-writing-mode
   use: ordinary
   rules: [s6-222]
@@ -3391,7 +3298,7 @@ cases:
     - "components: {O: {}}\nnetwork: {nodes: {a: {}, b: {}, c: {}}, links: {l: {ends: [[a, c], b], capacity: 1, hardware: {component: O}}}}"
   expect:
     - read: ok
-- id: K01-a-domain-taking-a-blueprint-that-selects-the-live-nodes
+- id: K01-a-domain-taking-a-blueprint-that-selects-one-node
   use: ordinary
   rules:
   - s1-015
@@ -3401,14 +3308,9 @@ cases:
 
     domains: {d: {blueprint: B}}'
   libraries:
-  - 'blueprints: {B: {nodes: {active_only: true}}}'
+  - 'blueprints: {B: {nodes: {nodes: live}}}'
   expect:
-  - read:
-      refused:
-      - rule: invalid-holder
-        at:
-        - lib1:blueprints/B/nodes
-        say: "blueprints 'B' cannot hold nodes"
+  - relation: {table: domains, address: d, name: nodes, targets: [live]}
 - id: K01-twin-the-selection-written-directly
   use: ordinary
   rules:
@@ -3416,7 +3318,7 @@ cases:
   docs:
   - 'network: {nodes: {live: {}, down: {}}}
 
-    domains: {d: {nodes: {active_only: true}}}'
+    domains: {d: {nodes: {leaf: true}}}'
   expect:
   - read:
       refused:
@@ -3434,18 +3336,14 @@ cases:
     network: {nodes: {live: {}, down: {}, s: {blueprint: B}}}
     domains: {d: {blueprint: B}}
   libraries:
-  - 'blueprints: {B: {nodes: {active_only: true}}}'
+  - 'blueprints: {B: {nodes: {leaf: true}}}'
   expect:
   - read:
       refused:
       - rule: type
         at:
-        - lib1:blueprints/B/nodes/active_only
+        - lib1:blueprints/B/nodes/leaf
         say: must be a map
-      - rule: invalid-holder
-        at:
-        - lib1:blueprints/B/nodes
-        say: "blueprints 'B' cannot hold nodes"
 - id: K02-an-expand-family-keyed-by-a-counting-form-in-a-used-blueprint
   use: ordinary
   rules: [s4-217, s1-015]
@@ -3462,18 +3360,14 @@ cases:
   docs:
   - '{}'
   libraries:
-  - 'blueprints: {B: {nodes: {active_only: true}}}'
+  - 'blueprints: {B: {nodes: {leaf: true}}}'
   expect:
   - read:
       refused:
       - rule: type
         at:
-        - lib1:blueprints/B/nodes/active_only
+        - lib1:blueprints/B/nodes/leaf
         say: must be a map
-      - rule: invalid-holder
-        at:
-        - lib1:blueprints/B/nodes
-        say: "blueprints 'B' cannot hold nodes"
 - id: K03-twin-the-same-column-in-a-domain
   use: ordinary
   rules: [s1-038]
@@ -4003,47 +3897,6 @@ cases:
   expect:
     - relation: {table: questions, address: 'q[n][x][1]', name: demands, targets: [base, 'flow[n][x]']}
     - relation: {table: questions, address: 'q[s][x][1]', name: demands, targets: [base]}
-- id: K38-a-positional-pattern-beside-a-variable-shared-by-the-ends
-  use: ordinary
-  rules:
-  - s1-249
-  - s1-101
-  docs:
-  - |-
-    network:
-      nodes:
-        site:
-          count: 1
-          nodes:
-            p:
-              count: 3
-            q:
-              count: 3
-            p[1]:
-              attrs.selected: true
-            q[2]:
-              attrs.selected: true
-      links:
-        w:
-          expand:
-            vars:
-            - s:
-              - 1
-          pattern: one_to_one
-          ends:
-          - nodes: site[$s]/p[$i]
-            match:
-              attrs.selected: true
-          - nodes: site[$s]/q[$i]
-            match:
-              attrs.selected: true
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/w/pattern
-        say: "undeclared field 'pattern'"
 - id: K38-twin-without-the-pattern
   use: ordinary
   rules:
@@ -4082,50 +3935,6 @@ cases:
       - rule: link-has-no-pair
         at:
         - 1:network/links/w/ends
-- id: K38-twin-where-the-two-readings-part
-  use: ordinary
-  rules:
-  - s1-249
-  docs:
-  - |-
-    network:
-      nodes:
-        site:
-          count: 1
-          nodes:
-            p:
-              count: 3
-            q:
-              count: 3
-            p[1]:
-              attrs.selected: true
-            p[2]:
-              attrs.selected: true
-            q[2]:
-              attrs.selected: true
-            q[3]:
-              attrs.selected: true
-      links:
-        w:
-          expand:
-            vars:
-            - s:
-              - 1
-          pattern: one_to_one
-          ends:
-          - nodes: site[$s]/p[$i]
-            match:
-              attrs.selected: true
-          - nodes: site[$s]/q[$i]
-            match:
-              attrs.selected: true
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/w/pattern
-        say: "undeclared field 'pattern'"
 - id: K39-a-rules-end-match-naming-a-step-no-column-supplies
   use: ordinary
   rules: [s1-103, s4-072]
@@ -4217,13 +4026,6 @@ cases:
         at:
         - 1:network/links/w/ends/[0]/[0]/match/disabled
         say: "match has no field 'disabled'"
-- id: K42-twin-a-free-tag-judged-on-the-candidate
-  use: ordinary
-  rules: [s4-044]
-  docs:
-    - "physical: {p: {count: 2}}\nnetwork:\n  nodes: {r: {disabled: false, attrs.tier: 1, attrs.tags: [red]}, spare: {}, z: {}}\n  links:\n    w:\n      capacity: 10\n      expand: {vars: [{needle: [red]}]}\n      ends: [[{nodes: {nodes: r, match: {attrs.tier: 9}}, match: {attrs.tags: {contains: '$needle'}}}, spare], z]"
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ["1:network/nodes/r/disabled"]}]}
 - id: K42-twin-a-questions-demand-rate
   use: ordinary
   rules: [s4-044]
@@ -4282,11 +4084,11 @@ cases:
     - "network: {nodes: {pod: {expand: {vars: [{s: [a, b]}]}}}}\nrules: [{nodes: 'pod[group 1 of size 1]', set: {attrs.t: x}}]"
   expect:
     - read: {refused: [{rule: name-does-not-resolve, at: ['1:rules/[0]/nodes']}]}
-- id: C91-a-removed-index-form
+- id: C91-selection-refuses-a-malformed-index
   use: corner
   rules: [s8-026]
   docs:
-    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[part 1 of 2]', set: {attrs.t: x}}]"
+    - "network: {nodes: {row: {count: 4}}}\nrules: [{nodes: 'row[1..x]', set: {attrs.t: x}}]"
   expect:
     - read: {refused: [{rule: type, at: ['1:rules/[0]/nodes']}]}
 - id: B90-a-number-at-the-name-position
@@ -4334,18 +4136,18 @@ cases:
     - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}, g: {ends: [r1, r2], via: f}}"
   expect:
     - read: {refused: [{rule: unknown-key, at: ['1:physical/g/via']}]}
-- id: P91-disabled-on-a-physical-element
+- id: P91-refuses-extra-field-in-physical-r
   use: corner
   rules: [s2-204]
   docs:
-    - "physical: {r: {disabled: true}}"
+    - "physical: {r: {extra_field: true}}"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:physical/r/disabled
-        say: "undeclared field 'disabled'"
+        - 1:physical/r/extra_field
+        say: "undeclared field 'extra_field'"
 - id: C92-a-run-count-form
   use: corner
   rules: [s4-066]
@@ -4409,13 +4211,13 @@ cases:
     - "network: {nodes: {a: {}, b: {}, z: {}}, links: {h: {ends: [[a, b], z], links: {p: {ends: [a, z]}}}}}\nrules: [{links: h, match: {ends: [a, z]}, set: {attrs.surveyed: true}}]"
   expect:
     - read: {refused: [{rule: rule-refused, at: ['1:rules/[0]/links']}]}
-- id: H21-the-drafts-removed-words
+- id: H21-refuses-extra-field-in-network-links-l
   use: corner
   rules: [s2-025, s8-001, s8-008, s8-013, s8-014]
   docs:
-    - "physical: {r: {holds: [x]}}\nnetwork: {nodes: {a: {panel: p}, b: {}}, links: {l: {ends: [a, b], part_of: m, over: r}}}"
+    - "physical: {r: {extra_field: [x]}}\nnetwork: {nodes: {a: {extra_field_3: p}, b: {}}, links: {l: {ends: [a, b], extra_field_4: m, extra_field_2: r}}}"
   expect:
-    - read: {refused: [{rule: unknown-key, at: ['1:network/links/l/part_of']}, {rule: unknown-key, at: ['1:network/links/l/over']}, {rule: unknown-key, at: ['1:network/nodes/a/panel']}, {rule: unknown-key, at: ['1:physical/r/holds']}]}
+    - read: {refused: [{rule: unknown-key, at: ['1:network/links/l/extra_field_4']}, {rule: unknown-key, at: ['1:network/links/l/extra_field_2']}, {rule: unknown-key, at: ['1:network/nodes/a/extra_field_3']}, {rule: unknown-key, at: ['1:physical/r/extra_field']}]}
 - id: P19-what-runs-over-an-element-written-both-ways
   use: corner
   rules: [s3-053]
@@ -4430,7 +4232,7 @@ cases:
     - "physical: {r1: {}, r2: {}, s: {ends: [r1, r2]}, path: {ends: [r1, r2], physical: {route: {segments: [/s], physical: {lane: {}}}, rail: {segments: [route]}}}}"
   expect:
     - read: {refused: [{rule: stated-twice, at: ['1:physical/path/physical/route/physical/lane', '1:physical/path/physical/rail/segments']}]}
-- id: P26-a-link-writing-both-via-and-circuits
+- id: P26-refuses-extra-field-in-network-links-l
   use: corner
   rules:
   - s3-026
@@ -4440,14 +4242,14 @@ cases:
   docs:
   - 'physical: {r1: {}, r2: {}, f: {ends: [r1, r2]}, g: {ends: [r1, r2]}}
 
-    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: f, circuits: {capacity: 10, via: {g: 1}}}}}'
+    network: {nodes: {a: {location: r1}, b: {location: r2}}, links: {l: {ends: [a, b], via: f, extra_field: {capacity: 10, via: {g: 1}}}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
+        - 1:network/links/l/extra_field
+        say: "undeclared field 'extra_field'"
 - id: P43-twin-two-open-ends-and-one-room-for-both
   use: corner
   rules:
@@ -4692,27 +4494,20 @@ cases:
       name: runs_over
       targets:
       - path/rb
-- id: M90-the-old-names
+- id: M90-neutral-names-in-attrs-and-blueprints
   use: corner
   rules: [s6-100, s6-225, s8-216]
   docs:
-    - "physical: {r1: {}, r2: {}, f: {ends: [r1, r2], length_km: 30}}\ncomponents: {C: {reach_km: {100: 40}}}"
+    - "physical: {d: {attrs: {bay_number: 3}}}\nblueprints: {bracket: {}}"
   expect:
-    - read: {refused: [{rule: unknown-key, at: ['1:physical/f/length_km']}, {rule: unknown-key, at: ['1:components/C/reach_km']}]}
-- id: M90-twin-the-old-names-as-data
+    - cell: {table: physical, address: d, column: attrs.bay_number, value: 3}
+- id: M90-unknown-field-in-a-condition
   use: corner
   rules: [s6-100, s6-225, s8-216]
   docs:
-    - "physical: {d: {attrs: {length_km: 3}}}\nblueprints: {reach_km: {}}"
+    - "physical: {f: {attrs.tag: x, length: 3}}\nrules: [{physical: '*', match: {extra_field: 3}, set: {attrs.t: 1}}]"
   expect:
-    - cell: {table: physical, address: d, column: attrs.length_km, value: 3}
-- id: M90-twin-the-old-name-in-a-condition
-  use: corner
-  rules: [s6-100, s6-225, s8-216]
-  docs:
-    - "physical: {f: {attrs.tag: x, length: 3}}\nrules: [{physical: '*', match: {length_km: 3}, set: {attrs.t: 1}}]"
-  expect:
-    - read: {refused: [{rule: invalid-condition, at: ['1:rules/[0]/match/length_km']}]}
+    - read: {refused: [{rule: invalid-condition, at: ['1:rules/[0]/match/extra_field']}]}
 - id: M91-a-unit-of-length-misspelt
   use: corner
   rules: [s6-099, s6-224]
@@ -4731,42 +4526,28 @@ cases:
   use: corner
   rules: [s1-012]
   docs:
-    - "network: {nodes: {parent: {nodes: {active_only: true}}}}"
+    - "network: {nodes: {parent: {nodes: {leaf: true}}}}"
   expect:
-    - read: {refused: [{rule: type, at: ['1:network/nodes/parent/nodes/active_only']}]}
-- id: D01-a-link-is-out-with-its-end
+    - read: {refused: [{rule: type, at: ['1:network/nodes/parent/nodes/leaf']}]}
+- id: D01-refuses-extra-field-in-network-nodes-a
   use: ordinary
   rules:
   - s2-040
   - s2-209
   docs:
-  - 'network: {nodes: {a: {disabled: true}, b: {}}, links: {l: {ends: [a, b], capacity: 1, disabled: false}}}'
+  - 'network: {nodes: {a: {extra_field: true}, b: {}}, links: {l: {ends: [a, b], capacity: 1, extra_field: false}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/a/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:network/links/l/disabled
-        say: "undeclared field 'disabled'"
-- id: D01-twin-what-a-disabled-holder-holds
-  use: ordinary
-  rules:
-  - s2-041
-  - s2-210
-  docs:
-  - 'network: {nodes: {site: {disabled: true, nodes: {a: {}}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/site/disabled
-        say: "undeclared field 'disabled'"
-- id: D02-disabled-read-on-a-node
+        - 1:network/links/l/extra_field
+        say: "undeclared field 'extra_field'"
+- id: D02-refuses-extra-field-in-network-nodes-a
   use: ordinary
   rules:
   - s2-038
@@ -4774,76 +4555,49 @@ cases:
   - s2-043
   - s8-046
   docs:
-  - 'network: {nodes: {a: {disabled: true}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}'
+  - 'network: {nodes: {a: {extra_field: true}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
-- id: D03-a-rule-sets-disabled
+        - 1:network/nodes/a/extra_field
+        say: "undeclared field 'extra_field'"
+- id: D03-refuses-extra-field-in-rules-0-set
   use: ordinary
   rules:
   - s2-042
   docs:
   - 'network: {nodes: {a: {}, b: {}}}
 
-    rules: [{nodes: b, set: {disabled: true}}]'
+    rules: [{nodes: b, set: {extra_field: true}}]'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-- id: D05-a-held-link-is-out-with-its-holder-link
-  use: ordinary
-  rules:
-  - s2-041
-  - s2-210
-  docs:
-  - 'network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], disabled: true, links: {p: {capacity: 10}}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/h/disabled
-        say: "undeclared field 'disabled'"
-- id: D05-twin-a-disabled-held-link-leaves-its-holder-in-service
-  use: ordinary
-  rules:
-  - s2-041
-  docs:
-  - 'network: {nodes: {a: {}, z: {}}, links: {h: {ends: [a, z], links: {p: {capacity: 10, disabled: true}}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/h/links/p/disabled
-        say: "undeclared field 'disabled'"
-- id: D05-twin-own-holder-and-end-together
+        - 1:rules/[0]/set/extra_field
+        say: "field 'extra_field'"
+- id: D05-unknown-fields-on-an-end-holder-and-held-link
   use: ordinary
   rules:
   - s2-040
   - s2-041
   - s2-210
   docs:
-  - 'network: {nodes: {a: {disabled: true}, z: {}}, links: {h: {ends: [a, z], disabled: true, links: {p: {capacity: 10, disabled: true}}}}}'
+  - 'network: {nodes: {a: {extra_field: true}, z: {}}, links: {h: {ends: [a, z], extra_field: true, links: {p: {capacity: 10, extra_field: true}}}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/a/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:network/links/h/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/links/h/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:network/links/h/links/p/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/links/h/links/p/extra_field
+        say: "undeclared field 'extra_field'"

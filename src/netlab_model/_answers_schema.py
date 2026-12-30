@@ -382,12 +382,20 @@ def _together(checks: Sequence[Check], shape: Object) -> Check:
     return check
 
 
+def _dependent_fields(record: Mapping[str, object], required: Mapping[str, Sequence[str]]) -> None:
+    for key, dependencies in required.items():
+        if key in record:
+            for dependency in dependencies:
+                if dependency not in record:
+                    raise Invalid((dependency,), f"required field when {key!r} is present")
+
+
 def _members(shape: Object) -> Check:
     least = shape.get("minProperties", 0)
     properties: Object = shape.get("properties", {})
     checks = {key: _checker(position) for key, position in properties.items()}
     required: Sequence[str] = shape.get("required", ())
-    dependent: Object = shape.get("dependentRequired", {})
+    dependent: Mapping[str, Sequence[str]] = shape.get("dependentRequired", {})
     extra = shape.get("additionalProperties", True)
     others = _checker(cast(Object, extra)) if isinstance(extra, dict) else None
 
@@ -399,11 +407,8 @@ def _members(shape: Object) -> Check:
             if key not in record:
                 matched = not properties.keys().isdisjoint(record)
                 raise Invalid((key,), "required field is missing", matched=matched)
-        for key, dependencies in dependent.items():
-            if key in record:
-                for dependency in dependencies:
-                    if dependency not in record:
-                        raise Invalid((dependency,), f"required field when {key!r} is present")
+        if dependent:
+            _dependent_fields(record, dependent)
         key = ""
         try:
             for key, item in record.items():
@@ -557,14 +562,17 @@ def _recorded_event_shape(shape: Object) -> Object:
 _TYPED_CAUSES = ("#/$defs/OutageCause", "#/$defs/FailureSource")
 
 
+_EventChecks = tuple[dict[str, Check], tuple[str, ...], Mapping[str, Sequence[str]]]
+
+
 @cache
-def _recorded_event_checks() -> tuple[dict[str, Check], dict[str, tuple[dict[str, Check], tuple[str, ...]]]]:
+def _recorded_event_checks() -> tuple[dict[str, Check], dict[str, _EventChecks]]:
     run = expand(mapping(named_type("TimeRunResults")["item"]))
     event = expand(mapping(child_field(run, "events")["item"]))
     fields: dict[str, list[Object]] = {
         key: [] for key, cell in mapping(event["fields"]).items() if mapping(cell).get("answers_event")
     }
-    choices: dict[str, tuple[dict[str, Check], tuple[str, ...]]] = {}
+    choices: dict[str, _EventChecks] = {}
     for variant in _schema()["$defs"]["TimeEvent"]["anyOf"]:
         properties = cast(Object, variant["properties"])
         checks: dict[str, Check] = {}
@@ -583,7 +591,7 @@ def _recorded_event_checks() -> tuple[dict[str, Check], dict[str, tuple[dict[str
             if key in fields and (key != "cause" or properties[key].get("$ref") in _TYPED_CAUSES)
         )
         for kind in properties["kind"]["enum"]:
-            choices[kind] = checks, required
+            choices[kind] = checks, required, variant.get("dependentRequired", {})
     fallback = {
         key: _choice(shapes, "an event element" if key == "element" else None)
         for key, shapes in fields.items()
@@ -602,10 +610,14 @@ def _recorded_event_value(value: RecordValue) -> object:
 def check_recorded_event(event: Mapping[str, RecordValue], kind: str) -> None:
     """Check fields the time-row grammar reads without projecting their values."""
     fields, choices = _recorded_event_checks()
-    checks, required = choices.get(kind, ({}, ()))
+    checks, required, dependent = choices.get(kind, ({}, (), {}))
     for key in required:
         if key not in event:
             raise Invalid((key,), "required field is missing")
+    if dependent:
+        _dependent_fields(event, dependent)
+    if "campaigns" in event and "campaigns" not in checks:
+        raise Invalid(("campaigns",), "unknown field")
     for key, default in fields.items():
         if key not in event:
             continue
@@ -1198,15 +1210,18 @@ class _Campaigns:
                 plan, target, kind = task[0], _freeze(task[1:]), event["kind"]
                 if isinstance(event.get("cause"), str) and event["cause"] != plan:
                     raise Invalid((*at, j, "cause"), "the cause of a task's event is its plan")
-                if "campaigns" in event and (
-                    kind != "task_start"
-                    or not event.get("set")
-                    or any(plan not in self.uses.get(name, ()) for name in event["campaigns"])
-                ):
-                    raise Invalid(
-                        (*at, j, "campaigns"), "campaign work starts for campaigns that use its plan"
-                    )
                 if plan in self.plans:
+                    if (
+                        kind == "task_start"
+                        and "set" in event
+                        and (
+                            not event["set"]
+                            or any(plan not in self.uses.get(name, ()) for name in event["campaigns"])
+                        )
+                    ):
+                        raise Invalid(
+                            (*at, j, "campaigns"), "campaign work starts for campaigns that use its plan"
+                        )
                     if target not in self.targets:
                         raise Invalid((*at, j, "element"), "no campaign of the result has this target")
                     worked[plan].add(target)

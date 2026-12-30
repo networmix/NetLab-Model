@@ -113,9 +113,7 @@ def test_example_prints_what_the_page_says(
     if "ngraph" in example.code.text:
         pytest.importorskip("ngraph.frontend")
     if "netlab_sim" in example.code.text:
-        sim = pytest.importorskip("netlab_sim.frontend")
-        if "states" not in sim.GateRequest.__dataclass_fields__:
-            pytest.skip("this NetLab-Sim does not read plans in phases")
+        pytest.importorskip("netlab_sim.frontend")
     assert _run(example.code, page) == example.output
 
 

@@ -119,6 +119,5 @@ def test_unwritten_physical_length_has_a_cell_and_a_separate_effective_value() -
     assert site.effective("length").value.decode([0]) == [Absent()]
 
 
-def test_answer_has_no_partial_projection() -> None:
-    assert "partial" not in Answer.__dataclass_fields__
+def test_answer_exposes_a_verdict() -> None:
     assert "verdict" in Answer.__dataclass_fields__

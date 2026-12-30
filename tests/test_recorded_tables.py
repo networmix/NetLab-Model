@@ -138,8 +138,6 @@ def test_grouped_leaves_keep_tree_order_when_replay_walk_uses_addresses(tmp_path
         assert study.leaf_value("unadmitted", 0) == [7, 0]
         assert study.leaf_value("lost_capacity", 0) == [0, 0]
         assert study.value("delivered", 0) == [13]
-        with pytest.raises(AttributeError, match="pair_value"):
-            getattr(study, "pair_value")
 
     doc["results"]["installed"]["offers"] = {
         "q": 1,
@@ -572,22 +570,14 @@ _UNDECLARED = "results 'installed': undeclared field "
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("kind", "forwarding", _UNDECLARED + "'kind'"),
-        ("answers", {"question": "fit"}, _UNDECLARED + "'answers'"),
-        ("coverage", {}, _UNDECLARED + "'coverage'"),
-        ("meetings", {}, _UNDECLARED + "'meetings'"),
-        ("fingerprint", "sha256:" + "0" * 64, _UNDECLARED + "'fingerprint'"),
+        ("extra_field", 1, _UNDECLARED + "'extra_field'"),
         ("forwarding", {"row": {}}, "Write forwarding as a list"),
-        ("model.view", "detailed", _UNDECLARED + "'model.view'"),
-        ("forwarding.reason", "hint", _UNDECLARED + "'forwarding.reason'"),
+        ("model.extra_field", 1, _UNDECLARED + "'model.extra_field'"),
+        ("forwarding.extra_field", 1, _UNDECLARED + "'forwarding.extra_field'"),
         ("forwarding.next_hops", "sb", "Write forwarding.next_hops as a list"),
         ("forwarding.next_hops", ["sb"], "Write each next hop as a link reference"),
         ("forwarding.next_hops", {"sb": 1}, "Write forwarding.next_hops as a list"),
-        ("case", {"silent": ["sb"]}, _UNDECLARED + "'case.silent'"),
-        ("case", {"hard_drain": ["sb"]}, _UNDECLARED + "'case.hard_drain'"),
-        ("case", {"soft_drain": ["sb"]}, _UNDECLARED + "'case.soft_drain'"),
-        ("case", {"failed": []}, _UNDECLARED + "'case.failed'"),
-        ("case", {"forwarding_state": "converged"}, _UNDECLARED + "'case.forwarding_state'"),
+        ("case", {"extra_field": 1}, _UNDECLARED + "'case.extra_field'"),
         ("case", {"circuits": {"sb": {"p": 1}}}, "case.circuits as a list"),
     ],
 )

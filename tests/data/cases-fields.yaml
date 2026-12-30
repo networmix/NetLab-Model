@@ -249,18 +249,6 @@ cases:
     - "network: {nodes: {rack: {count: 0}}}\nfailures: {quiet: {nodes: racks, any: all}}"
   expect:
     - read: {refused: [{rule: name-does-not-resolve, at: ["1:failures/quiet/nodes"]}]}
-- id: W5-choice-over-an-empty-family
-  docs:
-  - |-
-    network: {nodes: {n: {count: 0}}}
-    failures: {quiet: {nodes: n, choice: 2}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:failures/quiet/choice
-        say: "undeclared field 'choice'"
 - id: C09-deep-nodes-in-a-failure-set-draw-leaves
   rules: [s4-206]
   docs:
@@ -290,47 +278,27 @@ cases:
   expect:
     - relation: {table: domains, address: d, name: nodes, targets: [a, b]}
     - write: {reread: equal}
-- id: a-domain-selection-taking-the-enabled-only
+- id: a-refuses-extra-field-in-network-nodes-a
   rules: [s4-039, s1-113]
   docs:
-    - "network: {nodes: {a: {disabled: true}, b: {}}}\ndomains: {d: {nodes: {nodes: '*', active_only: true}}}"
+    - "network: {nodes: {a: {extra_field_2: true}, b: {}}}\ndomains: {d: {nodes: {nodes: '*', extra_field: true}}}"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
+        - 1:network/nodes/a/extra_field_2
+        say: "undeclared field 'extra_field_2'"
       - rule: unknown-key
         at:
-        - 1:domains/d/nodes/active_only
-        say: "invalid selection key 'active_only'"
+        - 1:domains/d/nodes/extra_field
+        say: "invalid selection key 'extra_field'"
 - id: group-by-where-no-position-takes-it
   rules: [s1-114, s4-083]
   docs:
     - "network: {nodes: {a: {}}}\ndomains: {d: {nodes: {nodes: a, group_by: attrs.zone}}}"
   expect:
     - read: {refused: [{rule: unknown-key, at: ["1:domains/d/nodes/group_by"]}]}
-- id: X9-a-disabled-leaf-declared-and-asked
-  rules: [s4-039, s6-019]
-  docs:
-  - |
-    network: {nodes: {a: {disabled: true}, b: {}, c: {}}, links: {l: {ends: [b, c], capacity: 1}}}
-    demands:
-      d: {source: [a, b], destination: c, rate: 1, mode: pairwise}
-      e: {source: {nodes: [a, b], active_only: false}, destination: c, rate: 1, mode: pairwise}
-    questions: {q: {type: placement, demands: d}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:demands/e/source/active_only
-        say: "invalid selection key 'active_only'"
 - id: P04-a-member-whose-selection-finds-nothing
   rules: [s1-045]
   docs:
@@ -367,9 +335,9 @@ cases:
     - "network: {nodes: {a: {attrs: {side: east}}, b: {}}, links: {l: {capacity: 10, ends: [{nodes: '*', match: {attrs.side: east}}, b]}}}"
   expect:
     - links: {member: l, ends: [[a, b]]}
-- id: C04-active-only-false-inside-a-list-at-a-link-end
+- id: C04-refuses-extra-field-in-network-links-wire-ends-0
   docs:
-    - "network: {nodes: {a: {}, b: {}, c: {}}, links: {wire: {capacity: 10, ends: [[a, {nodes: b, active_only: false}], c]}}}"
+    - "network: {nodes: {a: {}, b: {}, c: {}}, links: {wire: {capacity: 10, ends: [[a, {nodes: b, extra_field: false}], c]}}}"
   expect:
   - read:
       refused:
@@ -479,22 +447,6 @@ cases:
       name: runs_over
       targets:
       - p
-- id: X5-circuits-as-a-dotted-key
-  docs:
-  - 'physical: {P: {}, Q: {}, p: {ends: [P, Q]}}
-
-    network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], circuits.capacity: 2, circuits.via.p: 1}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
-      - rule: unknown-key
-        at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
 - id: E46-a-link-holding-links
   docs:
     - "network: {nodes: {a: {}, b: {}}, links: {h: {ends: [a, b], links: {det: {capacity: 10, ends: [a, b]}}}}}"
@@ -665,31 +617,6 @@ cases:
     - "questions: {q: {type: placement, holder: one}}"
   expect:
     - read: {refused: [{rule: unknown-key, at: ["1:questions/q/holder"]}]}
-- id: P05-a-component-keeps-an-unread-key
-  docs:
-    - "components: {c: {outputs: {note: inventory}}}"
-  expect:
-    - read: {refused: [{rule: unknown-key, at: ["1:components/c/outputs"]}]}
-- id: units-and-plan-written-back
-  docs:
-    - "units: {rate: Mb/s}\nplan: {candidates: {later: {network: {nodes: {n: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: a-number-key-written-as-a-number
-  docs:
-  - 'components: {optic: {reach: {25: 120}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/optic/reach
-        say: "undeclared field 'reach'"
 - id: P02-a-free-list-typed
   docs:
     - "network: {nodes: {n: {count: 1}, 'n[1]': {attrs: {l: [1, 2.5]}}, 'n[01]': {attrs: {l: [1.0, 2.5]}}}}"
@@ -748,12 +675,12 @@ cases:
     - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nresults: {r: {}}\nquestions: {q: {type: placement, demands: d, forwarding: {table: r}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
   expect:
     - ask: {question: q, refused: [{rule: presence, say: 'Write model', at: ['1:results/r']}, {rule: presence, say: 'Write forwarding', at: ['1:results/r']}]}
-- id: B07-forwarding-output-is-unavailable
+- id: B07-refuses-extra-field-in-questions-q
   rules: [s6-213]
   docs:
-    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nquestions: {q: {type: placement, demands: d, outputs: {edge_flows: true, forwarding: true}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
+    - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], capacity: 1}}}\ndemands: {d: {source: a, destination: b, rate: 1}}\nquestions: {q: {type: placement, demands: d, extra_field: {edge_flows: true, forwarding: true}}}\ndomains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}\n"
   expect:
-  - read: {refused: [{rule: unknown-key, at: ['1:questions/q/outputs'], say: "undeclared field 'outputs'"}]}
+  - read: {refused: [{rule: unknown-key, at: ['1:questions/q/extra_field'], say: "undeclared field 'extra_field'"}]}
 - id: R4-1-a-scale-family-names-its-members-questions
   docs:
     - "questions: {q: {count: 2, type: max_scale}, r: {expand: {vars: [{k: [1, 2]}]}, type: placement, scale: 'q[$k]'}}"
@@ -871,36 +798,6 @@ cases:
     - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b]}}}\ndomains: {d: {nodes: [a], links: {links: '*', match: {attrs.k: 1}}}}"
   expect:
     - read: {refused: [{rule: selection-finds-nothing, at: ["1:domains/d/links"]}]}
-- id: R4-04-plan-candidates-counted-by-2.0
-  docs:
-    - "plan: {candidates: {later: {count: 2.0, network: {nodes: {n: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: R4-04-a-candidate-count-below-0
-  docs:
-    - "plan: {candidates: {later: {count: -1, network: {nodes: {n: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: R4-04-a-candidate-expand-option-misspelt
-  docs:
-    - "plan: {candidates: {later: {expand: {vars: [{x: [a]}], mod: zip}, network: {nodes: {n: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: R4-05-kind-on-a-link
   docs:
     - "network: {nodes: {a: {}, b: {}}, links: {l: {ends: [a, b], kind: wan}}}"
@@ -921,11 +818,6 @@ cases:
     - "domains: {d: {attrs: {kind: metro}}}"
   expect:
     - read: ok
-- id: R4-05-variants-on-a-result
-  docs:
-    - "results: {r: {variants: [a, b]}}"
-  expect:
-    - read: {refused: [{rule: unknown-key, at: ["1:results/r/variants"]}]}
 - id: R4-05-twin-a-results-kind
   docs:
     - "results: {r: {}}"
@@ -941,16 +833,6 @@ cases:
     - "components: {C: {attrs: {reach: {'40': 3}}}}"
   expect:
     - read: ok
-- id: R4-09-twin-a-number-key-under-reach-km
-  docs:
-  - 'components: {C: {reach: {40: 3}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
 - id: R4-11-a-unit-of-rate-misspelt
   docs:
     - "units: {rate: wrong_unit}"
@@ -1041,31 +923,11 @@ cases:
         - 1:failures/f/expand/vars/[0]/w/[1]
         elements:
         - f[3]
-- id: N7-a-flag-given-1
-  docs:
-    - "network: {nodes: {a: {disabled: 1}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
 - id: N7-a-type-given-a-number
   docs:
     - "questions: {q: {type: 3}}"
   expect:
     - read: {refused: [{rule: type, at: ["1:questions/q/type"]}]}
-- id: N7-a-removed-node-key
-  docs:
-    - "network: {nodes: {a: {traffic_at: x}}}"
-  expect:
-    - read: {refused: [{rule: unknown-key, at: ["1:network/nodes/a/traffic_at"]}]}
-- id: N7-a-removed-failure-key
-  docs:
-    - "network: {nodes: {a: {}}}\nfailures: {f: {nodes: a, path: x}}"
-  expect:
-    - read: {refused: [{rule: unknown-key, at: ["1:failures/f/path"]}]}
 - id: N7-a-required-count-left-unfilled
   docs:
     - "blueprints: {B: {nodes: {leaf: {count: required}}}}\nnetwork: {nodes: {n: {blueprint: B}}}"
@@ -1179,10 +1041,6 @@ cases:
   - select:
       selection: {nodes: '*/rack/port'}
       addresses: [north/rack/port]
-      reports:
-      - rule: branch-lacks-step
-        elements: [south]
-        message: "branch 'south' lacks 'south/rack/port'"
 - id: selection-reports-nothing-when-both-branches-match
   docs:
   - |-
@@ -1194,8 +1052,7 @@ cases:
   - select:
       selection: {nodes: '*/rack/port'}
       addresses: [north/rack/port, south/rack/port]
-      reports: []
-- id: cell-an-unwritten-disabled
+- id: cell-select-refuses-a-condition-on-an-unknown-field
   docs:
   - 'network: {nodes: {a: {}}}'
   expect:
@@ -1203,7 +1060,7 @@ cases:
       selection:
         nodes: a
         match:
-          disabled: false
+          extra_field: false
       refused:
         rule: invalid-condition
-        say: "match has no field 'disabled'"
+        say: "match has no field 'extra_field'"

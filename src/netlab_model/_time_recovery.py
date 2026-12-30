@@ -77,11 +77,11 @@ def check_recovery(
         installed_capacity = named["kind"] == "task_end" and "capacity" in cast(Row, named.get("set", {}))
         operation = (
             named["kind"] in _OPERATIONS
-            and named.get("work_effect") != "none"
+            and named["work_effect"] in ("network", "carrier")
             and bool(effective(named) or installed_capacity)
         )
-        if named["kind"] not in _FAULTS and named["kind"] != "tunnels_installed" and not operation:
-            bad("The named recovery event must change the network or install tunnels", *path, "event")
+        if named["kind"] not in _FAULTS and not operation:
+            bad("The named recovery event must change the network", *path, "event")
         return named
 
     def routes(row: Row, seen: set[tuple[str, str | None, str]], path: tuple[str | Index, ...]) -> None:
@@ -216,7 +216,7 @@ def check_recovery(
         if kind == "detection" and event is not None and event["kind"] in _OPERATIONS:
             if (
                 not str(event["kind"]).startswith("task_")
-                or event.get("work_effect", "carrier") != "carrier"
+                or event["work_effect"] != "carrier"
                 or "down" not in effective(event)
                 or start != event["instant"]
             ):
@@ -304,18 +304,8 @@ def check_recovery(
                 for route in cast(Sequence[Row], change["routes"])
             ):
                 bad("A controller installation changes the outgoing mesh routes of its head", *at_cycle)
-        event = cause(change, instant, path) if cycle is None else None
-        if event is not None and event["kind"] == "tunnels_installed":
-            installed_meshes = {
-                (_name(tunnel, "head"), _name(tunnel, "mesh"))
-                for field in ("added", "removed")
-                for tunnel in cast(Sequence[Row], event[field])
-            }
-            if instant != event["instant"] or any(
-                (_name(change, "node"), _name(route, "mesh")) not in installed_meshes
-                for route in cast(Sequence[Row], change["routes"])
-            ):
-                bad("The tunnel installation must change these mesh routes at this instant", *path, "event")
+        else:
+            cause(change, instant, path)
         if at is not None and (at >= len(steps) or ends[at] != instant):
             bad("A routing change follows a recorded step ending at its instant", *path, "step")
         before = instant

@@ -190,7 +190,7 @@ questions: {{fit: {{type: placement, demands: {"b" if left else "a"}}}}}
 @pytest.mark.parametrize(
     ("written", "rule", "hint"),
     [
-        ("routing: {}", "unknown-key", "domains 'left': undeclared field 'routing'"),
+        ("extra_field: {}", "unknown-key", "domains 'left': undeclared field 'extra_field'"),
         (
             "forwarding: {routing: shortest_paths, source_allocation: weighted}",
             "not-implemented",
@@ -510,41 +510,31 @@ def test_scope_loads_attach_by_identity_and_scale_at_quantum(tmp_path: Path) -> 
 @pytest.mark.parametrize(
     ("body", "rule", "message"),
     [
-        ("forwarding: SHORTEST_PATHS_ECMP", "type", "domains 'left' forwarding must be a map"),
+        ("forwarding: []", "type", "domains 'left' forwarding must be a map"),
         (
             "forwarding: {routing: {type: shortest_paths}}",
             "type",
             "domains 'left' forwarding.routing: invalid value {'type': 'shortest_paths'}",
         ),
         (
-            "forwarding: {routing: centralized_te, tunnel_count: 16}",
+            "forwarding: {routing: centralized_te, extra_field: 16}",
             "unknown-key",
-            "domains 'left': undeclared field 'forwarding.tunnel_count'",
+            "domains 'left': undeclared field 'forwarding.extra_field'",
         ),
         (
-            "forwarding: {routing: shortest_paths, weight_basis: capacity}",
+            "forwarding: {routing: pinned, routes: {r: {head: s, extra_field: [st]}}}",
             "unknown-key",
-            "domains 'left': undeclared field 'forwarding.weight_basis'",
-        ),
-        (
-            "forwarding: {routing: shortest_paths, admission: lossless}",
-            "type",
-            "domains 'left' forwarding.admission: invalid value 'lossless'. Write one of: controlled, none",
-        ),
-        (
-            "forwarding: {routing: pinned, routes: {r: {head: s, edges: [st]}}}",
-            "unknown-key",
-            "domains 'left': undeclared field 'forwarding.routes.edges'",
+            "domains 'left': undeclared field 'forwarding.routes.extra_field'",
         ),
         (
             "forwarding: {routing: pinned, routes: {r: {head: s, support: p}}, "
-            "supports: {p: {edges: [{link: st, direction: forward}]}}}",
+            "supports: {p: {edges: [{link: st, from: s, extra_field: true}]}}}",
             "unknown-key",
-            "domains 'left': undeclared field 'forwarding.supports.edges.direction'",
+            "domains 'left': undeclared field 'forwarding.supports.edges.extra_field'",
         ),
     ],
 )
-def test_other_forwarding_spellings_are_ordinary_refusals(
+def test_malformed_forwarding_is_refused_at_its_scope(
     tmp_path: Path, body: str, rule: str, message: str
 ) -> None:
     issue = _refusal(tmp_path, _model_text().replace("forwarding: {routing: shortest_paths}", body, 1))
@@ -630,15 +620,9 @@ questions: {{fit: {{type: placement, demands: d}}}}
     [
         (
             "source: s, destination: t, rate: 10",
-            "source: s, target: t, rate: 10",
+            "source: s, extra_field: t, rate: 10",
             "unknown-key",
-            "demand 'd': undeclared field 'target'",
-        ),
-        (
-            "rate: 10}",
-            "rate: 10, forwarding: SHORTEST_PATHS_ECMP}",
-            "unknown-key",
-            "demand 'd': undeclared field 'forwarding'",
+            "demand 'd': undeclared field 'extra_field'",
         ),
         (
             "rate: 10}",
@@ -648,44 +632,25 @@ questions: {{fit: {{type: placement, demands: d}}}}
         ),
         (
             "demands: d}",
-            "demands: d, forwarding: {routing: shortest_paths}}",
-            "unknown-key",
-            "question 'fit': undeclared field 'forwarding.routing'",
-        ),
-        (
-            "demands: d}",
             "demands: d, admission: none}",
             "unknown-key",
             "question 'fit': undeclared field 'admission'",
         ),
         (
             "demands: d}",
-            "demands: d, forwarding: {table: cut, admission: lossy}}",
+            "demands: d, forwarding: {table: cut, extra_field: true}}",
             "unknown-key",
-            "question 'fit': undeclared field 'forwarding.admission'",
+            "question 'fit': undeclared field 'forwarding.extra_field'",
         ),
         (
             "rate: 10}",
-            "rate: 10, group_mode: flatten}",
+            "rate: 10, group_mode: unrecognized}",
             "type",
-            "demand 'd' group_mode: invalid value 'flatten'. Write one of: per_group, group_pairwise",
-        ),
-        ("questions:", "routing: {peers: {}}\nquestions:", "unknown-key", "undeclared section 'routing'"),
-        (
-            "nodes: x, transit: false",
-            "nodes: x, prefer: []",
-            "unknown-key",
-            "domains 'middle': undeclared field 'prefer'",
-        ),
-        (
-            "nodes: x, transit: false",
-            "nodes: x, exports: []",
-            "unknown-key",
-            "domains 'middle': undeclared field 'exports'",
+            "demand 'd' group_mode: invalid value 'unrecognized'. Write one of: per_group, group_pairwise",
         ),
     ],
 )
-def test_other_model_spellings_are_refused_in_both_input_forms(
+def test_unknown_fields_and_invalid_values_in_demands_and_questions(
     tmp_path: Path, old: str, new: str, rule: str, message: str
 ) -> None:
     issue = _refusal(tmp_path, _model_text().replace(old, new))
@@ -766,18 +731,20 @@ questions: {{fit: {{type: placement, demands: '**'}}}}
     )
 
 
-@pytest.mark.parametrize(("old", "new"), [("lossy", "none"), ("lossless", "controlled")])
-def test_other_admission_values_are_invalid_values(tmp_path: Path, old: str, new: str) -> None:
-    text = _model_text().replace("routing: shortest_paths", f"routing: shortest_paths, admission: {old}", 1)
+@pytest.mark.parametrize("admission", ["none", "controlled"])
+def test_admission_requires_a_declared_value(tmp_path: Path, admission: str) -> None:
+    text = _model_text().replace(
+        "routing: shortest_paths", "routing: shortest_paths, admission: unrecognized", 1
+    )
     issue = _refusal(tmp_path, text, question="fit")
     assert issue.rule == "type"
     assert (
         issue.message
-        == f"domains 'left' forwarding.admission: invalid value {old!r}. Write one of: controlled, none"
+        == "domains 'left' forwarding.admission: invalid value 'unrecognized'. Write one of: controlled, none"
     )
     assert issue.places[0].key_path == ("domains", "left", "forwarding", "admission")
-    for model in _models(tmp_path, text.replace(f"admission: {old}", f"admission: {new}")):
-        assert ask(model, "fit").forwarding_models[0].admission == new
+    for model in _models(tmp_path, text.replace("admission: unrecognized", f"admission: {admission}")):
+        assert ask(model, "fit").forwarding_models[0].admission == admission
 
 
 def test_rule_supplied_scale_multiplies_and_keeps_both_origins(tmp_path: Path) -> None:

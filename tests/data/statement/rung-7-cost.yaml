@@ -1,4 +1,4 @@
-# The component prices are model data. The ports and CostPower question types are unsupported.
+# The component prices are model data. Both question types are undeclared.
 components:
   EdgeSwitch: {attrs.kind: chassis, capex: 40000, attrs.ports: 32, attrs.port_capacity: 100, attrs.capacity: 3200}
   Optic100:   {attrs.kind: optic, capex: 800, attrs.capacity: 100}
@@ -11,5 +11,5 @@ physical:
   'dc1-dc2-path[1]': {length: 30}
   'dc1-dc2-path[2]': {length: 42}
 questions:
-  ports: {type: ports}
-  cost:  {type: CostPower}
+  ports: {type: unrecognized_ports}
+  cost:  {type: unrecognized_cost}

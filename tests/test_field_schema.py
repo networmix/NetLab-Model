@@ -14,12 +14,10 @@ import yaml
 from _composition_inputs import compose_records
 
 from netlab_model import (
-    Answer,
     Cases,
     Index,
     Refused,
     Stated,
-    Table,
     Units,
     ask,
     build_model,
@@ -358,9 +356,6 @@ def test_public_types_describe_the_model_and_request() -> None:
     assert isinstance(model.units, Units)
     assert isinstance(model.units.rate, Stated) and model.units.rate.value == "Mb/s"
     assert isinstance(ask(model, "q").studies[0].cases, Cases)
-    assert not hasattr(Answer, "partial")
-    for method in ("with_fields", "include_agreement", "statement_places", "pattern_rows"):
-        assert not hasattr(Table, method)
     assert model.nodes.address(model.nodes.rows(["a"])) == ["a"]
 
 

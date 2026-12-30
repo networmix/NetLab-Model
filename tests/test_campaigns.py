@@ -704,8 +704,8 @@ def closed(doc: dict[str, Any], **change: Any) -> tuple[n.Model, n.Request, n.Ti
     def job(plan: str, name: str, start: int, stop: int | None, version: int | None) -> list[dict[str, Any]]:
         task = (plan, "nodes", f"leaf/{name}")
         form = {"absent": True} if version is None else {"value": version}
-        body = {"set": {"attrs.version": form}, "change": {}}
-        rows = [event(start, task, "task_start", **body)]
+        body = {"set": {"attrs.version": form}, "change": {}, "work_effect": "none"}
+        rows = [event(start, task, "task_start", **body, campaigns=["sw"])]
         return rows if stop is None else [*rows, event(stop, task, "task_end", **body)]
 
     events = [

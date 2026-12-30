@@ -478,10 +478,6 @@ def _observation(
     offered = spec.get("results", ()) if operation == "ask" else ()
     if offered:
         texts = replace(texts, result_docs=len(offered))
-    if operation == "reports":
-        # These inputs check only that the model exposes no reports attribute.
-        assert not hasattr(model, "reports")
-        return
     if operation == "digest":
         _digest_observation(model, spec, texts, route)
         return
@@ -644,7 +640,7 @@ _OBSERVATION_KEYS = {
     "pairs": "question q not_specified missing_input refused pairs demands",
     "relation": "table address ends name targets state places",
     "rows": "table addresses",
-    "select": "selection addresses reports refused",
+    "select": "selection addresses refused",
     "stored": "save_fails alter refused parse broadcast then",
     "write": "refused reread at",
 }
@@ -720,8 +716,6 @@ def _validate_observations(observations: list[dict[str, Any]]) -> None:
             if isinstance(spec, dict):
                 _validate_nested_observation("read", cast(dict[str, Any], spec))
                 assert len(observations) == 1, "a refused read has no model to observe"
-            continue
-        if operation == "reports":
             continue
         assert operation in _OBSERVATION_KEYS, f"unknown case operation {operation!r}"
         spec = _expectation_keys(spec, _OBSERVATION_KEYS[operation], operation)

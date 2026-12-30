@@ -211,6 +211,15 @@ def test_recovery_checks_the_cycle_of_a_controller_installation() -> None:
     change["instant"] = 31
     with pytest.raises(n.Refused, match="answer must be ready"):
         n.build_results(doc)
+    change["instant"] = 38
+    run["events"].append(
+        {"instant": 38, "position": 1, "kind": "tunnels_installed", **event_payloads()["tunnels_installed"]}
+    )
+    n.build_results(doc)
+    del change["controller"]
+    change["event"] = len(run["events"]) - 1
+    with pytest.raises(n.Refused, match="The named recovery event must change the network"):
+        n.build_results(doc)
 
 
 @pytest.mark.parametrize("instant", [[0], {"value": 0}])
@@ -246,7 +255,19 @@ def event_payloads() -> dict[str, dict[str, Any]]:
             "cause": {"kind": "case", "failure": "cut"},
             "change": {"down": {"links": [{"links": "B-D"}]}},
         },
-        "task_end": {"element": {"task": ["plan", "links", "B-D"]}, "set": {"capacity": 5}, "change": {}},
+        "task_start": {
+            "element": {"task": ["plan", "links", "B-D"]},
+            "set": {"capacity": 5},
+            "campaigns": ["sw"],
+            "change": {},
+            "work_effect": "network",
+        },
+        "task_end": {
+            "element": {"task": ["plan", "links", "B-D"]},
+            "set": {"capacity": 5},
+            "change": {},
+            "work_effect": "network",
+        },
         "outage_start": {
             "element": {"links": "B-D"},
             "cause": {
@@ -270,8 +291,13 @@ def event_payloads() -> dict[str, dict[str, Any]]:
 @pytest.mark.parametrize(
     ("kind", "field", "replacement", "reason"),
     [
+        ("task_start", ("campaigns",), None, "required field when 'set' is present"),
+        ("task_start", ("set",), None, "required field when 'campaigns' is present"),
+        ("task_start", ("campaigns",), [], "wrong array length"),
+        ("task_end", ("campaigns",), ["sw"], "unknown field"),
         ("task_end", ("set",), 5, "expected object"),
         ("task_end", ("element", "task", 2), 5, "expected string"),
+        ("task_end", ("work_effect",), None, "required field is missing"),
         ("failed", ("element",), [], "expected object"),
         ("failed", ("element", "link"), 5, "expected string"),
         ("failed", ("element", "ends"), 5, "expected array"),

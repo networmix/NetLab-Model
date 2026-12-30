@@ -124,9 +124,9 @@ def test_holder_and_member_precedence_and_end_b_plant() -> None:
     assert model.demands.effective("priority").value.decode([1]) == [2]
     assert model.questions.column("is_group").decode([0, 1]) == [True, False]
     assert model.links.column("end_b").decode([0]) == ["b"]
-    with pytest.raises(Refused, match="node 'b': undeclared field 'disabled'") as error:
-        build_model({"network": {"nodes": {"b": {"disabled": True}}}})
-    assert error.value.refusals[0].places[0].key_path == ("network", "nodes", "b", "disabled")
+    with pytest.raises(Refused, match="node 'b': undeclared field 'extra_field'") as error:
+        build_model({"network": {"nodes": {"b": {"extra_field": True}}}})
+    assert error.value.refusals[0].places[0].key_path == ("network", "nodes", "b", "extra_field")
 
 
 def test_yaml_merge_key_is_refused_by_the_statement(tmp_path: Path) -> None:

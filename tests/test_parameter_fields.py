@@ -40,14 +40,14 @@ def test_link_parameter_is_checked_like_a_direct_field(field: str, bad: object, 
 
 
 def test_an_unknown_parameter_field_is_refused_at_the_parameter() -> None:
-    with pytest.raises(Refused, match="'line.disabled' names no field in the blueprint") as error:
+    with pytest.raises(Refused, match="'line.extra_field' names no field in the blueprint") as error:
         build_model(
             {
                 "blueprints": {
                     "B": {
                         "nodes": {"a": {}, "b": {}},
                         "links": {"line": {"ends": ["a", "b"]}},
-                        "params": {"line.disabled": False},
+                        "params": {"line.extra_field": False},
                     }
                 },
                 "network": {"nodes": {"site": {"blueprint": "B"}}},
@@ -55,7 +55,9 @@ def test_an_unknown_parameter_field_is_refused_at_the_parameter() -> None:
         )
     (failure,) = error.value.refusals
     assert failure.rule == "unknown-key"
-    assert failure.places == (Place("<records#1>", key_path=("blueprints", "B", "params", "line.disabled")),)
+    assert failure.places == (
+        Place("<records#1>", key_path=("blueprints", "B", "params", "line.extra_field")),
+    )
 
 
 def test_an_unknown_blueprint_field_keeps_its_blueprint_place() -> None:

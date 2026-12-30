@@ -403,16 +403,15 @@ def test_referenced_scale_for_pooled_traffic_without_admission_is_refused(tmp_pa
         ]
 
 
-@pytest.mark.parametrize("interaction", ["simultaneous", "ordered", "other"])
-def test_interaction_is_no_question_field(tmp_path: Path, interaction: str) -> None:
+def test_a_question_field_typo_suggests_the_nearest_key(tmp_path: Path) -> None:
     doc = yaml.safe_load(_example("demands.yaml"))
-    doc["questions"]["fit"]["interaction"] = interaction
+    doc["questions"]["fit"]["iteratons"] = 2
     _refused(
         doc,
-        tmp_path / "interaction.yaml",
+        tmp_path / "typo.yaml",
         "unknown-key",
-        "question 'fit': undeclared field 'interaction'. Did you mean 'iterations'?",
-        ("questions", "fit", "interaction"),
+        "question 'fit': undeclared field 'iteratons'. Did you mean 'iterations'?",
+        ("questions", "fit", "iteratons"),
         exact=True,
     )
 
@@ -987,77 +986,6 @@ def test_domain_free_capacity_retains_declared_metrics(tmp_path: Path) -> None:
         assert request.forwarding.routing == "centralized_te"
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        *(
-            ("type", name)
-            for name in (
-                "MaximumSupportedDemand",
-                "TunnelCountAnalysis",
-                "CostPower",
-                "cost",
-                "NetworkStats",
-                "network_stats",
-                "BuildGraph",
-                "ports",
-                "reach",
-                "power_space",
-                "paths",
-                "sensitivity",
-            )
-        ),
-        ("failure_states", ["stale"]),
-        ("stale", True),
-        ("outputs", {"edge_flows": True}),
-        ("details", True),
-        ("interaction", "simultaneous"),
-        ("failure_trace", True),
-        ("workers", 3),
-        ("aggregation_level", 1),
-        ("include_disabled", True),
-        ("excluded_nodes", ["A"]),
-        ("excluded_links", ["bc"]),
-        ("question", "prior"),
-        ("answer", True),
-        ("draw", True),
-        ("counts", [1]),
-        ("design_demand", 10),
-        ("add_reverse", True),
-        ("alpha_start", 1),
-        ("alpha_min", 0.1),
-        ("alpha_max", 2),
-        ("alpha_tolerance", 0.01),
-        ("growth_factor", 2),
-        ("max_bracket_iters", 4),
-        ("max_bisect_iters", 4),
-        ("scale_start", 1),
-        ("scale_min", 0.1),
-        ("scale_max", 2),
-        ("scale_tolerance", 0.01),
-        ("max_fill", 1),
-        ("target", "C"),
-        ("offer", 2),
-        ("capacities", "reach"),
-    ],
-)
-def test_an_unknown_question_input_is_an_ordinary_refusal(tmp_path: Path, field: str, value: object) -> None:
-    doc = yaml.safe_load(_example("bounds.yaml"))
-    doc["questions"] = {"fit": {"type": "placement", "demands": "ac", field: value}}
-    if field == "type":
-        rule = "type"
-        message = (
-            f"question 'fit': undeclared question type {value!r}. "
-            "Write one of: placement, max_flow, max_scale, loss_over_time"
-        )
-    else:
-        rule, message = "unknown-key", f"question 'fit': undeclared field {field!r}"
-        suggestion = {"interaction": "iterations", "question": "questions", "counts": "count"}.get(field)
-        if suggestion:
-            message += f". Did you mean {suggestion!r}?"
-    _refused(doc, tmp_path / "old.yaml", rule, message, ("questions", "fit", field), exact=True)
-
-
 @pytest.mark.parametrize(("value", "shape"), [({"questions": "most"}, "map"), ([], "list")])
 def test_a_scale_of_another_shape_is_a_type_refusal_at_the_field(
     tmp_path: Path, value: object, shape: str
@@ -1131,16 +1059,12 @@ def test_scale_search_takes_each_state_base_and_drawn_case(tmp_path: Path) -> No
         assert answer.studies[1].value("scale", 1) is None
 
 
-def test_preservation_request_excludes_run_controls_cost_and_requirements(tmp_path: Path) -> None:
+def test_preservation_request_carries_the_loss_bound(tmp_path: Path) -> None:
     doc = yaml.safe_load(_example("bounds.yaml"))
     doc["questions"] = {"fit": {"type": "placement", "demands": "ac", "max_loss": 1}}
     for model in _doors(doc, tmp_path / "request.yaml"):
         request = n.ask(model, "fit")
         assert request.max_loss == (n.DemandBound(None, 1, (0,)),)
-        for name in ("outputs", "workers", "search", "failure_trace", "cost", "requirement", "requirements"):
-            assert not hasattr(request, name)
-        with pytest.raises(TypeError, match="failure_trace"):
-            n.ask(model, "fit", **cast(Any, {"failure_trace": True}))
 
 
 def test_failed_eligible_case_refuses_boundary_with_diagnostic(tmp_path: Path) -> None:

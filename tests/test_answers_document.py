@@ -427,9 +427,8 @@ def test_time_e1_replays_from_the_public_document(tmp_path: Path) -> None:
     ("field", "value"),
     [
         ("q", None),
-        ("reports", []),
-        ("load_basis", "wire"),
-        ("type", "network_stats"),
+        ("extra_field", []),
+        ("type", "unrecognized"),
         ("q", 0.5),
         ("q", "1/0"),
         ("q", "2/6"),
@@ -1164,7 +1163,7 @@ def test_gate_callback_gets_typed_violations_in_original_units() -> None:
         n.gate_violations(n.attach(model, request, supplied))
 
 
-def test_an_up_to_stop_round_trips_without_a_proof(tmp_path: Path) -> None:
+def test_an_up_to_stop_round_trips(tmp_path: Path) -> None:
     doc: dict[str, Any] = {
         "units": {"resolution": 1},
         "network": {
@@ -1214,9 +1213,9 @@ def test_an_up_to_stop_round_trips_without_a_proof(tmp_path: Path) -> None:
     assert [(entry["declared"], entry["resolved"]) for entry in body["accounting"]] == [
         ("1/100000000", "1/100000000")
     ]
-    bad_search = replace(report, search=replace(search, stop_reason=cast(Any, "alpha_bound")))
+    bad_search = replace(report, search=replace(search, stop_reason=cast(Any, "unrecognized")))
     invalid = replace(result, studies=(replace(study, evidence=(bad_search,)),))
-    with pytest.raises(ValueError, match="case 0: stop reason 'alpha_bound' is none of resolution, up_to"):
+    with pytest.raises(ValueError, match="case 0: stop reason 'unrecognized' is none of resolution, up_to"):
         n.attach(model, request, invalid)
 
     (row,) = body["studies"][0]["cases"]
@@ -1232,13 +1231,11 @@ def test_an_up_to_stop_round_trips_without_a_proof(tmp_path: Path) -> None:
         }
     ]
     assert row["totals"]["delivered_units"] == row["rows"][0]["result"]["delivered_units"] == 10
-    assert "proof" not in row and "certificate" not in row
-    for field, value in (("stop_reason", "alpha_bound"), ("proof", "unproved"), ("certificate", None)):
+    for field, value in (("stop_reason", "unrecognized"), ("extra_field", None)):
         bad = deepcopy(restored)
         bad["answers"][0]["result"]["studies"][0]["cases"][0][field] = value
         with pytest.raises(ValueError, match=f"/cases/0/{field}"):
             n.build_answers(bad)
-    assert not hasattr(n, "UpperCertificate")
     # The probe asks for 10 units, so the case cannot excuse all of its demand.
     bad = deepcopy(restored)
     bad["answers"][0]["result"]["studies"][0]["cases"][0]["offer"] = {"offered": 0, "excused": "1/100000000"}
@@ -1386,22 +1383,21 @@ def _searched(cap: int) -> dict[str, Any]:
     return n.project_answers(model, [n.attach(model, request, result)], versions=VERSIONS)
 
 
-def test_a_searched_answer_reads_back_without_search_settings(tmp_path: Path) -> None:
+def test_a_searched_answer_reads_back_with_its_probe_history(tmp_path: Path) -> None:
     document = _searched(4)
     result = document["answers"][0]["result"]
     assert result["scale"] == 4
     assert result["studies"][0]["cases"][0]["stop_reason"] == "up_to"
     assert [probe["scale"] for probe in result["studies"][0]["cases"][0]["history"]] == [1, 2, 4]
-    assert "search" not in result
     path = tmp_path / "scale.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     assert n.read_answers(path) == document
 
 
-def test_a_search_setting_in_an_answers_document_is_an_unknown_field() -> None:
+def test_an_unknown_field_in_a_searched_answer_is_refused() -> None:
     document = _searched(4)
-    document["answers"][0]["result"]["search"] = {"scale_tolerance": "1/20"}
-    with pytest.raises(ValueError, match=r"^answers /answers/0/result/search: unknown field$"):
+    document["answers"][0]["result"]["extra_field"] = {}
+    with pytest.raises(ValueError, match=r"^answers /answers/0/result/extra_field: unknown field$"):
         n.build_answers(document)
 
 
@@ -1505,10 +1501,8 @@ def test_a_time_result_with_static_evidence_is_refused() -> None:
     _, request, row = diamond()
     model = request.model
     result = n.Result(request.token, Fraction(1), (n.TimeStudy((n.TimeRunResult(**row),)),))
-    control = n.project_answers(
-        model, [n.attach(model, request, result)], versions={"netlab-sim": "test-sim"}
-    )
-    assert "search" not in control["answers"][0]["result"]
+    attached = n.attach(model, request, result)
+    assert n.project_answers(model, [attached], versions={"netlab-sim": "test-sim"})["answers"]
     with pytest.raises(ValueError, match="^a time result carries no static evidence$"):
         n.attach(model, request, replace(result, evidence=units(request, Fraction(1))))
 

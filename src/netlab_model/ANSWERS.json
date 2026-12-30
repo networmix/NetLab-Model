@@ -2430,7 +2430,7 @@
             "change": {"$ref": "#/$defs/TimeChange"},
             "batch": {"type": "integer", "minimum": 0}
           },
-          "required": ["instant", "position", "element", "kind", "cause", "phase"],
+          "required": ["instant", "position", "element", "kind", "cause", "phase", "work_effect"],
           "additionalProperties": false
         },
         {
@@ -2450,7 +2450,7 @@
             "change": {"$ref": "#/$defs/TimeChange"},
             "batch": {"type": "integer", "minimum": 0}
           },
-          "required": ["instant", "position", "element", "kind", "cause"],
+          "required": ["instant", "position", "element", "kind", "cause", "work_effect"],
           "additionalProperties": false
         },
         {
@@ -2471,7 +2471,7 @@
             "change": {"$ref": "#/$defs/TimeChange"},
             "batch": {"type": "integer", "minimum": 0}
           },
-          "required": ["instant", "position", "element", "kind", "cause", "phase"],
+          "required": ["instant", "position", "element", "kind", "cause", "phase", "work_effect"],
           "additionalProperties": false
         },
         {
@@ -2492,7 +2492,7 @@
             "change": {"$ref": "#/$defs/TimeChange"},
             "batch": {"type": "integer", "minimum": 0}
           },
-          "required": ["instant", "position", "element", "kind", "cause", "reason"],
+          "required": ["instant", "position", "element", "kind", "cause", "reason", "work_effect"],
           "additionalProperties": false
         },
         {
@@ -2506,7 +2506,7 @@
               "required": ["task"],
               "additionalProperties": false
             },
-            "kind": {"enum": ["task_start", "task_end"]},
+            "kind": {"enum": ["task_start"]},
             "campaigns": {"type": "array", "items": {"$ref": "#/$defs/Address"}, "minItems": 1, "uniqueItems": true},
             "work_effect": {"enum": ["none", "network", "carrier"]},
             "cause": {"$ref": "#/$defs/Address"},
@@ -2515,7 +2515,30 @@
             "batch": {"type": "integer", "minimum": 0},
             "reason": {"$ref": "#/$defs/TimeReason"}
           },
-          "required": ["instant", "position", "element", "kind"],
+          "required": ["instant", "position", "element", "kind", "work_effect"],
+          "dependentRequired": {"set": ["campaigns"], "campaigns": ["set"]},
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "instant": {"$ref": "#/$defs/Rational"},
+            "position": {"type": "integer", "minimum": 0},
+            "element": {
+              "type": "object",
+              "properties": {"task": {"$ref": "#/$defs/Task"}},
+              "required": ["task"],
+              "additionalProperties": false
+            },
+            "kind": {"enum": ["task_end"]},
+            "work_effect": {"enum": ["none", "network", "carrier"]},
+            "cause": {"$ref": "#/$defs/Address"},
+            "set": {"type": "object", "additionalProperties": {"$ref": "#/$defs/FieldValue"}},
+            "change": {"$ref": "#/$defs/TimeChange"},
+            "batch": {"type": "integer", "minimum": 0},
+            "reason": {"$ref": "#/$defs/TimeReason"}
+          },
+          "required": ["instant", "position", "element", "kind", "work_effect"],
           "additionalProperties": false
         },
         {
@@ -2535,7 +2558,7 @@
             "change": {"$ref": "#/$defs/TimeChange"},
             "batch": {"type": "integer", "minimum": 0}
           },
-          "required": ["instant", "position", "element", "kind", "cause"],
+          "required": ["instant", "position", "element", "kind", "cause", "work_effect"],
           "additionalProperties": false
         },
         {

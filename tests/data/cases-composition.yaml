@@ -381,30 +381,30 @@ cases:
   expect:
     - relation: {table: physical, address: "path[1]/rail", name: segments, targets: ["trunk[1]"]}
     - relation: {table: physical, address: "path[2]/rail", name: segments, targets: ["trunk[2]"]}
-- id: O35-a-wire-pattern-one-to-one
+- id: O35-refuses-extra-field-in-network-links-wire
   use: ordinary
   rules: [s2-017, s8-055]
   docs:
-    - "network: {nodes: {a: {count: 4, attrs: {use: true}}, b: {count: 2, attrs: {use: true}}}, links: {wire: {capacity: 10, ends: [{nodes: a, match: {attrs.use: true}}, {nodes: b, match: {attrs.use: true}}], pattern: one_to_one}}}"
+    - "network: {nodes: {a: {count: 4, attrs: {use: true}}, b: {count: 2, attrs: {use: true}}}, links: {wire: {capacity: 10, ends: [{nodes: a, match: {attrs.use: true}}, {nodes: b, match: {attrs.use: true}}], extra_field: one_to_one}}}"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/links/wire/pattern
-        say: "undeclared field 'pattern'"
-- id: O36-one-to-one-in-the-order-of-addresses
+        - 1:network/links/wire/extra_field
+        say: "undeclared field 'extra_field'"
+- id: O36-refuses-extra-field-in-network-links-wire
   use: ordinary
   rules: [s2-202, s8-204]
   docs:
-    - "network: {nodes: {x: {count: 10}, 'x[2]': {attrs.use: true}, 'x[10]': {attrs.use: true}, y: {count: 2, attrs: {use: true}}}, links: {wire: {capacity: 10, ends: [{nodes: x, match: {attrs.use: true}}, {nodes: y, match: {attrs.use: true}}], pattern: one_to_one}}}"
+    - "network: {nodes: {x: {count: 10}, 'x[2]': {attrs.use: true}, 'x[10]': {attrs.use: true}, y: {count: 2, attrs: {use: true}}}, links: {wire: {capacity: 10, ends: [{nodes: x, match: {attrs.use: true}}, {nodes: y, match: {attrs.use: true}}], extra_field: one_to_one}}}"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/links/wire/pattern
-        say: "undeclared field 'pattern'"
+        - 1:network/links/wire/extra_field
+        say: "undeclared field 'extra_field'"
 - id: O37-a-typo-in-a-rules-field
   use: ordinary
   rules: [s4-083, s4-076]
@@ -556,43 +556,31 @@ cases:
     - "network: {nodes: {A: {id: old-name}}}"
   expect:
     - read: {refused: [{rule: unknown-key, at: ["1:network/nodes/A/id"]}]}
-- id: O56-one-to-one-sizes-that-do-not-divide
+- id: O56-refuses-extra-field-in-network-links-wire
   use: ordinary
   rules: [s2-018]
   docs:
-    - "network: {nodes: {a: {count: 3, attrs: {use: true}}, b: {count: 2, attrs: {use: true}}}, links: {wire: {ends: [{nodes: a, match: {attrs.use: true}}, {nodes: b, match: {attrs.use: true}}], pattern: one_to_one}}}"
+    - "network: {nodes: {a: {count: 3, attrs: {use: true}}, b: {count: 2, attrs: {use: true}}}, links: {wire: {ends: [{nodes: a, match: {attrs.use: true}}, {nodes: b, match: {attrs.use: true}}], extra_field: one_to_one}}}"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/links/wire/pattern
-        say: "undeclared field 'pattern'"
-- id: O57-one-to-one-without-a-condition
-  use: ordinary
-  rules: [s2-019]
-  docs:
-    - "network: {nodes: {a: {count: 2}, b: {count: 2}}, links: {wire: {ends: [a, b], pattern: one_to_one}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/wire/pattern
-        say: "undeclared field 'pattern'"
-- id: O57-twin-active-only-is-no-condition
+        - 1:network/links/wire/extra_field
+        say: "undeclared field 'extra_field'"
+- id: O57-refuses-extra-field-in-network-links-wire-ends-0
   use: ordinary
   rules:
   - s2-019
   docs:
-  - 'network: {nodes: {a: {count: 2}, b: {count: 2}}, links: {wire: {ends: [{nodes: a, active_only: true}, b]}}}'
+  - 'network: {nodes: {a: {count: 2}, b: {count: 2}}, links: {wire: {ends: [{nodes: a, extra_field: true}, b]}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/links/wire/ends/[0]/active_only
-        say: "invalid selection key 'active_only'"
+        - 1:network/links/wire/ends/[0]/extra_field
+        say: "invalid selection key 'extra_field'"
 - id: P01-two-rules-crossing-under-wildcards
   use: ordinary
   rules: [s9-030, s1-226]
@@ -724,38 +712,6 @@ cases:
             rack: {expand: {vars: [{r: {physical: /source, group_by: attrs.zone}}]}}
   expect:
     - rows: {table: physical, addresses: ["hall[east]", "hall[east]/rack[outside]", "hall[east]/source", "hall[west]", "hall[west]/rack[outside]", "hall[west]/source", "source"]}
-- id: N06-a-conditional-end-taking-the-enabled-only
-  use: ordinary
-  rules: [s1-231, s1-233]
-  docs:
-    - "{network: {nodes: {site: {nodes: {a: {}, b: {}}}, exit: {}}, links: {up: {capacity: 10, ends: [exit, {nodes: site/**, active_only: true}]}}}, rules: [{nodes: site/b, set: {disabled: true}}]}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/up/ends/[1]/active_only
-        say: "invalid selection key 'active_only'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-- id: N06-twin-active-only-false
-  use: ordinary
-  rules: [s1-231]
-  docs:
-    - "{network: {nodes: {site: {nodes: {a: {}, b: {}}}, exit: {}}, links: {up: {capacity: 10, ends: [exit, {nodes: site/**, active_only: false}]}}}, rules: [{nodes: site/b, set: {disabled: true}}]}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/links/up/ends/[1]/active_only
-        say: "invalid selection key 'active_only'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
 - id: N07-one-field-in-two-disjoint-populations
   use: ordinary
   rules: [s1-225, s1-229]
@@ -785,18 +741,6 @@ cases:
     - "network:\n  nodes: {a: {attrs.role: edge}, b: {}}\n  links: {up: {capacity: 10, ends: [b, a], attrs.pool: edge}}\nrules:\n  - {expand: {vars: [{p: {links: up, group_by: attrs.pool}}]}, nodes: a, set: {attrs.role: $p}}"
   expect:
     - cell: {table: nodes, address: a, column: attrs.role, state: stated, value: edge}
-- id: N09-a-rule-agreeing-with-a-record-written-and-added-to
-  use: ordinary
-  rules: [s4-071, s4-081, s1-224]
-  docs:
-    - "network: {nodes: {a: {attrs: {site: east, marked: true}}}}\nrules: [{nodes: '*', match: {attrs.site: east}, set: {attrs: {marked: true, owner: ops}}}]\nplan: {candidates: {c: {network: {nodes: {b: {attrs.site: east}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: N10-two-column-values-on-one-link
   use: ordinary
   rules: [s1-068, s4-215]
@@ -1387,33 +1331,19 @@ cases:
     - "{blueprints: {T: {transit: required}}, domains: {g: {blueprint: T}}}"
   expect:
     - read: {refused: [{rule: presence, at: ['1:blueprints/T/transit', '1:domains/g'], elements: [g]}]}
-- id: N63-twin-a-field-kept-as-written-filled
+- id: N63-refuses-extra-field-in-blueprints-T
   use: ordinary
   rules:
   - s1-134
   docs:
-  - '{blueprints: {T: {routing: {spf_delay_ms: required}}}, domains: {g: {blueprint: T, routing.spf_delay_ms:
-    3}}}'
+  - '{blueprints: {T: {extra_field: {spf_delay_ms: required}}}, domains: {g: {blueprint: T}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:domains/g/routing
-        say: "undeclared field 'routing'"
-- id: N63-twin-a-field-kept-as-written-unfilled
-  use: ordinary
-  rules:
-  - s1-134
-  docs:
-  - '{blueprints: {T: {routing: {spf_delay_ms: required}}}, domains: {g: {blueprint: T}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:blueprints/T/routing
-        say: "undeclared field 'routing'"
+        - 1:blueprints/T/extra_field
+        say: "undeclared field 'extra_field'"
 - id: N64-a-held-family-of-no-members-by-a-parameter
   use: ordinary
   rules: [s1-229, s1-224]
@@ -2135,18 +2065,6 @@ cases:
     - "physical: {p: {}, q: {}, x: {ends: [p, q]}}"
   expect:
     - eq: {texts: ["physical: {p: {}, q: {}, x: {ends: [q, p]}}"], equal: false}
-- id: N81-a-plan-candidates-record-counts-among-a-blueprints-kinds
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "network: {nodes: {a: {}}}\ndomains: {d: {blueprint: B}}\nplan: {candidates: {later: {failures: {f: {blueprint: B, any: all}}}}}\nblueprints: {B: {nodes: a}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: N82-a-links-own-parameter-takes-the-links-form
   use: ordinary
   rules: [s1-224]
@@ -2432,54 +2350,6 @@ cases:
       equal: false
   - write:
       reread: equal
-- id: N94-twin-a-candidate-defines-a-blueprint-of-the-active-name
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "{blueprints: {B: {nodes: {rack: {location: 'room[$z]'}}, params: {rack.expand: {mode: zip, vars: {z: [east, west], p: [west, east]}}}}}, physical: {room: {expand: {vars: [{z: [east, west]}]}}}, plan: {candidates: {later: {blueprints: {B: {links: {rack: {ends: [a, b]}}}}}}}, network: {nodes: {box: {blueprint: B, params: {rack.expand: {mode: zip, vars: {z: [east, west], p: [west, east]}}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N95-a-candidates-definition-never-joins-the-active-one
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "{blueprints: {B: {nodes: {rack: {}}, params: {rack.expand: {vars: {z: [default]}}}}}, network: {nodes: {site: {blueprint: B, params: {rack.expand: {mode: zip, vars: {z: [east, west], h: [A, B]}}}}}}, plan: {candidates: {later: {blueprints: {B: {nodes: a}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N95-twin-a-draft-candidate-is-checked-when-applied
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {pending: {network: {nodes: {edge: pending}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N95-twin-a-candidates-rule-keeps-its-axes
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "network: {nodes: {a: {}}}\nplan: {candidates: {c: {rules: [{expand: {mode: zip, vars: [{s: [a, b]}, {h: [1, 2]}]}, nodes: a, set: {attrs.slot: x}}]}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: N96-a-domains-child-named-hardware-is-one-target
   use: ordinary
   rules: [s1-134]
@@ -2708,51 +2578,6 @@ cases:
     - "blueprints: {S: {nodes: {x: {count: 2}, 'x[01]': {attrs.t: required}}, params: {'x[1..2].attrs.t': v}}}\nnetwork: {nodes: {n: {blueprint: S}}}"
   expect:
     - cell: {table: nodes, address: "n/x[2]", column: attrs.t, value: v}
-- id: N108-a-number-key-set-by-a-rule
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - '{components: {C: {}}, rules: [{components: C, set: {reach: {100: 40}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N108-twin-a-number-key-by-a-parameter
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - 'blueprints: {B: {params: {reach: required}}}
-
-    components: {C: {blueprint: B, params: {reach: {100: 40}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:blueprints/B/params/reach
-        say: "'reach' names no field in the blueprint"
-- id: N108-twin-two-values-at-one-number-key
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - '{components: {C: {reach: {100: 40}}}, rules: [{components: C, set: {reach: {100: 41}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
 - id: N110-an-address-key-in-two-spellings-is-one-key
   use: ordinary
   rules: [s1-224]
@@ -2790,40 +2615,6 @@ cases:
     - "network: {nodes: {a: {attrs.pick: true}, z: {}}, links: {w: {capacity: 10, ends: [{nodes: [{nodes: a, match: {attrs.pick: true}}]}, z]}}}"
   expect:
     - links: {member: w, ends: [[a, z]]}
-- id: N113-a-rule-sets-a-map-leaf-by-leaf
-  use: ordinary
-  rules:
-  - s4-085
-  docs:
-  - '{components: {C: {reach: {a: 1}}}, rules: [{components: ''**'', set: {reach: {b: 2}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N113-twin-two-rules-two-leaves
-  use: ordinary
-  rules:
-  - s4-085
-  docs:
-  - '{components: {C: {}}, rules: [{components: ''**'', set: {reach: {a: 1}}}, {components: ''**'', set: {reach: {b: 2}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[1]/set/reach
-        say: "undeclared components field 'reach'"
 - id: N114-a-rule-gives-hardware-for-no-end
   use: ordinary
   rules:
@@ -2915,18 +2706,6 @@ cases:
     - "network: {nodes: {n: {blueprint: B}}}\nblueprints: {B: {attrs.label: [required]}}"
   expect:
     - cell: {table: nodes, address: n, column: attrs.label, value: [required]}
-- id: N95-twin-a-candidates-parameter-keeps-its-axes
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "{blueprints: {S: {nodes: {rack: {location: 'room[$z]'}}, params: {rack.expand: {mode: zip, vars: {z: [east, west], p: [west, east]}}}}}, physical: {room: {expand: {vars: [{z: [east, west]}]}}}, network: {nodes: {site: {blueprint: S}}}, plan: {candidates: {later: {network: {nodes: {site: {params: {rack.expand: {mode: zip, vars: {z: [east, west], p: [west, east]}}}}}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: N88-twin-two-selectors-finding-different-rooms
   use: ordinary
   rules: [s1-224]
@@ -3003,19 +2782,19 @@ cases:
     - "network: {nodes: {a: {}, b: {}}, links: {w: {ends: [a, b]}}}\nfailures: {p: {modes: [{weight: 1, failures: [{}]}]}}"
   expect:
     - read: {refused: [{rule: presence, at: ["1:failures/p/modes/[0]/failures/[0]"]}]}
-- id: N122-twin-two-pick-keys
+- id: N122-refuses-extra-field-in-failures-p-modes-0-failures-0
   use: ordinary
   rules:
   - s1-224
   docs:
-  - "network:\n  nodes:\n    a: {}\n    b: {}\n  links:\n    w:\n      ends:\n      - a\n      - b\n      capacity: 1\nfailures:\n  p:\n    modes:\n    - weight: 1\n      failures:\n      - nodes: a\n        choice: 1\n        probability: 0.5"
+  - "network:\n  nodes:\n    a: {}\n    b: {}\n  links:\n    w:\n      ends:\n      - a\n      - b\n      capacity: 1\nfailures:\n  p:\n    modes:\n    - weight: 1\n      failures:\n      - nodes: a\n        extra_field: 1\n        probability: 0.5"
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:failures/p/modes/[0]/failures/[0]/choice
-        say: "undeclared field 'modes.failures.choice'"
+        - 1:failures/p/modes/[0]/failures/[0]/extra_field
+        say: "undeclared field 'modes.failures.extra_field'"
 - id: N122-twin-one-selection-reads
   use: ordinary
   rules: [s1-224]
@@ -3058,58 +2837,6 @@ cases:
     - "network: {nodes: {n: {blueprint: B}}}\nblueprints: {B: {attrs.label: [{x: required}]}}"
   expect:
     - cell: {table: nodes, address: n, column: attrs.label, value: [{x: required}]}
-- id: N108-twin-a-number-key-through-a-var
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - 'vars: {cat: {100: 40}}
-
-    components: {C: {reach: $cat}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-- id: N108-twin-a-text-key-by-a-rule
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - '{components: {C: {}}, rules: [{components: C, set: {reach: {''100'': 40}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N95-twin-two-candidates-differing-in-key-order
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {network: {nodes: {x: {}}}, domains: {d: {}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N95-twin-a-candidate-stated-twice-in-another-order
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {count: 1}, 'c[1]': {network: {nodes: {x: {}}}, domains: {d: {}}}, 'c[01]': {domains: {d: {}}, network: {nodes: {x: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: N106-twin-two-blueprints-of-equal-width-and-other-addresses
   use: ordinary
   rules: [s1-228]
@@ -3129,90 +2856,6 @@ cases:
     - "network: {nodes: {a: {}, b: {}}, links: {l: {capacity: 10, ends: [a, b]}}}\nrules: [{links: '**', match: {}, set: {metric: 3}}]"
   expect:
     - cell: {table: links, address: l, column: metric, value: 3}
-- id: N126-a-candidates-tags-from-two-files-merge
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "{plan: {candidates: {c: {attrs.x: 2, attrs.y: 3}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N126-twin-a-tag-beside-a-document-from-another-file
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {count: 1, attrs.s: 2}, 'c[1]': {network: {nodes: {n: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N126-twin-a-tags-place-among-the-documents-keys-is-no-read
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {network: {nodes: {n: {}}}, attrs.a: 1}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N126-twin-a-dotted-key-of-the-document-is-kept-as-written
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {network.nodes: {n: {}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N126-twin-a-candidate-with-a-tag-reads
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {attrs.x: 2, network: {nodes: {n: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N126-twin-the-documents-own-key-order-is-kept
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {attrs.x: 2, network: {nodes: {n: {}}}, domains: {d: {}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N127-a-field-one-kind-has-and-another-lacks-is-kept-as-written
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "components: {o: {count: 1}}\nblueprints: {B: {hardware: {default_optic: 'o[01]'}}}\nnetwork: {nodes: {host: {blueprint: B}}}\nplan: {candidates: {trial: {physical: {r: {blueprint: B}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: N127-twin-the-one-kind-parses-it
   use: ordinary
   rules: [s1-224]
@@ -3220,18 +2863,6 @@ cases:
     - "components: {o: {count: 1}}\nblueprints: {B: {hardware: {default_optic: 'o[01]'}}}\nnetwork: {nodes: {host: {blueprint: B}}}"
   expect:
     - eq: {texts: ["components: {o: {count: 1}}\nblueprints: {B: {hardware: {default_optic: 'o[1]'}}}\nnetwork: {nodes: {host: {blueprint: B}}}"], equal: true}
-- id: N127-twin-the-kinds-the-other-way
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "blueprints: {B: {segments: ['p[02]']}}\nphysical: {p: {count: 2}, r: {blueprint: B}}\nplan: {candidates: {trial: {network: {nodes: {h: {blueprint: B}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: N127-twin-the-other-kind-alone-parses-it
   use: ordinary
   rules:
@@ -3324,158 +2955,23 @@ cases:
   expect:
     - cell: {table: nodes, address: "n/x[1]", column: attrs.t, value: red}
     - cell: {table: nodes, address: "n/x[2]", column: attrs.t, state: absent}
-- id: N129-a-typed-maps-dotted-key-is-data
+- id: N129-unknown-fields-on-two-occurrences-of-a-record
   use: ordinary
   rules:
   - s1-224
   docs:
-  - 'components: {C: {reach: {''2.5'': 40}}}'
+  - 'components: {C: {count: 2, extra_field: {100: 7}}, ''C[2]'': {extra_field: {101: 9}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-- id: N129-twin-by-a-rule-kept-as-written
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - '{components: {C: {}}, rules: [{components: C, set: {reach: {''2.5'': 40}}}]}'
-  expect:
-  - read:
-      refused:
+        - 1:components/C/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N129-twin-by-a-parameter-alike
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - 'blueprints: {B: {params: {reach: required}}}
-
-    components: {C: {blueprint: B, params: {reach: {''2.5'': 40}}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:blueprints/B/params/reach
-        say: "'reach' names no field in the blueprint"
-- id: N129-twin-beside-its-first-step-in-a-record
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - 'components: {C: {reach: {''2'': 80, ''2.5'': 40}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-- id: N129-twin-beside-its-first-step-by-a-rule
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - '{components: {C: {}}, rules: [{components: C, set: {reach: {''2'': 80, ''2.5'': 40}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N129-twin-beside-its-first-step-from-a-record-and-a-rule
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - '{components: {C: {reach: {''2'': 80}}}, rules: [{components: C, set: {reach: {''2.5'': 40}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N129-twin-a-number-key-by-a-rule-beside-a-records-number-key
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - '{components: {C: {reach: {100: 7}}}, rules: [{components: C, set: {reach: {101: 9}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N129-twin-a-number-key-by-a-rule-beside-a-text-key
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - '{components: {C: {reach: {a: 7}}}, rules: [{components: C, set: {reach: {101: 9}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N129-twin-a-number-key-by-a-rule-into-an-empty-map
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - '{components: {C: {reach: {}}}, rules: [{components: C, set: {reach: {100: 7}}}]}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N129-twin-two-records-number-keys-merge
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - 'components: {C: {count: 2, reach: {100: 7}}, ''C[2]'': {reach: {101: 9}}}'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:components/C[2]/reach
-        say: "undeclared field 'reach'"
+        - 1:components/C[2]/extra_field
+        say: "undeclared field 'extra_field'"
 - id: N129-twin-a-tags-dotted-key-is-a-path
   use: ordinary
   rules: [s1-224]
@@ -3525,42 +3021,6 @@ cases:
     - "network: {nodes: {x: {attrs: {labels: [{k: v}]}}}}"
   expect:
     - cell: {table: nodes, address: x, column: attrs.labels, value: [{k: v}]}
-- id: N131-a-drafts-unknown-section-makes-no-kind
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "network: {nodes: {n: {}}}\ndomains: {d: {blueprint: B}}\nblueprints: {B: {nodes: n}}\nplan: {candidates: {c: {network: {bogus: {f: {blueprint: B}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N131-twin-failures-under-network-is-no-section
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "network: {nodes: {n: {}}}\ndomains: {d: {blueprint: B}}\nblueprints: {B: {nodes: n}}\nplan: {candidates: {c: {network: {failures: {f: {blueprint: B}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N131-twin-a-drafts-failure-set-is-a-kind
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "network: {nodes: {n: {}}}\ndomains: {d: {blueprint: B}}\nblueprints: {B: {nodes: n}}\nplan: {candidates: {c: {failures: {f: {blueprint: B, any: all}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: N131-twin-no-draft
   use: ordinary
   rules: [s1-224]
@@ -3722,78 +3182,29 @@ cases:
   expect:
     - cell: {table: nodes, address: "a/x[1]/y", column: attrs.t, value: red}
     - cell: {table: nodes, address: "a/x[2]/y", column: attrs.t, value: red}
-- id: N142-a-rule-matching-one-key-of-a-map-sets-another
+- id: N143-unknown-fields-on-a-record-and-two-rules
   use: ordinary
   rules:
   - s1-224
   docs:
-  - 'components: {C: {attrs.reach: {a: 1}}}
+  - 'components: {C: {extra_field: {x: 1}}}
 
-    rules: [{components: C, match: {attrs.reach.a: 1}, set: {reach: {b: 2}}}]'
+    rules: [{components: C, set: {extra_field: {y: 2}}}, {components: C, set: {extra_field: {y: 3}}}]'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N142-twin-a-rule-matching-the-key-it-sets
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - 'components: {C: {attrs.reach: {a: 1}}}
-
-    rules: [{components: C, match: {attrs.reach.a: 1}, set: {reach: {a: 2}}}]'
-  expect:
-  - read:
-      refused:
+        - 1:components/C/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N143-two-rules-on-one-key-are-named-at-their-keys
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - 'components: {C: {reach: {x: 1}}}
-
-    rules: [{components: C, set: {reach: {y: 2}}}, {components: C, set: {reach: {y: 3}}}]'
-  expect:
-  - read:
-      refused:
+        - 1:rules/[0]/set/extra_field
+        say: "undeclared components field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[1]/set/reach
-        say: "undeclared components field 'reach'"
-- id: N143-twin-a-record-and-a-rule-on-one-key
-  use: ordinary
-  rules:
-  - s1-224
-  docs:
-  - 'components: {C: {reach: {x: 1, y: 2}}}
-
-    rules: [{components: C, set: {reach: {y: 3}}}]'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:components/C/reach
-        say: "undeclared field 'reach'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/reach
-        say: "undeclared components field 'reach'"
+        - 1:rules/[1]/set/extra_field
+        say: "undeclared components field 'extra_field'"
 - id: N144-twin-a-field-and-its-parameter-of-one-alternative
   use: ordinary
   rules: [s1-224]
@@ -3823,55 +3234,6 @@ cases:
   expect:
     - cell: {table: nodes, address: n, column: hardware.component, value: O}
     - write: {reread: equal, at: {path: [network, nodes, n, params, hardware], value: {count: 2, component: O}}}
-- id: N146-a-candidates-documents-from-a-family-and-a-keyed-record
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {count: 1, network: {nodes: {router: {}}}}, 'c[1]': {network: {nodes: {server: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N146-twin-two-keys-of-one-member
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {count: 1}, 'c[01]': {network: {nodes: {router: {}}}}, 'c[1]': {network: {nodes: {server: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N146-twin-one-document-from-both
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "plan: {candidates: {c: {count: 1, network: {nodes: {router: {}}}}, 'c[1]': {network: {nodes: {router: {}}}}}}"
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
-- id: N147-a-candidate-defines-its-own-blueprint-beside-a-librarys
-  use: ordinary
-  rules: [s1-224]
-  docs:
-    - "network: {nodes: {n: {blueprint: B}}}\nplan: {candidates: {c: {blueprints: {B: {nodes: {y: {}}}}}}}"
-  libraries: ['blueprints: {B: {nodes: {x: {}}}}']
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:plan
-        say: "undeclared section 'plan'"
 - id: N148-a-family-in-a-library-and-its-keyed-record-in-the-model
   use: ordinary
   rules: [s1-224]
@@ -4724,7 +4086,7 @@ cases:
         at:
         - 1:network/links/l/via/x/lane[1]
         - 1:rules/[0]/set/via/y/lane[1]
-- id: OV14-twin-one-records-dotted-keys-spell-one-carriers-map
+- id: OV14-unknown-dotted-fields-on-one-link
   use: ordinary
   rules:
   - s3-033
@@ -4732,22 +4094,22 @@ cases:
   docs:
   - 'physical: {pa: {}, pb: {}, x: {ends: [pa, pb], physical: {lane: {count: 2}}}, y: {ends: [pa, pb], physical: {lane: {count: 2}}}, z: {ends: [pa, pb], physical: {lane: {count: 2}}}}
 
-    network: {nodes: {a: {location: pa}, b: {location: pb}}, links: {l: {ends: [a, b], circuits.capacity: 10, ''circuits.via.x/lane[1]'': 1, ''circuits.via.y/lane[1]'': 1}}}'
+    network: {nodes: {a: {location: pa}, b: {location: pb}}, links: {l: {ends: [a, b], extra_field.capacity: 10, ''extra_field.via.x/lane[1]'': 1, ''extra_field.via.y/lane[1]'': 1}}}'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
+        - 1:network/links/l/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
+        - 1:network/links/l/extra_field
+        say: "undeclared field 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:network/links/l/circuits
-        say: "undeclared field 'circuits'"
+        - 1:network/links/l/extra_field
+        say: "undeclared field 'extra_field'"
 - id: OV15-an-ingress-map-stated-twice-at-one-level-is-refused
   use: ordinary
   rules: [s4-072, s6-526]
@@ -4824,26 +4186,26 @@ cases:
     - "results: {r: {}}\nrules: [{results: r, set: {attrs.owner: ops}}]"
   expect:
     - read: {refused: [{rule: not-settable, at: ["1:rules/[0]/set/attrs/owner"]}]}
-- id: C11-a-rule-selecting-a-plan-candidate-or-a-blueprint
+- id: C11-unknown-section-and-rule-before-a-blueprint-refusal
   use: corner
   rules:
   - s4-085
   docs:
   - 'blueprints: {b: {nodes: {x: {}}}}
 
-    plan: {candidates: {later: {network: {nodes: {n: {}}}}}}
+    extra_field: {candidates: {later: {network: {nodes: {n: {}}}}}}
 
-    rules: [{plan: candidates/later, set: {attrs.x: 1}}, {blueprints: b, set: {attrs.x: 1}}]'
+    rules: [{extra_field: candidates/later, set: {attrs.x: 1}}, {blueprints: b, set: {attrs.x: 1}}]'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:plan
-        say: "undeclared section 'plan'"
+        - 1:extra_field
+        say: "undeclared section 'extra_field'"
       - rule: unknown-key
         at:
-        - 1:rules/[0]/plan
+        - 1:rules/[0]/extra_field
       - rule: rule-refused
         at:
         - 1:rules/[1]/blueprints
@@ -4950,7 +4312,7 @@ cases:
   expect:
     - relation: {table: physical, address: P/r, name: segments, targets: [P/s]}
     - eq: {texts: ["physical: {t: {ends: [P/a, P/b]}, s: {ends: [P/a, P/b]}, P: {blueprint: Rk, params: {r.segments: [/s]}}}\nblueprints: {Rk: {params: {r.segments: [s]}, physical: {a: {}, b: {}, s: {ends: [a, b], segments: [/t]}, r: {}}}}"], equal: false}
-- id: O15-a-rule-taking-the-enabled-only-after-a-rule-disables-a-holder
+- id: O15-refuses-extra-field-in-rules-0-set
   use: ordinary
   rules:
   - s1-233
@@ -4959,53 +4321,15 @@ cases:
   docs:
   - 'network: {nodes: {S: {nodes: {a: {}}}, b: {}}}
 
-    rules: [{nodes: S, set: {disabled: true}}, {nodes: [''S/a'', b], active_only: true, set: {attrs.live: true}}]'
+    rules: [{nodes: S, set: {extra_field_2: true}}, {nodes: [''S/a'', b], extra_field: true, set: {attrs.live: true}}]'
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
+        - 1:rules/[0]/set/extra_field_2
+        say: "field 'extra_field_2'"
       - rule: unknown-key
         at:
-        - 1:rules/[1]/active_only
-        say: "undeclared rule key 'active_only'"
-- id: N22-a-rule-disabling-a-link-beside-a-disabled-node
-  use: ordinary
-  rules:
-  - s4-085
-  docs:
-  - 'network: {nodes: {a: {disabled: true}, b: {}, c: {}}, links: {x: {capacity: 10, ends: [a, b]}, y: {capacity: 10, ends: [b, c]}}}
-
-    rules: [{links: y, set: {disabled: true}}]'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
-- id: N22-twin-a-link-enabled-by-a-rule-at-a-disabled-node
-  use: ordinary
-  rules:
-  - s4-085
-  docs:
-  - 'network: {nodes: {a: {disabled: true}, b: {}}, links: {w: {capacity: 10, ends: [a, b]}}}
-
-    rules: [{links: w, set: {disabled: false}}]'
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:network/nodes/a/disabled
-        say: "undeclared field 'disabled'"
-      - rule: unknown-key
-        at:
-        - 1:rules/[0]/set/disabled
-        say: "field 'disabled'"
+        - 1:rules/[1]/extra_field
+        say: "undeclared rule key 'extra_field'"

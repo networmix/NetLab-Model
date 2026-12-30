@@ -413,28 +413,11 @@ def test_partial_circuit_drop_refused_while_down_reduces_capacity(tmp_path: Path
     assert request.studies[0].cases.drop_links.targets_at(1).tolist() == [1]
 
 
-@pytest.mark.parametrize(
-    ("form", "message"),
-    [
-        ("choice", "failures 'cut': undeclared field 'choice'"),
-        ("active_only", "failures 'cut': undeclared field 'active_only'"),
-        ("disabled", "node 'a': undeclared field 'disabled'"),
-        ("failure_trace", "question 'fit': undeclared field 'failure_trace'"),
-        ("silent", "failures 'cut': undeclared field 'silent'"),
-        ("attrs", "failures 'cut': undeclared field 'modes.attrs'"),
-    ],
-)
-def test_other_failure_forms_are_ordinary_refusals(tmp_path: Path, form: str, message: str) -> None:
+def test_an_unknown_field_in_a_failure_mode_is_refused_at_its_place(tmp_path: Path) -> None:
     doc = _example("effect")
     assert n.ask(n.build_model(doc), "fit").studies[0].cases.chances == (0, 1)
-    if form == "attrs":
-        doc["failures"]["cut"] = {"modes": [{"weight": 1, "attrs": {}, "failures": [{"links": "ac"}]}]}
-    elif form == "disabled":
-        doc["network"]["nodes"]["a"][form] = True
-    else:
-        entry = doc["questions"]["fit"] if form == "failure_trace" else doc["failures"]["cut"]
-        entry[form] = True
-    _both_refuse(doc, tmp_path, "unknown-key", message)
+    doc["failures"]["cut"] = {"modes": [{"weight": 1, "extra_field": {}, "failures": [{"links": "ac"}]}]}
+    _both_refuse(doc, tmp_path, "unknown-key", "failures 'cut': undeclared field 'modes.extra_field'")
 
 
 def test_max_flow_uses_the_same_maintenance_actions(tmp_path: Path) -> None:

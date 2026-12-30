@@ -3261,22 +3261,6 @@ cases:
       pairs: []
       demands:
         d: {units: 3, discarded: 3, reason: self_pair}
-- id: C06-an-end-with-no-enabled-leaf
-  use: ordinary
-  rules: [s6-746, s6-738]
-  docs:
-  - |
-    units: {resolution: 1}
-    network:
-      nodes: {s: {disabled: true}, t: {}}
-      links: {st: {ends: [s, t], capacity: 100}}
-    demands:
-      d: {source: s, destination: t, rate: 3}
-    questions:
-      fit: {type: placement, demands: '**'}
-    domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
-  expect:
-  - read: {refused: [{rule: unknown-key, at: ["1:network/nodes/s/disabled"]}]}
 - id: C06-twin-an-ungrouped-target-under-per-group
   use: ordinary
   rules:
@@ -6447,53 +6431,6 @@ cases:
       - rule: presence
         at:
         - 1:questions/study/forwarding/table
-- id: F01-the-model-s-own-tables-are-not-implemented
-  use: ordinary
-  rules:
-  - s6-213
-  docs:
-  - |
-    units: {resolution: 1}
-    network:
-      nodes: {s: {}, t: {}, z: {}}
-      links:
-        st: {ends: [s, t], capacity: 10}
-        sz: {ends: [s, z], capacity: 10}
-    domains:
-      one: {nodes: [s, t, z], transit: false, forwarding: {routing: shortest_paths}}
-    demands:
-      two: {source: s, destination: t, rate: 2}
-    results:
-      split:
-        model:
-          digest: sha256:4e361f81c368c921130488e31d8950eeab1711ff2df970f96a152a859f7ec4ad
-          producer: local fixture
-        case:
-          down: []
-        forwarding:
-        - node: s
-          domain: one
-          destination: t
-          next_hops:
-          - link: st
-          - link: sz
-        - node: t
-          domain: one
-          destination: t
-          action: receive
-        - node: z
-          domain: one
-          destination: t
-          action: drop
-    questions:
-      lossless: {type: placement, demands: two, forwarding: {table: split}}
-      own: {type: placement, demands: two, outputs: {forwarding: true}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:questions/own/outputs
 - id: F03-twin-a-name-in-both-homes
   use: ordinary
   rules:
@@ -7101,7 +7038,7 @@ cases:
       - rule: no-local-hop
         at:
         - 1:results/routers/forwarding/[0]/next_hops/[0]
-- id: D15-simultaneous-beside-a-table
+- id: D15-refuses-extra-field-in-questions-together
   use: corner
   rules:
   - s6-602
@@ -7205,125 +7142,13 @@ cases:
       lossy-drop:    {type: placement, demands: traffic, forwarding: {table: cut-drop}}
       study:         {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy, cut]}}
       healthy-only:  {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy]}}
-      together: {type: placement, demands: traffic, interaction: simultaneous, forwarding: {table: cut}}
+      together: {type: placement, demands: traffic, extra_field: simultaneous, forwarding: {table: cut}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:questions/together/interaction
-- id: D15-twin-engine-outputs-beside-a-table
-  use: corner
-  rules:
-  - s6-709
-  - s6-602
-  docs:
-  - |
-    units: {resolution: 1}
-    network:
-      nodes: {s: {}, b: {}, t: {}}
-      links:
-        sb:    {ends: [s, b], capacity: 10}
-        p:     {ends: [b, t], capacity: 6}
-        qlink: {ends: [b, t], capacity: 4}
-    domains:
-      amber: {nodes: [s, b], links: [sb], transit: false}
-      blue:  {nodes: [b, t], links: [p, qlink], transit: false}
-    failures:
-      p-cut: {links: p}
-    demands:
-      traffic: {source: s, destination: t, rate: 8}
-    results:
-      healthy:
-        model:
-          digest: sha256:2cba45717aaf28bc0891d151a82f6711f8e16d1be26cdcdd852a1159f6355252
-          producer: local fixture
-        case:
-          down: []
-        forwarding:
-        - node: s
-          domain: amber
-          destination: t
-          next_hops:
-          - link: sb
-        - node: b
-          domain: amber
-          destination: t
-          hand_to: blue
-        - node: b
-          domain: blue
-          destination: t
-          next_hops:
-          - link: p
-        - node: t
-          domain: blue
-          destination: t
-          action: receive
-      cut:
-        model:
-          digest: sha256:2cba45717aaf28bc0891d151a82f6711f8e16d1be26cdcdd852a1159f6355252
-          producer: local fixture
-        case:
-          down:
-          - p
-        forwarding:
-        - node: s
-          domain: amber
-          destination: t
-          next_hops:
-          - link: sb
-        - node: b
-          domain: amber
-          destination: t
-          hand_to: blue
-        - node: b
-          domain: blue
-          destination: t
-          next_hops:
-          - link: qlink
-        - node: t
-          domain: blue
-          destination: t
-          action: receive
-      cut-drop:
-        model:
-          digest: sha256:2cba45717aaf28bc0891d151a82f6711f8e16d1be26cdcdd852a1159f6355252
-          producer: local fixture
-        case:
-          down:
-          - p
-        forwarding:
-        - node: s
-          domain: amber
-          destination: t
-          next_hops:
-          - link: sb
-        - node: b
-          domain: amber
-          destination: t
-          action: drop
-        - node: b
-          domain: blue
-          destination: t
-          next_hops:
-          - link: qlink
-        - node: t
-          domain: blue
-          destination: t
-          action: receive
-    questions:
-      lossless:      {type: placement, demands: traffic, forwarding: {table: cut}}
-      lossy:         {type: placement, demands: traffic, forwarding: {table: cut}}
-      lossy-drop:    {type: placement, demands: traffic, forwarding: {table: cut-drop}}
-      study:         {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy, cut]}}
-      healthy-only:  {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy]}}
-      residual: {type: placement, demands: traffic, outputs: {residual: true}, forwarding: {table: cut}}
-  expect:
-  - read:
-      refused:
-      - rule: unknown-key
-        at:
-        - 1:questions/residual/outputs
+        - 1:questions/together/extra_field
 - id: D16-two-ingress-keys-name-one-leaf
   use: corner
   rules:
@@ -7984,7 +7809,7 @@ cases:
       - rule: rule-refused
         at:
         - 1:questions/extra/forwarding/table/[2]
-- id: F04-the-model-s-own-tables-beside-a-table
+- id: F04-refuses-extra-field-in-questions-both
   use: corner
   rules:
   - s6-598
@@ -8089,10 +7914,10 @@ cases:
       lossy-drop:    {type: placement, demands: traffic, forwarding: {table: cut-drop}}
       study:         {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy, cut]}}
       healthy-only:  {type: placement, demands: traffic, failures: [p-cut], forwarding: {table: [healthy]}}
-      both: {type: placement, demands: traffic, outputs: {forwarding: true}, forwarding: {table: cut}}
+      both: {type: placement, demands: traffic, extra_field: {forwarding: true}, forwarding: {table: cut}}
   expect:
   - read:
       refused:
       - rule: unknown-key
         at:
-        - 1:questions/both/outputs
+        - 1:questions/both/extra_field

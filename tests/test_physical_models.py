@@ -13,38 +13,15 @@ from netlab_model import Absent, Index, Model, Place, Refused, build_model, read
 PathKey = str | int | float
 
 
-UNKNOWN_FIELD_CASES: dict[str, tuple[dict[str, object], tuple[str, ...]]] = {
-    "length_km": ({"physical": {"duct": {"length_km": 3}}}, ("physical", "duct", "length_km")),
-    "holds": ({"physical": {"hall": {"holds": {}}}}, ("physical", "hall", "holds")),
-    "among": ({"network": {"links": {"mesh": {"among": "X"}}}}, ("network", "links", "mesh", "among")),
-    "alpha_from_step": (
-        {"questions": {"p": {"alpha_from_step": "run"}}},
-        ("questions", "p", "alpha_from_step"),
-    ),
-}
-
-
-@pytest.mark.parametrize("field", UNKNOWN_FIELD_CASES)
-def test_unknown_field_is_an_ordinary_refusal(field: str) -> None:
-    document, path = UNKNOWN_FIELD_CASES[field]
-    with pytest.raises(Refused) as error:
-        build_model(document)
-    (issue,) = error.value.refusals
-    assert issue.rule == "unknown-key"
-    assert issue.places == (Place("<records#1>", key_path=path),)
-    label = {"physical": "physical", "links": "link", "questions": "question"}[path[-3]]
-    assert issue.message == f"{label} {path[-2]!r}: undeclared field {field!r}"
-
-
 class PhysicalExpectation(TypedDict, total=False):
     status: Required[str]
     word: str
     say: str
     issues: list[tuple[str, list[PathKey]]]
-    reports: list[tuple[str, list[PathKey], list[str]]]
     links: dict[str, dict[str, list[str] | str | int]]
     roster: dict[str, str | list[str]]
     known_end: dict[str, str]
+    chosen: list[str]
 
 
 class PhysicalCase(TypedDict):
@@ -102,6 +79,9 @@ def test_physical_model(case: PhysicalCase, from_file: bool, tmp_path: Path) -> 
         table = model.tables()[cast(str, roster["table"])]
         (row,) = table.rows([cast(str, roster["row"])]).tolist()
         assert model.nodes.address(table.relation("nodes").targets_at(row)) == roster["nodes"]
+    if "chosen" in expected:
+        chosen = select(model, {"nodes": "**", "match": {"attrs.chosen": True}})
+        assert model.nodes.address(chosen.rows) == expected["chosen"]
     if "known_end" in expected:
         end = expected["known_end"]
         (row,) = model.physical.rows([end["row"]]).tolist()
