@@ -1363,7 +1363,7 @@ number. Such a route leads to an address of its own AS, also if the router learn
 this policy as a filter on the AS path `^$`. If all nodes of an AS have it, the AS carries no traffic between its
 neighbours. iBGP announces the same routes in both cases, so the nodes of the AS still reach everything that it learned.
 
-One rule gives the policy to all sites of a network, and a [variable](#3-variables-and-names) in it lets a study compare
+One rule gives the policy to all sites of a network, and a [variable](#variables) in it lets a study compare
 both:
 
 ```yaml
