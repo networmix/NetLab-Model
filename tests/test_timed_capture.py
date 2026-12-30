@@ -282,7 +282,8 @@ def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> 
     assert n.read_results(path).time_studies == (attached,)
 
     # Deliveries name the same causes of loss as load series.
-    row["delivery"][0]["loss"] = {"sid_unknown": 13}
+    delivery: dict[str, Any] = row["delivery"][0]
+    delivery["loss"] = {"sid_unknown": 13}
     with pytest.raises(ValueError, match="delivery/0/loss/sid_unknown"):
         attach_time(request, row)
 

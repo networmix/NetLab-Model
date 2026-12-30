@@ -141,7 +141,7 @@ def test_recovery_checks_event_link_and_installation_time() -> None:
 def test_recovery_checks_tunnel_continuation_positions_and_local_routes() -> None:
     doc = answer_document("ms")
     (run,) = doc["time_runs"]
-    tunnel = {
+    tunnel: dict[str, Any] = {
         "mesh": "wan/gold",
         "head": "A",
         "tail": "D",
