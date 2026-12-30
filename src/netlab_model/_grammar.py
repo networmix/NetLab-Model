@@ -1297,7 +1297,20 @@ def substituted_field(
         _WRITING_HOLDERS.reset(token)
 
 
-def _unknown_word(rule: str, message: str, word: str, known: Iterable[str], place: Place) -> Refused:
+_WRITTEN_OTHERWISE = {
+    ("failures", "expand_groups"): (
+        "Only what a set names fails, not the domains around it. For a shared risk write domains: <address>, "
+        "and for one port alone links: <address>. In place of any: 1 over links, give each domain a mode "
+        "whose weight is its number of links"
+    )
+}
+
+
+def _unknown_word(
+    rule: str, message: str, word: str, known: Iterable[str], place: Place, kind: str = ""
+) -> Refused:
+    if advice := _WRITTEN_OTHERWISE.get((kind, word)):
+        return Refused((Refusal(rule, f"{message}. {advice}", (place,), args={"name": word}),))
     closest = get_close_matches(word, sorted(known), n=1, cutoff=0.85)
     args = {"name": word}
     if closest:
@@ -1347,6 +1360,7 @@ def _record(
                     key,
                     _field_words(kind),
                     value.place,
+                    kind,
                 )
             if kind in CONTAINERS and key not in HOLDS[kind]:
                 raise refuse("invalid-holder", f"{label} cannot hold {key}", value.place)
@@ -1445,14 +1459,6 @@ def failure_shape(
                     (body[name].place,),
                 )
             )
-    elif (flag := body.get("expand_groups")) is not None:
-        issues.append(
-            Refusal(
-                "rule-refused",
-                "write expand_groups on the policy containing the sets",
-                (flag.place,),
-            )
-        )
     if "one_selection" in needs and len(body.keys() & set(relation_fields("failures"))) != 1:
         issues.append(
             Refusal("presence", f"{label} requires one of nodes, links, domains or physical", (place,))
@@ -1869,6 +1875,7 @@ def _typed_value(
                     child,
                     candidates,
                     written.place,
+                    kind,
                 )
             written_key = scoped_map_key(child, key_position, written.place)
             key_address = None
@@ -2161,7 +2168,9 @@ def _rule(entry: Entry) -> Entry:
                 and (name not in HOLDS.get(kind, ()) or address_position(field_spec(kind, name)))
                 and kind_cells(kind).get("authority") != "producer"
             )
-            raise _unknown_word("unknown-key", f"undeclared {kind} field {key!r}", key, known, value.place)
+            raise _unknown_word(
+                "unknown-key", f"undeclared {kind} field {key!r}", key, known, value.place, kind
+            )
         computed = key in derived(kind) and (not spec or spec.get("read_as") == "refused")
         if spec.get("defining") or computed or kind_cells(kind).get("authority") == "producer":
             refused = (

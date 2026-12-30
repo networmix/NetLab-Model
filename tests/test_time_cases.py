@@ -548,34 +548,27 @@ def test_expanded_wire_seed_includes_both_ends_in_typed_order() -> None:
     assert first == {"fan (r[2], r[3])": 55.268327, "fan (r[2], r[10])": 92.794101}
 
 
-def test_group_expansion_of_initial_policy_does_not_spread_a_fixed_outage() -> None:
+def test_a_duct_and_a_port_fail_alike_in_static_and_time_questions() -> None:
     doc = time_document()
-    doc["network"]["nodes"].update({node: {"detection_time": 0} for node in ("C", "D", "E")})
-    doc["network"]["links"].update(
-        {
-            "bc": {"ends": ["B", "C"], "capacity": 10},
-            "cd": {"ends": ["C", "D"], "capacity": 10},
-            "de": {"ends": ["D", "E"], "capacity": 10},
-        }
-    )
+    doc["network"]["links"] = {name: {"ends": ["A", "B"], "capacity": 10} for name in "abcd"}
     doc["domains"].update(
-        {
-            "left": {"links": ["ab", "bc"], "failure": {}},
-            "right": {"links": ["cd", "de"], "failure": {}},
-        }
+        {"west": {"links": ["a", "b"], "failure": {}}, "east": {"links": ["c", "d"], "failure": {}}}
     )
-    doc["failures"] = {
-        "left-cut": {"links": "ab"},
-        "right-cut": {"links": "cd"},
-        "policy": {"expand_groups": True, "modes": [{"weight": 1, "failures": ["left-cut"]}]},
+    sets = {"digger": {"domains": "west"}, "port": {"links": "c"}}
+    doc["failures"] = sets | {"both": {"modes": [{"weight": 1, "failures": list(sets)}]}}
+    doc["questions"]["q"]["failures"] = ["both"]
+    doc["questions"]["later"] = doc["questions"]["q"] | {
+        "failures": ["digger"],
+        "outages": [{"failures": "port", "start": 10}],
     }
-    doc["questions"]["q"].update(failures=["policy"], outages=[{"failures": "right-cut", "start": 10}])
-    request = n.ask(n.build_model(doc), "q")
-    assert request.time is not None
-    (outage,) = request.time.outages
-    (study,) = request.studies
-    _, picked = study.time_runs
-    resolve = n.TimeCaseResolver(request.model).resolve
-    assert request.model.links.address(resolve((picked.initial,)).failures.links) == ["ab", "bc"]
-    assert request.model.links.address(resolve((outage,)).failures.links) == ["cd"]
-    assert request.model.links.address(resolve((picked.initial, outage)).failures.links) == ["ab", "bc", "cd"]
+    doc["questions"]["static"] = {"type": "placement", "demands": "d", "failures": ["both"]}
+    model = n.build_model(doc)
+    (study,) = n.ask(model, "static").studies
+    assert model.links.address(study.cases.links.targets_at(1)) == ["a", "b", "c"]
+    # Whether a failure is there from the start or comes at its time, it takes the same.
+    for question in ("q", "later"):
+        request = n.ask(model, question)
+        assert request.time is not None
+        (*_, picked) = request.studies[0].time_runs
+        state = n.TimeCaseResolver(model).resolve((picked.initial, *request.time.outages))
+        assert model.links.address(state.failures.links) == ["a", "b", "c"]

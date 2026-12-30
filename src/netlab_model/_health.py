@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import TYPE_CHECKING, Literal, cast
@@ -19,7 +19,7 @@ from ._availability import (
     read_limits,
 )
 from ._columns import NumericColumn, State, ValueColumn
-from ._consequences import CauseRow, Consequences, Effect, Picked
+from ._consequences import CauseRow, Consequences, Picked
 from ._grammar import KINDS
 from ._integer_text import model_number
 from ._maintenance import DrainActions, Phase, Target, TaskIdentity, read_phases
@@ -347,22 +347,15 @@ class StateReader:
         self._members = Census(bound.members for _, bound in self._bounds)
         self._places = Census(limit.members for limit in self.limits)
 
-    def _effects(self, picked: Iterable[Picked], grouped: Iterable[Picked]) -> tuple[Effect, Effect | None]:
-        return self.consequences.effects(picked, grouped=grouped)
-
-    def broken(
-        self, faults: tuple[Picked, ...], grouped: tuple[Picked, ...], work: tuple[Picked, ...]
-    ) -> tuple[tuple[Breach, ...], ...]:
+    def broken(self, faults: tuple[Picked, ...], work: tuple[Picked, ...]) -> tuple[tuple[Breach, ...], ...]:
         """The broken bounds of each group, given the failures and the tasks whose elements are down now."""
         found: dict[int, list[Breach]] = {}
         out: dict[frozenset[Source], tuple[Mapping[int, int], Mapping[int, int]]] = {}
         for i, (group, bound) in enumerate(self._bounds):
             counts = self.policies[self.groups[group].policy].counts
             if counts not in out:
-                failed = "failures" in counts
-                down, dropped = self._effects(
-                    (*(faults if failed else ()), *(work if "maintenance" in counts else ())),
-                    grouped if failed else (),
+                down, dropped = self.consequences.effects(
+                    (*(faults if "failures" in counts else ()), *(work if "maintenance" in counts else ()))
                 )
                 out[counts] = (
                     self._members.out(out_of_service(down)),
@@ -374,33 +367,24 @@ class StateReader:
         return tuple(tuple(found.get(group, ())) for group in range(len(self.groups)))
 
     def usage(
-        self,
-        faults: tuple[Picked, ...],
-        grouped: tuple[Picked, ...],
-        work: tuple[Picked, ...],
-        reactions: tuple[Picked, ...],
+        self, faults: tuple[Picked, ...], work: tuple[Picked, ...], reactions: tuple[Picked, ...]
     ) -> tuple[int, ...]:
         """The members out of service that each limit counts."""
         out: dict[frozenset[Source], Mapping[int, int]] = {}
         used: list[int] = []
         for i, limit in enumerate(self.limits):
             if limit.counts not in out:
-                failed = "failures" in limit.counts
                 picks = (
-                    *(faults if failed else ()),
+                    *(faults if "failures" in limit.counts else ()),
                     *(work if "maintenance" in limit.counts else ()),
                     *(reactions if "health" in limit.counts else ()),
                 )
-                out[limit.counts] = self._places.out(
-                    out_of_service(*self._effects(picks, grouped if failed else ()))
-                )
+                out[limit.counts] = self._places.out(out_of_service(*self.consequences.effects(picks)))
             used.append(out[limit.counts].get(i, 0))
         return tuple(used)
 
-    def touched(
-        self, faults: tuple[Picked, ...], grouped: tuple[Picked, ...], task: Picked
-    ) -> tuple[int, ...]:
+    def touched(self, faults: tuple[Picked, ...], task: Picked) -> tuple[int, ...]:
         """The groups with a member that the task takes down, wholly or in part, and that `faults` did not."""
-        before: set[Leaf] = out_of_service(self._effects(faults, grouped)[0])
-        after = out_of_service(self._effects((*faults, task), grouped)[0])
+        before: set[Leaf] = out_of_service(self.consequences.effects(faults)[0])
+        after = out_of_service(self.consequences.effects((*faults, task))[0])
         return tuple(sorted({self._bounds[i][0] for i in self._members.touched(after - before)}))

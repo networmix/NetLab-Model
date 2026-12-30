@@ -1153,10 +1153,7 @@ cases:
     failures:
       cut-x: {links: x}
       cut-p: {domains: P}
-      cut-x-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-x]}]}
-      cut-p-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-p]}]}
       cut-n: {nodes: N}
-      cut-n-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-n]}]}
   expect:
   - relation:
       table: domains

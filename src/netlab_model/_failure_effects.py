@@ -114,7 +114,7 @@ class FailureEffects:
         self._view = _Projector(model)
         self._records = model._failure_records  # pyright: ignore[reportPrivateUsage]
         self._actions: dict[tuple[FailureEffect, tuple[int, ...]], FailureAction] = {}
-        self._sets: dict[tuple[str, FailureEffect, bool], list[tuple[FailureAction, list[int]]]] = {}
+        self._sets: dict[tuple[str, FailureEffect], list[tuple[FailureAction, list[int]]]] = {}
 
     def ends(self, row: int) -> tuple[int, int]:
         """Return the node rows of a link's `end_a` and `end_b`."""
@@ -125,18 +125,7 @@ class FailureEffects:
         value = self._model.links.effective("capacity").value.value_at(row)
         return pair(value, self._view.topology.names(row))
 
-    def expands(self, study: str | None) -> bool:
-        """Whether the policy also fails the domains that a failed element is a direct member of."""
-        if study is None:
-            return False
-        try:
-            rows = self._model.failures.rows(study)
-        except Refused:
-            return False
-        policy = self._records.policies.get(int(rows[0])) if len(rows) == 1 else None
-        return policy is not None and policy.expand_groups
-
-    def shared(self, elements: Iterable[tuple[str, int]], *, expand_groups: bool = False) -> SharedFailure:
+    def shared(self, elements: Iterable[tuple[str, int]]) -> SharedFailure:
         """What fails when these elements, pairs of a section and a row, fail at the same time.
 
         Ask with all of them at once: a holder can lose its last carrier only to several failures together.
@@ -150,7 +139,7 @@ class FailureEffects:
             if not 0 <= number < len(tables[kind]):
                 raise ValueError(f"no row of {kind} {row!r}")
             members.append((kind, number))
-        return self._view.consequences.shared(members, expand_groups)
+        return self._view.consequences.shared(members)
 
     @cached_property
     def _directions(self) -> SelectedDirections:
@@ -185,7 +174,7 @@ class FailureEffects:
             return "links", self._directions.resolve(rows, Entry(sender, _PLACE), sender)[row]
         return "links", row
 
-    def resolve(self, cause: Mapping[str, object], *, expand_groups: bool = False) -> FailureChoice | None:
+    def resolve(self, cause: Mapping[str, object]) -> FailureChoice | None:
         """Return what a cause from an answer does on its own, or None if the model has no such element.
 
         A cause that the model refuses on its own has an empty action with `resolved` false.
@@ -201,7 +190,7 @@ class FailureEffects:
             return None
         section, selected = target
         picked: Picked = effect, (failure, section, selected)
-        return self._choice(picked, self._action(picked, expand_groups))
+        return self._choice(picked, self._action(picked))
 
     def _choice(self, picked: Picked, action: FailureAction) -> FailureChoice:
         _, (_, section, target) = picked
@@ -236,7 +225,7 @@ class FailureEffects:
         plan = next((p for p in studies if p.name == study), None)
         if plan is None:
             return
-        match = self.resolve(like, expand_groups=plan.expand_groups) if like is not None else None
+        match = self.resolve(like) if like is not None else None
         if like is not None and match is None:
             return
         for item, effect in _rules(plan):
@@ -245,7 +234,7 @@ class FailureEffects:
             weights = None if include_zero else item.pick.weights or item.pick.chances
             if match and (match.cause["failure"] != item.name or match.action.effect != effect):
                 continue
-            for action, positions in self._population(item, effect, plan.expand_groups):
+            for action, positions in self._population(item, effect):
                 if match and match.action != action:
                     continue
                 eligible = positions if weights is None else (i for i in positions if weights[i] > 0)
@@ -255,34 +244,30 @@ class FailureEffects:
                         continue
                     yield choice
 
-    def _population(
-        self, item: StudySet, effect: FailureEffect, expand: bool
-    ) -> list[tuple[FailureAction, list[int]]]:
-        key = item.name, effect, expand
+    def _population(self, item: StudySet, effect: FailureEffect) -> list[tuple[FailureAction, list[int]]]:
+        key = item.name, effect
         if key not in self._sets:
             pick = item.pick
-            index = (
-                self._view.consequences.physical_index() if pick.kind == "physical" and not expand else None
-            )
+            index = self._view.consequences.physical_index() if pick.kind == "physical" else None
             positions: dict[int | tuple[int, ...], list[int]] = defaultdict(list)
             for i, row in enumerate(pick.pool):
                 positions[index.root_key(int(row)) if index else i].append(i)
             result: list[tuple[FailureAction, list[int]]] = []
             for members in positions.values():
                 representative = next(_chosen(item, (members[0],), effect))
-                result.append((self._action(representative, expand), members))
+                result.append((self._action(representative), members))
             self._sets[key] = result
         return self._sets[key]
 
-    def _action(self, picked: Picked, expand: bool) -> FailureAction:
+    def _action(self, picked: Picked) -> FailureAction:
         effect, (_, section, target) = picked
-        if section == "physical" and not expand and isinstance(target, int):
+        if section == "physical" and isinstance(target, int):
             key = self._view.consequences.physical_index().root_key(target)
             if isinstance(key, tuple):
                 if (effect, key) not in self._actions:
-                    self._actions[effect, key] = self._resolve(picked, expand)
+                    self._actions[effect, key] = self._resolve(picked)
                 return self._actions[effect, key]
-        return self._resolve(picked, expand)
+        return self._resolve(picked)
 
     @cached_property
     def _node_parents(self) -> Ints:
@@ -305,11 +290,11 @@ class FailureEffects:
                         child, parent = parent, int(self._wire_parents[parent])
         return {holder: tuple(rows) for holder, rows in active.items()}
 
-    def _resolve(self, picked: Picked, expand: bool) -> FailureAction:
+    def _resolve(self, picked: Picked) -> FailureAction:
         effect = picked[0]
         consequences = self._view.consequences
         try:
-            case = consequences.resolve((picked,), expand)
+            case = consequences.resolve((picked,))
         except Refused:
             # A partial drop can be valid together with a failure that takes the rest down.
             return FailureAction(effect, (), (), (), (), resolved=False)

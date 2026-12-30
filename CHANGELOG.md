@@ -33,6 +33,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
   | `gate: operating` | `gate: [operating]` |
   | `limits: [{group_by: attrs.site, per_group: 1}]` in a maintenance plan | `max_unavailable: {nodes: 1, counts: [maintenance]}` on a domain for each site. It holds for all plans together, and without `counts` failures and automation use it too |
   | `mitigation_time: 300` on nodes | a [health policy](docs/language.md#health-policies) for the same nodes: `{nodes: [r1, r2], require: {min_passing: 100%}, for: 300, phases: [{drain: hard}]}`. It reacts to `down` as well as `drop`. For a physical element, select the nodes or links that depend on it. `mitigation_time: never` has no replacement, so delete it |
+  | `expand_groups: true` on a failure policy | the domain that fails, as in `{domains: duct}`, and the link where a port fails alone. For `any: 1` over links, give each domain a mode whose weight is its number of links. See [shared risks](docs/language.md#shared-risks-and-single-ports) |
   | `max_loss: {gold: 0}`, and the same for `max_delay` | `max_loss: [{demands: gold, limit: 0}]`, where `demands` is any selection |
 
 - **Saved models**: as after every new version, `load_model` opens no file that an earlier one saved. Build the model from its source and save it again.
@@ -73,6 +74,7 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - **Probability of a failure in Python**: **BREAKING** `model.failures.column("probability")` is a `ValueColumn`, like `any`, and `model.failures.value("probability", row)` reads one value.
 - **New fields of records in Python**: **BREAKING** a program that builds these records itself has to give `Fullest` its `ties`, `BoundTable` its `captured_at`, and `BgpPlan` its `part`, `own_only`, `allowas_in` and `forwarding`.
 - **`RoutingDomain`**: **BREAKING** it takes the row of its domain first, as in `RoutingDomain(row=model.domains.row("net"), nodes=(0, 1), transit=True)`.
+- **Shared risks in Python**: **BREAKING** `expand_groups` is gone from `FailureEffects.resolve`, `FailureEffects.shared`, `TimedFault`, `ValueFault` and `ValueSource`, and `FailureEffects.expands` with it. A cause takes down what it names and all that this contains.
 - **Causes of a case in Python**: **BREAKING** `Cases.causes` and `Cases.traces` hold what the removed `cause_rows` and `trace_rows` held, the effect with the kind and row of the element. `cause_labels(model, causes)` gives the pairs of names that `causes` held. `Cases` requires `cause_weights` after `causes`, where `chances` was, so pass `chances` by name. For a single healthy case, write `cause_weights=((((), 1),),)`.
 - **Checked builds**: `build_session()` no longer builds every 32nd model a second time. Set `NETLAB_CHECK_EVERY_BUILD=1` to check every build, as our own tests do.
 - **Digest of the model text**: **BREAKING** `Answer.document_digest` is made when it is first read, so `ask` and a static answer no longer write the whole model. `Answer` does not take it as an argument, and `CaseContext` does not hold it: read it from the answer.
@@ -159,7 +161,6 @@ A model can now say how demand is uncertain or changes through the day, what aut
   their studies, since earlier answers could have omitted the failure case.
 - **Addresses of individual wires**. A wire address can read the bound indices of a family or an `expand` member
   in its link and both ends. Refusals show how to write the two ends of a wire and where to put a filter on it.
-- **Groups that fail through a member**: with `expand_groups: true`, a failure domain that failed through one of its members left up what lies in the domains and physical objects it contains, so the loss could be too small. It now fails with all it contains. Earlier answers with `expand_groups` can change.
 - **Meshes over BGP in static questions**: **BREAKING** a static question whose demands all belong to meshes was answered in a domain with `routing: bgp`, with LSPs from the source of a demand to its destination across all AS numbers. It could show loss where there is none, or none where there is. The LSPs now stay inside each AS and follow the exits that BGP chooses, so run these questions again. See [settled BGP](docs/language.md#settled-bgp).
 - **Many draws over many elements**: `ask` draws a failure set with `probability`
   or `weight_by` faster. The draws stay the same, except that two elements of a

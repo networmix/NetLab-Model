@@ -2512,8 +2512,8 @@ def _taken_out(
     """Each failure and work that a question can meet, what it does, and the nodes it does that to."""
     consequences = Consequences(model)
 
-    def down(picks: Iterable[Picked], expand_groups: bool = False) -> set[int]:
-        return consequences.effects(picks, expand_groups)[0].nodes
+    def down(picks: Iterable[Picked]) -> set[int]:
+        return consequences.effects(picks)[0].nodes
 
     for state in states:
         plans = " and ".join(dict.fromkeys(f"maintenance {task[0]!r}" for task in state.tasks))
@@ -2521,14 +2521,14 @@ def _taken_out(
         yield plans, "take down", down(state.down)
     for study in planned:
         for picks in least_picks(study):
-            yield f"failures {study.name!r}", "take down", down(picks, study.expand_groups)
+            yield f"failures {study.name!r}", "take down", down(picks)
     if timing is None:
         return
     for fault in timing.outages:
-        yield "an outage", "take down", down(fault.causes, fault.expand_groups)
+        yield "an outage", "take down", down(fault.causes)
     for source in timing.value_sources:
         for pick in source.causes():
-            yield f"outage {source.name!r}", "take down", down((pick,), source.expand_groups)
+            yield f"outage {source.name!r}", "take down", down((pick,))
     for process in timing.processes:
         cause = ("down", ("random_failures", process.kind, process.row))
         yield "random_failures", "take down", down((cause,))
@@ -3028,9 +3028,7 @@ def _failure_studies(
                 model,
                 plan,
                 consequences,
-                lambda picks, grouped=plan is not None and plan.expand_groups: consequences.resolve(
-                    picks, grouped
-                ),
+                consequences.resolve,
                 iterations,
                 seed,
                 scales,
@@ -3067,8 +3065,8 @@ def _based_studies(
         check_ceiling(planned, lambda study: _study_places(model, study))
     resolver = TimeCaseResolver(model)
 
-    def on_base(picks: tuple[Picked, ...], grouped: bool) -> CaseRows:
-        return resolver._on_base(base, picks, grouped=grouped)  # pyright: ignore[reportPrivateUsage]
+    def on_base(picks: tuple[Picked, ...]) -> CaseRows:
+        return resolver._on_base(base, picks)  # pyright: ignore[reportPrivateUsage]
 
     consequences = resolver._consequences  # pyright: ignore[reportPrivateUsage]
     return _keyed_studies(model, planned, iterations, seed, consequences, on_base, scales, gated=True)
@@ -3085,10 +3083,8 @@ def _state_studies(
     """The studies of a state in which work has taken elements down. Failures come on top of it."""
     consequences = Consequences(model)
 
-    def on_state(picks: tuple[Picked, ...], grouped: bool) -> CaseRows:
-        if grouped:
-            return consequences.resolve(down, False, grouped=picks)
-        return consequences.resolve((*down, *picks), False)
+    def on_state(picks: tuple[Picked, ...]) -> CaseRows:
+        return consequences.resolve((*down, *picks))
 
     return _keyed_studies(model, planned, iterations, seed, consequences, on_state, scales)
 
@@ -3099,7 +3095,7 @@ def _keyed_studies(
     iterations: int | None,
     seed: int | None,
     consequences: Consequences,
-    resolve_picks: Callable[[tuple[Picked, ...], bool], CaseRows],
+    resolve: Callable[[tuple[Picked, ...]], CaseRows],
     scales: tuple[DrawnScale, ...],
     gated: bool = False,
 ) -> tuple[RequestStudy, ...]:
@@ -3109,11 +3105,6 @@ def _keyed_studies(
     """
     studies: list[RequestStudy] = []
     for plan in planned or (None,):
-        grouped = plan is not None and plan.expand_groups
-
-        def resolve(key: tuple[Picked, ...], grouped: bool = grouped) -> CaseRows:
-            return resolve_picks(key, grouped)
-
         if scales:
             studies.append(_drawn_study(model, plan, consequences, resolve, iterations, seed, scales, gated))
             continue

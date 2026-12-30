@@ -53,7 +53,6 @@ class StudyMode:
 class StudyPlan:
     name: str
     modes: tuple[StudyMode, ...]
-    expand_groups: bool
 
 
 def plans(failures: Table, records: FailureRecords, owner: str, row: int) -> tuple[StudyPlan, ...]:
@@ -86,7 +85,7 @@ def study_plan(
     name = declared[row]
     policy = records.policies.get(row)
     if policy is None:
-        return StudyPlan(name, (StudyMode(1, (named(row),)),), False)
+        return StudyPlan(name, (StudyMode(1, (named(row),)),))
     modes = tuple(
         StudyMode(
             mode.weight,
@@ -98,7 +97,7 @@ def study_plan(
         )
         for i, mode in enumerate(policy.modes)
     )
-    return StudyPlan(name, modes, policy.expand_groups)
+    return StudyPlan(name, modes)
 
 
 def _check_pool(item: StudySet) -> None:
@@ -312,7 +311,7 @@ def exact_cases(study: StudyPlan, consequences: Consequences) -> Cases:
     chances = {HEALTHY: Fraction(0)}
     weights = _CauseWeights()
     for chosen, chance in exact_picks(study):
-        case = consequences.resolve(chosen, study.expand_groups)
+        case = consequences.resolve(chosen)
         chances[case] = chances.get(case, Fraction(0)) + chance
         weights.add(case, chosen, chance)
     order = sorted(chances)
@@ -463,7 +462,7 @@ def draw_cases(study: StudyPlan, consequences: Consequences, *, iterations: int,
     weights = _CauseWeights()
     traces: dict[CaseRows, CaseTrace] = {}
     for draw_index, (mode_index, chosen) in enumerate(draw_picks(study, iterations=iterations, seed=seed)):
-        case = consequences.resolve(chosen, study.expand_groups)
+        case = consequences.resolve(chosen)
         counts[case] = counts.get(case, 0) + 1
         weights.add(case, chosen, 1)
         if case not in traces:

@@ -1,6 +1,7 @@
 """Read failure records and use the relations they expose."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -114,7 +115,6 @@ def test_mode_reference_is_relative_to_its_holder_and_repetitions_are_kept() -> 
     row = int(model.failures.rows(["g[2]/p"])[0])
     records = model._failure_records  # pyright: ignore[reportPrivateUsage]
     policy = records.policies[row]
-    assert policy.expand_groups is False
     (mode,) = policy.modes
     assert mode.weight == 1
     assert mode.failures == tuple(map(int, model.failures.rows(["g[2]/one", "one", "g[2]/one"])))
@@ -177,7 +177,6 @@ def test_a_group_refuses_fields_of_sets_and_policies() -> None:
             "group": {
                 "failures": {"cut": {"nodes": "a"}},
                 "modes": [{"weight": 1, "failures": []}],
-                "expand_groups": False,
                 "nodes": "a",
                 "any": 1,
                 "weight_by": "attrs.risk",
@@ -187,34 +186,40 @@ def test_a_group_refuses_fields_of_sets_and_policies() -> None:
     with pytest.raises(Refused) as error:
         build_model(document)
     issues = error.value.refusals
-    assert len(issues) == 5
+    assert len(issues) == 4
     assert all(
         issue.rule == "rule-refused" and "write the policy beside its sets" in issue.message
         for issue in issues
     )
     assert {issue.places[0].key_path for issue in issues} == {
-        ("failures", "group", name) for name in ("modes", "expand_groups", "nodes", "any", "weight_by")
+        ("failures", "group", name) for name in ("modes", "nodes", "any", "weight_by")
     }
 
 
-def test_a_rule_can_set_expand_groups_on_a_policy() -> None:
-    document: dict[str, object] = {
-        "network": {"nodes": {"a": {}}},
-        "failures": {
-            "cut": {"nodes": "a"},
-            "policy": {"modes": [{"weight": 1, "failures": ["cut"]}]},
-        },
-        "rules": [{"failures": "policy", "set": {"expand_groups": True}}],
+@pytest.mark.parametrize(
+    ("change", "path"),
+    [
+        ({"failures": {"cut": {"links": "ab"}, "p": {"expand_groups": True}}}, ("failures", "p")),
+        ({"failures": {"cut": {"links": "ab", "expand_groups": False}, "p": {}}}, ("failures", "cut")),
+        ({"rules": [{"failures": "p", "set": {"expand_groups": True}}]}, ("rules", Index(0), "set")),
+    ],
+)
+def test_the_flag_that_spread_a_failure_is_refused_with_what_to_write(
+    change: dict[str, Any], path: tuple[object, ...]
+) -> None:
+    document: dict[str, Any] = {
+        "network": {"nodes": {"a": {}, "b": {}}, "links": {"ab": {"ends": ["a", "b"], "capacity": 1}}},
+        "failures": {"cut": {"links": "ab"}, "p": {}},
+        **change,
     }
-    model = build_model(document)
-    records = model._failure_records  # pyright: ignore[reportPrivateUsage]
-    assert records.policies[int(model.failures.rows(["policy"])[0])].expand_groups
-    document["rules"] = [{"failures": "cut", "set": {"expand_groups": True}}]
+    document["failures"]["p"]["modes"] = [{"weight": 1, "failures": ["cut"]}]
     with pytest.raises(Refused) as error:
         build_model(document)
     (issue,) = error.value.refusals
-    assert issue.rule == "rule-refused"
-    assert issue.places[0].key_path == ("rules", Index(0), "set", "expand_groups")
+    assert issue.rule == "unknown-key"
+    assert issue.places[0].key_path == (*path, "expand_groups")
+    for advice in ("domains: <address>", "links: <address>", "weight is its number of links"):
+        assert advice in issue.message
 
 
 @pytest.mark.parametrize(

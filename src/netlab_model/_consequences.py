@@ -170,53 +170,6 @@ def _descend(rows: set[int], children: Mapping[int, Iterable[int]]) -> None:
                 pending.append(child)
 
 
-class _FailureGroups:
-    """What fails with an element through domains: a failed domain takes all that it contains."""
-
-    def __init__(self, domains: Table) -> None:
-        self.contained = {kind: domains.relation(f"contains_{kind}") for kind in MEMBER_KINDS}
-        # The failure domains of each direct member. A domain that one holds is its member, like one it names.
-        self.groups: dict[tuple[str, int], list[int]] = defaultdict(list)
-        failing = domains.column("failure").state == State.STATED
-        for kind in MEMBER_KINDS:
-            relation = domains.relation(kind)
-            for group in map(int, np.flatnonzero(failing)):  # pyright: ignore[reportUnknownMemberType]
-                for row in map(int, relation.targets_at(group)):
-                    self.groups[kind, row].append(group)
-        for row, holder in enumerate(cast(ReferenceColumn, domains.column("holder")).targets.tolist()):
-            if holder >= 0 and failing[holder]:
-                self.groups["domains", row].append(holder)
-        self.taken: dict[int, tuple[dict[str, list[int]], set[int]]] = {}
-
-    def expand(self, down: Mapping[str, set[int]]) -> None:
-        pending = set(down["domains"])
-        for kind in MEMBER_KINDS:
-            for row in down[kind]:
-                pending.update(self.groups.get((kind, row), ()))
-        failed: set[int] = set()
-        while pending:
-            domain = pending.pop()
-            failed.add(domain)
-            contents, groups = self.taken_with(domain)
-            for kind, rows in contents.items():
-                down[kind].update(rows)
-            pending |= groups - failed
-        down["domains"].update(failed)
-
-    def taken_with(self, domain: int) -> tuple[Mapping[str, list[int]], set[int]]:
-        """What a domain contains, and the failure domains of which it or any of that is a direct member."""
-        if (known := self.taken.get(domain)) is None:
-            contents = {
-                kind: contained.targets_at(domain).tolist() for kind, contained in self.contained.items()
-            }
-            groups = set(self.groups.get(("domains", domain), ()))
-            for kind, rows in contents.items():
-                for row in rows:
-                    groups.update(self.groups.get((kind, row), ()))
-            known = self.taken[domain] = contents, groups
-        return known
-
-
 class _PhysicalConsequences:
     def __init__(self, model: Model) -> None:
         self.model = model
@@ -351,7 +304,6 @@ class Consequences:
                 if node >= 0:
                     self.node_links[node].append(row)
         self.physical: _PhysicalConsequences | None = None
-        self.failure_groups: _FailureGroups | None = None
 
     def physical_index(self) -> _PhysicalConsequences:
         if self.physical is None:
@@ -365,18 +317,11 @@ class Consequences:
             for domain in target["domains"]:
                 target[kind].update(map(int, contains.targets_at(domain)))
 
-    def _expand_groups(self, target: Mapping[str, set[int]]) -> None:
-        if self.failure_groups is None:
-            self.failure_groups = _FailureGroups(self.model.domains)
-        self.failure_groups.expand(target)
-
-    def shared(self, elements: Iterable[tuple[str, int]], expand_groups: bool) -> SharedFailure:
+    def shared(self, elements: Iterable[tuple[str, int]]) -> SharedFailure:
         members: dict[str, set[int]] = {kind: set() for kind in MEMBER_KINDS}
         for kind, row in elements:
             members[kind].add(row)
         self._add_contents(members)
-        if expand_groups:
-            self._expand_groups(members)
         physical, partial = set(members["physical"]), dict[int, tuple[int, ...]]()
         if physical:
             index = self.physical_index()
@@ -394,34 +339,16 @@ class Consequences:
         _descend(links, self.held_links)
         return {row for row in links if self.forwards[row]}
 
-    def _expand(
-        self,
-        picked: Iterable[CauseRow],
-        expand_groups: bool,
-        *,
-        down: Effect | None = None,
-        group_picks: Iterable[CauseRow] = (),
-    ) -> Effect:
+    def _expand(self, picked: Iterable[CauseRow], down: Effect | None = None) -> Effect:
         selected: dict[str, set[int]] = {kind: set() for kind in MEMBER_KINDS}
         directed: set[DirectedRow] = set()
 
-        def collect(causes: Iterable[CauseRow], target: dict[str, set[int]]) -> None:
-            for _, kind, row in causes:
-                if isinstance(row, DirectedFailure):
-                    directed.update((edge.link, edge.from_) for edge in row.wires)
-                else:
-                    target[kind].add(row)
-            self._add_contents(target)
-
-        collect(picked, selected)
-        if expand_groups:
-            self._expand_groups(selected)
-        if group_picks:
-            grouped: dict[str, set[int]] = {kind: set() for kind in MEMBER_KINDS}
-            collect(group_picks, grouped)
-            self._expand_groups(grouped)
-            for kind, members in grouped.items():
-                selected[kind].update(members)
+        for _, kind, row in picked:
+            if isinstance(row, DirectedFailure):
+                directed.update((edge.link, edge.from_) for edge in row.wires)
+            else:
+                selected[kind].add(row)
+        self._add_contents(selected)
 
         physical, nodes, links = (selected[kind] for kind in ("physical", "nodes", "links"))
         if physical:
@@ -452,30 +379,17 @@ class Consequences:
             {row: value for row, value in partial.items() if row not in links},
         )
 
-    def effects(
-        self, picked: Iterable[Picked], expand_groups: bool = False, *, grouped: Iterable[Picked] = ()
-    ) -> tuple[Effect, Effect | None]:
+    def effects(self, picked: Iterable[Picked]) -> tuple[Effect, Effect | None]:
         """Everything the causes take down, and everything they drop, `None` when nothing is dropped."""
-        chosen: dict[str, tuple[list[CauseRow], list[CauseRow]]] = {"down": ([], []), "drop": ([], [])}
-        for i, picks in enumerate((picked, grouped)):
-            for effect, cause in picks:
-                chosen[effect][i].append(cause)
-        single, group = chosen["down"]
-        down = self._expand(single, expand_groups, group_picks=group)
-        single, group = chosen["drop"]
-        if not single and not group:
-            return down, None
-        return down, self._expand(single, expand_groups, down=down, group_picks=group)
+        chosen: dict[str, list[CauseRow]] = {"down": [], "drop": []}
+        for effect, cause in picked:
+            chosen[effect].append(cause)
+        down = self._expand(chosen["down"])
+        return down, self._expand(chosen["drop"], down) if chosen["drop"] else None
 
-    def resolve(
-        self,
-        picked: Iterable[Picked],
-        expand_groups: bool,
-        *,
-        grouped: Iterable[Picked] = (),
-    ) -> CaseRows:
-        picked, grouped = tuple(picked), tuple(grouped)
-        down, dropped = self.effects(picked, expand_groups, grouped=grouped)
+    def resolve(self, picked: Iterable[Picked]) -> CaseRows:
+        picked = tuple(picked)
+        down, dropped = self.effects(picked)
         down_edges = {edge for edge in down.edges if edge[0] not in down.links}
         drop_nodes: set[int] = set()
         drop_links: set[int] = set()
@@ -492,7 +406,7 @@ class Consequences:
                     sorted(
                         {
                             name.partition("/modes/[")[0]
-                            for effect, (name, _, _) in (*picked, *grouped)
+                            for effect, (name, _, _) in picked
                             if effect == "drop"
                         },
                         key=address_order,

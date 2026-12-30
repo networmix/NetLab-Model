@@ -51,7 +51,6 @@ class TimedFault:
     start: Number
     end: Number
     causes: tuple[Picked, ...]
-    expand_groups: bool = False
     model: str | None = dataclass_field(default=None, compare=False, repr=False)
     known_from: Number | None = None
 
@@ -72,12 +71,11 @@ class ValueFault:
     start: Number | None
     after: Number
     lasts: Number | None
-    expand_groups: bool = False
     model: str | None = dataclass_field(default=None, compare=False, repr=False)
 
     def at(self, start: Number, end: Number) -> TimedFault:
         """The fault of the network while this failure lasts."""
-        return TimedFault(start, end, self.causes, self.expand_groups, self.model)
+        return TimedFault(start, end, self.causes, self.model)
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +129,6 @@ class ValueSource:
 
     name: str
     form: OutageForm
-    expand_groups: bool
     cases: tuple[ValueCase, ...]
     names: tuple[str, ...]
 
@@ -185,7 +182,6 @@ class ValueSource:
                         form.start,
                         length(form.after, "after"),
                         None if form.lasts is None else length(form.lasts, "time_to_repair"),
-                        self.expand_groups,
                         identity,
                     )
 
@@ -476,7 +472,7 @@ class ValueReader:
                     assert item.pick.written is not None
                     body = cast(dict[str, Entry], item.pick.written.value)
                     check_failure_pick(body, body[item.pick.kind], size, item.name)
-        return ValueSource(study.name, form, study.expand_groups, tuple(cases), self.names)
+        return ValueSource(study.name, form, tuple(cases), self.names)
 
     def _carriers(self, chosen: Mapping[int, int]) -> frozenset[Values]:
         """The values of every field that agree with those chosen."""

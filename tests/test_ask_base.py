@@ -735,11 +735,9 @@ def test_a_cause_is_read_only_with_its_event_of_this_model() -> None:
         with pytest.raises(ValueError, match=message):
             reader.broken((fault,))
     base = resolver.resolve(())
-    for added in (foreign, replace(foreign, expand_groups=True)):
-        with pytest.raises(ValueError, match=f"^added fault 0 {re.escape(repr(added.causes))} comes from"):
-            resolver.on_base(base, (added,))
-    for added in (drop, replace(drop, expand_groups=True)):
-        assert other.nodes.address(resolver.on_base(base, (added,)).drop_nodes) == ["C"]
+    with pytest.raises(ValueError, match=f"^added fault 0 {re.escape(repr(foreign.causes))} comes from"):
+        resolver.on_base(base, (foreign,))
+    assert other.nodes.address(resolver.on_base(base, (drop,)).drop_nodes) == ["C"]
 
 
 def test_a_process_and_a_set_named_after_its_node_both_fail_that_node() -> None:

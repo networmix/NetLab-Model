@@ -87,14 +87,6 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   which reading, checking and writing the unchanged sections were at most 1.5 s. Rules, blueprints and variables can
   reach across sections, so equal text of one section is not enough to keep its entry. Worth doing when previews or
   recipes with many steps wait mostly for builds.
-- **One group-expansion rule for static and time questions.** `expand_groups` belongs to a failure policy. A static
-  question applies it to all sets that the policy picks, while a time question applies it to the policy's own failures
-  and never to an outage, which names a set. A time run with both can then match no static case of the same picks.
-  Take the failure domains `left` with the links `ab` and `bc`, and `right` with `main` and `extra`. A time question
-  with a policy of the set `ab` and `expand_groups: true`, and an outage of `main` over the whole run, takes `ab`,
-  `bc` and `main` down. A static policy whose one mode has both sets takes `ab` and `main` down without expansion, and
-  `ab`, `bc`, `extra` and `main` with it. All list the same two causes. Worth doing when readers join such time runs
-  to static cases; the language must first say how a static policy states the rule for each set.
 - **Answers put together from parts of others.** `build_answers` compares the counts of a document with each other and,
   given the model, all that a question fixes with the model. A document assembled on purpose from parts of true
   answers, with its sums written again, can still pass. Only a new computation tells it apart. Where that matters,
@@ -204,6 +196,13 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   answer it. Also allow every case to start at time zero from the same settled, already drained state: a failure later
   in a run does not promise that the traffic has left by then. First say what the plan does after the failure: go on
   with its gates, or stop.
+- **A port that takes its whole module along.** An engineer asks what happens if new software on one port restarts the
+  module that this port shares with others. A failure set can name the port or the module, but not say that the failure
+  of the first is that of the second. Take five links of 10, of which `a`, `b` and `c` end on one module, and a
+  campaign that brings the bad version to `a` first. An outage that follows this value leaves 40, and the engineer
+  expects 20. If the module gets the version as a whole, a campaign and an outage on its domain say so. For one port,
+  the failure would have to name both the element whose value counts and the domain that fails. All failure domains that
+  hold the port are no answer, since it also lies in a duct that stays whole. Worth doing when a user has such a module.
 - **A static question after automation has reacted.** A planner wants the loss, or the largest scale, of each failure
   once health policies have drained what is sick. A static question reads no health policies. Today
   `loss_over_time` with the same `failures` gives the loss before and after the reaction, at the price of a

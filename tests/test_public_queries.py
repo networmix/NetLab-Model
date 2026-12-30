@@ -51,26 +51,21 @@ def _shared_plant() -> n.Model:
 
 
 @pytest.mark.parametrize(
-    ("chosen", "expand", "links", "fallen", "partial"),
+    ("chosen", "fallen", "partial"),
     [
         # A conduit outlives one of its cables, and falls with the last. The course over it falls then.
-        (["conduit/one"], False, [], ["conduit/one"], {"conduit": ["conduit/one", "conduit/two"]}),
+        (["conduit/one"], ["conduit/one"], {"conduit": ["conduit/one", "conduit/two"]}),
         (
             ["conduit/one", "conduit/two"],
-            False,
-            [],
             ["conduit", "conduit/one", "conduit/two", "course"],
             {},
         ),
-        (["conduit"], False, [], ["conduit", "conduit/one", "conduit/two", "course"], {}),
-        # The domain takes the link along, but not what the conduit loses.
-        (["conduit/one"], True, ["ab"], ["conduit/one"], {"conduit": ["conduit/one", "conduit/two"]}),
-        (["conduit"], True, [], ["conduit", "conduit/one", "conduit/two", "course"], {}),
-        ([], True, [], [], {}),
+        (["conduit"], ["conduit", "conduit/one", "conduit/two", "course"], {}),
+        ([], [], {}),
     ],
 )
 def test_elements_that_fail_together_take_a_holder_only_with_its_last_carrier(
-    chosen: list[str], expand: bool, links: list[str], fallen: list[str], partial: dict[str, list[str]]
+    chosen: list[str], fallen: list[str], partial: dict[str, list[str]]
 ) -> None:
     model = _shared_plant()
     physical = model.physical
@@ -79,9 +74,9 @@ def test_elements_that_fail_together_take_a_holder_only_with_its_last_carrier(
         return [physical.addresses[row] for row in rows]
 
     elements = [("physical", int(row)) for name in chosen for row in physical.rows((name,))]
-    found = n.FailureEffects(model).shared(elements, expand_groups=expand)
-    assert [model.links.addresses[row] for row in found.members["links"]] == links
-    assert found.members["nodes"] == ()
+    found = n.FailureEffects(model).shared(elements)
+    # The domain of a cable stays up, and so does the link in it.
+    assert found.members["links"] == found.members["nodes"] == found.members["domains"] == ()
     assert names(found.members["physical"]) == chosen
     assert names(found.physical) == fallen
     assert {physical.addresses[holder]: names(rows) for holder, rows in found.partial.items()} == partial

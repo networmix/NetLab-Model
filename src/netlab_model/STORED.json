@@ -242,9 +242,6 @@
     "FailurePolicy": {
       "module": "_failures",
       "fields": {
-        "expand_groups": {
-          "home": "value"
-        },
         "modes": {
           "home": "value"
         }

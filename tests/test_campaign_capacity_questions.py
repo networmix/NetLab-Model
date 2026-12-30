@@ -45,13 +45,6 @@ def test_a_question_on_a_state_fails_the_links_that_have_the_capacity_now() -> N
     old = third(match={"capacity": 10})
     assert failing(old) == {("x", "z"): 1}
     assert failing(old, ("x", 20)) == {("z",): 1}
-    # The other links of the group fail with the one that has the capacity.
-    doc = third()
-    doc["domains"]["duct"] = {"links": ["x", "z"], "failure": {}}
-    doc["failures"]["all"] = {"expand_groups": True, "modes": [{"weight": 1, "failures": ["bad"]}]}
-    doc["questions"]["fit"]["failures"] = ["all"]
-    assert failing(doc) == {("y",): 1}
-    assert failing(doc, ("x", 20)) == {("x", "y", "z"): 1}
 
 
 def test_a_question_on_a_state_picks_by_the_weights_at_the_start() -> None:

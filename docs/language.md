@@ -2446,11 +2446,59 @@ A policy is a failure record with `modes`, a list of alternatives
 weight, and all sets in it fail together. The weights must not be negative, and one at least must be above zero. The
 `effect` of a set takes precedence over that of its mode.
 
-`expand_groups: true` on a policy also fails, one at a time, the failure domains that a failed element is a direct
-member of, each with everything it contains. A held or named domain is a direct member, and what lies inside it is not.
-Only the elements that a set selects count, so a link that goes down with its node or cable does not fail its domains.
-
 A record that holds `failures` is a group, and a question that names it asks about each set in it.
+
+### Shared risks and single ports
+
+What a set names fails with all that it contains, and nothing around it fails. The links of a duct are cut together
+when a digger hits the duct, while a broken port takes down one link and leaves the others in the duct up. So write what
+breaks: the [failure domain](#8-domains-and-routing) for the duct, and the link for the port. A case can have both. Here four
+links of 10 lie in two ducts, a digger cuts the western one, and at the same time a port of link `c` fails:
+
+```yaml
+# ducts.yaml
+network:
+  nodes: {A: {}, B: {}}
+  links:
+    a: {ends: [A, B], capacity: 10}
+    b: {ends: [A, B], capacity: 10}
+    c: {ends: [A, B], capacity: 10}
+    d: {ends: [A, B], capacity: 10}
+domains:
+  net: {nodes: '**', forwarding: {routing: shortest_paths}}
+  west: {links: [a, b], failure: {}}
+  east: {links: [c, d], failure: {}}
+failures:
+  digger-and-port: {modes: [{weight: 1, failures: [{domains: west}, {links: c}]}]}
+  any-duct:
+    modes:
+      - {weight: 2, failures: [{domains: west}]}
+      - {weight: 2, failures: [{domains: east}]}
+demands: {d: {source: A, destination: B, rate: 20}}
+questions: {fit: {type: placement, demands: d, failures: [digger-and-port, any-duct]}}
+```
+
+```python
+from netlab_model import ask, read_model
+
+model = read_model("ducts.yaml")
+for study in ask(model, "fit").studies:
+    for case, chance in enumerate(study.cases.chances):
+        print(study.name, chance, model.links.address(study.cases.links.targets_at(case)))
+```
+
+```text
+digger-and-port 0 []
+digger-and-port 1 ['a', 'b', 'c']
+any-duct 0 []
+any-duct 1/2 ['a', 'b']
+any-duct 1/2 ['c', 'd']
+```
+
+Link `d` is all that is left in the first study, though `c` lies in the same duct. The second study asks what happens
+if one link is hit and its whole duct goes with it. With ducts that share no link, the weight of a duct is its number of
+links, and a link outside all ducts gets a mode of its own with weight 1. Equal weights ask about ducts that are equally
+likely to be hit, whatever they hold. The set `{domains: [west, east], any: 1}` says the same in one line.
 
 ### Cases and effects
 

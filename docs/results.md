@@ -645,10 +645,9 @@ capacity from `a` and none from `b`.
 
 | Method | Gives |
 | --- | --- |
-| `resolve(cause, *, expand_groups=False)` | the `FailureChoice` of a cause from an answers document, as if it were the only one, or `None` if the model has no such element |
+| `resolve(cause)` | the `FailureChoice` of a cause from an answers document, as if it were the only one, or `None` if the model has no such element |
 | `choices(question, study, *, like=None, include_zero=False)` | each cause that the study can pick, once, whether or not a case of a sample has it. An unknown question or study has none |
-| `expands(study)` | whether the study's policy also fails the domains that a failed element belongs to. Pass it as `expand_groups` when you resolve a cause of that study; a fixed outage uses `False` |
-| `shared(elements, *, expand_groups=False)` | a `SharedFailure`: what fails together with these elements through domains and physical holders |
+| `shared(elements)` | a `SharedFailure`: what fails together with these elements through domains and physical holders |
 | `ends(row)`, `capacities(row)` | the node rows and the effective capacities of a link, both in the order `end_a`, `end_b` |
 
 A `FailureAction` has the `effect`, `down` or `drop`, the sorted addresses in `nodes`, and in `links` for each
@@ -1685,7 +1684,7 @@ the stages. `request.run_value_faults(study, run)` gives a `ValueFault` for each
 
 `time.value_sources` tells what these failures are drawn from, with a `ValueSource` for each policy or set
 under an item of `outages`. Its `form`, an `OutageForm`, has `start`, `after` and `lasts` as numbers or
-distributions, and `expand_groups` is that of the policy. Each `ValueCase` in `cases` is one combination of
+distributions. Each `ValueCase` in `cases` is one combination of
 values, named in `label`, with the `modes` of the policy and their cumulated weights in `bounds`. A mode has a
 `ValuePick` for each of its sets: the `name`, the `targets` and `causes` that it can take, and either
 `chances`, one for each, or `count`, how many are picked, with the logarithms of their weights in `weights`.

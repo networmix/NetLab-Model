@@ -43,7 +43,7 @@ registry:
     roster: {computes: {kind: demand, value: roster}, reads: [{kind: demand, field: relation, over: itself}, {kind: node, field: group_by, over: selected}]}
     branches: {computes: {kind: demand, value: pair}, reads: [{kind: demand, field: roster, over: itself}, {kind: demand, field: mode, over: itself}, {kind: demand, field: group_mode, over: itself}, {kind: demand, field: rate, over: itself}, {kind: demand, field: scale, form: effective, over: itself}, {kind: demand, field: priority, form: effective, over: itself}]}
     containment: {computes: {kind: domain, value: containment}, reads: [{kind: domain, field: nodes, over: itself}, {kind: domain, field: links, over: itself}, {kind: domain, field: physical, over: itself}, {kind: domain, field: domains, over: itself}, {kind: domain, field: relation, over: itself}, {kind: selected, field: inside, over: selected}, {kind: link, field: held_by, over: selected_held}, {kind: domain, field: containment, over: held}, {kind: domain, field: containment, over: target}]}
-    consequences: {computes: {kind: failure, value: case}, reads: [{kind: failure, field: relation, over: itself}, {kind: failure, field: modes, over: itself}, {kind: failure, field: expand_groups, over: itself}, {kind: node, field: inside, over: selected}, {kind: node, field: location, form: effective, over: selected}, {kind: node, field: requires, over: selected}, {kind: link, field: ends, over: selected}, {kind: link, field: held_by, over: selected_held}, {kind: link, field: runs_over, over: selected}, {kind: physical, field: ends, form: effective, over: selected}, {kind: physical, field: segments, over: selected}, {kind: physical, field: inside, over: selected}, {kind: domain, field: containment, over: selected}, {kind: domain, field: relation, over: selected}, {kind: domain, field: failure, over: selected}]}
+    consequences: {computes: {kind: failure, value: case}, reads: [{kind: failure, field: relation, over: itself}, {kind: failure, field: modes, over: itself}, {kind: node, field: inside, over: selected}, {kind: node, field: location, form: effective, over: selected}, {kind: node, field: requires, over: selected}, {kind: link, field: ends, over: selected}, {kind: link, field: held_by, over: selected_held}, {kind: link, field: runs_over, over: selected}, {kind: physical, field: ends, form: effective, over: selected}, {kind: physical, field: segments, over: selected}, {kind: physical, field: inside, over: selected}, {kind: domain, field: containment, over: selected}, {kind: domain, field: relation, over: selected}, {kind: domain, field: failure, over: selected}]}
     chances: {computes: {kind: failure, value: chance}, reads: [{kind: failure, field: modes, over: itself}, {kind: failure, field: relation, over: itself}, {kind: failure, field: any, over: itself}, {kind: failure, field: probability, over: itself}, {kind: failure, field: weight_by, over: itself}, {kind: selected, field: weight_by, over: selected, when: weight_by}, {kind: failure, field: case, over: itself}]}
     routers: {computes: {kind: domain, value: routers}, reads: [{kind: domain, field: forwarding, over: itself}, {kind: domain, field: meshes, over: itself}, {kind: domain, field: drain, over: itself}, {kind: domain, field: transit, over: itself}, {kind: domain, field: containment, over: itself}, {kind: node, field: forwards, over: selected}, {kind: link, field: forwards, over: selected}, {kind: link, field: ends, over: selected}]}
     pair: {computes: {kind: link, value: pair}, reads: [{kind: link, field: forwards, over: itself}, {kind: link, field: ends, over: itself}, {kind: domain, field: forwarding, over: containing}, {kind: domain, field: meshes, over: containing}, {kind: domain, field: drain, over: containing}, {kind: domain, field: transit, over: containing}, {kind: domain, field: containment, over: containing}]}
@@ -1193,7 +1193,7 @@ kinds:
     derived: {failure_kind: {form: column, name: failure_kind}}
     roles:
       - {role: group, when: holds_records, requires: []}
-      - {role: policy, when: has_modes, requires: [modes], states: [modes, expand_groups]}
+      - {role: policy, when: has_modes, requires: [modes], states: [modes]}
       - {role: set, when: otherwise, requires: [one_selection, one_pick_or_singleton], picks: [any, probability]}
     fields:
       nodes: {use: Selection, target: network.nodes, population: any, draws: leaves, takes: many, scope: root, effect: fails_with, empty: failure_pick, unit: member, defining: true, record_options: true, column: {form: relation, name: nodes}, read_as: resolved, absent: "no nodes"}
@@ -1217,7 +1217,6 @@ kinds:
           - {shape: number, type: {con: Scalar, type: number, range: {min: 0, max: 1}}}
           - {shape: string, type: {con: Scalar, type: enum, allowed: [steady_state]}}
       weight_by: {use: Path, defining: true, absent: "equal weights"}
-      expand_groups: {use: Flag, default: false}
       modes:
         absent: "a set, not a policy"
         con: Seq

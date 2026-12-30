@@ -301,9 +301,8 @@ def test_a_nested_group_fails_whole_in_time_and_goes_whole_into_work() -> None:
     doc = cables({"ab": ["c1"], "bare": ["c2"], "spare": ["c3"]}, physical=["c1", "c2"])
     doc["domains"]["trench"] = {"physical": "c1", "failure": {}, "domains": {"duct": {"physical": "c2"}}}
     doc["failures"] = {
-        "cable": {"physical": "c1"},
         "trench": {"domains": "trench"},
-        "shared": {"expand_groups": True, "modes": [{"weight": 1, "failures": ["cable"]}]},
+        "again": {"domains": "trench"},
     }
     doc["maintenance"] = {
         "dig": {
@@ -313,7 +312,7 @@ def test_a_nested_group_fails_whole_in_time_and_goes_whole_into_work() -> None:
         }
     }
     doc["questions"]["t"] |= {
-        "failures": ["shared"],
+        "failures": ["again"],
         "outages": [{"failures": "trench", "start": 10}],
         "maintenance": ["dig"],
     }

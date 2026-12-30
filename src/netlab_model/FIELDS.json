@@ -697,11 +697,6 @@
             "over": "itself"
           },
           {
-            "kind": "failure",
-            "field": "expand_groups",
-            "over": "itself"
-          },
-          {
             "kind": "node",
             "field": "inside",
             "over": "selected"
@@ -4827,8 +4822,7 @@
             "modes"
           ],
           "states": [
-            "modes",
-            "expand_groups"
+            "modes"
           ]
         },
         {
@@ -4998,10 +4992,6 @@
           "use": "Path",
           "defining": true,
           "absent": "equal weights"
-        },
-        "expand_groups": {
-          "use": "Flag",
-          "default": false
         },
         "modes": {
           "absent": "a set, not a policy",

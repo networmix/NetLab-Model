@@ -202,7 +202,7 @@ class TimeCaseResolver:
         """
         active, tasks = tuple(active), tuple(tasks)
         self._check_events(active, tasks)
-        return self._reader.broken(*_causes(active), _down(tasks))
+        return self._reader.broken(_causes(active), _down(tasks))
 
     def usage(
         self,
@@ -217,7 +217,7 @@ class TimeCaseResolver:
         active, tasks, drains = tuple(active), tuple(tasks), tuple(drains)
         self._check_events(active, tasks, drains)
         return self._reader.usage(
-            *_causes(active), _targets(task for task, _ in tasks), _targets(group for group, _ in drains)
+            _causes(active), _targets(task for task, _ in tasks), _targets(group for group, _ in drains)
         )
 
     def touched(
@@ -235,8 +235,7 @@ class TimeCaseResolver:
         if not task.phases:
             return ()
         (target,) = _targets((task,))
-        faults, grouped = _causes(active)
-        return self._reader.touched((*faults, *_targets(other for other, _ in tasks)), grouped, target)
+        return self._reader.touched((*_causes(active), *_targets(other for other, _ in tasks)), target)
 
     def failed(self, task: TimedTask, active: Iterable[TimedFault]) -> bool:
         """Whether the failures alone take down or drop everything that the task works on."""
@@ -244,10 +243,7 @@ class TimeCaseResolver:
         self._check_events(active, ((task, 0),))
         assert task.cause is not None
         _, kind, target = task.cause
-        ordinary, grouped = _causes(active)
-        effects = [
-            effect for effect in self._consequences.effects(ordinary, grouped=grouped) if effect is not None
-        ]
+        effects = [effect for effect in self._consequences.effects(_causes(active)) if effect is not None]
         if isinstance(target, DirectedFailure):
             wires = target.wires
             return bool(wires) and all(
@@ -280,8 +276,7 @@ class TimeCaseResolver:
         kept = active if not replacing else tuple(fault for fault in active if fault not in replacing)
 
         def out(faults: tuple[TimedFault, ...], dropped: bool) -> set[Leaf]:
-            ordinary, grouped = _causes(faults)
-            down, drop = self._consequences.effects((*ordinary, *work), grouped=grouped)
+            down, drop = self._consequences.effects((*_causes(faults), *work))
             return out_of_service(down, drop if dropped else None)
 
         lost = {"min_up": out(kept, False), "min_passing": out(active, True)}
@@ -297,16 +292,9 @@ class TimeCaseResolver:
         faults: Iterable[TimedFault],
         extra: tuple[Picked, ...] = (),
         *,
-        grouped: bool = False,
         tasks: Iterable[tuple[TimedTask, int]] = (),
     ) -> CaseRows:
-        ordinary, expanded = _causes(faults)
-        ordinary = (*ordinary, *_down(tasks))
-        if grouped:
-            expanded = (*expanded, *extra)
-        else:
-            ordinary = (*ordinary, *extra)
-        return self._consequences.resolve(ordinary, False, grouped=expanded)
+        return self._consequences.resolve((*_causes(faults), *_down(tasks), *extra))
 
     def on_base(self, base: EffectiveTimeCase, faults: Iterable[TimedFault]) -> CaseRows:
         """Return what is down and dropped if more faults are added to a state.
@@ -318,10 +306,10 @@ class TimeCaseResolver:
         self._check_events(base.causes, base.tasks, added=faults)
         return self._effect((*base.causes, *faults), tasks=base.tasks)
 
-    def _on_base(self, base: EffectiveTimeCase, picks: tuple[Picked, ...], *, grouped: bool) -> CaseRows:
+    def _on_base(self, base: EffectiveTimeCase, picks: tuple[Picked, ...]) -> CaseRows:
         """Resolve this model's own causes, as a planned case names them, on the base."""
         self._check_events(base.causes, base.tasks)
-        return self._effect(base.causes, picks, grouped=grouped, tasks=base.tasks)
+        return self._effect(base.causes, picks, tasks=base.tasks)
 
     def _check_detection(self, case: CaseRows) -> None:
         cut = self._consequences.forwarding_links(case.links) | {link for link, _ in case.edges}
@@ -464,14 +452,9 @@ def _foreign(event: str, what: object, plural: str) -> ValueError:
     )
 
 
-def _causes(faults: Iterable[TimedFault]) -> tuple[tuple[Picked, ...], tuple[Picked, ...]]:
-    """The causes active for some time, and among them those that also fail the groups they belong to."""
-    ordinary: list[Picked] = []
-    expanded: list[Picked] = []
-    for fault in faults:
-        if fault.start < fault.end:
-            (expanded if fault.expand_groups else ordinary).extend(fault.causes)
-    return tuple(ordinary), tuple(expanded)
+def _causes(faults: Iterable[TimedFault]) -> tuple[Picked, ...]:
+    """The causes active for some time."""
+    return tuple(cause for fault in faults if fault.start < fault.end for cause in fault.causes)
 
 
 def _targets(items: Iterable[TimedTask | HealthGroup]) -> tuple[Picked, ...]:
@@ -575,7 +558,6 @@ def time_cases(
     With `drawn_demand` every draw is a run of its own, as with failure processes.
     """
     separate = drawn_demand or time.separate
-    grouped = study is not None and study.expand_groups
     identity = model_identity(resolver.model)
     outages = tuple(outage for outage in time.outages if outage.start == 0)
     # Validate later outages by ordered boundary, without modelling detection or routing timers.
@@ -586,7 +568,7 @@ def time_cases(
     def plan(key: tuple[Picked, ...]) -> CaseRows:
         # The key remains the authored case. Its rows describe the actual state at zero, which is the
         # published source case together with the outages' picks.
-        rows = resolver.validate((TimedFault(0, time.horizon, key, grouped, identity), *outages))
+        rows = resolver.validate((TimedFault(0, time.horizon, key, identity), *outages))
         sources[key] = SourceCase(tuple(dict.fromkeys(sorted((*key, *at_zero), key=pick_order))), rows)
         return rows
 
@@ -614,7 +596,7 @@ def time_cases(
         )
 
     def faults() -> list[TimedFault]:
-        return [TimedFault(0, time.horizon, key, grouped, identity) for key in keyed.order]
+        return [TimedFault(0, time.horizon, key, identity) for key in keyed.order]
 
     def validate_later(fault: TimedFault) -> None:
         for instant in later:
@@ -636,7 +618,7 @@ def time_cases(
             runs.append(
                 timed(
                     i,
-                    TimedFault(0, time.horizon, keyed.order[i], grouped, identity),
+                    TimedFault(0, time.horizon, keyed.order[i], identity),
                     count=1,
                     occurrence=occurrence,
                 )

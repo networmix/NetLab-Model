@@ -873,11 +873,7 @@ class TableBindings:
         picks: tuple[CauseRow, ...] = tuple(
             ("", kind, row) for kind, row in self._targets.picks(fields.get("down"))
         )
-        down = (
-            self._names.consequences().resolve((("down", pick) for pick in picks), expand_groups=False)
-            if picks
-            else CaseRows()
-        )
+        down = self._names.consequences().resolve(("down", pick) for pick in picks) if picks else CaseRows()
         losses: dict[tuple[int, int], int] = {}
         if (circuits := fields.get("circuits")) is not None:
             for item in _items(circuits):

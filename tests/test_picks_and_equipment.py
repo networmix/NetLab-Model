@@ -96,10 +96,10 @@ def test_exact_pick_still_refuses_a_million_outcomes(tmp_path: Path) -> None:
 def test_exact_ceiling_accepts_one_million_but_not_one_more() -> None:
     choose_one = FailureSet("links", np.arange(1000, dtype=np.int64), "any", 1, None)
     million = StudyMode(1, (StudySet("first", choose_one), StudySet("second", choose_one)))
-    check_ceiling((StudyPlan("boundary", (million,), False),))
+    check_ceiling((StudyPlan("boundary", (million,)),))
 
     with pytest.raises(n.Refused, match="1000001 exact outcomes") as error:
-        check_ceiling((StudyPlan("boundary", (million, StudyMode(1, ())), False),))
+        check_ceiling((StudyPlan("boundary", (million, StudyMode(1, ()))),))
     (issue,) = error.value.refusals
     assert issue.rule == "not-implemented"
     assert issue.elements == ("boundary",)

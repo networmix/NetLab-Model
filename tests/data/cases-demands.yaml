@@ -664,8 +664,8 @@ cases:
     network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
     failures: {c: {links: a, expand_groups: true}}
   expect:
-  - read: {refused: [{rule: rule-refused, at: ['1:failures/c/expand_groups']}]}
-- id: B06-twin-expand-groups-on-a-policy-reads
+  - read: {refused: [{rule: unknown-key, at: ['1:failures/c/expand_groups']}]}
+- id: B06-twin-expand-groups-on-a-policy-refused
   use: ordinary
   rules: [s6-068, s8-044]
   docs:
@@ -673,7 +673,7 @@ cases:
     network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
     failures: {c: {links: a}, p: {expand_groups: true, modes: [{weight: 1, failures: [c]}]}}
   expect:
-  - {read: ok}
+  - read: {refused: [{rule: unknown-key, at: ['1:failures/p/expand_groups']}]}
 - id: B06-twin-expand-groups-on-an-inline-set-refused
   use: ordinary
   rules: [s6-212]
@@ -682,7 +682,7 @@ cases:
     network: {nodes: {A: {}, B: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}, b: {ends: [B, T], capacity: 6}}}
     failures: {p: {modes: [{weight: 1, failures: [{links: a, expand_groups: true}]}]}}
   expect:
-  - read: {refused: [{rule: rule-refused, at: ['1:failures/p/modes/[0]/failures/[0]/expand_groups']}]}
+  - read: {refused: [{rule: unknown-key, at: ['1:failures/p/modes/[0]/failures/[0]/expand_groups']}]}
 - id: B07-a-mode-weight-below-zero-refused
   use: ordinary
   rules: [s6-059]
@@ -1341,7 +1341,7 @@ cases:
     questions: {q: {type: placement, demands: d, failures: ef}}
   expect:
   - ask: {question: q, request: {studies: [{name: ef, cases: [{nodes: [], links: [], causes: [[ef, F]]}]}]}}
-- id: C05-expand-groups-closes-over-direct-membership
+- id: C05-an-element-fails-without-the-domains-around-it
   use: ordinary
   rules: [s6-069, s3-057]
   docs:
@@ -1359,16 +1359,11 @@ cases:
     failures:
       cut-x: {links: x}
       cut-p: {domains: P}
-      cut-x-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-x]}]}
-      cut-p-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-p]}]}
       cut-n: {nodes: N}
-      cut-n-shared: {expand_groups: true, modes: [{weight: 1, failures: [cut-n]}]}
     questions:
       plain: {type: placement, demands: d, failures: [cut-x, cut-p, cut-n]}
-      shared: {type: placement, demands: d, failures: [cut-x-shared, cut-p-shared, cut-n-shared]}
   expect:
   - ask: {question: plain, request: {studies: [{name: cut-x, cases: [{nodes: [], links: []}, {nodes: [], links: [x]}]}, {name: cut-p, cases: [{nodes: [], links: []}, {nodes: [], links: [x, y]}]}, {name: cut-n, cases: [{nodes: [], links: []}, {nodes: [N], links: [q]}]}]}}
-  - ask: {question: shared, request: {studies: [{name: cut-x-shared, cases: [{nodes: [], links: []}, {nodes: [], links: [w, x, y, z]}]}, {name: cut-p-shared, cases: [{nodes: [], links: []}, {nodes: [], links: [w, x, y, z]}]}, {name: cut-n-shared, cases: [{nodes: [], links: []}, {nodes: [N], links: [q]}]}]}}
 - id: C06-the-place-of-a-node-fails-what-runs-through-it
   use: ordinary
   rules: [s6-055, s6-054, s6-079, s3-056]
@@ -1827,17 +1822,17 @@ cases:
     domains: {net: {nodes: '**', forwarding: {routing: shortest_paths}}}
   expect:
   - ask: {question: q, request: {studies: [{name: p, kind: drawn, cases: [{links: [], occurrences: 5, trace: [1, 1, []]}, {links: [c], occurrences: 1, causes: [[one, c]], trace: [0, 0, [[one, c]]]}, {links: [b], occurrences: 2, trace: [2, 0, [[one, b]]]}, {links: [a], occurrences: 1, trace: [8, 0, [[one, a]]]}]}]}}
-- id: D13-a-drawn-pick-expands-failure-group-membership
+- id: D13-a-drawn-pick-takes-all-of-a-failure-domain
   use: ordinary
   rules: [s6-069, s6-206]
   docs:
   - |-
     network: {nodes: {c: {}, d: {}, e: {}}, links: {cd: {ends: [c, d], capacity: 4}, de: {ends: [d, e], capacity: 4}}}
     domains: {ce: {nodes: [c, e], failure: {}}}
-    failures: {pick: {nodes: c}, p: {expand_groups: true, modes: [{weight: 1, failures: [pick]}]}}
+    failures: {pick: {domains: ce}, p: {modes: [{weight: 1, failures: [pick]}]}}
     questions: {q: {type: max_flow, source: c, destination: d, failures: p, iterations: 1, seed: 8}}
   expect:
-  - ask: {question: q, request: {studies: [{name: p, kind: drawn, cases: [{nodes: [], links: [], occurrences: 0, causes: [], trace: null}, {nodes: [c, e], links: [cd, de], occurrences: 1, causes: [[pick, c]], trace: [0, 0, [[pick, c]]]}]}]}}
+  - ask: {question: q, request: {studies: [{name: p, kind: drawn, cases: [{nodes: [], links: [], occurrences: 0, causes: [], trace: null}, {nodes: [c, e], links: [cd, de], occurrences: 1, causes: [[pick, ce]], trace: [0, 0, [[pick, ce]]]}]}]}}
 - id: D14-a-drawn-weighted-choice-is-capped-at-the-pool-size
   use: ordinary
   rules: [s6-075, s6-206]
@@ -2129,7 +2124,7 @@ cases:
     network: {nodes: {A: {}, T: {}}, links: {a: {ends: [A, T], capacity: 4}}}
     failures: {g: {expand_groups: true, failures: {c: {links: a}}}}
   expect:
-  - read: {refused: [{rule: rule-refused, at: ['1:failures/g/expand_groups']}]}
+  - read: {refused: [{rule: unknown-key, at: ['1:failures/g/expand_groups']}]}
 - id: B18-a-study-named-twice-refused
   use: corner
   rules: [s6-071, s6-089]

@@ -74,7 +74,6 @@ class FailureMode:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class FailurePolicy:
-    expand_groups: bool
     modes: tuple[FailureMode, ...]
 
 
@@ -283,16 +282,6 @@ class FailureReader:
         policies: dict[int, FailurePolicy] = {}
         directions: dict[int, Mapping[int, DirectedFailure]] = {}
         written: dict[int, Entry] = {}
-        expand_groups = self.failures.column("expand_groups")
-        for row in (expand_groups.state == State.STATED).nonzero()[0].tolist():
-            if self.roles.value_at(row) != "policy":
-                self.refusals.append(
-                    Refusal(
-                        "rule-refused",
-                        "write expand_groups on a failure policy",
-                        (self.places.place(int(expand_groups.place[row])),),
-                    )
-                )
         for group in self.fills["failures"].groups:
             if not group.size or group.incomplete:
                 continue
@@ -532,8 +521,7 @@ class FailureReader:
                     tuple(failures),
                 )
             )
-        flag = self.failures.column("expand_groups")
-        return FailurePolicy(bool(flag.state[row] == State.STATED) and bool(flag.value_at(row)), tuple(modes))
+        return FailurePolicy(tuple(modes))
 
     def inline_set(
         self,
