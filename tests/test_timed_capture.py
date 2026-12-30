@@ -281,6 +281,11 @@ def test_exact_time_amounts_through_attach_and_fraction_text(tmp_path: Path) -> 
     path.write_text(yaml.safe_dump({"time_runs": [written]}))
     assert n.read_results(path).time_studies == (attached,)
 
+    # Deliveries name the same causes of loss as load series.
+    row["delivery"][0]["loss"] = {"sid_unknown": 13}
+    with pytest.raises(ValueError, match="delivery/0/loss/sid_unknown"):
+        attach_time(request, row)
+
     # A float states its binary value, not the decimal printed by repr().
     del row["delivery"]
     row["loss"] = [{"leaf": leaf, "period": [0, 1], "volume": 0.1}]

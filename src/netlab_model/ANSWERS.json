@@ -2197,7 +2197,19 @@
         "offered": {"$ref": "#/$defs/Rational"},
         "delivered": {"$ref": "#/$defs/Rational"},
         "excused": {"$ref": "#/$defs/Rational"},
-        "loss": {"type": "object", "additionalProperties": {"$ref": "#/$defs/Rational"}}
+        "loss": {
+          "description": "The lost rate by cause. The causes are those of LoadLoss.",
+          "type": "object",
+          "properties": {
+            "capacity": {"$ref": "#/$defs/Rational"},
+            "down": {"$ref": "#/$defs/Rational"},
+            "drop": {"$ref": "#/$defs/Rational"},
+            "hard_drain": {"$ref": "#/$defs/Rational"},
+            "loop": {"$ref": "#/$defs/Rational"},
+            "no_route": {"$ref": "#/$defs/Rational"}
+          },
+          "additionalProperties": false
+        }
       },
       "required": ["interval", "leaf", "offered", "delivered", "excused", "loss"],
       "additionalProperties": false

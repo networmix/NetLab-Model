@@ -979,7 +979,7 @@ start and exclude the end.
 | `run` | | `status`, `horizon`, `covered`, `quiet_time`, `time_unit`, `rate_unit`, `precision`, the `reason` of an early stop, the `requested_tables`, and for a question with meshes `controller: {period, delay, phase, mode}`, where `mode` is `worst`, `mean` or `given` as the question chose the phase |
 | `loss` | `period`, `leaf: {demand, expansion}` | the lost `volume` |
 | `downtime` | `period`, `demand` | the `duration` for which the demand was short |
-| `delivery` | `interval`, `leaf` | rates that were constant in the interval: `offered`, `delivered`, `excused` and the `loss` by cause. Kept on request |
+| `delivery` | `interval`, `leaf` | rates that were constant in the interval: `offered`, `delivered`, `excused` and the `loss` by [cause](#load-series). Kept on request |
 | `peak` | | the highest `utilization`, its `start`, and the `directions` that reached it then |
 | `fullest` | `interval` | the `direction` with the greatest share of its capacity in use, its `load` and `capacity`, and `ties`, the number of other directions with the same share. The first in address order stands for them. A row without them is a time in which no direction has any capacity. The rows cover the run without a gap. Kept on request |
 | `convergence` | | `stable_from`, the start of the final stable interval, or the `reason` why there is none, and the `last_fib_update` |
@@ -1156,7 +1156,7 @@ the same at its receiving side, or `at`, the address of the router where the tra
 | `capacity` | `out` | the direction was full |
 | `down` | `out` | the direction was down. It carried nothing at the time |
 | `drop` | any | a `drop` failure took the traffic. A direction with such a loss at `out` carried nothing |
-| `hard_drain`, `no_route` | `in_`, `at` | a hard drain, or the lack of a route, stopped the traffic at a router |
+| `hard_drain`, `no_route` | `in_`, `at` | a hard drain, or the lack of a route or of the next part of a tunnel, stopped the traffic at a router |
 | `loop` | `in_` | traffic was lost in a loop, within one of the `loop_intervals` |
 
 For example, 130 Gb/s arrive for ten seconds at a direction that can carry 100. The loss of 30 Gb/s, or 37.5
