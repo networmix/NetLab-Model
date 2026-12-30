@@ -179,9 +179,9 @@ The `rule` of a refusal is a short stable word from [the list of refusals](langu
 `message` says what is wrong. `places` tells where, as `Place(source, line, column, key_path)`. A place in a
 file prints as `file:line:column`, and one in a map given to `build_model` as its key path, such as
 `<records#1>/network/links/l`. `elements` names the model elements involved. With rule `missing-rule`,
-`missing_rule` names the rule that the language lacks. For a name that is not known, `args` has the `name` and,
-if a declared one is close to it, the `suggestion`. If a value given to `with_vars` caused the refusal, the
-field `with_vars` has the names of the variables.
+`missing_rule` names the rule that the language lacks. For an undeclared field or top-level section, `args`
+has its `name` and, if a declared one is close to it, the `suggestion`. If a value given to `with_vars` caused the
+refusal, the field `with_vars` has the names of the variables.
 
 A model with several faults is refused with all the faults that the first failing check finds, sorted by
 place. Once they are corrected, a later check can find others.
@@ -1085,11 +1085,12 @@ which steps there are and when each begins and ends.
 | List | Fields of an entry |
 | --- | --- |
 | `initial` | `node` and its `routes` at time zero |
-| `changes` | the `instant`, the `node`, and in `routes` only those that changed. Then the `event` that caused the change, or `cause: unknown`, and the `step` that ended with it, or for a change by the tunnel controller only `controller` |
+| `changes` | the `instant`, the `node`, and in `routes` only those that changed. Then the `event` that caused the change, or `cause: unknown`, and the `step` that ended with it if one is recorded, or for a change by the tunnel controller only `controller` |
 | `steps` | the `kind`, `start` and `end`, the `event` or `cause: unknown`, and the `node`, which the controller's own steps do not have. `after` is the step that ended where this one starts, and `joined` lists others that ended while it lasted and that it also used. A detection has the `link` that it observes. `to` is the receiver of a message, or the far end where the address of a detected link stands for several wires |
 
 `event`, `step`, `after` and `joined` are indices from 0 into `events` and `steps`. For the cut of B–D at zero, in a
-network where a router needs 50 ms to write its table, the change at A and its step are:
+network where a router needs 50 ms to write its table, `recovery` contains this change at A and its step. The fragment
+leaves out `initial` and the other entries:
 
 ```json
 {
@@ -1108,19 +1109,21 @@ A route is identified in its entry by the `destination` and, for a route of a me
 | `tunnels`, `tunnel_weights` | for a mesh, each tunnel as in the [events](#events), and the weight of each |
 | `no_route_weight` | the weight of the traffic that has no tunnel to take |
 | `decapsulates` | `true` in the route of a mesh to the node itself if the node can end its tunnels |
-| `tunnel_egress` | in the route of a node to itself, the links onto which it can send a tunnel that passes through |
+| `tunnel_egress` | in the route of a node to itself, outside a mesh, the links onto which it can send a tunnel that passes through |
 
 Weights are relative to each other within a route.
 
 A long path is installed in parts, and routers on the way hold the later ones. In a tunnel, `continuations` says where
 they begin: `{after_links: 6, id: 65}` means that the router reached after six links needs part 65 to send the packet
-on. The route of a node to itself lists the parts that it has in `tunnel_continuations`. A tunnel can name a part that
-the router does not have at that time, and its packets are then lost there. An `id` has a meaning only within its run,
-and both fields are left out where there is nothing to list.
+on. The route of a node to itself, outside a mesh, lists the parts that it has in `tunnel_continuations`. A tunnel can
+name a part that the router does not have at that time, and its packets are then lost there. An `id` has a meaning only
+within its run, and both fields are left out where there is nothing to list.
 
 `controller: {cycle, read, ready, events}` names the cycle, counted from 1, that made a change of mesh routes, the
 instant at which it read the network and the instant at which its answer was ready. `events: {first, last}` has the
-times of the first and the last change of the network that were new to it, and `{}` says that there was none.
+times of the first and the last change of the network that were new to it, and `{}` says that there was none. If the
+answer replaces an earlier one before a router has installed its change, the range can also include the events of the
+earlier answer, so `first` can lie before the previous read.
 
 ### Campaigns in a time answer
 
@@ -1284,8 +1287,10 @@ needs no evidence of the solver, and it refuses time studies and studies asked o
 ### Static and time cases
 
 A time study has a run for each set of picks, because picks with the same static effect can develop
-differently in time. To find the static case of a time run, compare `down`, `drop` and `circuits`. The chances
-of the runs that match a case add up to its chance, provided that both questions name the same failure set.
+differently in time. To find the static case of a time run, compare `down`, `drop` and `circuits`. If both studies are
+exact and have the same failure sets and the same state at the start, the chances of the runs that match a case add up
+to its chance. The runs of a drawn study have a number of draws instead of a chance. Compare these numbers only between
+studies with the same draws.
 
 Suppose that `first: {links: B-D}` and `second: {links: B-D}` are two modes with weights 1 and 3. The static
 study has one case with chance 1 and both causes. The time study has two runs with chances 1/4 and 3/4 and one
