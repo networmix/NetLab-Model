@@ -2507,10 +2507,10 @@ def prepare_time_answer(
     *,
     versions: Mapping[str, str],
 ) -> tuple[Answer[TimeStudy], Object]:
-    """Prepare an in-process solver answer for validation at its output boundary.
+    """Attach a result of NetLab-Sim and write its document, without the checks of the finished document.
 
-    The caller must pass the document unchanged to `check_prepared_time_answer` before
-    giving either value to a consumer. Use `attach` for independent solver results.
+    Pass the document unchanged to `check_prepared_time_answer` before you use it or the answer.
+    For the result of any other solver, use `attach` and `project_answers`.
     """
     model = request.model
     try:

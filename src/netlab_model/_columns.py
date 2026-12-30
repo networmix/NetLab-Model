@@ -79,6 +79,8 @@ def immutable(values: object, dtype: type[ScalarT]) -> NDArray[ScalarT]:
 
 
 class State(IntEnum):
+    """Whether a cell of a column has a value."""
+
     ABSENT = 0
     STATED = 1
 
@@ -89,6 +91,8 @@ def effective_states(stated: NDArray[np.bool_]) -> NDArray[np.uint8]:
 
 
 class NumberPath(IntEnum):
+    """How a number is stored: as a 64-bit integer, a binary64 float or an exact number."""
+
     NONE = 0
     INT64 = 1
     BINARY64 = 2
@@ -96,6 +100,8 @@ class NumberPath(IntEnum):
 
 
 class CoordinateKind(IntEnum):
+    """How an index of a member is stored: as a 64-bit integer, an exact integer or a name."""
+
     NONE = 0
     INT64 = 1
     EXACT = 2
@@ -325,6 +331,8 @@ class PlaceIndex:
 @array_views("state", "place")
 @dataclass(frozen=True, slots=True, eq=False)
 class Column:
+    """A field of a table, with a state and a source place for each row."""
+
     state: NDArray[np.uint8]
     place: NDArray[np.int64]
 
@@ -354,6 +362,8 @@ class Column:
 @array_views("path", "ints", "floats")
 @dataclass(frozen=True, slots=True, eq=False)
 class NumericColumn(Column):
+    """A column of numbers, each kept exactly as `path` says."""
+
     path: NDArray[np.uint8]
     ints: NDArray[np.int64]
     floats: NDArray[np.float64]
@@ -462,6 +472,8 @@ def numbers(values: Sequence[Number], places: Ints) -> NumericColumn:
 @array_views("codes", "entries")
 @dataclass(frozen=True, slots=True, eq=False)
 class ValueColumn(Column):
+    """A column of written values such as texts, lists and maps."""
+
     codes: NDArray[np.int32]
     pool: Sequence[RecordValue]
     entries: tuple[NDArray[np.int32], tuple[Entry, ...]] | None = None
@@ -550,6 +562,8 @@ class PhysicalEndsColumn(Column):
 @array_views("values")
 @dataclass(frozen=True, slots=True, eq=False)
 class FlagColumn(Column):
+    """A column of true and false."""
+
     values: NDArray[np.bool_]
     statements: Relation | None = None
     kind: ClassVar[str] = "flag"
@@ -572,6 +586,8 @@ class FlagColumn(Column):
 @array_views("targets")
 @dataclass(frozen=True, slots=True, eq=False)
 class ReferenceColumn(Column):
+    """A column of references, as rows of the table `target_kind`."""
+
     targets: NDArray[np.int64]
     target_kind: str
     _target_addresses: Sequence[str]
@@ -590,6 +606,8 @@ class ReferenceColumn(Column):
 @array_views("offsets", "state", "places")
 @dataclass(frozen=True, slots=True, eq=False, init=False)
 class Relation:
+    """A column with several rows of the table `target_kind` in each row."""
+
     offsets: Ints
     state: NDArray[np.uint8]
     places: NDArray[np.int32]
@@ -688,6 +706,8 @@ def relation(
 @array_views("source", "source_kind")
 @dataclass(frozen=True, slots=True, eq=False)
 class Effective:
+    """The value in force for each row, with the row and the kind of the element that supplied it."""
+
     value: Column
     source: NDArray[np.int64]
     places: Relation
@@ -707,6 +727,8 @@ def absent_numbers(size: int) -> NumericColumn:
 
 @dataclass(frozen=True, slots=True)
 class Family:
+    """The members of one record: the pattern of their addresses and the names of their index columns."""
+
     pattern: str
     arity: int
     columns: tuple[str, ...]
@@ -715,6 +737,8 @@ class Family:
 @array_views("family", "coord", "coord_kind", "coord_rank")
 @dataclass(frozen=True, slots=True, eq=False)
 class Coordinates:
+    """The family of each row of a table and its indices within that family."""
+
     family: NDArray[np.int32]
     coord: NDArray[np.int64]
     coord_kind: NDArray[np.uint8]

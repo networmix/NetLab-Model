@@ -74,12 +74,16 @@ class RangeConstraint:
 
 @dataclass(frozen=True, slots=True)
 class WeightApproximation:
+    """The largest relative error with which the solver rounded the weights of a split."""
+
     label: str
     max_relative_error: Exact
 
 
 @dataclass(frozen=True, slots=True)
 class UnitsReport:
+    """How a static solver chose the quantum `q` and what limited the choice."""
+
     q: Exact
     mode: Literal["auto", "manual"]
     precision: Exact
@@ -205,6 +209,8 @@ class PlacementRows(Sequence[RowEvidence]):
 
 @dataclass(frozen=True, slots=True)
 class PlacementTotals:
+    """The sums of a placement over all its rows, in units of `q`."""
+
     reference_request_units: int
     delivered_units: int
     unadmitted_units: int
@@ -266,6 +272,8 @@ class RangeRefusal:
 
 @dataclass(frozen=True, slots=True)
 class ScaleProbe:
+    """One factor that a scale search tried, and its outcome."""
+
     index: int
     scale: Exact
     outcome: Literal["feasible", "infeasible", "below_resolution", "range", "failed"]
@@ -276,6 +284,8 @@ class ScaleProbe:
 
 @dataclass(frozen=True, slots=True)
 class ProbeRows:
+    """The placement of one probe of a scale search, with its rows and optional outputs."""
+
     index: int
     rows: tuple[RowEvidence, ...]
     outputs: CaseOutputs | None = None

@@ -88,6 +88,8 @@ _TARGETS = ("nodes", "links", "physical")
 
 @dataclass(frozen=True, slots=True)
 class FailureProcess:
+    """The random failures of one element: its times to failure and to repair."""
+
     kind: ElementKind
     row: int
     uptime: Duration

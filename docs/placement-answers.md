@@ -1,45 +1,61 @@
 # Computed placement answers
 
-A `netlab-answers/10` document has an answer for each question. A computed
-placement has `result.kind` equal to `placement`. Each study in that result
-has its own `registry` and ordered `cases`. Case zero is the control for that
-study and plan state. The control can have losses, work in force or a failed
-calculation.
+This page describes how a `netlab-answers/10` document stores the answer to a `placement` question that a solver
+computed. The rest of the document, and the answers to replays, capacity, scale and time questions, are described under
+[Answers documents](results.md#answers-documents).
 
-The registry lists demand addresses and leaf identities in their original
-order. A leaf identifies its demand, expansion, sources and destinations.
-`scopes` lists the forwarding scopes by kind and address. The integer at a
-demand's position in `scope_of` selects its scope.
+Most cases of a failure study differ from the healthy network in a few readings only. The document therefore stores the
+readings of a case in columns, and a column that equals that of case 0 is written as a reference to it. To read a case
+as ordinary rows, use [`unfold_case`](#read-a-case-in-python).
 
-Each case's `readings` lists every reading. Names starting with `demand.`
-follow the demand registry. Names starting with `leaf.` describe leaf
-properties. Names starting with `delivery.` describe a leaf's delivery and
-follow that same leaf registry. For example, `demand.delivered_units` has one
-delivery count per demand, including zero counts. A `case.` reading is a
-whole observation of the case, such as `fullest` or `selected_loads`.
+## The registry of a study
 
-- `"control"` means the column of case zero, which must supply its own values.
-- `{"values": [...]}` gives the entire column in registry order. A whole case
-  observation uses an array of length one. A column identical to the control
-  uses the reference form. An optional column can contain an explicit
-  `{"unavailable": "not_recorded"}` at a position.
-- `{"unavailable": "not_recorded"}` means the reading was not recorded.
-  `{"unavailable": "failed"}` marks every reading of a failed case. Its
-  diagnostic is in `failed`. A missing reading key or column position is
-  invalid. A value can also carry its own reason, such as
-  `{"unavailable": "inapplicable"}` for a plan that does not apply.
+The `result` of such an answer has `kind: placement`, and each of its studies has a `registry` and its `cases`. Case 0
+is the control: the state in which the study starts, without the failures that it adds. It can itself have losses or
+work in force, and its calculation can fail.
 
-A measured `case.selected_loads` lists the loads by forwarding scope in
-registry order. `selected_cases` lists the measured cases in the study, in
-index order. The reading covers all directions of every listed scope.
-Each scope states its number of `nonzero_directions`. Omit a direction when
-its load is zero and omit a link when both directions are zero. An empty
-`loads` object records zero load throughout a measured scope. When there
-is no measurement the reading says `not_recorded`.
+The registry gives the order of the columns. `demands` lists the addresses of the demands, and `leaves` the leaves with
+the `demand`, `expansion`, `sources` and `destinations` of each. `scopes` lists the forwarding scopes by kind and
+address, and `scope_of` has for each demand the position of its scope in that list.
 
-For example, a study can assign the first demand to a domain and the second
-to a mesh. These are excerpts from its registry and a later case, with two
-demands and one leaf per demand.
+## The readings of a case
+
+`readings` has a key for every reading that a placement can have, also for those that were not kept. The first part of
+the name says what a column has an entry for:
+
+| Name | One entry for |
+| --- | --- |
+| `demand.…`, such as `demand.delivered_units` | each demand of the registry |
+| `leaf.…`, such as `leaf.offered_units` | each leaf of the registry |
+| `delivery.…`, such as `delivery.admitted_units` | the delivery of each leaf, in the same order |
+| `case.…`, such as `case.fullest` | the case as a whole, so the column has one entry |
+
+The value of a reading has one of these forms:
+
+| Value | Meaning |
+| --- | --- |
+| `{"values": [...]}` | the whole column, zeros included |
+| `"control"` | the column is that of case 0, which then has its own `values`. A column equal to it is always written so |
+| `{"unavailable": "not_recorded"}` | the run did not keep this reading. An entry of a column can say the same for one leaf |
+| `{"unavailable": "failed"}` | the calculation of the case failed. Then every reading says so, and `failed` has the diagnostic |
+
+An entry that does not apply has its own reason, such as `{"unavailable": "inapplicable"}` for the plan of a leaf that
+uses no tunnels.
+
+Beside its readings, each case has its failures, causes and weight, as every [static
+case](results.md#cases-and-their-causes) does, and unless it failed its `totals` and `scopes`. Amounts whose names end
+in `_units` count units of the answer's `q`, and loads are in its `rate_unit`.
+
+## Loads of selected cases
+
+If the run kept the [loads of selected cases](results.md#loads-of-selected-cases), the study lists the numbers of these
+cases in `selected_cases`, and each of them has the reading `case.selected_loads`. It has the loads of all link
+directions for each scope of the registry, in that order. Directions without load are left out, and so is a link without
+any. `nonzero_directions` counts those that are written, so an empty `loads` with a count of 0 says that the scope
+carried nothing.
+
+In this example, the first demand is carried by a domain and the second by a mesh, each with one leaf, and `q` is 1. The
+document has more fields and readings than are shown here:
 
 ```json
 {
@@ -62,31 +78,16 @@ demands and one leaf per demand.
 }
 ```
 
-The first leaf is excused by the case, so its offer is zero even though the
-delivery reading has a request of five units. In an unfolded case,
-`case["rows"][i]["offered_units"]` is the offer left after excusing traffic.
-For a row with a delivery result, its nested `row["result"]["offered_units"]`
-equals that result's request when the offer was recorded. Admission may
-leave that nested offer null.
-The two demand delivery totals come from case zero. The outer `values` array of
-`case.selected_loads` has one item, the array of scope readings. Unfolding
-leaves omitted zero directions out of those readings.
+The two rows of offers differ on purpose. `leaf.offered_units` is what is left after the case excused traffic: the first
+leaf has lost its end and offers 0. `delivery.offered_units` belongs to the calculation, which was asked for 5 units.
+Where it is recorded it equals `delivery.requested_units`, and it can be `null` where admission decides what enters. Use
+`leaf.offered_units` for the offer of a case.
 
-Every measured case has its own `totals` and `scopes`. The reader checks them
-against the columns. The `q` and `rate_unit` of the answer give the physical
-rate of each unit. The case retains its own consequences, causes and weight.
-Ordered plans and directional evidence keep the order of the original
-reading. Replay, capacity, scale and time answers have their separate shapes.
-With the model and complete flows, the reader checks the total cost of a
-single unpooled, lossless shortest-path leaf on the original metrics.
-For other cases it checks bin order and delivered mass. The solver-to-writer
-tests compare control references with dense measurements. The reader checks
-consistency from the record and model without recalculating the placement.
+## Read a case in Python
 
-Use the public reader to validate the input and unfold a case into ordinary
-Python dictionaries and lists. Pass one element of `document["answers"]`
-to `unfold_case`. Study and case positions are zero-based. In the example
-below, `placement` is the name the model gives its question.
+`read_answers` checks the document, and `unfold_case` gives one case as dictionaries and lists that no longer depend on
+it. Pass it an element of `document["answers"]` and the positions of the study and the case, both counted from 0. In
+this example the question is named `placement`:
 
 ```python
 from netlab_model import read_answers, unfold_case
@@ -101,5 +102,14 @@ else:
         print(demand["demand"], demand["delivered_units"])
 ```
 
-The unfolded object is detached from the checked document. Publishing and
-hashing use the compact document.
+An unfolded case has its demands in `demands` and its leaves in `rows`, with the readings under their names without the
+first part. Those of the delivery are in the `result` of a row, so the two offers above are `row["offered_units"]` and
+`row["result"]["offered_units"]`. Readings that were not kept are absent, and loads of zero stay left out.
+
+## What the reader checks
+
+The reader compares the columns with the registry, with each other and with the `totals` and `scopes` of the case. It
+does not calculate the placement again. For the distribution of delivered traffic by path cost it checks the order of
+the bins and that they add up to the delivered units. If you give the model, the question has a single leaf on
+`shortest_paths` without a pool of sources, and the document has the loads of a case that loses nothing, it also compares
+the total path cost with these loads and the metrics of the links.

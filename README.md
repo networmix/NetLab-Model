@@ -26,7 +26,7 @@ disconnect the two sites.
 NetLab-Model needs Python 3.11 or newer.
 
 ```sh
-pip install netlab-model
+python -m pip install netlab-model
 ```
 
 It reads and writes YAML through libyaml, so the installed PyYAML must be built with libyaml support.
@@ -139,7 +139,7 @@ The failure names only the duct, and the library finds the two links from the ro
 NetGraph solves the request. Install it in the same environment.
 
 ```sh
-pip install ngraph
+python -m pip install ngraph
 ```
 
 `run` computes the forwarding of each case after routing has converged and places the demand on it. `attach` checks that

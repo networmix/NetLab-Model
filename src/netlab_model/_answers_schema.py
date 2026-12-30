@@ -3056,7 +3056,7 @@ def check_answers(
 
 
 def check_prepared_time_answer(request: Request, document: Object) -> None:
-    """Check a time document from `prepare_time_answer` before exposing or writing it."""
+    """Check the finished document that `prepare_time_answer` returned, before it is used or written."""
     try:
         check_answers(document, request.model, (request,), captures_bound=True)
     except Invalid as error:

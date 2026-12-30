@@ -34,6 +34,8 @@ LinkColumn = NumericColumn | ValueColumn
 
 @dataclass(frozen=True, slots=True, order=True)
 class DirectedLink:
+    """One direction of a link: the row of the link and that of the sending node."""
+
     link: int
     from_: int
 

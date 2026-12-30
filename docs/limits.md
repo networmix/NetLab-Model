@@ -43,8 +43,10 @@ group is needed.
 - **A definition in two files.** Each blueprint and component belongs to one file, and a second one is refused
   (`stated-twice`). A record such as `network.nodes.n` cannot be split between two files either, because only the model
   has a `network`. The text that `write_model` returns contains the definitions of the libraries, so read it alone.
-- **Another value for one member.** A keyed record cannot change what a blueprint or its family gives (`stated-twice`).
-  Declare the field as a parameter, `Leaf: {params: {hardware.component: X}}`, and give the member
+- **Another value for one member.** The record of a member, such as `'leaf[3]'`, can replace a fact that its family
+  states, but not a defining field such as `count`, `ends` or `rate`, a value from a blueprint, or a parameter that the
+  family gives (`stated-twice`). Split the family if a defining field differs. For a value from a blueprint, declare the
+  field as a parameter, `Leaf: {params: {hardware.component: X}}`, and give the member
   `'leaf[3]': {params: {hardware.component: Y}}`. If the family itself writes the parameter, move that value to the
   default of the blueprint.
 - **Another value by a rule.** A rule must agree with the values that are written. Leave the field off the family and
@@ -57,22 +59,24 @@ group is needed.
   is refused (`names-two`). Rename the child.
 - **Variables in the path of a parameter** (`missing-rule`). Give each member its value in its own record,
   `'dc[1]': {nodes: {'rack[1]': {nodes: {sw: {attrs.role: spine}}}}}`, or name a coordinate, a range or the family. A
-  tag name with brackets and a `$`, such as `Capex [$M]`, is read as such a path too. Write the tag as a map:
-  `params: {attrs: {'Capex [$M]': 2.4}}`.
+  tag name with brackets and a `$`, such as `Capex [$M]`, is read as such a path too. Make the whole map of tags the
+  parameter, `params: {attrs: {'Capex [$M]': 1}}` in the blueprint, and give `params: {attrs: {'Capex [$M]': 2.4}}`.
 - **Dots in tag names.** `attrs: {peers: {'10.0.0.1': {asn: 65001}}}` becomes nested maps. Put the address in a value:
   `attrs: {peers: [{address: '10.0.0.1', asn: 65001}]}`.
 - **Alternatives by dotted keys.** `forwarding.domain: {n: D}` beside `forwarding: {table: T}` is refused
   (`unknown-key`), since each dotted key is a statement of its own. Write one map,
   `forwarding: {table: T, domain: {n: D}}`.
 - **Two records for one member.** `r[1]` and `r[01]` are the same member. If both state a field, the values must agree
-  (`stated-twice`), and equal values can still be refused because they are written differently (`missing-rule`): an
-  address beside a selection with `match` or a variable that gives the same element, or, under a holder, an address
-  written from the holder beside one written from the root, such as `segments: [s]` and `segments: [/h/s]`. At the root,
-  `A` and `/A` are the same address. State the field in one of the records.
+  (`stated-twice`), and values that mean the same can still be refused because they are written differently. That
+  happens to the `source` of a demand if one record gives an address and the other a selection with `match`
+  (`stated-twice`) or a variable (`missing-rule`), and under a holder to an address written from the holder beside one
+  written from the root, such as `segments: [s]` and `segments: [/h/s]` (`missing-rule`). At the root, `A` and `/A` are
+  the same address. State the field in one of the records.
 - **Grouping by the family's own section.** A grouped column over `'**'` of its own section would read the family that
   it makes (`cycle`). Name the source, as in `{nodes: seed, group_by: attrs.zone}`.
-- **Counting forms on families with columns** (`missing-rule`). `[position 1 in cycles of 2]` needs a family made by
-  `count` alone. Name the members of others by their coordinates.
+- **Counting forms on families with columns.** `[position 1 in cycles of 2]` needs a family made by `count` alone. It is
+  refused for a family made by `expand` (`name-does-not-resolve`) or by both (`missing-rule`). Name the members of such
+  families by their coordinates.
 - **Selections in `segments`** (`missing-rule`). Write the address of each segment.
 
 ## Rules

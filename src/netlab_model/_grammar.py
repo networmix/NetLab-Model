@@ -115,6 +115,7 @@ def share(text: str) -> Fraction:
 
 
 def valid_name(name: str) -> bool:
+    """Return whether a text is a legal name in a model."""
     return bool(name) and not _FORBIDDEN_NAME.search(name) and name not in _SECTIONS and name != "match"
 
 
