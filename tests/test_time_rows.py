@@ -138,6 +138,45 @@ def test_recovery_checks_event_link_and_installation_time() -> None:
     n.build_results(doc)
 
 
+def test_recovery_checks_tunnel_continuation_positions_and_local_routes() -> None:
+    doc = answer_document("ms")
+    (run,) = doc["time_runs"]
+    tunnel = {
+        "mesh": "wan/gold",
+        "head": "A",
+        "tail": "D",
+        "links": [{"link": "ab"}, {"link": "bc"}, {"link": "cd"}],
+        "lsps": [0],
+        "continuations": [{"after_links": 1, "id": 65}, {"after_links": 2, "id": 66}],
+    }
+    middle = {"destination": "B", "next_hops": [], "tunnel_continuations": [65]}
+    run["recovery"] = {
+        "initial": [
+            {
+                "node": "A",
+                "routes": [{"destination": "D", "mesh": "wan/gold", "next_hops": [], "tunnels": [tunnel]}],
+            },
+            {"node": "B", "routes": [middle]},
+        ],
+        "steps": [],
+        "changes": [],
+    }
+    # The second continuation is absent. A path can still refer to it.
+    n.build_results(doc)
+    for bad_position in (1, 3):
+        tunnel["continuations"][1]["after_links"] = bad_position
+        with pytest.raises(n.Refused, match="positions must increase strictly inside"):
+            n.build_results(doc)
+    tunnel["continuations"][1]["after_links"] = 2
+    middle["tunnel_continuations"] = [65, 65]
+    with pytest.raises(n.Refused, match="must be positive and distinct"):
+        n.build_results(doc)
+    middle["tunnel_continuations"] = [65]
+    middle["mesh"] = "wan/gold"
+    with pytest.raises(n.Refused, match="belong to the router's own route"):
+        n.build_results(doc)
+
+
 def test_recovery_checks_the_cycle_of_a_controller_installation() -> None:
     doc = answer_document("ms")
     (run,) = doc["time_runs"]

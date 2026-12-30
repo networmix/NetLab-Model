@@ -2637,6 +2637,31 @@
       "required": ["cause", "interval"],
       "additionalProperties": false
     },
+    "RecoveryTunnel": {
+      "type": "object",
+      "properties": {
+        "mesh": {"$ref": "#/$defs/Address"},
+        "head": {"$ref": "#/$defs/Address"},
+        "tail": {"$ref": "#/$defs/Address"},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/Link"}, "minItems": 1},
+        "lsps": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 1},
+        "continuations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "after_links": {"type": "integer", "minimum": 1},
+              "id": {"type": "integer", "minimum": 1}
+            },
+            "required": ["after_links", "id"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["mesh", "head", "tail", "links", "lsps"],
+      "additionalProperties": false
+    },
     "RecoveryRoute": {
       "type": "object",
       "properties": {
@@ -2644,10 +2669,14 @@
         "mesh": {"$ref": "#/$defs/Address"},
         "protocol": {"enum": ["igp", "open_r", "bgp", "local"]},
         "decapsulates": {"const": true},
-        "tunnels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/TimeTunnel"}},
+        "tunnels": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/RecoveryTunnel"}},
         "tunnel_weights": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/Rational"}},
         "no_route_weight": {"$ref": "#/$defs/Rational"},
         "tunnel_egress": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/Link"}},
+        "tunnel_continuations": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"type": "integer", "minimum": 1}
+        },
         "next_hops": {
           "type": "array",
           "items": {

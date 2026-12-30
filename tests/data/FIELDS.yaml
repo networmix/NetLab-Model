@@ -469,6 +469,7 @@ types:
         decapsulates: {use: Flag}
         tunnel_weights: {con: Seq, order: kept, item: {use: TimeAmount}}
         no_route_weight: {use: TimeAmount}
+        tunnel_continuations: {con: Seq, order: kept, item: {use: TimeIndex}}
         tunnel_egress:
           con: Seq
           order: kept
@@ -496,6 +497,14 @@ types:
               mesh: {con: Scalar, type: text, required: true}
               head: {con: Scalar, type: text, required: true}
               lsps: {con: Seq, order: kept, required: true, item: {use: TimeIndex}}
+              continuations:
+                con: Seq
+                order: kept
+                item:
+                  con: Record
+                  fields:
+                    after_links: {use: TimeIndex, required: true}
+                    id: {use: TimeIndex, required: true}
         next_hops:
           con: Seq
           order: kept

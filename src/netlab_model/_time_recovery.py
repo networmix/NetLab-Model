@@ -103,6 +103,20 @@ def check_recovery(
                 bad("A recovery route uses next hops or tunnels of its own mesh", *at)
             if "tunnel_egress" in route and (key[1] is not None or key[0] != key[2]):
                 bad("Tunnel egress belongs to the router's own route", *at, "tunnel_egress")
+            if "tunnel_continuations" in route:
+                installed = cast(tuple[int, ...], route["tunnel_continuations"])
+                if key[1] is not None or key[0] != key[2]:
+                    bad(
+                        "Installed tunnel continuations belong to the router's own route",
+                        *at,
+                        "tunnel_continuations",
+                    )
+                if not installed or min(installed) <= 0 or len(set(installed)) != len(installed):
+                    bad(
+                        "Installed tunnel continuation IDs must be positive and distinct",
+                        *at,
+                        "tunnel_continuations",
+                    )
             if "decapsulates" in route and (
                 route["decapsulates"] is not True or key[1] is None or key[0] != key[2]
             ):
@@ -138,6 +152,40 @@ def check_recovery(
                 ):
                     bad("Invalid recovery tunnel or repeated LSP", *at, "tunnels", Index(j))
                 lsps.update(keyed)
+                if "continuations" in tunnel:
+                    earlier = 0
+                    continuations = cast(tuple[Row, ...], tunnel["continuations"])
+                    if not continuations:
+                        bad(
+                            "Write at least one tunnel continuation",
+                            *at,
+                            "tunnels",
+                            Index(j),
+                            "continuations",
+                        )
+                    for k, continuation in enumerate(continuations):
+                        after = cast(int, continuation["after_links"])
+                        if not earlier < after < len(cast(tuple[Row, ...], tunnel["links"])):
+                            bad(
+                                "Tunnel continuation positions must increase strictly inside the path",
+                                *at,
+                                "tunnels",
+                                Index(j),
+                                "continuations",
+                                Index(k),
+                                "after_links",
+                            )
+                        if cast(int, continuation["id"]) <= 0:
+                            bad(
+                                "Tunnel continuation ID must be positive",
+                                *at,
+                                "tunnels",
+                                Index(j),
+                                "continuations",
+                                Index(k),
+                                "id",
+                            )
+                        earlier = after
 
     initial: set[tuple[str, str | None, str]] = set()
     for i, row in enumerate(cast(tuple[Row, ...], recovery["initial"])):
