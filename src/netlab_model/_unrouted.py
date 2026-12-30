@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator, Set
+from collections.abc import Iterable, Iterator, Set
 from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -44,31 +44,35 @@ class UnroutedLinkWarning:
 
 
 def _carrier_cuts(model: Model, ends: PhysicalEndsColumn) -> set[int]:
-    """Carriers selected by declared failure sets and positive policy modes."""
+    """Carriers that a declared failure set or a policy mode with a weight can cut, by name or in a domain."""
     from ._model import failure_policy
 
     failures = model.failures
-    selected = failures.relation("physical")
+    contained = model.domains.relation("contains_physical")
     carriers = (ends.first >= 0) & (ends.second >= 0)
     result: set[int] = set()
+
+    def cut(kind: str, pool: Iterable[int]) -> None:
+        if kind == "domains":
+            for domain in pool:
+                cut("physical", contained.targets_at(domain).tolist())
+        elif kind == "physical":
+            result.update(row for row in pool if carriers[row])
+
     for row, name in enumerate(failures.addresses):
         role = failures.value("failure_kind", row)
         if role == "set":
-            if (
-                failures.value("any", row) == 0
-                or failures.value("probability", row) == 0
-            ):
+            if failures.value("any", row) == 0 or failures.value("probability", row) == 0:
                 continue
-            pool = selected.targets_at(row)
-            result.update(pool[carriers[pool]].tolist())
+            for kind in ("physical", "domains"):
+                cut(kind, failures.relation(kind).targets_at(row).tolist())
         elif role == "policy":
             for mode in failure_policy(model, name):
                 if mode.weight <= 0:
                     continue
                 for item in mode.failures:
-                    if item.members.kind == "physical" and item.amount != 0:
-                        pool = item.members.rows
-                        result.update(pool[carriers[pool]].tolist())
+                    if item.amount != 0:
+                        cut(item.members.kind, item.members.rows.tolist())
     return result
 
 
@@ -131,12 +135,7 @@ def unrouted_link_warnings(model: Model) -> Iterator[UnroutedLinkWarning]:
         if not forwards.value_at(row) or len(runs.targets_at(row)):
             continue
         left, right = int(locations[int(first[row])]), int(locations[int(second[row])])
-        if (
-            left >= 0
-            and right >= 0
-            and left != right
-            and across(min(left, right), max(left, right))
-        ):
+        if left >= 0 and right >= 0 and left != right and across(min(left, right), max(left, right)):
             count += 1
             if count <= 3:
                 examples.append(row)
