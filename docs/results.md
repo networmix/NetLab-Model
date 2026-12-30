@@ -1050,11 +1050,12 @@ earliest and latest network events newly visible to that read. If a later
 answer keeps an unwritten change from an earlier one, `first` can come from the
 earlier answer. An empty `events: {}` means the answer had no such network event.
 
-In a recovery tunnel, `continuations` names the binding policies needed along
-the recorded path. A row `{after_links: 6, id: 65}` names the policy at the
-router reached after six links, before the next hop. The router's route to
-itself outside a mesh lists its installed IDs in `tunnel_continuations`.
-A recorded tunnel can refer to an ID while that router's table lacks it.
+A tunnel with a long path is installed in parts, and routers on the way hold the later ones. In a recovery
+tunnel, `continuations` says where they begin: `{after_links: 6, id: 65}` means that the router reached after six
+links needs part 65 to send the packet on. The route of a router to itself, outside a mesh, lists the parts that
+it has in `tunnel_continuations`. A tunnel can name a part that the router does not have at that time, and its
+packets are then lost there. An `id` has a meaning only within its run, and both fields are left out where there is
+nothing to list.
 
 The element of a task is `{task: [upgrade, nodes, B]}`, with the plan, the kind and the target, and that of a
 health group `{group: [plane, domains, planes/one]}`. The cause of their events is the plan or the policy.
