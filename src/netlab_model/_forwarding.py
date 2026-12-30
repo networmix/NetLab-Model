@@ -56,6 +56,8 @@ class ForwardingGroup:
 
 @dataclass(frozen=True, slots=True)
 class RoutingDomain:
+    """The row of a routing domain, its nodes and whether it carries transit traffic."""
+
     row: int
     nodes: tuple[int, ...]
     transit: bool
@@ -96,6 +98,7 @@ class ForwardingModel:
         return cast(int | Fraction, self.options.get("headroom", 1))
 
     def place(self, path: Path = ()) -> Place:
+        """Return the place of a written field, or of the nearest part above it that is written."""
         while path not in self.places:
             path = path[:-1]
         return self.places[path]

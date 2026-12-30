@@ -80,7 +80,8 @@ results of the run should not be used. `BuildMismatch` derives from `BaseExcepti
 | `model.warnings` | unpaired link ends, quantity warnings, unread routing facts and links without a route over cut carriers |
 | `model.vars` | the top-level named values in force, read-only, with those of the libraries |
 | `model.sources`, `results.sources` | a `Source(name, data, library, part, overrides)` for each input, the model document first |
-| `model.places` | every `Place` that a declaration was read from. `model.place(id)` gives one of them |
+| `model.places` | every `Place` that a declaration was read from. `model.place(id)` gives one of them, and `model.places_at(ids)` several, in the order given |
+| `model.named_value_places()` | a pair of places for each written use of a variable: where it is read, and where `vars` declares it. A value that `with_vars` supplied has no such place and is left out |
 | `model.link_capacity_place(link, sender)` | the `Place` where the capacity of a link is written for the direction from `sender`. Both arguments are rows |
 | `view_digest(model)` | the digest of the network and its domains, `sha256:` and 64 hexadecimal digits |
 | `routing_mask(model.domains)` | a boolean for each domain row, true if the domain states forwarding, meshes, drain or transit and so is a routing domain |
@@ -141,8 +142,7 @@ supplied.
 | `forwarding_records(answer, names, *, producer=None)` | the forwarding tables of a replay answer as a document for `build_results`. `names` maps each (study index, case index) to the name of its table |
 | `project_answers(model, answers, *, versions=None, worst_loads=False, check=True)` | an [answers document](#answers-documents) with attached answers of one model, ready to write as JSON |
 | `unfold_case(answer, study, case)` | a detached placement case with its ordered demand and delivery rows |
-| `answer_view(answer)` | a read view of an already checked answer that reconstructs its placement rows on access |
-| `PlacementRows` | solver evidence held as delivery columns with a row interface |
+| `answer_view(answer)` | one answer of a checked document with the cases of a placement in rows, which are put together from the columns when they are read |
 | `project_placement_case(answer, study, case)` | one case of a computed placement as that document writes it, also for an answer to `request.for_case(study, case)` |
 | `project_study(study)` | the plan state and cases of a static study as that document writes them, without readings |
 | `read_answers(path, *, model=None)`, `build_answers(document, *, model=None)` | a checked copy of an answers document from a file or a map, with exact amounts as they are written. Give the `model` to compare the two |
@@ -156,7 +156,7 @@ supplied.
 | `address_order(address)`, `task_order(identity)` | sort keys. Addresses compare step by step, with numeric indices before names. Tasks compare by plan, kind and target, as in a plan state |
 | `model_number(value)` | the exact number that a model means by an `int`, `float` or `Fraction`: 1/10 for the float 0.1 |
 | `number_text(value)` | that number as text, `0.1` if its decimal form ends and `1/3` if it does not |
-| `fraction_text(value, ratio=False)` | an exact integer or reduced fraction as text, with no limit on its digit count. Use `ratio=True` to include `/1` on integers |
+| `fraction_text(value, *, ratio=False)` | an exact integer or reduced fraction as text, with no limit on its digit count. Use `ratio=True` to include `/1` on integers |
 | `read_fraction(value)` | read integer, decimal or ratio text into a `Fraction`, including literals beyond Python's integer digit limit. Numeric inputs use the conversion of `Fraction`, including the binary value of a `float` |
 | `number_display(value)` | a `NumberDisplay` with decimal `.text` to at most 12 significant digits and `.exact` indicating whether it preserves the value |
 | `display_number(value)` | the display text with the prefix `about` when rounding changed the value. `str()` on a `NumberDisplay` gives the same text |
@@ -171,7 +171,7 @@ example with a row number outside a table, a case that a study does not have or 
 
 | Exception | Carries | Raised when |
 | --- | --- | --- |
-| `Refused` | `refusals`, each a `Refusal(rule, message, places, elements, missing_rule)` | a file, document, address, selection or question fails a check. A file that cannot be read is refused too |
+| `Refused` | `refusals`, each a `Refusal(rule, message, places, elements, missing_rule, args, with_vars)` | a file, document, address, selection or question fails a check. A file that cannot be read is refused too |
 | `BoundRefused`, a `Refused` | also the `studies` that were computed | `attach` cannot give a [verdict or a largest scale](#quantities-by-question-type) because a case has no answer |
 | `MissingInput` | `names` | `ask` needs the answer of a question that supplies a `scale`, to be given in `answers`, or `forwarding_records` lacks a name for a table |
 
@@ -179,9 +179,9 @@ The `rule` of a refusal is a short stable word from [the list of refusals](langu
 `message` says what is wrong. `places` tells where, as `Place(source, line, column, key_path)`. A place in a
 file prints as `file:line:column`, and one in a map given to `build_model` as its key path, such as
 `<records#1>/network/links/l`. `elements` names the model elements involved. With rule `missing-rule`,
-`missing_rule` names the rule that the language lacks.
-`with_vars` is the tuple of variable names attached to a refusal raised while
-applying supplied variable values.
+`missing_rule` names the rule that the language lacks. For a name that is not known, `args` has the `name` and,
+if a declared one is close to it, the `suggestion`. If a value given to `with_vars` caused the refusal, the
+field `with_vars` has the names of the variables.
 
 A model with several faults is refused with all the faults that the first failing check finds, sorted by
 place. Once they are corrected, a later check can find others.
@@ -521,6 +521,7 @@ value is also read elsewhere, and at the first change after `load_model`.
 | `request`, `evidence` | the request, and what a static solver reports about the whole question, such as how it chose `q` |
 | `table`, `producer` | for a replay, the name of the recorded table if the question names one table for all cases, and the program that wrote the tables |
 | `load_size_limit` | for a time question, the [limit](#load-series) that its load series exceeded, or `None` |
+| `selected_loads` | the [loads of selected cases](#loads-of-selected-cases) of a computed placement, or `None` if the run was not asked for them |
 | `native` | data of the solver's own. The studies hold everything that this page describes |
 
 ## A study
@@ -564,6 +565,18 @@ multiples of `q`, and `as_float=True` converts them. A case that failed has no q
 
 Loads are kept only if the run was asked for them with `Outputs(loads=True)`. The loads of a `max_scale`
 question are those at the scale of the case, and a case without a scale has none.
+
+#### Loads of selected cases
+
+The loads of every case can take much memory in a placement with many failures. NetGraph can keep those of
+some cases only, for example of the healthy network and of the failure that loses the most, which it finds
+during the run. The caller passes a [load
+selection](https://github.com/networmix/NetGraph/blob/v0.30.0/docs/reference/questions.md#retain-loads-of-selected-cases)
+to `ngraph.frontend.run`. `answer.selected_loads` then has a map for each study, from the number of a kept case
+to an array of units of `q`. Its axes are the scopes in the order of `request.scope_keys`, the links in the
+order of `request.network.link_rows`, and the two sending ends, `end_a` before `end_b`. A kept case without
+traffic has zeros, and a case that is not in the map was not kept. `Study.loads` reads only what
+`Outputs(loads=True)` keeps.
 
 ### The failures of a case
 
@@ -700,9 +713,10 @@ A count of 840 at `q = 1/4` is 210 in the rate unit. Loads have the same basis a
 them with `basis="wire"`, as bytes on the line, is refused with `missing-fact`, because the model does not
 state packet sizes and overhead. Utilization is the load of a direction over its capacity, both on this basis.
 
-NetGraph always keeps the delivery of each leaf and, for a placement, the fullest direction of each case. Loads by scope need `Outputs(loads=True)`, and the flow of each leaf on each link needs
-`edge_flows=True`. Keeping more does not change the delivery or the verdict. A load of 0 is a measured zero;
-readings that were not kept are refused.
+NetGraph always keeps the delivery of each leaf and, for a placement, the fullest direction of each case. Loads
+by scope need `Outputs(loads=True)`, and the flow of each leaf on each link needs `edge_flows=True`. Keeping
+more does not change the delivery or the verdict. A load of 0 is a measured zero; readings that were not kept
+are refused.
 
 To compare the answers of two models, match elements by address, and the wires of one link record also by
 their ends. A recorded forwarding table is valid only for the network and domains it was computed on. After
@@ -987,7 +1001,7 @@ start and exclude the end.
 | `fullest` | `interval` | the `direction` with the greatest share of its capacity in use, its `load` and `capacity`, and `ties`, the number of other directions with the same share. The first in address order stands for them. A row without them is a time in which no direction has any capacity. The rows cover the run without a gap. Kept on request |
 | `convergence` | | `stable_from`, the start of the final stable interval, or the `reason` why there is none, and the `last_fib_update` |
 | `events` | `instant`, `position`, `element` | what happened, in order, see [below](#events) |
-| `recovery` | | initial forwarding, changes to it and the steps that led to them. Kept on request |
+| `recovery` | | the forwarding at time zero, the changes to it and the steps that led to them, see [below](#recovery). Kept on request |
 | `health` | `group` | for each group of the [health policies](language.md#health-policies), the intervals in which it was `broken`, and those in which it was `drained`, as `[start, end, phase]` |
 | `tasks` | `plan` | the numbers of tasks `done`, `not_started` and `not_finished`, and the `end` of the last one, `None` until all are done |
 | `campaigns`, `values` | `campaign`, `field` | see [Campaigns in a time answer](#campaigns-in-a-time-answer) |
@@ -1009,14 +1023,12 @@ Each event has a `kind`, an `element`, and in most cases a `cause`. An event tha
 the difference in `change`, or in `batch` the position of the event at the same instant whose `change`
 includes it.
 
-A work or health transition records its own `work_effect` even inside a batch.
-This field is required on `task_start`, `task_phase`, `task_end`, `task_return`,
-`task_interrupt`, `health_phase` and `health_end`.
-`none` means the transition changed no effective network input. `network` means
-it changed an effective input such as a drain or capacity. `carrier` also
-identifies work that changed a carrier input. A recovery step may name the
-work that changed the carrier at the start of detection. When two events
-contribute to the same route calculation, its cause can be `unknown`.
+The events `task_start`, `task_phase`, `task_end`, `task_return`, `task_interrupt`, `health_phase` and
+`health_end` always state their own `work_effect`, also inside a batch. It is `none` if the transition changed
+nothing in the network, `network` if it changed something such as a drain or a capacity, and `carrier` if it
+changed whether a link has its carrier. A recovery step that starts with the detection of a carrier change can
+name the work that caused it. If two events lead to the same route calculation, the cause of that step can be
+`unknown`.
 
 | Event | When | Fields |
 | --- | --- | --- |
@@ -1046,22 +1058,6 @@ name, so `kind` tells where the failure comes from:
 | `{kind: process}` | the [random process](language.md#faults-and-random-draws) of the element |
 | `{kind: value, failure}` | the failure set of an [outage that follows a value](language.md#failures-that-follow-a-value) |
 
-A change to a head's mesh routes installed by the controller in `recovery.changes` carries
-`controller: {cycle, read, ready, events}`. `read` is when the cycle read the network,
-`ready` is when its answer became available, and the change's `instant` is
-when this router installed it. The cycle can still be open in other routers
-at this point. `events: {first, last}` gives the original times of the
-earliest and latest network events newly visible to that read. If a later
-answer keeps an unwritten change from an earlier one, `first` can come from the
-earlier answer. An empty `events: {}` means the answer had no such network event.
-
-A tunnel with a long path is installed in parts, and routers on the way hold the later ones. In a recovery
-tunnel, `continuations` says where they begin: `{after_links: 6, id: 65}` means that the router reached after six
-links needs part 65 to send the packet on. The route of a router to itself, outside a mesh, lists the parts that
-it has in `tunnel_continuations`. A tunnel can name a part that the router does not have at that time, and its
-packets are then lost there. An `id` has a meaning only within its run, and both fields are left out where there is
-nothing to list.
-
 The element of a task is `{task: [upgrade, nodes, B]}`, with the plan, the kind and the target, and that of a
 health group `{group: [plane, domains, planes/one]}`. The cause of their events is the plan or the policy.
 
@@ -1079,6 +1075,52 @@ never before the event itself:
 
 In a `disputed` run the competitors meet in the run itself. The reason of the run is then
 `{kind: order, instant, members}`, where `instant` is the end of its coverage.
+
+### Recovery
+
+The `recovery` of a run is a map with three lists. [Steps of the
+recovery](https://github.com/networmix/NetLab-Sim/blob/v0.4.0/docs/reference.md#steps-of-the-recovery) in NetLab-Sim says
+which steps there are and when each begins and ends.
+
+| List | Fields of an entry |
+| --- | --- |
+| `initial` | `node` and its `routes` at time zero |
+| `changes` | the `instant`, the `node`, and in `routes` only those that changed. Then the `event` that caused the change, or `cause: unknown`, and the `step` that ended with it, or for a change by the tunnel controller only `controller` |
+| `steps` | the `kind`, `start` and `end`, the `event` or `cause: unknown`, and the `node`, which the controller's own steps do not have. `after` is the step that ended where this one starts, and `joined` lists others that ended while it lasted and that it also used. A detection has the `link` that it observes. `to` is the receiver of a message, or the far end where the address of a detected link stands for several wires |
+
+`event`, `step`, `after` and `joined` are indices from 0 into `events` and `steps`. For the cut of B–D at zero, in a
+network where a router needs 50 ms to write its table, the change at A and its step are:
+
+```json
+{
+  "changes": [{"instant": 50, "node": "A", "event": 0, "step": 0,
+               "routes": [{"destination": "D", "protocol": "igp", "next_hops": [{"link": "A-C", "weight": 1}]}]}],
+  "steps": [{"kind": "fib_update", "node": "A", "start": 0, "end": 50, "event": 0}]
+}
+```
+
+A route is identified in its entry by the `destination` and, for a route of a mesh, the `mesh`:
+
+| Field of a route | Holds |
+| --- | --- |
+| `protocol` | `igp`, `open_r`, `bgp`, or `local` for delivery at the node itself. A route that was withdrawn has none |
+| `next_hops` | each `link` with its `weight`, and `from` and `to` where several wires share the address. The list is empty for a local route, a withdrawn one and one that uses tunnels |
+| `tunnels`, `tunnel_weights` | for a mesh, each tunnel as in the [events](#events), and the weight of each |
+| `no_route_weight` | the weight of the traffic that has no tunnel to take |
+| `decapsulates` | `true` in the route of a mesh to the node itself if the node can end its tunnels |
+| `tunnel_egress` | in the route of a node to itself, the links onto which it can send a tunnel that passes through |
+
+Weights are relative to each other within a route.
+
+A long path is installed in parts, and routers on the way hold the later ones. In a tunnel, `continuations` says where
+they begin: `{after_links: 6, id: 65}` means that the router reached after six links needs part 65 to send the packet
+on. The route of a node to itself lists the parts that it has in `tunnel_continuations`. A tunnel can name a part that
+the router does not have at that time, and its packets are then lost there. An `id` has a meaning only within its run,
+and both fields are left out where there is nothing to list.
+
+`controller: {cycle, read, ready, events}` names the cycle, counted from 1, that made a change of mesh routes, the
+instant at which it read the network and the instant at which its answer was ready. `events: {first, last}` has the
+times of the first and the last change of the network that were new to it, and `{}` says that there was none.
 
 ### Campaigns in a time answer
 
@@ -1176,12 +1218,13 @@ other readings of the answer stay complete.
 ## Answers documents
 
 `project_answers(model, answers, versions=...)` writes attached answers as one JSON document,
-`netlab-answers/10`, in the order in which you pass them. See the [placement format](placement-answers.md) for whole-column readings and `unfold_case`. The answers must have been asked on the same `model`
+`netlab-answers/10`, in the order in which you pass them. The answers must have been asked on the same `model`
 object, and not on a base, as those of a gate are. Computed static answers also need the evidence that `run`
 keeps with `evidence=True`; a replay does not. `versions` names the versions of exactly the engines that
 answered: `ngraph` and `netgraph-core` for static answers, including replays, and `netlab-sim` for time
 answers. The version of NetLab-Model is added by the call. With `worst_loads=True`, a `max_scale` answer keeps
-the loads of its healthy case and of the cases that limit its scale, and leaves out the others.
+the loads of its healthy case and of the cases that limit its scale, and leaves out the others. The readings of
+a computed placement are stored in columns, which [Computed placement answers](placement-answers.md) describes.
 
 The call checks the finished document once, against the model and the requests, by the same rules as
 `build_answers`. A mistake in an answer, such as units that do not add up or a missing case, is refused
@@ -1195,8 +1238,8 @@ A whole number is a JSON integer, and a fraction is text such as `"1/3"`; floati
 Fields that end in `_units` count units of `q`. Loads and limits on loss are in the rate unit, also in a
 violation: with `q: "1/4"`, eight lost units against a limit of 0 read `value: 2, limit: 0`. A direction of a
 link is `{link, from}`, with `to` where several wires share the address. An empty cut is `[]`. A reading that
-was not asked for is absent, one that does not apply has its reason, and a failed case has a diagnostic in
-place of numbers.
+was not asked for is absent, or in a computed placement `{"unavailable": "not_recorded"}`. One that does not
+apply has its reason, and a failed case has a diagnostic in place of numbers.
 
 ### Cases and their causes
 
@@ -1242,8 +1285,7 @@ needs no evidence of the solver, and it refuses time studies and studies asked o
 
 A time study has a run for each set of picks, because picks with the same static effect can develop
 differently in time. To find the static case of a time run, compare `down`, `drop` and `circuits`. The chances
-of the runs that match a case add up to its chance, provided that both questions expand failure groups by the
-same rules.
+of the runs that match a case add up to its chance, provided that both questions name the same failure set.
 
 Suppose that `first: {links: B-D}` and `second: {links: B-D}` are two modes with weights 1 and 3. The static
 study has one case with chance 1 and both causes. The time study has two runs with chances 1/4 and 3/4 and one
@@ -1274,7 +1316,8 @@ Limits are written with the answer, so its verdict can be checked without the mo
 - Each measured case of a placement has the `fullest` direction with its `load_units` and the
   `capacity_units` in force in the case, or `null` if no direction has capacity. Among equal shares it is the
   first in address order, and `ties` counts the other directions with the same share. Only an answer of another
-  engine without `max_utilization` may leave it out. For a recorded table and `max_utilization` there are also the `most_loaded_wires`, whose `configured` is the capacity before the failures of the case.
+  engine without `max_utilization` may leave it out. For a recorded table and `max_utilization` there are also
+  the `most_loaded_wires`, whose `configured` is the capacity before the failures of the case.
 - `delay_bounds` and `delay_percentile` state the limits on delay in the document's `time_unit`, and
   `delay_within` in each measured case the counts for each of them. `within` is a number, or `[96, 97]` for
   the least and the most units in time if the solver proved only these bounds. The `value` of a violation is
@@ -1304,10 +1347,10 @@ it out when you count frequencies.
 Each case of a `max_scale` answer has its search with the probes and the `stop_reason`. A case in which every
 multiple fits has the reason `unbounded` and no scale. Every case, also a failed one, has its `offer`: the rates
 at a scale of 1 that it offers and excuses, before they are rounded to units. A case that excuses one of two demands
-of 40 has `{offered: 40, excused: 40}`. Together they are the resolved rates in `accounting`. The loads of a case, if
-kept, are in `scopes` and belong to the scale that was found. With drawn demand the answer states `demand: mean`, since the search uses
-the means, and `traffic_matrix: measured` where the model writes `forecast`, because the paths were computed
-for each demand that was tried.
+of 40 has `{offered: 40, excused: 40}`. Together they are the resolved rates in `accounting`. The loads of a case,
+if kept, are in `scopes` and belong to the scale that was found. With drawn demand the answer states
+`demand: mean`, since the search uses the means, and `traffic_matrix: measured` where the model writes
+`forecast`, because the paths were computed for each demand that was tried.
 
 ### Time runs
 
@@ -1342,10 +1385,10 @@ so that a reading that was removed cannot pass for one that was never taken. A l
 `{"out": 0, "cause": "capacity", "priority": 1, "intervals": [[0, 10, 30]]}`. The document does not say when a
 series was left out for its size; only `answer.load_size_limit` does.
 
-A caller coordinating an in-process solver can use `prepare_time_answer(request, result, versions=...)`
-to stage the attached answer and its document. Call `check_prepared_time_answer(request, document)`
-with the unchanged document before giving either value to a consumer. Use `attach` for independent
-solver results.
+A program that runs NetLab-Sim itself can attach the result and write its document in one step, with
+`prepare_time_answer(request, result, versions=...)`. That call leaves out the checks of the finished document,
+so pass the document unchanged to `check_prepared_time_answer(request, document)` before you use it or the
+answer. For the result of any other solver, use `attach` and `project_answers`.
 
 ### What reading a document checks
 
@@ -1356,16 +1399,17 @@ and totals. Violations must follow from the stated limits and counts, and the re
 agree with its result. The health, task and campaign tables of a time run must follow from its events.
 
 In time answers, recorded delivery must account for the stated volume and downtime in each recorded period.
-Without delivery, a check against the request bounds each recorded loss by the integral of its leaf's offer over that period.
+Without delivery, a check against the request limits each recorded loss to what its leaf offered over that
+period.
 
 A document alone cannot show that it answers the questions of the model. Pass `model=` to compare what each
 question fixes: the network by its `view_digest`; the studies, cases, causes, chances and draws; the demands
 with their rates and factors; the sources and destinations of each row and pair, in their order; the names
 of links, nodes and meshes; the units and the scale; the numbers of nodes and directed links and the sum of
-capacities in `units_report`; and the limits, with the same demands and percentile and with none missing. In a time answer this also covers the settings of each run, its outages, tasks and
-health groups, and the limits that a gate found broken. A question can take its scale or its forwarding from
-an answer or a table that is not at hand. The scale that the document states is then used, and what only the
-table tells is not compared.
+capacities in `units_report`; and the limits, with the same demands and percentile and with none missing. In a
+time answer this also covers the settings of each run, its outages, tasks and health groups, and the limits that
+a gate found broken. A question can take its scale or its forwarding from an answer or a table that is not at
+hand. The scale that the document states is then used, and what only the table tells is not compared.
 
 A stated `fullest` must be a direction that is open in the case, with its true capacity and no greater load.
 If the document has the loads, it must be the fullest one, with the number of its ties. A stated `residual`
@@ -1399,7 +1443,7 @@ types below are taken or returned by the calls above, or by those
 | `Phase`, `Window` | what a task or a policy does from `after` on: `drain` or `down`; when tasks may run |
 | `HealthPolicy`, `HealthGroup`, `Breach`, `AvailabilityLimit` | a health policy; one element that it selects; one broken bound of a group; one domain limit with an integer `max_unavailable` and the sources it `counts` |
 | `StaticEvidence`, `UnitsReport`, `InputBound`, `SplitBound`, `RangeConstraint`, `RangeRefusal`, `WeightApproximation`, `QuestionReference`, `RosterReference` | what a static solver reports for a whole question: how it chose `q` and what limited the choice |
-| `CaseEvidence`, `RowEvidence`, `RowDelivery`, `PlacementTotals`, `DeadCap`, `LinkEvidence`, `DiscardedShare` | what a static solver reports for one case: rows in the order of leaves or pairs, their delivery and totals, capped forwarding groups, a link by model row, discarded shares of demands |
+| `CaseEvidence`, `PlacementRows`, `RowEvidence`, `RowDelivery`, `PlacementTotals`, `DeadCap`, `LinkEvidence`, `DiscardedShare` | what a static solver reports for one case: rows in the order of leaves or pairs, which `PlacementRows` keeps as columns, their delivery and totals, capped forwarding groups, a link by model row, discarded shares of demands |
 | `ScaleSearch`, `ScaleProbe`, `ProbeRows` | the search for the scale of a case: its stop reason, bound and probes, and the rows that a probe kept |
 | `ControllerTable`, `ProgrammedRouter`, `MemberWeight`, `SourceWeight` | the weights that a WCMP controller programmed, by destination, router and member, and its source weights |
 | `DeliveredByPathCost`, `PathCostBin`, `MarginalCurve`, `MarginalCostBin` | delivered units by path cost and by marginal cost |
@@ -1541,8 +1585,10 @@ from `b`, or -1 for `hand_to`.
 
 A `Result` has the `token` of the request, the exact `q` in the rate unit, a study for each study of the
 request, and optionally `native`, data of the solver's own. `evidence` reports on the whole question; if it
-has a `UnitsReport`, that states the same `q`. A time solver returns
-[`TimeStudy`](#what-a-time-result-must-hold) records, and all others `ResultStudy`:
+has a `UnitsReport`, that states the same `q`. A solver that keeps the [loads of selected
+cases](#loads-of-selected-cases) of a computed placement gives them in `selected_loads`, a map for each study.
+Only cases with status `ok` can have loads, and where the study also has loads by scope, the two must agree. A
+time solver returns [`TimeStudy`](#what-a-time-result-must-hold) records, and all others `ResultStudy`:
 
 | `ResultStudy` field | Holds |
 | --- | --- |
@@ -1566,10 +1612,10 @@ its counts, and `delivered + lost_capacity + lost_path` is what was `offered`, o
 `admitted`.
 
 `attach` works out the capacities of each case again. It refuses a `fullest` that names another direction,
-load, capacity or number of ties than it finds, and a load above the capacity; the shares of all directions can be compared only if the study keeps its
-loads. A count for a delay limit lies between zero and the delivered units of the demands, and these do not
-exceed the offered ones. If the case also has a delay distribution, the count must equal the sum of its bins
-up to the limit.
+load, capacity or number of ties than it finds, and a load above the capacity; the shares of all directions can
+be compared only if the study keeps its loads. A count for a delay limit lies between zero and the delivered
+units of the demands, and these do not exceed the offered ones. If the case also has a delay distribution, the
+count must equal the sum of its bins up to the limit.
 
 A replay has further quantities in `leaf_amounts`: `dropped`, and if the capture records controlled admission
 `admitted` and `unadmitted`. For each case, `tables` has the table that the plan names, and `replay` the
@@ -1622,7 +1668,9 @@ limit proves nothing and is refused, as is one whose next probe failed. The boun
 
 `project_answers` relies on that check. It checks the finished document, like one that is read back, as far
 as its own fields allow. If you still work on the document before you write it, pass `check=False` and give
-the final form to `build_answers` with the model: a mistake made in between is then refused too. Only a `max_scale` case can fail with the kind `search`, which says that the search could not finish.
+the final form to `build_answers` with the model: a mistake made in between is then refused too.
+
+Only a `max_scale` case can fail with the kind `search`, which says that the search could not finish.
 
 ### The state of a run
 
@@ -1763,8 +1811,9 @@ the end of the coverage. A run with a baseline reports `task_still_running` for 
 even if it stopped early. A task that ended earlier has a `task_end` at its start plus its `duration`. A task
 whose time is up exactly at the end of the coverage counts as done, although no event can say so.
 
-`build_results` and `read_results` check the shape of `element`, `cause`, `change`, `set`, `added` and `removed`
-even when the run has no recovery record. A refusal gives the field path. For a file, it also gives the line and column.
+`build_results` and `read_results` check the shape of `element`, `cause`, `change`, `set`, `added` and
+`removed` also in a run without `recovery`. A refusal gives the path of the field, and for a file its line and
+column too.
 
 `outage_start` and `outage_end` stand at the start and the end of the interval in their cause, also for an
 outage at zero, and `attach` refuses one that the question does not have. For an

@@ -122,12 +122,16 @@ T = TypeVar("T")
 
 @dataclass(frozen=True, slots=True)
 class Stated(Generic[T]):
+    """A written value and its place."""
+
     value: T
     place: Place
 
 
 @dataclass(frozen=True, slots=True)
 class Units:
+    """The units and the resolution that a model writes, and the units in force."""
+
     rate: Stated[RecordValue] | Absent
     resolution: Stated[RecordValue] | Absent
     precision: Stated[RecordValue] | Absent
@@ -289,6 +293,8 @@ class _EditableStatements:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Model:
+    """A built model: a table for each section, its sources, places and warnings."""
+
     _tables: InitVar[Mapping[str, Table]]
     nodes: Table = field(init=False)
     links: LinkTable = field(init=False)

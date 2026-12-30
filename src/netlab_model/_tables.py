@@ -55,6 +55,8 @@ class Row:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Table:
+    """The elements of one kind, with a row for each and a column for each field."""
+
     kind: str
     _addresses: Sequence[str]
     families: Sequence[Family]
@@ -400,6 +402,8 @@ WireBindings = tuple[Mapping[str, tuple[int | str, str]], ...]
 
 @dataclass(frozen=True, slots=True, eq=False)
 class LinkTable(Table):
+    """The table of links, with a row for each wire."""
+
     _circuit_carriers: Mapping[int, tuple[CircuitCarrier, ...]] = field(
         default_factory=lambda: MappingProxyType({}), repr=False
     )
@@ -591,6 +595,8 @@ class LinkTable(Table):
 @array_views("rows")
 @dataclass(frozen=True, slots=True, eq=False)
 class Rows:
+    """Selected rows of the table `kind`."""
+
     kind: str
     rows: NDArray[np.int64]
 

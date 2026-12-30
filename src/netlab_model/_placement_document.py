@@ -388,7 +388,7 @@ def _cases(study: Object, path: PathKey, *, check: bool) -> Iterator[Object]:
 
 
 def answer_view(answer: Object, *, here: PathKey | None = None) -> Object:
-    """Use ordered case readings from an already checked answer on demand."""
+    """Return an answer of a checked document with its placement cases in rows, read on access."""
     result = answer["result"]
     if result["kind"] != "placement":
         return answer

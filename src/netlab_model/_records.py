@@ -221,6 +221,8 @@ AddressParts = tuple[bool, tuple[tuple[str, StepIndex], ...]]
 
 @dataclass(frozen=True, slots=True)
 class Index:
+    """A step of a key path into a list, with a position from 0."""
+
     position: int
 
 
@@ -232,6 +234,8 @@ _YAML_NUMBER_OR_DATE = re.compile(r"[+-]?(?:[0-9]|\.[0-9])")
 
 @dataclass(frozen=True, slots=True)
 class Place:
+    """Where something is written: a file with line and column, or the key path in a map."""
+
     source: str
     line: int = 0
     column: int = 0
@@ -263,6 +267,8 @@ class RefusalOwner:
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
+    """One fault: its rule, a message, the places and the elements involved."""
+
     rule: str
     message: str
     places: tuple[Place, ...] = ()

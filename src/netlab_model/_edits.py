@@ -48,10 +48,10 @@ class Reference:
 
 @dataclass(frozen=True, slots=True)
 class ReferenceReport:
-    """Occurrences and declarations the draft reader could not interpret.
+    """The uses of a name in a draft, and in `unread` the parts of the draft that could not be read.
 
-    A span is a pair of character offsets within the decoded YAML scalar or
-    key. ``certain`` is false for variable values and mixed selections.
+    A span is a pair of character offsets within the decoded YAML scalar or key. `certain` is false for the
+    values of variables and for mixed selections.
     """
 
     uses: tuple[Reference, ...]
@@ -199,7 +199,7 @@ def references(
 def references(
     subject: Model | Document | bytes | str, kind: str, address: str, *, name: str = "<draft>"
 ) -> tuple[Reference, ...] | ReferenceReport:
-    """Find effective uses in a model or authored tokens in a draft document."""
+    """Find where a built model names a record, or where the text of a draft does."""
     from ._draft_refs import draft_references
 
     if not isinstance(subject, Model):

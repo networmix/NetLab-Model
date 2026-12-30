@@ -43,6 +43,8 @@ _Incidence = dict[int, list[int]]
 
 @dataclass(frozen=True, slots=True, order=True)
 class CaseRows:
+    """What one case takes down and what drops its traffic, by row."""
+
     nodes: tuple[int, ...] = ()
     links: tuple[int, ...] = ()
     circuits: tuple[_Circuit, ...] = ()

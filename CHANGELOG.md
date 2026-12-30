@@ -12,19 +12,15 @@ A model can now say how demand is uncertain or changes through the day, what aut
   `mode: combine`: over the tails of least metric first, in equal shares at one metric, with capacity only as a limit.
   NetGraph 0.29.0 began with the tail that had the most room, so ask such questions again. See [Several tails in one
   demand](docs/language.md#several-tails-in-one-demand).
-
 - **Demands in separate networks**: **BREAKING** a question is refused if its demands lie in networks that no link
   joins, such as the planes of a backbone, and a failure or work can take out an end of one. The answer read as if
   nothing were lost. Write demands between sites that enter all planes, ask about each network in its own question, or
   write `max_excused`. See [Demands in separate networks](docs/language.md#demands-in-separate-networks).
-
 - **Writing answers**: `project_answers` checks the finished document once, also against the model and the
   requests, where it checked the document alone and proved each scale a second time. Pass `worst_loads=True` to
   keep the loads of a `max_scale` answer only where they limit the scale, and `check=False` if you give the
   final document to `build_answers` yourself.
-
 - **Misspelt names**: a refusal of an unknown field or section suggests the closest declared name and points to the place in the source.
-
 - **Model files**: **BREAKING** the forms on the left are refused. Write the new ones:
 
   | 0.4.1 | 0.5.0 |
@@ -38,19 +34,16 @@ A model can now say how demand is uncertain or changes through the day, what aut
 
 - **Saved models**: as after every new version, `load_model` opens no file that an earlier one saved. Build the model from its source and save it again.
 - **Answers files**: **BREAKING** every file is `netlab-answers/10`, and files of earlier releases, `netlab-answers/2` to `6`, do not open, so run the questions again. A program that reads the file must follow these changes:
-  - Computed placements store readings in columns. Use `unfold_case` for a detached
-    copy of one case. The [placement format](docs/placement-answers.md) explains
-    where to read the offer after excusing traffic and how to interpret omitted zeros.
+  - A computed placement stores the readings of a case in columns, and one that equals that of case 0 as a reference to
+    it. `unfold_case` gives a case as rows. [Computed placement answers](docs/placement-answers.md) describes the form.
   - A violation of a limit from a list has `key`, the place of the limit in the list from 0, in place of `demands`. For `max_delay`, the entry of `delay_bounds` with that `key` gives the demands. For the limits on loss and excused traffic, match both `bound` and `key` in `loss_bounds`. A single limit has no `key` in its violations and `null` in the bounds.
   - A pair of a replayed table names its `destinations`, before `targets`, and `most_loaded_wires` gives the capacity before failures as `configured`, before `capacity`.
   - `cause_weights` of a static case and `loss` of a load series are always there. `"loss": null` says that the loss was not recorded.
   - `convergence` of a time run gives the start of the final stable interval as `stable_from`, before `start`.
   - A time run can keep `fullest`, the direction with the greatest share of its capacity in use in each interval.
   - A time run can keep recovery steps and forwarding changes, including local delivery and tunnel termination. Each step names its event or marks the cause unknown.
-    Each change in `answers[].result.studies[].runs[].recovery.changes[]` can
-    identify the controller cycle that supplied the installed routes, when it
-    read the network, when its answer was ready, and when its first and last new
-    network events occurred.
+    A change of mesh routes also names the cycle of the controller that made it, with the times at which the cycle read
+    the network and had its answer. See [recovery](docs/results.md#recovery).
   - The `cause` of `failed` and `repaired` in a time run is a record: `{kind: case, failure}`, `{kind: process}` or
     `{kind: value, failure}`. It was the name of the failure set, or for a random process that of the element.
   - `within` in the counts of a delay limit is a number, or `[96, 97]` if the solver proved only the least and the most
@@ -103,22 +96,18 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - **Exact numbers as text**: `read_fraction` and `fraction_text` read and write exact fractions of any
   digit count. `display_number` shows up to 12 significant digits and marks
   rounding with `about`.
-
 - **Unread routing facts**: `Model.warnings` names an `asn` or a timer that no routing reads, such as an AS number
   without `routing: bgp`, as an `UnreadField`.
 - **Links without a physical route**. `Model.warnings` reports links without `via` between the ends of cut carriers
   as one `UnroutedLinkWarning`, with the number of links and up to three examples.
-- **Warnings about quantities**: `Model.warnings` reports when a question's demands exceed a node's sending
-  capacity and when component power exceeds its stated maximum.
-
+- **Warnings about quantities**: `Model.warnings` reports when the demands of a question exceed what a node can send,
+  and when the typical power of a component exceeds its stated maximum.
 - **The fields of the language**: `fields` gives the description of each field and the questions that it applies to.
-- **Places in the source**: `Model.places_at` reads several places together, and `Model.named_value_places`
-  gives the written uses and declarations of named values.
-- **References**: `references` finds where a model names another record, with source places. It also reads written names and families from a YAML draft, with
-  token spans and diagnostics for the parts it could not read.
-
+- **Places in the source**: `Model.places_at` reads several places together, and `Model.named_value_places` gives the
+  places where a variable is used and where it is declared.
+- **References**: `references` finds where a model names a record, with source places. It also reads a YAML draft that
+  does not build yet, and then gives the position of each name in the text and the parts that it could not read.
 - **What an edit changes**: `changes` lists the values in which two built models differ. It also takes the result of `model_facts` in place of a model, so comparing one model with many reads it once.
-
 - **Plan of each pair**: `PairPlan` says how much the LSPs from a head to a tail were laid for, how much they are planned with, and how many are up.
 - **Units on an LSP**: `lsp_units` gives the units that each LSP takes.
 - **Uncertain demand**: `scale: {mean: 1, distribution: lognormal, sigma: 0.3}` draws the demand together with the failures, once for each draw of a placement or run of a time question. See [uncertain demand](docs/language.md#uncertain-demand).
@@ -135,9 +124,12 @@ A model can now say how demand is uncertain or changes through the day, what aut
 - **What a node requires**: `requires` takes a node down when too few of its physical elements, such as power feeds, are up. See [what a node requires](docs/language.md#what-a-node-requires).
 - **Failure rates**: `time_to_failure: {rate: {events: 1, length: 1000, duration: 31536000}}` gives a rate per length of cable, and `probability: steady_state` in a failure set takes the share of time that an element spends in repair. See [failure rates and availability](docs/language.md#failure-rates-and-availability).
 - **More in time answers**: `TimeRunResult` has `health`, `tasks`, `campaigns` and `values`, and `Answer.lost_by("attrs.class")` adds up the losses by any field of the demands. See [time answers](docs/results.md#time-answers).
+- **Loads of selected cases**: a placement can keep the loads of the cases that the caller selects, without those of all
+  others. They are in `Answer.selected_loads` and in the readings of an answers file. See [loads of selected
+  cases](docs/results.md#loads-of-selected-cases).
 - **Loads of a scale search**: `Study.loads` and the answers file keep the loads of a `max_scale` question at the scale that each case found, if the solver gives them.
 - **Answers checked against their model**: `read_answers(path, model=model)` also checks what each question fixes: the network, the studies, cases and causes, the demands with their rates and ends, the names of links and nodes, the units, scales, seeds and limits, and the settings of time runs. It checks loads, the fullest direction and the capacity left free in static answers against the capacities in force, and the size of the network in `units_report`. What only a solver measures is compared with the rest of the document, not with the model. See [answers documents](docs/results.md).
-- **Rules of the model in Python**: `question_limits`, `planned_demands`, `time_question_refusal`, `open_capacities`, `value_sources`, `flow_excused`, `Table.row`, `Table.value`, `links.reference`, `Study.search`, `number_text` and others give programs what they had to work out themselves. `model.units.effective_rate`, `effective_length` and `effective_time` give the unit in force. See [the calls](docs/results.md#the-calls).
+- **Rules of the model in Python**: `question_limits`, `planned_demands`, `time_question_refusal`, `open_capacities`, `value_sources`, `flow_excused`, `Table.row`, `Table.value`, `links.reference`, `Study.search`, `number_text`, `version_mismatch` and others give programs what they had to work out themselves. `model.units.effective_rate`, `effective_length` and `effective_time` give the unit in force. See [the calls](docs/results.md#the-calls).
 
 ### Fixed
 
