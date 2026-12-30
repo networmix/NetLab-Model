@@ -54,7 +54,7 @@ available until its row says so.
 | M-23 | Use the meshes of a domain in a time question, checking its routing and theirs before asking for timers. Bind the controller's period, delay and first read, written as `worst`, `mean` or a time, keep the default in one place, and define the records a simulator and a tunnel placer exchange. Record the controller and its tunnel changes in the answer. Split the reactions of a tunnel head between `local_repair` and `switchover` without overlap. | M-10, M-20 | ready ([tunnels in time](language.md#tunnels-in-time), [time answers](results.md#time-answers)) | implemented | [Controller tests](../tests/test_tunnel_controller.py) |
 | M-24 | Draw uncertain demand in a placement: a `scale` with a mean, a distribution and a spread, one draw for each record that states it. Say which demand a controller laid its paths for, with `traffic_matrix` and `headroom`. Bound the lost share, and give each class of demands its own limit. Keep every draw's factors in the answer. | M-1 | ready ([uncertain demand](language.md#uncertain-demand), [limits by class](language.md#12-bounds-and-the-verdict)) | implemented | [Draws and limits](../tests/test_drawn_demand.py) |
 | M-25 | Draw failures by rate per length and by the share of time in repair. Say in health policies what must be up and which drains follow when it is not, bound unavailable elements on a domain, and give plans phases, periodic windows, a gate per policy and a deadline. Draw demand once per run and bound the traffic excused by ends that are down. | M-10, M-24 | ready ([health policies](language.md#health-policies), [limits](language.md#limits-on-unavailable-elements), [failure rates](language.md#failure-rates-and-availability)) | implemented | [Policies and limits](../tests/test_health.py), [plans](../tests/test_plan_records.py), [static states](../tests/test_static_phases.py), [demand by run](../tests/test_drawn_runs.py), [deadline](../tests/test_finish_by.py) |
-| M-26 | Let a gate see announced outages and the returns they bring, drain ahead of them, and give up a start that waited too long. | M-25 | pending ([announced outages](language.md#announced-outages)) | partly implemented | A question states how long ahead an outage is known, and gates count its start and its end: [notice tests](../tests/test_outage_notice.py). Nothing drains ahead of an outage or gives up a start |
+| M-26 | Let a gate see announced outages and the returns they bring, drain ahead of them, and give up a start that waited too long. | M-25 | pending ([announced outages](language.md#announced-outages)) | partly implemented | A question states how long ahead the start and the end of an outage are known: [notice tests](../tests/test_outage_notice.py). NetLab-Sim checks gates against both. Nothing drains ahead of an outage or gives up a start |
 | M-27 | Take values such as a software version to elements in stages, judge them by health policies, go back when they stay sick, and let failures follow the value, so that a study can count the versions in the network at once. | M-25 | ready ([campaigns](language.md#campaigns)) | implemented | [Campaign tests](../tests/test_campaigns.py), [answers](../tests/test_campaign_answers.py) |
 | M-29 | Read piecewise-constant and correlated demand in time, with static slices and lazy clocks for simulation and gate forecasts. | M-25 | ready ([demand profiles](language.md#demand-profiles)) | implemented | [Timeline tests](../tests/test_demand_timeline.py) |
 
@@ -94,9 +94,10 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   recipes with many steps wait mostly for builds.
 - **A failure process event's cause.** In the events of a time run, `failed` and `repaired` have a bare `cause`
   string. For the initial failure of a run it is the failure record (`"cause": "cut"`), for a random process the
-  address of the element itself (`"cause": "ab"` on link `ab`). The kind is the same, so a reader can tell the two
-  apart only by the question, and not at all if a failure record has the name of a link. Give a process event a form
-  of its own when a reader needs to group events by cause.
+  address of the element itself (`"cause": "ab"` on link `ab`). A [failure that follows a
+  value](language.md#failures-that-follow-a-value) has the same kinds too. The bare cause does not identify its
+  source, above all if a failure record has the name of a link: a reader needs the time of the event and the context
+  of the run to distinguish them. Give a process event a form of its own when a reader needs to group events by cause.
 - **One group-expansion rule for static and time questions.** `expand_groups` belongs to a failure policy. A static
   question applies it to all sets that the policy picks, while a time question applies it to the policy's own failures
   and never to an outage, which names a set. A time run with both can then match no static case of the same picks.
@@ -160,10 +161,13 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   refused too. Worth doing when producers hand back the module's own values.
 - **Weights from capacity further along the path.** A user wants a router to split traffic by the long-haul capacity
   behind each next hop. `allocation: weighted` reads only the router's own links or a written vector, so the user
-  computes a value for every next hop of each such router ([weight vectors](language.md#weight-vectors)). The language
-  needs a named recipe, and NetGraph and NetLab-Sim need the same reading of it.
+  computes a value for every next hop of each such router ([weight vectors](language.md#weight-vectors)). The largest
+  flow from each next hop, computed on its own, is not capacity that all of them have together: two next hops that
+  meet on one link of 10 show 10 each and carry 10 in total. The language needs a named recipe that says how it counts
+  shared links, and NetGraph and NetLab-Sim need the same reading of it.
 - **More BGP policy in the language.** Nodes have two policies, [`ebgp_export`](language.md#what-an-as-announces) and
-  [`allowas_in`](language.md#what-an-as-accepts), and both hold for all sessions of a node. Missing are:
+  [`allowas_in`](language.md#what-an-as-accepts), and each holds for all sessions of a node that it applies to,
+  `ebgp_export` for eBGP only. Missing are:
   - a policy for one neighbour. An AS that announces its customers to its providers, but not one provider to another,
     also needs routes that remember where they were learned;
   - `as-override`, where a provider puts its own number in place of the customer's, so that sites with one AS number
@@ -182,11 +186,13 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   better. Worth doing when it misleads someone.
 - **A hard drain under BGP.** With `routing: bgp`, `drain: {hard: exclude}` on a domain is refused (`a hard drain is
   unavailable under bgp`), and so is a plan or a [health policy](language.md#health-policies) that needs one. A soft
-  drain by `as_path_prepend` moves only traffic that has another way out. A hard drain differs only for traffic
-  without one and for the node's own, which it gives up. A plan can take the element out with `effect: down`, but a
-  health policy can only drain, so automation cannot isolate a router. First say what a hard drain is there: the
-  sessions closed, or all routes withdrawn, and whether the node's own address goes too. NetGraph and NetLab-Sim must
-  then do the same. Worth doing when a study needs automation that isolates a router.
+  drain by `as_path_prepend` changes only which routes BGP selects. Traffic can stay on the drained path although
+  another one is free, if the other AS path is not shorter, and a node can lose its route if the longer AS path
+  exceeds an `allowas_in`. A hard drain would have to guarantee that no traffic uses the element. A plan can take the
+  element out with `effect: down`, but a health policy can only drain, so automation cannot isolate a router. First
+  say what a hard drain is there: the sessions closed, or all routes withdrawn, and whether the node's own address
+  goes too. NetGraph and NetLab-Sim must then do the same. Worth doing when a study needs automation that isolates a
+  router.
 - **Route reflectors.** A user wants iBGP as built in a large AS. Model derives a full mesh of sessions in each AS and
   has no field for a reflector or its clients (`_admit_sessions` in `_bgp.py` limits the mesh). Worth doing together
   with route reflection in NetLab-Sim.
@@ -220,13 +226,16 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
 - **A failure at any moment of a maintenance plan.** An operator wants to know what one failure costs if it strikes
   while the work is under way, for every link and every moment. A case of `failures` starts at zero and lasts for the
   whole run, so a gate that checks single failures finds one already there and starts no work that needs the failed
-  element's capacity. An `outages` item has a fixed start, but names a set with a single outcome and is the same in
+  element's capacity. An `outages` item at a fixed time names a set with a single outcome and repeats the same cut in
   every run, so each failure and moment is a question of its own: 21 links at 36 moments of a week make 756 rows. The
-  user also has to take the moments from a run without failures. `random_failures` draws moments, but gives an average
-  and not each one. A placement with the same `maintenance` and `failures` covers every state that the limits allow,
-  with the loss after routing has settled and without the loss before. A time for the cases of `failures`, one or a
-  list or the changes of the plan, would answer it, also for a network that is already drained when the failure comes.
-  First say what the plan does after the failure: go on with its gates, or stop.
+  user also has to take the moments from a run without failures. Random processes, and [failures that follow a
+  value](language.md#failures-that-follow-a-value) of a campaign, can differ from run to run, and each run is
+  recorded, but they are samples and do not cover every link at every chosen moment. A placement with `maintenance:
+  [plan]` and the same `failures` covers every state that the limits allow, with the loss after routing has settled
+  and without the loss before. A time for the cases of `failures`, one or a list or the changes of the plan, would
+  answer it. Also allow every case to start at time zero from the same settled, already drained state: a failure later
+  in a run does not promise that the traffic has left by then. First say what the plan does after the failure: go on
+  with its gates, or stop.
 - **A static question after automation has reacted.** A planner wants the loss, or the largest scale, of each failure
   once health policies have drained what is sick. A static question reads no health policies. Today
   `loss_over_time` with the same `failures` gives the loss before and after the reaction, at the price of a
@@ -237,10 +246,10 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   is released, so the sick groups react once, in their order and within the limits.
 - **A static question on the states that a time run visited.** An analyst wants the risk of a further failure during
   the maintenance that a run carried out, each state weighted by how long it lasted. Today a gate checks the failures
-  of its questions before a task starts, and a placement with `maintenance` asks about every state that the limits
-  allow, not about those that occurred. For a report, a script rebuilds the states from the run's events, takes the
-  offers from `Request.demand_timeline`, asks on each state with `ask(base=, at=)` and weights the answers by time.
-  Worth doing when a user needs that risk as a standard report.
+  of its questions before a task starts, and a placement with `maintenance: [plan]` asks about every state that the
+  limits allow, not about those that occurred. For a report, a script rebuilds the states from the run's events, takes
+  the offers from `Request.demand_timeline`, asks on each state with `ask(base=, at=)` and weights the answers by
+  time. Worth doing when a user needs that risk as a standard report.
 - **A phase of maintenance that begins when the traffic has left.** An operator wants a drained router to go down only
   after its tunnels have moved. A phase begins at a written time (`after`). Today write `after` as at least the longest
   time the controller needs, by the rule in [tunnels in time](language.md#tunnels-in-time); a run with
@@ -258,16 +267,19 @@ Not scheduled. One entry per item: what it is, and why it is not scheduled or wh
   policies and limits that count only some causes must follow the same rule. Worth doing when a study has cable
   systems or sites with redundant power.
 - **Refusals on the way to a time question that say what to do.** `time_question_refusal` tells why no time question
-  can follow a case of a placement. Most of its messages only say what is wrong: `A time question has no scale`, `A
-  time question cannot follow a placement with maintenance` (also `at` and `forwarding`), `Time questions cannot use
-  exclude on demand 'd'`, `NetLab-Sim does not implement pinned for this scope`. For the first, the remedy is to write
-  the factor as the `scale` of the demand. `ask` tells the author of a `loss_over_time` question to remove `scale`,
-  which changes the traffic. The refusal of a dropped domain names what to write instead (`check_drop_target` in
-  `_time.py`). Do the same for the others with the next change of these messages, and where nothing helps, say that.
+  can follow a case of a placement. Most of its messages only say what is wrong: `A time question has no scale` (for a
+  placement whose `scale` is not 1), `A time question cannot follow a placement with maintenance` (also `at` and
+  `forwarding`), `Time questions cannot use exclude on demand 'd'`, `NetLab-Sim does not implement pinned for this
+  scope`. For the first, the remedy is to multiply the scales of the demands by the factor. An author who writes
+  `scale` on a `loss_over_time` question meets another refusal when the model is read: it says to remove the field or
+  change the question type, and not that removing it changes the traffic. The refusal of a dropped domain names what
+  to write instead (`check_drop_target` in `_time.py`). Do the same for the others with the next change of these
+  messages, and where nothing helps, say that.
 - **Mixed repair times and random drops.** Repairs can be of two kinds, automatic and manual, with very different
   times, while `time_to_repair` has one distribution. Model a mixture when measurements distinguish the two.
-  `random_failures` only takes elements down: it has no `effect`, so an element cannot start to drop traffic at
-  random.
+  `random_failures` only takes elements down, since it has no `effect`. A case of `failures` can drop traffic from
+  time zero, and a failure that follows a value of a campaign can start to do so later, but no process that repeats
+  can.
 - **More kinds of uncertain demand.** A drawn `scale` multiplies one demand or one set. Whole matrices of past
   forecast errors would also keep how traffic shifts between pairs. `distributed_te`, computed `wcmp_controller`,
   optimized weights and paths by free capacity need a rule for the demand they were computed for, and several meshes
